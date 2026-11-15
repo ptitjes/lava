@@ -57,9 +57,6 @@ val CausalTombstoneCompactionGcTest by testSuite {
 
                 wireFakeRooms(roomA, roomB, repA.channelId, scope)
 
-                assertNotNull(repA.gcCoordinator)
-                assertNotNull(repB.gcCoordinator)
-
                 // Peer A writes initial text
                 for (ch in "Hello World!") {
                     seqA.edit { insert(length, ch.toString()) }
@@ -109,9 +106,6 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 val repB = DocumentReplicator(DocId("doc-rt-gc"), rtB, roomB, MdLdPayload.serializer(), scope)
 
                 wireFakeRooms(roomA, roomB, repA.channelId, scope)
-
-                assertNotNull(repA.gcCoordinator)
-                assertNotNull(repB.gcCoordinator)
 
                 // Peer A writes text and adds a span
                 val text = "Hello Beautiful World!"

@@ -30,9 +30,6 @@ public interface SyncCoordinator : AutoCloseable {
     public val activeAccessPolicyReplicationServices: Map<String, AccessPolicyReplicationService>
         get() = emptyMap()
 
-    public val activeDocumentReplicationServices: Map<String, DocumentReplicationService>
-        get() = emptyMap()
-
     public val syncState: StateFlow<NetworkSyncState>
         get() = MutableStateFlow(NetworkSyncState())
 

@@ -1,7 +1,6 @@
 package io.github.ptitjes.lava.core.document.text
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.document.DocumentGcCoordinator
 import io.github.ptitjes.lava.core.document.text.base.BlockId
 import io.github.ptitjes.lava.core.document.text.base.BlockRange
 import io.github.ptitjes.lava.core.document.text.base.CaretBias
@@ -1722,39 +1721,13 @@ val RichTextTest by testSuite {
                     crdt = crdt.deleteById(peerA, ids[i]).state
                 }
 
-                val stateFlow = MutableStateFlow(crdt)
-                val cutFlow = MutableStateFlow(CutFrontier(VersionVector(), VersionVector()))
-                val delFlow = MutableStateFlow(VersionVector())
-
-                var appliedPatch: Patch<RichTextCrdt<MdBlock, StylePayload>>? = null
-                val coordinator = DocumentGcCoordinator(
-                    state = stateFlow,
-                    cutFrontier = cutFlow,
-                    delivered = delFlow,
-                    applyCompaction = { patch ->
-                        appliedPatch = patch
-                        stateFlow.value = stateFlow.value.piece(patch.delta)
-                    },
-                    scope = scope,
-                )
-
-                assertNotNull(coordinator)
-                // Advance stability cut
                 val stable = VersionVector(mapOf(peerA to 50L))
-                cutFlow.value = CutFrontier(stable, stable)
-                delFlow.value = stable
+                val (compacted, compactionPatch) = crdt.compact(CutFrontier(stable, stable), stable)
+                assertNotNull(compactionPatch)
 
-                val mark = kotlin.time.TimeSource.Monotonic.markNow()
-                while ((appliedPatch == null || stateFlow.value.baseSequence.size != 5) && mark.elapsedNow().inWholeMilliseconds < 2000) {
-                    kotlinx.coroutines.delay(20)
-                }
-
-                assertNotNull(appliedPatch)
-                assertEquals(5, stateFlow.value.baseSequence.size)
-                assertEquals("Hello", stateFlow.value.text())
-                assertNull(stateFlow.value.blockAttributes[splitBlockId])
-
-                coordinator.close()
+                assertEquals(5, compacted.baseSequence.size)
+                assertEquals("Hello", compacted.text())
+                assertNull(compactionPatch.delta.blockAttributes[splitBlockId])
             } finally {
                 testJob.cancel()
             }

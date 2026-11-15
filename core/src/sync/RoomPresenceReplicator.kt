@@ -47,6 +47,7 @@ public class RoomPresenceReplicator(
     private val ttlMs: Long = DEFAULT_TTL_MS,
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     bootEpoch: Long = clock(),
+    private val docFilter: suspend (DocId) -> Boolean = { true },
 ) : AutoCloseable {
 
     private val replicatorJob = SupervisorJob(scope.coroutineContext[Job])
@@ -67,7 +68,9 @@ public class RoomPresenceReplicator(
         if (initialLocal.isNotEmpty()) {
             replicatorScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 for ((docId, presence) in initialLocal) {
-                    publishLocalUpdate(docId, presence)
+                    if (docFilter(docId)) {
+                        publishLocalUpdate(docId, presence)
+                    }
                 }
             }
         }
@@ -91,11 +94,15 @@ public class RoomPresenceReplicator(
             presenceService.localEvents.collect { event ->
                 when (event) {
                     is LocalPresenceEvent.Updated -> {
-                        lastActivityMs = clock()
-                        publishLocalUpdate(event.docId, event.presence)
+                        if (docFilter(event.docId)) {
+                            lastActivityMs = clock()
+                            publishLocalUpdate(event.docId, event.presence)
+                        }
                     }
                     is LocalPresenceEvent.Cleared -> {
-                        publishLocalLeave(event.docId)
+                        if (docFilter(event.docId)) {
+                            publishLocalLeave(event.docId)
+                        }
                     }
                 }
             }
@@ -106,7 +113,9 @@ public class RoomPresenceReplicator(
             presenceSeam.peers.collect {
                 val currentLocal = presenceService.currentLocalPresence()
                 for ((docId, presence) in currentLocal) {
-                    publishLocalUpdate(docId, presence)
+                    if (docFilter(docId)) {
+                        publishLocalUpdate(docId, presence)
+                    }
                 }
             }
         }
