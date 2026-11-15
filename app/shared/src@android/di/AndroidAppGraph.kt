@@ -69,7 +69,7 @@ public object AndroidAppGraphs {
         val storePath = Path(filesDir, "store")
         val store = FileSystemDurableStore(storePath, SystemFileSystem, ioDispatcher = Dispatchers.IO)
         val storedIdentity = runBlocking { IdentityStore.bootstrapSync(storePath, SystemFileSystem) }
-        val peerId = storedIdentity.peerId
+        val peerId = storedIdentity.peerId.value
         val activeLoom = loom ?: createDefaultLoom(peerId)
 
         val factory = createGraphFactory<AndroidAppGraph.Factory>()

@@ -24,6 +24,7 @@ import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.editor.CollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -519,7 +520,7 @@ val WorkbenchCircuitTest by testSuite {
             ws.presenceService.updateRemotePresence(
                 "doc-1",
                 io.github.ptitjes.lava.core.sync.PeerPresence(
-                    peerId = "peer-carol",
+                    peerId = ReplicaId("peer-carol"),
                     cursor = io.github.ptitjes.lava.core.sync.CursorPosition(10),
                     updatedAt = kotlin.time.Clock.System.now().toEpochMilliseconds(),
                 ),
@@ -580,7 +581,7 @@ val WorkbenchCircuitTest by testSuite {
                 assertEquals(1, state.outgoingReferences.size)
                 assertEquals("TargetDoc", state.outgoingReferences.first().target)
                 assertEquals(1, state.collaborators.size)
-                assertEquals("peer-carol", state.collaborators.first().peerId)
+                assertEquals(ReplicaId("peer-carol"), state.collaborators.first().peerId)
 
                 cancelAndIgnoreRemainingEvents()
             }

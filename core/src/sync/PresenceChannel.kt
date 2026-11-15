@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.core.sync
 import io.github.ptitjes.lava.core.coalescing.framePaced
 import io.github.ptitjes.lava.core.document.text.TextRope
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
+import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.time.Clock
@@ -80,7 +81,7 @@ public data class SelectionRange(
  */
 @Serializable
 public data class PeerPresence(
-    val peerId: String,
+    val peerId: ReplicaId,
     val cursor: CursorPosition,
     val selection: SelectionRange? = null,
     val updatedAt: Long = 0L,
@@ -111,8 +112,8 @@ public data class PeerPresence(
  */
 @OptIn(ExperimentalSerializationApi::class)
 public class PresenceChannel(
-    public val docId: String,
-    public val localPeerId: String,
+    public val docId: DocId,
+    public val localPeerId: ReplicaId,
     public val room: Room,
     scope: CoroutineScope,
     public val ttlMs: Long = DEFAULT_TTL_MS,
@@ -121,7 +122,7 @@ public class PresenceChannel(
     public val channelId: String = channelKey(docId)
 
     private val serializer = EphemeralMap.serializer(PeerPresence.serializer())
-    private val localReplica = ReplicaId(localPeerId)
+    private val localReplica = localPeerId
 
     private val channelJob = SupervisorJob(scope.coroutineContext[Job])
     private val channelScope = scope + channelJob
@@ -136,16 +137,16 @@ public class PresenceChannel(
     private var localClock: Long = 0L
 
     /** The current presence state of all peers, including self. */
-    private val presenceState = MutableStateFlow<Map<String, PeerPresence>>(emptyMap())
+    private val presenceState = MutableStateFlow<Map<ReplicaId, PeerPresence>>(emptyMap())
 
     /** Exposes the current presence state as a read-only [StateFlow]. */
-    public val presence: StateFlow<Map<String, PeerPresence>> = presenceState.asStateFlow()
+    public val presence: StateFlow<Map<ReplicaId, PeerPresence>> = presenceState.asStateFlow()
 
     /** Exposes a 16ms frame-paced stream of presence updates matching 60fps refresh rate. */
-    public val framePacedPresence: Flow<Map<String, PeerPresence>> = presence.framePaced(16L)
+    public val framePacedPresence: Flow<Map<ReplicaId, PeerPresence>> = presence.framePaced(16L)
 
     /** Observe presence updates conflated to a custom frame duration. */
-    public fun observeFramePaced(frameDurationMs: Long = 16L): Flow<Map<String, PeerPresence>> =
+    public fun observeFramePaced(frameDurationMs: Long = 16L): Flow<Map<ReplicaId, PeerPresence>> =
         presence.framePaced(frameDurationMs)
 
     /** The current heartbeat interval in milliseconds. */
@@ -198,7 +199,7 @@ public class PresenceChannel(
     }
 
     private fun updatePresenceState() {
-        presenceState.value = tracker.live().mapKeys { it.key.value }
+        presenceState.value = tracker.live()
     }
 
     /**
@@ -289,18 +290,22 @@ public class PresenceChannel(
      * @param peerId the peer to look up
      * @return the peer's presence, or null if not present
      */
+    public fun getPeerPresence(peerId: ReplicaId): PeerPresence? {
+        return tracker.live()[peerId]
+    }
+
     public fun getPeerPresence(peerId: String): PeerPresence? {
-        return tracker.live()[ReplicaId(peerId)]
+        return getPeerPresence(ReplicaId(peerId))
     }
 
     /** Get the presence states of all remote peers (excluding self). */
-    public fun getRemotePeers(): Map<String, PeerPresence> {
-        return tracker.live().filterKeys { it != localReplica }.mapKeys { it.key.value }
+    public fun getRemotePeers(): Map<ReplicaId, PeerPresence> {
+        return tracker.live().filterKeys { it != localReplica }
     }
 
     /** Get the list of all peer IDs currently present in this channel. */
-    public fun getPeerIds(): List<String> {
-        return tracker.live().keys.map { it.value }
+    public fun getPeerIds(): List<ReplicaId> {
+        return tracker.live().keys.toList()
     }
 
     /**
@@ -378,6 +383,10 @@ public class PresenceChannel(
          * @param docId the document identifier
          * @return the channel key in the format `"lava:doc:<docId>:presence"`
          */
+        public fun channelKey(docId: DocId): String {
+            return "lava:doc:${docId.value}:presence"
+        }
+
         public fun channelKey(docId: String): String {
             return "lava:doc:$docId:presence"
         }

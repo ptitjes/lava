@@ -138,13 +138,13 @@ val CrashSimulationPersistenceTest by testSuite {
             treeStore.createRoot("Secure Root", RootId("root-secure"))
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-secure",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-secure"),
                 ownerId = ownerPubKey,
             )
             val contentKey = RootAccessPolicy.generateRootContentKey()
             val keyBox = policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = editorPubKey,
                 role = AccessRole.Editor,
                 rootContentKey = contentKey,
@@ -166,7 +166,7 @@ val CrashSimulationPersistenceTest by testSuite {
             val loadedPolicy = reloadedAccessPolicyStore.getAccessPolicy("root-secure")
             assertNotNull(loadedPolicy)
 
-            assertEquals("root-secure", loadedPolicy.rootId)
+            assertEquals(RootId("root-secure"), loadedPolicy.rootId)
             assertTrue(loadedPolicy.isMember(editorPubKey.toHexString()))
             assertEquals(AccessRole.Editor, loadedPolicy.getRole(editorPubKey.toHexString()))
 
@@ -197,19 +197,19 @@ val CrashSimulationPersistenceTest by testSuite {
 
             // 1. Setup policy with a revoked member
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-compact",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-compact"),
                 ownerId = ownerPubKey,
             )
             val contentKey = RootAccessPolicy.generateRootContentKey()
             val keyBox = policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = memberPubKey,
                 role = AccessRole.Editor,
                 rootContentKey = contentKey,
             )
             policy.revokeMemberWithRatchet(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberKeyHex = memberPubKey.toHexString(),
                 newRootContentKey = RootAccessPolicy.generateRootContentKey(),
             )

@@ -30,6 +30,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import us.tractat.kuilt.crdt.ReplicaId
 
 @OptIn(ExperimentalCoroutinesApi::class)
 val DispatcherConfinementAndMainSafetyTest by testSuite {

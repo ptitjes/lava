@@ -53,12 +53,11 @@ public class JoinRootDialogStateHolder(
                     if (parsed != null) {
                         parsed.rootId to parsed.name
                     } else if (rawUri.isNotBlank()) {
-                        rawUri to rawUri
+                        rawUri.toRootId() to rawUri
                     } else {
                         null to "Joined Root"
                     }
-                val created =
-                    treeStore.createRoot(name = targetRootName, rootId = targetRootId?.toRootId())
+                val created = treeStore.createRoot(name = targetRootName, rootId = targetRootId)
                 treeStore.setRootShared(created.rootId, true)
                 val resultRoot = created.copy(isShared = true)
                 onRootJoined(resultRoot.rootId.value)

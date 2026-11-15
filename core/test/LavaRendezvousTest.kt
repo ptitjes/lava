@@ -3,7 +3,9 @@ package io.github.ptitjes.lava.core
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.net.LavaTag
+import io.github.ptitjes.lava.core.repository.RootId
 import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.websocket.WebSocketAdvertisement
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -23,7 +25,7 @@ val LavaRendezvousTest by testSuite {
 
             val parsed = LavaRendezvous.parseRootInviteUri(uri)
             assertNotNull(parsed)
-            assertEquals("root-shared-1", parsed.rootId)
+            assertEquals(RootId("root-shared-1"), parsed.rootId)
             assertEquals("Team Engineering Vault", parsed.name)
             assertEquals("Team Engineering Vault", parsed.rootName)
             assertEquals("deadbeef0123456789", parsed.roomKey)
@@ -32,11 +34,11 @@ val LavaRendezvousTest by testSuite {
             val legacyUri = "lava:root?id=root-legacy&name=Legacy%20Vault&addr=ws://127.0.0.1:8080/ws&key=legacykey123&peer=peer-legacy-1"
             val parsedLegacy = LavaRendezvous.parseRootInviteUri(legacyUri)
             assertNotNull(parsedLegacy)
-            assertEquals("root-legacy", parsedLegacy.rootId)
+            assertEquals(RootId("root-legacy"), parsedLegacy.rootId)
             assertEquals("Legacy Vault", parsedLegacy.name)
             assertEquals("ws://127.0.0.1:8080/ws", parsedLegacy.wsEndpoint)
             assertEquals("legacykey123", parsedLegacy.roomKey)
-            assertEquals("peer-legacy-1", parsedLegacy.hostPeerId)
+            assertEquals(ReplicaId("peer-legacy-1"), parsedLegacy.hostPeerId)
 
             assertNull(LavaRendezvous.parseRootInviteUri("https://example.com"))
         }

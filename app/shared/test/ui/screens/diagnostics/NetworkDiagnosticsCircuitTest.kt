@@ -13,6 +13,7 @@ import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.NetworkTransportMode
 import io.github.ptitjes.lava.core.repository.PeerMetricsState
 import io.github.ptitjes.lava.core.repository.ProjectionPipeline
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.StoreKey
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
@@ -24,6 +25,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.session.Room
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -76,7 +78,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                     diagnosticsService.updatePeerMetrics(
                         "peer-1",
                         PeerMetricsState(
-                            peerId = "peer-1",
+                            peerId = ReplicaId("peer-1"),
                             displayName = "Alice",
                             rttMillis = 45L,
                             transportMode = NetworkTransportMode.DirectP2P,
@@ -88,7 +90,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                         current = awaitItem()
                     }
                     assertEquals(1, current.peerMetrics.size)
-                    assertEquals("Alice", current.peerMetrics["peer-1"]?.displayName)
+                    assertEquals("Alice", current.peerMetrics[ReplicaId("peer-1")]?.displayName)
 
                     cancelAndIgnoreRemainingEvents()
                 }
@@ -137,13 +139,13 @@ val NetworkDiagnosticsCircuitTest by testSuite {
         test("dispatches ForceAntiEntropyResync and transitions to failure on error.") {
             val failingRepo = object : NetworkDiagnosticsService {
                 override val syncState: StateFlow<NetworkSyncState> = MutableStateFlow(NetworkSyncState())
-                override val peerMetrics: StateFlow<Map<String, PeerMetricsState>> = MutableStateFlow(emptyMap())
-                override suspend fun forceResync(rootId: String?): Unit = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                override val peerMetrics: StateFlow<Map<ReplicaId, PeerMetricsState>> = MutableStateFlow(emptyMap())
+                override suspend fun forceResync(rootId: RootId?): Unit = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     throw IllegalStateException("Merkle sync negotiation timeout")
                 }
-                override suspend fun triggerAntiEntropyResync(rootId: String) {}
-                override suspend fun updatePeerMetrics(peerId: String, metrics: PeerMetricsState) {}
-                override suspend fun removePeerMetrics(peerId: String) {}
+                override suspend fun triggerAntiEntropyResync(rootId: RootId) {}
+                override suspend fun updatePeerMetrics(peerId: ReplicaId, metrics: PeerMetricsState) {}
+                override suspend fun removePeerMetrics(peerId: ReplicaId) {}
                 override suspend fun updateChannelMetrics(channelMetrics: List<ChannelSyncMetricsState>) {}
             }
             val presenter = NetworkDiagnosticsPresenter(failingRepo)
@@ -264,15 +266,15 @@ val NetworkDiagnosticsCircuitTest by testSuite {
         test("propagates CancellationException from forceResync without recording a Resync failed status.") {
             val cancellingRepo = object : NetworkDiagnosticsService {
                 override val syncState: StateFlow<NetworkSyncState> = MutableStateFlow(NetworkSyncState())
-                override val peerMetrics: StateFlow<Map<String, PeerMetricsState>> = MutableStateFlow(emptyMap())
-                override suspend fun forceResync(rootId: String?) {
+                override val peerMetrics: StateFlow<Map<ReplicaId, PeerMetricsState>> = MutableStateFlow(emptyMap())
+                override suspend fun forceResync(rootId: RootId?) {
                     throw CancellationException("Simulated UI scope cancellation")
                 }
-                override suspend fun triggerAntiEntropyResync(rootId: String) {
+                override suspend fun triggerAntiEntropyResync(rootId: RootId) {
                     throw CancellationException("Simulated UI scope cancellation")
                 }
-                override suspend fun updatePeerMetrics(peerId: String, metrics: PeerMetricsState) {}
-                override suspend fun removePeerMetrics(peerId: String) {}
+                override suspend fun updatePeerMetrics(peerId: ReplicaId, metrics: PeerMetricsState) {}
+                override suspend fun removePeerMetrics(peerId: ReplicaId) {}
                 override suspend fun updateChannelMetrics(channelMetrics: List<ChannelSyncMetricsState>) {}
             }
             val presenter = NetworkDiagnosticsPresenter(cancellingRepo)
@@ -381,8 +383,8 @@ val NetworkDiagnosticsCircuitTest by testSuite {
             val state = NetworkDiagnosticsScreen.State(
                 isOpen = true,
                 peerMetrics = mapOf(
-                    "peer-custom-node" to PeerMetricsState(
-                        peerId = "peer-custom-node",
+                    ReplicaId("peer-custom-node") to PeerMetricsState(
+                        peerId = ReplicaId("peer-custom-node"),
                         displayName = "Node-X (Direct)",
                         rttMillis = 15L,
                         packetLossRate = 0.0,

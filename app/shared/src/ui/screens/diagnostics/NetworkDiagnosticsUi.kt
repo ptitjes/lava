@@ -334,7 +334,7 @@ private fun PeerMetricCard(
 
             Text(
                 text =
-                    "${peer.peerId.take(12)}... • ${peer.activeChannels.size} channels active • Watermark: $watermark",
+                    "${peer.peerId.value.take(12)}... • ${peer.activeChannels.size} channels active • Watermark: $watermark",
                 style = typography.labelSmall,
                 color = colors.textMuted,
             )

@@ -9,6 +9,7 @@ import io.github.ptitjes.lava.core.access.KeyManagementService
 import io.github.ptitjes.lava.core.access.RootAccessPolicy
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineDispatcher
@@ -26,6 +27,7 @@ import kotlinx.coroutines.withContext
 import us.tractat.kuilt.core.MuxSeam
 import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.crdt.Patch
+import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.quilter.CutFrontier
 import us.tractat.kuilt.quilter.Quilter
 import us.tractat.kuilt.quilter.QuilterConfig
@@ -38,7 +40,7 @@ import us.tractat.kuilt.quilter.QuilterConfig
 @SingleIn(AppScope::class)
 @Inject
 public class AccessPolicyReplicationService(
-    public val rootId: String,
+    public val rootId: RootId,
     private val networkRoomManager: NetworkRoomManager,
     private val accessPolicyStore: AccessPolicyStore,
     private val keyManagementService: KeyManagementService,
@@ -82,7 +84,7 @@ public class AccessPolicyReplicationService(
         val initialPolicy =
             accessPolicyStore.getAccessPolicy(rootId)
                 ?: RootAccessPolicy.create(
-                    replicaId = "local",
+                    replicaId = ReplicaId("local"),
                     rootId = rootId,
                     ownerId = identityStore.getLocalDeviceKeyPair().signingPublicKeyBytes,
                 )
@@ -141,11 +143,11 @@ public class AccessPolicyReplicationService(
         val myKeyBox = policy.keyDistribution[myPubKeyHex] ?: return
         if (
             myKeyBox.epoch > lastObservedEpoch ||
-                keyManagementService.getRootContentKey(rootId, myKeyBox.epoch) == null
+                keyManagementService.getRootContentKey(rootId.value, myKeyBox.epoch) == null
         ) {
             val unsealedKey = keyManagementService.unsealKeyBox(myKeyBox)
             if (unsealedKey != null) {
-                keyManagementService.storeRootContentKey(rootId, myKeyBox.epoch, unsealedKey)
+                keyManagementService.storeRootContentKey(rootId.value, myKeyBox.epoch, unsealedKey)
                 lastObservedEpoch = myKeyBox.epoch
             }
         }

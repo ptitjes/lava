@@ -4,7 +4,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
-import io.github.ptitjes.lava.core.repository.toRootId
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.tree.LavaNodeKind
 import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
 import io.github.ptitjes.lava.core.tree.TreeState
@@ -36,7 +36,7 @@ import us.tractat.kuilt.quilter.QuilterConfig
 @SingleIn(AppScope::class)
 @Inject
 public class TreeReplicationService(
-    public val rootId: String,
+    public val rootId: RootId,
     private val networkRoomManager: NetworkRoomManager,
     private val treeStore: TreeStore,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -70,7 +70,7 @@ public class TreeReplicationService(
         }
 
     private suspend fun setupTreeQuilter(seam: Seam) {
-        val initialBytes = treeStore.encodeTreeState(rootId.toRootId())
+        val initialBytes = treeStore.encodeTreeState(rootId)
         val initialTree =
             if (initialBytes != null) {
                 runCatching {
@@ -103,7 +103,7 @@ public class TreeReplicationService(
                     isApplyingRemote = true
                     try {
                         val bytes = json.encodeToString(serializer, remoteState).encodeToByteArray()
-                        treeStore.mergeRemoteTreeState(rootId.toRootId(), bytes)
+                        treeStore.mergeRemoteTreeState(rootId, bytes)
                     } finally {
                         isApplyingRemote = false
                     }
@@ -113,8 +113,8 @@ public class TreeReplicationService(
 
         scope.launch {
             treeStore.treeEvents.collectLatest { event ->
-                if (!isApplyingRemote && event.rootId.value == rootId) {
-                    val bytes = treeStore.encodeTreeState(rootId.toRootId())
+                if (!isApplyingRemote && event.rootId == rootId) {
+                    val bytes = treeStore.encodeTreeState(rootId)
                     if (bytes != null) {
                         val current = runCatching {
                             json.decodeFromString(serializer, bytes.decodeToString())

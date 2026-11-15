@@ -223,7 +223,7 @@ val TextCaretAnchorTest by testSuite {
             val cursorPos = CursorPosition(index = 6, anchor = cursorAnchor)
             val selRange = SelectionRange(start = 6, end = 11, startAnchor = selStartAnchor, endAnchor = selEndAnchor)
             val presenceCaret = PresenceCaret(
-                peerId = "peer-b",
+                peerId = ReplicaId("peer-b"),
                 displayName = "Bob",
                 offset = 6,
                 selectionStart = 6,

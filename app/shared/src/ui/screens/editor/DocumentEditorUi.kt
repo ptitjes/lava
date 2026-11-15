@@ -25,6 +25,7 @@ import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.Toggl
 import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayoutRegistry
 import io.github.ptitjes.lava.ui.theme.CollaboratorThemeColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import us.tractat.kuilt.crdt.ReplicaId
 
 /**
  * Top-level Circuit UI composable for collaborative prose document editing.
@@ -77,7 +78,7 @@ public fun DocumentEditorView(
         ) {
             val caretPositions =
                 remember(layoutRegistry.layoutRevision, rope, state.remoteCarets) {
-                    val map = HashMap<String, Offset>()
+                    val map = HashMap<ReplicaId, Offset>()
                     for (c in state.remoteCarets) {
                         val idx = c.resolveOffset(rope)
                         val offset = layoutRegistry.cursorOffsetInViewport(rope, idx)
@@ -89,7 +90,7 @@ public fun DocumentEditorView(
                 }
             val selectionBounds =
                 remember(layoutRegistry.layoutRevision, rope, state.remoteCarets) {
-                    val map = HashMap<String, List<Pair<Offset, Size>>>()
+                    val map = HashMap<ReplicaId, List<Pair<Offset, Size>>>()
                     for (c in state.remoteCarets) {
                         val s = c.resolveSelectionStart(rope)
                         val e = c.resolveSelectionEnd(rope)
@@ -115,9 +116,10 @@ public fun DocumentEditorView(
                     val peer =
                         state.collaborators
                             .firstOrNull {
-                                it.activeBlockId == peerOrBlock || it.peerId == peerOrBlock
+                                it.activeBlockId == peerOrBlock || it.peerId.value == peerOrBlock
                             }
-                            ?.peerId ?: peerOrBlock
+                            ?.peerId
+                            ?.value ?: peerOrBlock
                     state.eventSink(JumpToCollaborator(peer))
                 },
             )

@@ -1,7 +1,9 @@
 package io.github.ptitjes.lava.core.presence
 
+import kotlin.jvm.JvmName
 import kotlin.math.hypot
 import kotlinx.serialization.Serializable
+import us.tractat.kuilt.crdt.ReplicaId
 
 /**
  * Deterministic 12-slot perceptual color palette for collaborator presence.
@@ -46,10 +48,13 @@ public object CollaboratorPalette {
             "#EA580C", // 11: Orange
         )
 
-    public fun slotForPeer(peerId: String): Int {
-        val hash = peerId.hashCode() and 0x7FFFFFFF
+    public fun slotForPeer(peerId: ReplicaId): Int {
+        val hash = peerId.value.hashCode() and 0x7FFFFFFF
         return hash % SLOT_COUNT
     }
+
+    @JvmName("slotForPeerString")
+    public fun slotForPeer(peerId: String): Int = slotForPeer(ReplicaId(peerId))
 
     public fun hexColorForSlot(slot: Int, isDark: Boolean = true): String {
         val normalizedSlot = ((slot % SLOT_COUNT) + SLOT_COUNT) % SLOT_COUNT
@@ -142,7 +147,7 @@ public enum class PresenceDensity {
 /** Collaborator roster item representing an active participant in the document session. */
 @Serializable
 public data class CollaboratorRosterItem(
-    val peerId: String,
+    val peerId: ReplicaId,
     val displayName: String,
     val colorSlot: Int,
     val pingLatencyMs: Long = 0L,
@@ -156,7 +161,7 @@ public data class CollaboratorRosterItem(
 /** Scrollbar awareness marker positioning miniature colored pips on the editor scrollbar track. */
 @Serializable
 public data class ScrollbarMarker(
-    val peerId: String,
+    val peerId: ReplicaId,
     val colorSlot: Int,
     val normalizedPosition: Float,
     val blockId: String? = null,

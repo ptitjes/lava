@@ -12,6 +12,7 @@ import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
 import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -207,9 +208,9 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
 
                 // Update peer metrics
                 diagService.updatePeerMetrics(
-                    "peer-2",
+                    ReplicaId("peer-2"),
                     PeerMetricsState(
-                        peerId = "peer-2",
+                        peerId = ReplicaId("peer-2"),
                         displayName = "Remote Peer 2",
                         isConnected = true,
                         rttMillis = 45L,
@@ -219,8 +220,8 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
 
                 withClue("Peer metrics tracked in diagnostics service") {
                     until(5.seconds) {
-                        diagService.peerMetrics.value.containsKey("peer-2") &&
-                            diagService.peerMetrics.value["peer-2"]?.displayName == "Remote Peer 2"
+                        diagService.peerMetrics.value.containsKey(ReplicaId("peer-2")) &&
+                            diagService.peerMetrics.value[ReplicaId("peer-2")]?.displayName == "Remote Peer 2"
                     }
                 }
 

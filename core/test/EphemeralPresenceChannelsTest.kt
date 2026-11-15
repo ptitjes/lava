@@ -67,17 +67,17 @@ val EphemeralPresenceChannelsTest by testSuite {
 
         test("PeerPresence with cursor only has null selection.") {
             val presence = PeerPresence(
-                peerId = "peer-a",
+                peerId = ReplicaId("peer-a"),
                 cursor = CursorPosition(10),
             )
-            assertEquals("peer-a", presence.peerId)
+            assertEquals(ReplicaId("peer-a"), presence.peerId)
             assertEquals(10, presence.cursor.index)
             assertNull(presence.selection)
         }
 
         test("PeerPresence with selection includes both cursor and range.") {
             val presence = PeerPresence(
-                peerId = "peer-b",
+                peerId = ReplicaId("peer-b"),
                 cursor = CursorPosition(0),
                 selection = SelectionRange(0, 20),
             )
@@ -92,7 +92,7 @@ val EphemeralPresenceChannelsTest by testSuite {
         test("PeerPresence serializes and deserializes correctly.") {
             val json = Json { ignoreUnknownKeys = true }
             val presence = PeerPresence(
-                peerId = "peer-a",
+                peerId = ReplicaId("peer-a"),
                 cursor = CursorPosition(42),
                 selection = SelectionRange(10, 20),
                 updatedAt = 12345L,
@@ -115,7 +115,7 @@ val EphemeralPresenceChannelsTest by testSuite {
         test("PeerPresence without selection serializes correctly.") {
             val json = Json { ignoreUnknownKeys = true }
             val presence = PeerPresence(
-                peerId = "peer-a",
+                peerId = ReplicaId("peer-a"),
                 cursor = CursorPosition(0),
             )
 
@@ -223,14 +223,14 @@ val EphemeralPresenceChannelsTest by testSuite {
 
     testSuite("PresenceService presence tracking integration") {
         test("getPresenceChannel returns null before connecting.") {
-            val presenceService = LavaPresenceService(localPeerId = "peer-a")
-            assertEquals(emptyMap(), presenceService.observePresence("doc-1").value)
+            val presenceService = LavaPresenceService(peerId = "peer-a")
+            assertEquals(emptyMap(), presenceService.observePresence(DocId("doc-1")).value)
             presenceService.close()
         }
 
         test("removePeerPresence on nonexistent doc is safe.") {
-            val presenceService = LavaPresenceService(localPeerId = "peer-a")
-            presenceService.removePeerPresence("nonexistent-doc", "peer-x")
+            val presenceService = LavaPresenceService(peerId = "peer-a")
+            presenceService.removePeerPresence(DocId("nonexistent-doc"), ReplicaId("peer-x"))
             presenceService.close()
         }
 
@@ -268,8 +268,8 @@ val EphemeralPresenceChannelsTest by testSuite {
             val handleA = documentStore.acquireLease(DocId("doc-a"))
             val handleB = documentStore.acquireLease(DocId("doc-b"))
 
-            val keyA = PresenceChannel.channelKey("doc-a")
-            val keyB = PresenceChannel.channelKey("doc-b")
+            val keyA = PresenceChannel.channelKey(DocId("doc-a"))
+            val keyB = PresenceChannel.channelKey(DocId("doc-b"))
             assertFalse(keyA == keyB)
             assertTrue(keyA.contains("doc-a"))
             assertTrue(keyB.contains("doc-b"))
@@ -281,7 +281,7 @@ val EphemeralPresenceChannelsTest by testSuite {
         }
 
         test("presence channel key format matches spec convention.") {
-            val key = PresenceChannel.channelKey("my-document")
+            val key = PresenceChannel.channelKey(DocId("my-document"))
             assertEquals("lava:doc:my-document:presence", key)
             assertTrue(key.startsWith("lava:doc:"))
             assertTrue(key.endsWith(":presence"))
@@ -293,7 +293,7 @@ val EphemeralPresenceChannelsTest by testSuite {
         test("EphemeralMap with PeerPresence serializes and deserializes correctly via CBOR.") {
             val map = EphemeralMap.empty<PeerPresence>().put(
                 ReplicaId("peer-1"),
-                PeerPresence("peer-1", CursorPosition(10), SelectionRange(5, 15), 100L),
+                PeerPresence(ReplicaId("peer-1"), CursorPosition(10), SelectionRange(5, 15), 100L),
                 1L,
             )
 
@@ -303,7 +303,7 @@ val EphemeralPresenceChannelsTest by testSuite {
 
             val entry = deserialized.entries[ReplicaId("peer-1")]
             assertNotNull(entry)
-            assertEquals("peer-1", entry.value?.peerId)
+            assertEquals(ReplicaId("peer-1"), entry.value?.peerId)
             assertEquals(10, entry.value?.cursor?.index)
             assertEquals(5, entry.value?.selection?.start)
             assertEquals(15, entry.value?.selection?.end)
@@ -314,7 +314,7 @@ val EphemeralPresenceChannelsTest by testSuite {
             val json = Json { ignoreUnknownKeys = true }
             val map = EphemeralMap.empty<PeerPresence>().put(
                 ReplicaId("peer-1"),
-                PeerPresence("peer-1", CursorPosition(10), SelectionRange(5, 15), 100L),
+                PeerPresence(ReplicaId("peer-1"), CursorPosition(10), SelectionRange(5, 15), 100L),
                 1L,
             )
 
@@ -323,7 +323,7 @@ val EphemeralPresenceChannelsTest by testSuite {
 
             val entry = deserialized.entries[ReplicaId("peer-1")]
             assertNotNull(entry)
-            assertEquals("peer-1", entry.value?.peerId)
+            assertEquals(ReplicaId("peer-1"), entry.value?.peerId)
             assertEquals(10, entry.value?.cursor?.index)
             assertEquals(5, entry.value?.selection?.start)
             assertEquals(15, entry.value?.selection?.end)
@@ -337,8 +337,8 @@ val EphemeralPresenceChannelsTest by testSuite {
             val scope = CoroutineScope(Dispatchers.Default + testJob)
             try {
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-                val channelA = PresenceChannel("doc-collab", "peer-a", roomA, scope)
-                val channelB = PresenceChannel("doc-collab", "peer-b", roomB, scope)
+                val channelA = PresenceChannel(DocId("doc-collab"), ReplicaId("peer-a"), roomA, scope)
+                val channelB = PresenceChannel(DocId("doc-collab"), ReplicaId("peer-b"), roomB, scope)
 
                 wireFakeRoomsForPresence(roomA, roomB, channelA.channelId, scope)
 
@@ -348,25 +348,25 @@ val EphemeralPresenceChannelsTest by testSuite {
 
                 // Peer B observes Peer A's presence
                 until(5.seconds) {
-                    val presA = channelB.getPeerPresence("peer-a")
+                    val presA = channelB.getPeerPresence(ReplicaId("peer-a"))
                     val selA = presA?.selection
                     presA != null && presA.cursor.index == 42 && selA != null && selA.start == 40 && selA.end == 50
                 }
 
                 val remotePeersB = channelB.getRemotePeers()
-                assertTrue("peer-a" in remotePeersB)
-                assertEquals(42, remotePeersB["peer-a"]?.cursor?.index)
+                assertTrue(ReplicaId("peer-a") in remotePeersB)
+                assertEquals(42, remotePeersB[ReplicaId("peer-a")]?.cursor?.index)
 
                 // Peer B sets cursor
                 channelB.setCursor(100)
 
                 // Peer A observes Peer B's presence
                 until(5.seconds) {
-                    val presB = channelA.getPeerPresence("peer-b")
+                    val presB = channelA.getPeerPresence(ReplicaId("peer-b"))
                     presB != null && presB.cursor.index == 100
                 }
 
-                assertEquals(listOf("peer-a", "peer-b").sorted(), channelA.getPeerIds().sorted())
+                assertEquals(listOf(ReplicaId("peer-a"), ReplicaId("peer-b")).sortedBy { it.value }, channelA.getPeerIds().sortedBy { it.value })
 
                 channelA.close()
                 channelB.close()
@@ -380,21 +380,21 @@ val EphemeralPresenceChannelsTest by testSuite {
             val scope = CoroutineScope(Dispatchers.Default + testJob)
             try {
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-                val channelA = PresenceChannel("doc-leave", "peer-a", roomA, scope)
-                val channelB = PresenceChannel("doc-leave", "peer-b", roomB, scope)
+                val channelA = PresenceChannel(DocId("doc-leave"), ReplicaId("peer-a"), roomA, scope)
+                val channelB = PresenceChannel(DocId("doc-leave"), ReplicaId("peer-b"), roomB, scope)
 
                 wireFakeRoomsForPresence(roomA, roomB, channelA.channelId, scope)
 
                 channelA.setCursor(25)
-                until(5.seconds) { channelB.getPeerPresence("peer-a") != null }
+                until(5.seconds) { channelB.getPeerPresence(ReplicaId("peer-a")) != null }
 
                 // Peer A departs gracefully
                 channelA.removeLocalPresence()
 
                 // Peer B immediately observes departure
-                until(5.seconds) { channelB.getPeerPresence("peer-a") == null }
-                assertNull(channelB.getPeerPresence("peer-a"))
-                assertFalse("peer-a" in channelB.getPeerIds())
+                until(5.seconds) { channelB.getPeerPresence(ReplicaId("peer-a")) == null }
+                assertNull(channelB.getPeerPresence(ReplicaId("peer-a")))
+                assertFalse(ReplicaId("peer-a") in channelB.getPeerIds())
 
                 channelA.close()
                 channelB.close()
@@ -412,16 +412,16 @@ val EphemeralPresenceChannelsTest by testSuite {
                 var simulatedTime = 1000L
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
                 val channelA = PresenceChannel(
-                    docId = "doc-ttl",
-                    localPeerId = "peer-a",
+                    docId = DocId("doc-ttl"),
+                    localPeerId = ReplicaId("peer-a"),
                     room = roomA,
                     scope = scope,
                     ttlMs = 3000L,
                     clock = { simulatedTime },
                 )
                 val channelB = PresenceChannel(
-                    docId = "doc-ttl",
-                    localPeerId = "peer-b",
+                    docId = DocId("doc-ttl"),
+                    localPeerId = ReplicaId("peer-b"),
                     room = roomB,
                     scope = scope,
                     ttlMs = 3000L,
@@ -431,13 +431,13 @@ val EphemeralPresenceChannelsTest by testSuite {
                 wireFakeRoomsForPresence(roomA, roomB, channelA.channelId, scope)
 
                 channelA.setCursor(10)
-                until(5.seconds) { channelB.getPeerPresence("peer-a") != null }
+                until(5.seconds) { channelB.getPeerPresence(ReplicaId("peer-a")) != null }
 
                 // Advance simulated clock past TTL (3000ms) without Peer A refreshing
                 simulatedTime += 4000L
 
                 // Channel B checks live presence — Peer A should be evicted
-                assertNull(channelB.getPeerPresence("peer-a"))
+                assertNull(channelB.getPeerPresence(ReplicaId("peer-a")))
                 assertTrue(channelB.getRemotePeers().isEmpty())
 
                 channelA.close()

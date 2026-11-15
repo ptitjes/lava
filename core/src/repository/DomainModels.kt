@@ -7,6 +7,7 @@ import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.identity.DeviceCertificate
 import io.github.ptitjes.lava.core.tree.RootManifest
 import kotlinx.serialization.Serializable
+import us.tractat.kuilt.crdt.ReplicaId
 
 /** Canonical `DocTypeId` constants for Lava's 3-stage prose document architecture. */
 public object DocTypeIds {
@@ -110,7 +111,7 @@ public sealed class TreeChangeEvent {
 
 @Serializable
 public data class PresenceCaret(
-    val peerId: String,
+    val peerId: ReplicaId,
     val displayName: String,
     val offset: Int,
     val selectionStart: Int? = null,
@@ -138,7 +139,7 @@ public data class PresenceCaret(
 @Serializable
 public data class PresenceState(
     val docId: DocId,
-    val localPeerId: String,
+    val localPeerId: ReplicaId,
     val remoteCarets: List<PresenceCaret> = emptyList(),
 )
 
@@ -219,7 +220,7 @@ public data class ContactCardState(
 
 @Serializable
 public data class StoredProfileIdentity(
-    val peerId: String,
+    val peerId: ReplicaId,
     val masterPrivateKeyHex: String,
     val masterPublicKeyHex: String,
     val deviceSigningPrivateKeyHex: String,
@@ -406,7 +407,7 @@ public enum class NetworkTransportMode {
 
 @Serializable
 public data class PeerMetricsState(
-    val peerId: String,
+    val peerId: ReplicaId,
     val displayName: String,
     val rttMillis: Long = 0L,
     val packetLossRate: Double = 0.0,

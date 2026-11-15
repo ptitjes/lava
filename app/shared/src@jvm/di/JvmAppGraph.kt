@@ -97,7 +97,7 @@ public object JvmAppGraphs {
         val storedIdentity = runBlocking {
             IdentityStore.bootstrapSync(storePath, SystemFileSystem)
         }
-        val peerId = storedIdentity.peerId
+        val peerId = storedIdentity.peerId.value
         val createdDefaultLoom = if (loom == null) createDefaultLoom(peerId) else null
         val activeLoom = loom ?: createdDefaultLoom!!
 

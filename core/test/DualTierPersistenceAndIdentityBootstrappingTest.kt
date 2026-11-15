@@ -257,7 +257,7 @@ val DualTierPersistenceAndIdentityBootstrappingTest by testSuite {
             val tempDir = createTestTempDirectory("lava_bootstrap_sync_")
             try {
                 val stored = LavaIdentityStore.bootstrapSync(tempDir, SystemFileSystem)
-                assertTrue(stored.peerId.startsWith("peer-"))
+                assertTrue(stored.peerId.value.startsWith("peer-"))
                 assertTrue(stored.masterPrivateKeyHex.isNotBlank())
                 assertTrue(stored.masterPublicKeyHex.isNotBlank())
 
