@@ -6,11 +6,9 @@ import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.PersistedDocumentSnapshot
 import io.github.ptitjes.lava.core.sync.DocumentReplicator
+import io.github.ptitjes.lava.core.sync.EntityBinding
 import kotlinx.coroutines.CoroutineScope
-import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.crdt.ReplicaId
-import us.tractat.kuilt.quilter.Quilter
-import us.tractat.kuilt.quilter.QuilterConfig
 import us.tractat.kuilt.session.Room
 
 /**
@@ -44,14 +42,13 @@ public interface DocumentTypeHandler<D : Document<*, *, *>> {
     public fun replaceText(document: D, offset: Int, length: Int, text: String)
 
     // 3. Binary CRDT Patch & Replication
-    public fun applyRemotePatch(document: D, remoteBytes: ByteArray): Boolean
-
-    public fun setupContentReplication(
+    public fun createEntityBinding(
         document: D,
-        seam: Seam,
-        scope: CoroutineScope,
-        config: QuilterConfig,
-    ): Quilter<*>
+        priority: Int = 2,
+        onClose: () -> Unit = {},
+    ): EntityBinding
+
+    public fun applyRemotePatch(document: D, remoteBytes: ByteArray): Boolean
 
     public suspend fun connectDocumentReplication(
         room: Room,

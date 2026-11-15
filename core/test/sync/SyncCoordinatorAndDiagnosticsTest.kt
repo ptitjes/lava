@@ -53,14 +53,8 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                     }
                 }
 
-                // Acquiring document lease weaves document replication service
+                // Acquiring document lease works without per-document replication service
                 val lease = ws.documentStore.acquireLease(DocId("doc-reactive-1"))
-                withClue("Document replication service weaved for leased document") {
-                    until(5.seconds) {
-                        ws.syncCoordinator.activeDocumentReplicationServices.containsKey("doc-reactive-1")
-                    }
-                }
-
                 lease.release()
             } finally {
                 ws.close()
@@ -74,22 +68,32 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
             val wsB = TestLavaWorkspace(store = InMemoryDurableStore(), peerId = ReplicaId("peer-mux-b"), loom = loomB)
 
             try {
-                // Both peers acquire lease for doc-shared-1
-                val leaseA = wsA.documentStore.acquireLease(DocId("doc-shared-1"))
-                val leaseB = wsB.documentStore.acquireLease(DocId("doc-shared-1"))
+                val rootId = RootId("root-shared-mux")
+                wsA.treeStore.createRoot("Shared", rootId = rootId)
+                wsA.treeStore.setRootShared(rootId, true)
+                val docId = DocId("doc-shared-mux")
+                wsA.treeStore.createDocRef(
+                    rootId = rootId,
+                    docId = docId,
+                    name = "Shared Doc",
+                )
 
-                withClue("Both peers active document services") {
-                    until(5.seconds) {
-                        wsA.syncCoordinator.activeDocumentReplicationServices.containsKey("doc-shared-1") &&
-                            wsB.syncCoordinator.activeDocumentReplicationServices.containsKey("doc-shared-1")
-                    }
-                }
+                wsB.treeStore.createRoot("Shared", rootId = rootId)
+                wsB.treeStore.setRootShared(rootId, true)
+                wsB.treeStore.createDocRef(
+                    rootId = rootId,
+                    docId = docId,
+                    name = "Shared Doc",
+                )
+
+                val leaseA = wsA.documentStore.acquireLease(docId)
+                val leaseB = wsB.documentStore.acquireLease(docId)
 
                 // Peer A writes
-                wsA.documentStore.insertText(DocId("doc-shared-1"), 0, "Collaborative Reactive Content")
+                wsA.documentStore.insertText(docId, 0, "Collaborative Reactive Content")
 
                 // Peer B observes convergence
-                withClue("Peer B receives edit via reactive DocumentReplicationService") {
+                withClue("Peer B receives edit via KeyedQuilter") {
                     until(10.seconds) {
                         (leaseB.document.currentView as TextRope<*>).text() == "Collaborative Reactive Content"
                     }

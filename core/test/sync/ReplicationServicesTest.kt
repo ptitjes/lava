@@ -83,7 +83,7 @@ val ReplicationServicesTest by testSuite {
             assertNotNull(policySeamB)
         }
 
-        test("DocumentReplicationService separates Content and Presence sub-seams") {
+        test("MuxSeam separates Content (0x00) and Presence (0x01) sub-seams") {
             val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
             val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
 
@@ -93,14 +93,12 @@ val ReplicationServicesTest by testSuite {
             val muxA = MuxSeam(seamA, scope)
             val muxB = MuxSeam(seamB, scope)
 
-            val contentSeamA = muxA.channel(DocumentReplicationService.TAG_CONTENT)
-            val presenceSeamA = muxA.channel(DocumentReplicationService.TAG_PRESENCE)
+            val contentSeamA = muxA.channel(0x00.toByte())
+            val presenceSeamA = muxA.channel(0x01.toByte())
 
-            val contentSeamB = muxB.channel(DocumentReplicationService.TAG_CONTENT)
-            val presenceSeamB = muxB.channel(DocumentReplicationService.TAG_PRESENCE)
+            val contentSeamB = muxB.channel(0x00.toByte())
+            val presenceSeamB = muxB.channel(0x01.toByte())
 
-            assertEquals(0x00.toByte(), DocumentReplicationService.TAG_CONTENT)
-            assertEquals(0x01.toByte(), DocumentReplicationService.TAG_PRESENCE)
             assertNotNull(contentSeamA)
             assertNotNull(presenceSeamA)
             assertNotNull(contentSeamB)

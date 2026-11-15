@@ -2,7 +2,6 @@ package io.github.ptitjes.lava.core.sync
 
 import io.github.ptitjes.lava.core.document.Document
 import io.github.ptitjes.lava.core.document.DocumentCrdt
-import io.github.ptitjes.lava.core.document.DocumentGcCoordinator
 import io.github.ptitjes.lava.core.document.text.RichText
 import io.github.ptitjes.lava.core.document.text.RichTextCrdt
 import io.github.ptitjes.lava.core.document.text.Text
@@ -67,12 +66,6 @@ public class DocumentReplicator<S : DocumentCrdt<S>>(
 
     public val quilter: Quilter<S>
         get() = _quilter
-
-    public val gcCoordinator: DocumentGcCoordinator<S> =
-        DocumentGcCoordinator(
-            quilter = _quilter,
-            scope = replicatorScope,
-        )
 
     init {
         // Observe Quilter state updates (applied from remote peers or local compaction) and piece
@@ -159,7 +152,6 @@ public class DocumentReplicator<S : DocumentCrdt<S>>(
     }
 
     public fun close() {
-        gcCoordinator.close()
         replicatorJob.cancel()
         _quilter.close()
     }

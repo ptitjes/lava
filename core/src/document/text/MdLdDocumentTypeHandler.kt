@@ -25,12 +25,11 @@ import io.github.ptitjes.lava.core.storage.PersistedDocumentSnapshot
 import io.github.ptitjes.lava.core.storage.loadMdLdDocument
 import io.github.ptitjes.lava.core.storage.saveMdLd
 import io.github.ptitjes.lava.core.sync.DocumentReplicator
-import io.github.ptitjes.lava.core.sync.setupDocQuilter
+import io.github.ptitjes.lava.core.sync.EntityBinding
+import io.github.ptitjes.lava.core.sync.EntitySyncSummary
+import io.github.ptitjes.lava.core.sync.TypedEntityBinding
 import kotlinx.coroutines.CoroutineScope
-import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.crdt.ReplicaId
-import us.tractat.kuilt.quilter.Quilter
-import us.tractat.kuilt.quilter.QuilterConfig
 import us.tractat.kuilt.session.Room
 
 @SingleIn(AppScope::class)
@@ -111,6 +110,31 @@ public class MdLdDocumentTypeHandler : DocumentTypeHandler<MdLdRichText> {
         }
     }
 
+    override fun createEntityBinding(
+        document: MdLdRichText,
+        priority: Int,
+        onClose: () -> Unit,
+    ): EntityBinding =
+        TypedEntityBinding(
+            serializer = RichTextCrdt.serializer(MdLdBlock.serializer(), MdLdSpan.serializer()),
+            getState = { document.currentState },
+            mergeState = { incoming ->
+                val before = document.currentState
+                document.piece(incoming)
+                document.currentState != before
+            },
+            computeSummary = { state ->
+                val contentBytes =
+                    RichTextCrdt.encode(state, MdLdBlock.serializer(), MdLdSpan.serializer())
+                EntitySyncSummary(
+                    priority = priority,
+                    watermark = state.causalWatermark(),
+                    stateRoot = fnv1a64(contentBytes),
+                )
+            },
+            onClose = onClose,
+        )
+
     override fun applyRemotePatch(document: MdLdRichText, remoteBytes: ByteArray): Boolean {
         val patch = runCatching {
             RichTextCrdt.decode(remoteBytes, MdLdBlock.serializer(), MdLdSpan.serializer())
@@ -123,21 +147,6 @@ public class MdLdDocumentTypeHandler : DocumentTypeHandler<MdLdRichText> {
             false
         }
     }
-
-    override fun setupContentReplication(
-        document: MdLdRichText,
-        seam: Seam,
-        scope: CoroutineScope,
-        config: QuilterConfig,
-    ): Quilter<*> =
-        setupDocQuilter(
-            doc = document,
-            emptyState = RichTextCrdt.empty(),
-            serializer = RichTextCrdt.serializer(MdLdBlock.serializer(), MdLdSpan.serializer()),
-            seam = seam,
-            scope = scope,
-            qConfig = config,
-        )
 
     override suspend fun connectDocumentReplication(
         room: Room,

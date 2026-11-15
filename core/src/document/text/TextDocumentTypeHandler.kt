@@ -19,12 +19,11 @@ import io.github.ptitjes.lava.core.storage.PersistedDocumentSnapshot
 import io.github.ptitjes.lava.core.storage.loadTextDocument
 import io.github.ptitjes.lava.core.storage.save
 import io.github.ptitjes.lava.core.sync.DocumentReplicator
-import io.github.ptitjes.lava.core.sync.setupDocQuilter
+import io.github.ptitjes.lava.core.sync.EntityBinding
+import io.github.ptitjes.lava.core.sync.EntitySyncSummary
+import io.github.ptitjes.lava.core.sync.TypedEntityBinding
 import kotlinx.coroutines.CoroutineScope
-import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.crdt.ReplicaId
-import us.tractat.kuilt.quilter.Quilter
-import us.tractat.kuilt.quilter.QuilterConfig
 import us.tractat.kuilt.session.Room
 
 @SingleIn(AppScope::class)
@@ -81,6 +80,30 @@ public class TextDocumentTypeHandler : DocumentTypeHandler<Text> {
         }
     }
 
+    override fun createEntityBinding(
+        document: Text,
+        priority: Int,
+        onClose: () -> Unit,
+    ): EntityBinding =
+        TypedEntityBinding(
+            serializer = TextCrdt.serializer(),
+            getState = { document.currentState },
+            mergeState = { incoming ->
+                val before = document.currentState
+                document.piece(incoming)
+                document.currentState != before
+            },
+            computeSummary = { state ->
+                val contentBytes = TextCrdt.encode(state)
+                EntitySyncSummary(
+                    priority = priority,
+                    watermark = state.causalWatermark(),
+                    stateRoot = fnv1a64(contentBytes),
+                )
+            },
+            onClose = onClose,
+        )
+
     override fun applyRemotePatch(document: Text, remoteBytes: ByteArray): Boolean {
         val patch = runCatching { TextCrdt.decode(remoteBytes) }.getOrNull()
         return if (patch != null) {
@@ -90,21 +113,6 @@ public class TextDocumentTypeHandler : DocumentTypeHandler<Text> {
             false
         }
     }
-
-    override fun setupContentReplication(
-        document: Text,
-        seam: Seam,
-        scope: CoroutineScope,
-        config: QuilterConfig,
-    ): Quilter<*> =
-        setupDocQuilter(
-            doc = document,
-            emptyState = TextCrdt.empty(),
-            serializer = TextCrdt.serializer(),
-            seam = seam,
-            scope = scope,
-            qConfig = config,
-        )
 
     override suspend fun connectDocumentReplication(
         room: Room,
