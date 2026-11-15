@@ -55,7 +55,7 @@ val P2PTreeReplicationTest by testSuite {
                 val replicator = TreeReplicator(
                     replicatedTree = treeA,
                     room = roomA,
-                    rootId = "sample-root",
+                    rootId = RootId("sample-root"),
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
                     scope = scope,
@@ -90,7 +90,7 @@ val P2PTreeReplicationTest by testSuite {
                 val replicatorA = TreeReplicator(
                     replicatedTree = treeA,
                     room = roomA,
-                    rootId = "shared-root",
+                    rootId = RootId("shared-root"),
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
                     scope = scope,
@@ -98,7 +98,7 @@ val P2PTreeReplicationTest by testSuite {
                 val replicatorB = TreeReplicator(
                     replicatedTree = treeB,
                     room = roomB,
-                    rootId = "shared-root",
+                    rootId = RootId("shared-root"),
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
                     scope = scope,
@@ -187,7 +187,7 @@ val P2PTreeReplicationTest by testSuite {
                 val replicatorA = TreeReplicator(
                     replicatedTree = treeA,
                     room = roomA,
-                    rootId = "shared-root",
+                    rootId = RootId("shared-root"),
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
                     scope = scope,
@@ -195,7 +195,7 @@ val P2PTreeReplicationTest by testSuite {
                 val replicatorB = TreeReplicator(
                     replicatedTree = treeB,
                     room = roomB,
-                    rootId = "shared-root",
+                    rootId = RootId("shared-root"),
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
                     scope = scope,
@@ -309,7 +309,7 @@ val P2PTreeReplicationTest by testSuite {
                 val replicatorA = TreeReplicator(
                     replicatedTree = treeA,
                     room = roomA,
-                    rootId = "shared-root",
+                    rootId = RootId("shared-root"),
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
                     scope = scope,
@@ -317,7 +317,7 @@ val P2PTreeReplicationTest by testSuite {
                 val replicatorB = TreeReplicator(
                     replicatedTree = treeB,
                     room = roomB,
-                    rootId = "shared-root",
+                    rootId = RootId("shared-root"),
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
                     scope = scope,
@@ -389,7 +389,7 @@ val P2PTreeReplicationTest by testSuite {
                 val replicatorA = TreeReplicator(
                     replicatedTree = treeA,
                     room = roomA,
-                    rootId = "shared-root",
+                    rootId = RootId("shared-root"),
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
                     scope = scope,
@@ -398,7 +398,7 @@ val P2PTreeReplicationTest by testSuite {
                 val replicatorB = TreeReplicator(
                     replicatedTree = treeB,
                     room = roomB,
-                    rootId = "shared-root",
+                    rootId = RootId("shared-root"),
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
                     scope = scope,

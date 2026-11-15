@@ -102,7 +102,7 @@ public class TestLavaWorkspace(
 
     public val presenceService: LavaPresenceService =
         LavaPresenceService(
-            localPeerId = peerId,
+            peerId = peerId,
             dispatcher = dispatcher,
         )
 

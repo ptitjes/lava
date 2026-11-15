@@ -6,6 +6,7 @@ import com.slack.circuit.runtime.screen.Screen
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.PeerMetricsState
 import kotlinx.serialization.Serializable
+import us.tractat.kuilt.crdt.ReplicaId
 
 @Serializable
 public data class NetworkDiagnosticsScreen(val tag: String = "") : Screen {
@@ -44,15 +45,15 @@ public data class NetworkDiagnosticsScreen(val tag: String = "") : Screen {
 
         public data object CloseDrawer : Event
 
-        public data class SelectPeer(val peerId: String?) : Event
+        public data class SelectPeer(val peerId: ReplicaId?) : Event
     }
 
     public data class State(
         val isOpen: Boolean = true,
         val syncState: NetworkSyncState = NetworkSyncState(),
-        val peerMetrics: Map<String, PeerMetricsState> = emptyMap(),
+        val peerMetrics: Map<ReplicaId, PeerMetricsState> = emptyMap(),
         val maintenanceStatus: MaintenanceStatus = MaintenanceStatus.Idle,
-        val selectedPeerId: String? = null,
+        val selectedPeerId: ReplicaId? = null,
         val eventSink: (Event) -> Unit,
     ) : CircuitUiState
 }

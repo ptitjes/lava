@@ -19,6 +19,7 @@ import io.github.ptitjes.lava.core.util.runSuspendCatching
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.launch
+import us.tractat.kuilt.crdt.ReplicaId
 
 @AssistedInject
 public class NetworkDiagnosticsPresenter(
@@ -48,7 +49,7 @@ public class NetworkDiagnosticsPresenter(
                 NetworkDiagnosticsScreen.MaintenanceStatus.Idle,
             )
         }
-        var selectedPeerId by retain { mutableStateOf<String?>(null) }
+        var selectedPeerId by retain { mutableStateOf<ReplicaId?>(null) }
 
         val syncState by diagnosticsService.syncState.collectAsRetainedState(NetworkSyncState())
         val peerMetrics by diagnosticsService.peerMetrics.collectAsRetainedState(emptyMap())

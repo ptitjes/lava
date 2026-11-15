@@ -51,6 +51,7 @@ import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.Updat
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorUi
 import io.github.ptitjes.lava.ui.screens.editor.StageEditorController
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -289,18 +290,18 @@ val DocumentEditorCircuitTest by testSuite {
                         wsA.presenceService.updateRemotePresence(
                             "doc-live",
                             io.github.ptitjes.lava.core.sync.PeerPresence(
-                                peerId = "peer-editor-b",
+                                peerId = ReplicaId("peer-editor-b"),
                                 cursor = io.github.ptitjes.lava.core.sync.CursorPosition(7),
                                 updatedAt = kotlin.time.Clock.System.now().toEpochMilliseconds(),
                             ),
                         )
 
-                        while (state.text != "Synced over CRDT!" || state.remoteCarets.none { it.peerId == "peer-editor-b" && it.offset == 7 }) {
+                        while (state.text != "Synced over CRDT!" || state.remoteCarets.none { it.peerId == ReplicaId("peer-editor-b") && it.offset == 7 }) {
                             state = awaitItem()
                         }
                         assertEquals("Synced over CRDT!", state.text)
                         assertEquals(1, state.remoteCarets.size)
-                        assertEquals("peer-editor-b", state.remoteCarets.first().peerId)
+                        assertEquals(ReplicaId("peer-editor-b"), state.remoteCarets.first().peerId)
                         assertEquals(7, state.remoteCarets.first().offset)
                     } finally {
                         handleB.release()
@@ -320,7 +321,7 @@ val DocumentEditorCircuitTest by testSuite {
         test("renders Stage 1, Stage 2, and Stage 3 views and collaborator roster controls.") {
             val events = TestEventSink<DocumentEditorScreen.Event>()
             val bob = CollaboratorRosterItem(
-                peerId = "peer-bob",
+                peerId = ReplicaId("peer-bob"),
                 displayName = "Bob",
                 colorSlot = 2,
                 pingLatencyMs = 28L,
@@ -404,7 +405,7 @@ val DocumentEditorCircuitTest by testSuite {
                     ws.presenceService.updateRemotePresence(
                         "doc-test-collab",
                         PeerPresence(
-                            peerId = "peer-carol",
+                            peerId = ReplicaId("peer-carol"),
                             cursor = CursorPosition(22),
                             updatedAt = Clock.System.now().toEpochMilliseconds(),
                         ),
@@ -415,14 +416,14 @@ val DocumentEditorCircuitTest by testSuite {
                     }
                     assertEquals(1, state.collaborators.size)
                     val carol = state.collaborators.first()
-                    assertEquals("peer-carol", carol.peerId)
+                    assertEquals(ReplicaId("peer-carol"), carol.peerId)
                     assertEquals(22, carol.cursorOffset)
                     assertNotNull(carol.activeBlockId)
                     assertEquals(PresenceLifecycleState.Active, carol.lifecycleState)
 
                     assertEquals(1, state.scrollbarMarkers.size)
                     val marker = state.scrollbarMarkers.first()
-                    assertEquals("peer-carol", marker.peerId)
+                    assertEquals(ReplicaId("peer-carol"), marker.peerId)
                     assertTrue(marker.normalizedPosition > 0f)
 
                     // Test PresenceDensity.DistractionFree filtering
@@ -464,7 +465,7 @@ val DocumentEditorCircuitTest by testSuite {
                     ws.presenceService.updateRemotePresence(
                         "doc-test-collab",
                         PeerPresence(
-                            peerId = "peer-carol",
+                            peerId = ReplicaId("peer-carol"),
                             cursor = CursorPosition(40),
                             updatedAt = Clock.System.now().toEpochMilliseconds(),
                         ),
@@ -627,17 +628,17 @@ val DocumentEditorCircuitTest by testSuite {
                         ws.presenceService.updateRemotePresence(
                             "spec.md",
                             PeerPresence(
-                                peerId = "peer-dave",
+                                peerId = ReplicaId("peer-dave"),
                                 cursor = CursorPosition(20),
                                 updatedAt = Clock.System.now().toEpochMilliseconds(),
                             ),
                         )
 
-                        while (state.collaborators.none { it.peerId == "peer-dave" }) {
+                        while (state.collaborators.none { it.peerId == ReplicaId("peer-dave") }) {
                             state = awaitItem()
                         }
                         assertEquals(1, state.collaborators.size)
-                        assertEquals("peer-dave", state.collaborators.first().peerId)
+                        assertEquals(ReplicaId("peer-dave"), state.collaborators.first().peerId)
                         assertEquals(1, state.scrollbarMarkers.size)
 
                         // Engage Follow Mode

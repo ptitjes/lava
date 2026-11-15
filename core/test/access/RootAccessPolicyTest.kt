@@ -3,10 +3,12 @@ package io.github.ptitjes.lava.core.access
 import de.infix.testBalloon.framework.core.testSuite
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.XDH
+import io.github.ptitjes.lava.core.repository.RootId
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import us.tractat.kuilt.crdt.ReplicaId
 
 val RootAccessPolicyTest by testSuite {
 
@@ -17,8 +19,8 @@ val RootAccessPolicyTest by testSuite {
             val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
 
@@ -44,14 +46,14 @@ val RootAccessPolicyTest by testSuite {
             val editorPubKey = editorKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             val contentKey = RootAccessPolicy.generateRootContentKey()
 
             val keyBox = policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = editorPubKey,
                 role = AccessRole.Editor,
                 rootContentKey = contentKey,
@@ -74,14 +76,14 @@ val RootAccessPolicyTest by testSuite {
             val viewerPubKey = viewerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             val contentKey = RootAccessPolicy.generateRootContentKey()
 
             policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = viewerPubKey,
                 role = AccessRole.Viewer,
                 rootContentKey = contentKey,
@@ -102,21 +104,21 @@ val RootAccessPolicyTest by testSuite {
             val memberPubKey = memberKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             val contentKey = RootAccessPolicy.generateRootContentKey()
 
             policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = memberPubKey,
                 role = AccessRole.Viewer,
                 rootContentKey = contentKey,
             )
 
             policy.updateMemberRole(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberKeyHex = memberPubKey.toHexString(),
                 newRole = AccessRole.Editor,
             )
@@ -135,21 +137,21 @@ val RootAccessPolicyTest by testSuite {
             val memberPubKey = memberKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             val contentKey = RootAccessPolicy.generateRootContentKey()
 
             policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = memberPubKey,
                 role = AccessRole.Editor,
                 rootContentKey = contentKey,
             )
 
             val removed = policy.removeMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberKeyHex = memberPubKey.toHexString(),
             )
 
@@ -164,13 +166,13 @@ val RootAccessPolicyTest by testSuite {
             val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
 
             val removed = policy.removeMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberKeyHex = "0000000000000000000000000000000000000000000000000000000000000000",
             )
 
@@ -189,14 +191,14 @@ val RootAccessPolicyTest by testSuite {
             val memberPubKey = memberKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             val contentKey = RootAccessPolicy.generateRootContentKey()
 
             val keyBox = policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = memberPubKey,
                 role = AccessRole.Editor,
                 rootContentKey = contentKey,
@@ -223,14 +225,14 @@ val RootAccessPolicyTest by testSuite {
                 .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             val contentKey = RootAccessPolicy.generateRootContentKey()
 
             val keyBox = policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = memberPubKey,
                 role = AccessRole.Editor,
                 rootContentKey = contentKey,
@@ -255,14 +257,14 @@ val RootAccessPolicyTest by testSuite {
             val memberPubKey = memberKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             val contentKey = RootAccessPolicy.generateRootContentKey()
 
             policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = memberPubKey,
                 role = AccessRole.Viewer,
                 rootContentKey = contentKey,
@@ -289,14 +291,14 @@ val RootAccessPolicyTest by testSuite {
             val editorPubKey = editorKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             val contentKey = RootAccessPolicy.generateRootContentKey()
 
             policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = editorPubKey,
                 role = AccessRole.Editor,
                 rootContentKey = contentKey,
@@ -306,7 +308,7 @@ val RootAccessPolicyTest by testSuite {
 
             val newKey = RootAccessPolicy.generateRootContentKey()
             val result = policy.revokeMemberWithRatchet(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberKeyHex = editorPubKey.toHexString(),
                 newRootContentKey = newKey,
             )
@@ -327,21 +329,21 @@ val RootAccessPolicyTest by testSuite {
             val editorPubKey = editorKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             val contentKey = RootAccessPolicy.generateRootContentKey()
 
             policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = editorPubKey,
                 role = AccessRole.Editor,
                 rootContentKey = contentKey,
             )
 
             policy.revokeMemberWithRatchet(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberKeyHex = editorPubKey.toHexString(),
                 newRootContentKey = RootAccessPolicy.generateRootContentKey(),
             )
@@ -366,20 +368,20 @@ val RootAccessPolicyTest by testSuite {
             val viewerPubKey = viewerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             val contentKey = RootAccessPolicy.generateRootContentKey()
 
             policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = editorPubKey,
                 role = AccessRole.Editor,
                 rootContentKey = contentKey,
             )
             policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = viewerPubKey,
                 role = AccessRole.Viewer,
                 rootContentKey = contentKey,
@@ -387,7 +389,7 @@ val RootAccessPolicyTest by testSuite {
 
             val newKey = RootAccessPolicy.generateRootContentKey()
             val result = policy.revokeMemberWithRatchet(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberKeyHex = editorPubKey.toHexString(),
                 newRootContentKey = newKey,
             )
@@ -417,21 +419,21 @@ val RootAccessPolicyTest by testSuite {
             val editorPubKey = editorKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             val contentKey = RootAccessPolicy.generateRootContentKey()
 
             policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = editorPubKey,
                 role = AccessRole.Editor,
                 rootContentKey = contentKey,
             )
 
             policy.revokeMemberWithRatchet(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberKeyHex = editorPubKey.toHexString(),
                 newRootContentKey = RootAccessPolicy.generateRootContentKey(),
             )
@@ -449,14 +451,14 @@ val RootAccessPolicyTest by testSuite {
             val editorPubKey = editorKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             val contentKey = RootAccessPolicy.generateRootContentKey()
 
             policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = editorPubKey,
                 role = AccessRole.Editor,
                 rootContentKey = contentKey,
@@ -465,7 +467,7 @@ val RootAccessPolicyTest by testSuite {
             assertEquals(2, policy.activeMemberKeys.size)
 
             policy.revokeMemberWithRatchet(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberKeyHex = editorPubKey.toHexString(),
                 newRootContentKey = RootAccessPolicy.generateRootContentKey(),
             )
@@ -482,8 +484,8 @@ val RootAccessPolicyTest by testSuite {
             val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
 
@@ -501,14 +503,14 @@ val RootAccessPolicyTest by testSuite {
             val editorPubKey = editorKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             val contentKey = RootAccessPolicy.generateRootContentKey()
 
             policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = editorPubKey,
                 role = AccessRole.Editor,
                 rootContentKey = contentKey,
@@ -528,14 +530,14 @@ val RootAccessPolicyTest by testSuite {
             val viewerPubKey = viewerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             val contentKey = RootAccessPolicy.generateRootContentKey()
 
             policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = viewerPubKey,
                 role = AccessRole.Viewer,
                 rootContentKey = contentKey,
@@ -556,8 +558,8 @@ val RootAccessPolicyTest by testSuite {
             val intruderPubKey = intruderKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
 
@@ -576,14 +578,14 @@ val RootAccessPolicyTest by testSuite {
             val editorPubKey = editorKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             val contentKey = RootAccessPolicy.generateRootContentKey()
 
             policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = editorPubKey,
                 role = AccessRole.Editor,
                 rootContentKey = contentKey,
@@ -595,7 +597,7 @@ val RootAccessPolicyTest by testSuite {
 
             // Revoke the editor
             policy.revokeMemberWithRatchet(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberKeyHex = editorPubKey.toHexString(),
                 newRootContentKey = RootAccessPolicy.generateRootContentKey(),
             )
@@ -618,14 +620,14 @@ val RootAccessPolicyTest by testSuite {
             val editorPubKey = editorKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             val oldKey = RootAccessPolicy.generateRootContentKey()
 
             val oldKeyBox = policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = editorPubKey,
                 role = AccessRole.Editor,
                 rootContentKey = oldKey,
@@ -639,7 +641,7 @@ val RootAccessPolicyTest by testSuite {
             // Revoke the editor
             val newKey = RootAccessPolicy.generateRootContentKey()
             policy.revokeMemberWithRatchet(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberKeyHex = editorPubKey.toHexString(),
                 newRootContentKey = newKey,
             )
@@ -666,20 +668,20 @@ val RootAccessPolicyTest by testSuite {
             val editor2PubKey = editor2KeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             val contentKey = RootAccessPolicy.generateRootContentKey()
 
             policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = editor1PubKey,
                 role = AccessRole.Editor,
                 rootContentKey = contentKey,
             )
             policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = editor2PubKey,
                 role = AccessRole.Editor,
                 rootContentKey = contentKey,
@@ -689,7 +691,7 @@ val RootAccessPolicyTest by testSuite {
 
             // Revoke editor 1
             policy.revokeMemberWithRatchet(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberKeyHex = editor1PubKey.toHexString(),
                 newRootContentKey = RootAccessPolicy.generateRootContentKey(),
             )
@@ -697,7 +699,7 @@ val RootAccessPolicyTest by testSuite {
 
             // Revoke editor 2
             policy.revokeMemberWithRatchet(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberKeyHex = editor2PubKey.toHexString(),
                 newRootContentKey = RootAccessPolicy.generateRootContentKey(),
             )
@@ -716,8 +718,8 @@ val RootAccessPolicyTest by testSuite {
             val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
 
@@ -740,21 +742,21 @@ val RootAccessPolicyTest by testSuite {
             val editorPubKey = editorKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             val contentKey = RootAccessPolicy.generateRootContentKey()
 
             policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = editorPubKey,
                 role = AccessRole.Editor,
                 rootContentKey = contentKey,
             )
 
             policy.revokeMemberWithRatchet(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberKeyHex = editorPubKey.toHexString(),
                 newRootContentKey = RootAccessPolicy.generateRootContentKey(),
             )
@@ -787,12 +789,12 @@ val RootAccessPolicyTest by testSuite {
 
             // Peer A adds editor
             val policyA = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             policyA.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = editorPubKey,
                 role = AccessRole.Editor,
                 rootContentKey = contentKey,
@@ -800,12 +802,12 @@ val RootAccessPolicyTest by testSuite {
 
             // Peer B adds viewer (concurrent with A)
             val policyB = RootAccessPolicy.create(
-                replicaId = "peer-b",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-b"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             policyB.addMember(
-                replicaId = "peer-b",
+                replicaId = ReplicaId("peer-b"),
                 memberEncryptionPublicKey = viewerPubKey,
                 role = AccessRole.Viewer,
                 rootContentKey = contentKey,
@@ -844,12 +846,12 @@ val RootAccessPolicyTest by testSuite {
 
             // Both peers start with the same base policy
             val basePolicy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             basePolicy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = memberPubKey,
                 role = AccessRole.Viewer,
                 rootContentKey = contentKey,
@@ -858,7 +860,7 @@ val RootAccessPolicyTest by testSuite {
             // Peer A promotes to Editor (timestamp 2)
             val policyA = basePolicy
             policyA.updateMemberRole(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberKeyHex = memberPubKey.toHexString(),
                 newRole = AccessRole.Editor,
             )
@@ -873,7 +875,7 @@ val RootAccessPolicyTest by testSuite {
                 lamportClock = basePolicy.lamportClock,
             )
             policyB.updateMemberRole(
-                replicaId = "peer-b",
+                replicaId = ReplicaId("peer-b"),
                 memberKeyHex = memberPubKey.toHexString(),
                 newRole = AccessRole.Owner,
             )
@@ -902,12 +904,12 @@ val RootAccessPolicyTest by testSuite {
 
             // Peer A creates policy and adds member
             val policyA = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             val keyBox = policyA.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = memberPubKey,
                 role = AccessRole.Editor,
                 rootContentKey = contentKey,
@@ -947,13 +949,13 @@ val RootAccessPolicyTest by testSuite {
             val memberPubKey = memberKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
-                replicaId = "peer-a",
-                rootId = "root-1",
+                replicaId = ReplicaId("peer-a"),
+                rootId = RootId("root-1"),
                 ownerId = ownerPubKey,
             )
             val contentKey = RootAccessPolicy.generateRootContentKey()
             policy.addMember(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberEncryptionPublicKey = memberPubKey,
                 role = AccessRole.Editor,
                 rootContentKey = contentKey,
@@ -962,7 +964,7 @@ val RootAccessPolicyTest by testSuite {
             // Revoke member with ratchet
             val memberKeyHex = memberPubKey.toHexString()
             policy.revokeMemberWithRatchet(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 memberKeyHex = memberKeyHex,
                 newRootContentKey = RootAccessPolicy.generateRootContentKey(),
             )

@@ -7,6 +7,7 @@ import io.github.ptitjes.lava.core.document.text.mdld.MdLdPayload
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.storage.loadTextDocument
 import io.github.ptitjes.lava.core.storage.save
@@ -189,7 +190,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 val repA = TreeReplicator(
                     replicatedTree = treeA,
                     room = roomA,
-                    rootId = "root-gc",
+                    rootId = RootId("root-gc"),
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
                     scope = scope,
@@ -197,7 +198,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 val repB = TreeReplicator(
                     replicatedTree = treeB,
                     room = roomB,
-                    rootId = "root-gc",
+                    rootId = RootId("root-gc"),
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
                     scope = scope,

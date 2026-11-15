@@ -441,7 +441,7 @@ val PlatformCompositeLoomTest by testSuite {
             // 2. Host shares the Root via SyncCoordinator.hostSharedRoot
             val inviteUri = graphHost.syncCoordinator.hostSharedRoot(hostRoot.rootId.value)
             val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
-            assertEquals("root-team-e2e", parsedInvite.rootId)
+            assertEquals(RootId("root-team-e2e"), parsedInvite.rootId)
             assertTrue(parsedInvite.roomKey.isNotBlank())
 
             // 3. Joiner joins the Shared Root via SyncCoordinator.joinSharedRoot
@@ -511,7 +511,7 @@ val PlatformCompositeLoomTest by testSuite {
             withClue("Step 6 Host observes Joiner caret") {
                 until(15.seconds) {
                     hostPresenceFlow.value.remoteCarets.any {
-                        it.peerId == graphJoiner.peerId && it.offset == 11 && it.selectionStart == 6 && it.selectionEnd == 11
+                        it.peerId.value == graphJoiner.peerId && it.offset == 11 && it.selectionStart == 6 && it.selectionEnd == 11
                     }
                 }
             }
@@ -524,7 +524,7 @@ val PlatformCompositeLoomTest by testSuite {
             withClue("Step 7 Joiner observes Host caret") {
                 until(15.seconds) {
                     joinerPresenceFlow.value.remoteCarets.any {
-                        it.peerId == graphHost.peerId && it.offset == 5
+                        it.peerId.value == graphHost.peerId && it.offset == 5
                     }
                 }
             }

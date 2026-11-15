@@ -1,9 +1,11 @@
 package io.github.ptitjes.lava.core.access
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.repository.RootId
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import us.tractat.kuilt.crdt.ReplicaId
 
 val InviteServiceTest by testSuite {
     val inviteService = LavaInviteService()
@@ -19,7 +21,7 @@ val InviteServiceTest by testSuite {
 
             val parsed = inviteService.parseRootInviteUri(uri)
             assertNotNull(parsed)
-            assertEquals("root-123", parsed.rootId)
+            assertEquals(RootId("root-123"), parsed.rootId)
             assertEquals("My Vault", parsed.name)
             assertEquals("secret-room-key", parsed.roomKey)
             assertNull(parsed.wsEndpoint)
@@ -36,11 +38,11 @@ val InviteServiceTest by testSuite {
             )
             val parsed = inviteService.parseRootInviteUri(uri)
             assertNotNull(parsed)
-            assertEquals("root-456", parsed.rootId)
+            assertEquals(RootId("root-456"), parsed.rootId)
             assertEquals("Collab", parsed.name)
             assertEquals("key-abc", parsed.roomKey)
             assertEquals("ws://127.0.0.1:8080/ws", parsed.wsEndpoint)
-            assertEquals("peer-host-1", parsed.hostPeerId)
+            assertEquals(ReplicaId("peer-host-1"), parsed.hostPeerId)
         }
 
         test("rejects invalid invite URI") {

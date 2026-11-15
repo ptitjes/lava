@@ -9,6 +9,7 @@ import io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.NetworkTransportMode
 import io.github.ptitjes.lava.core.repository.PeerMetricsState
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.tree.TreeStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import us.tractat.kuilt.crdt.ReplicaId
 
 /**
  * Concrete implementation of [NetworkDiagnosticsService] tracking active rooms, peer metrics, and
@@ -50,8 +52,9 @@ public class LavaNetworkDiagnosticsService(
         )
     override val syncState: StateFlow<NetworkSyncState> = _syncState.asStateFlow()
 
-    private val _peerMetrics = MutableStateFlow<Map<String, PeerMetricsState>>(emptyMap())
-    override val peerMetrics: StateFlow<Map<String, PeerMetricsState>> = _peerMetrics.asStateFlow()
+    private val _peerMetrics = MutableStateFlow<Map<ReplicaId, PeerMetricsState>>(emptyMap())
+    override val peerMetrics: StateFlow<Map<ReplicaId, PeerMetricsState>> =
+        _peerMetrics.asStateFlow()
 
     init {
         scope.launch {
@@ -74,24 +77,24 @@ public class LavaNetworkDiagnosticsService(
         }
     }
 
-    override suspend fun forceResync(rootId: String?): Unit =
+    override suspend fun forceResync(rootId: RootId?): Unit =
         withContext(dispatcher) {
             if (rootId != null) {
                 syncCoordinator.triggerAntiEntropyResync(rootId)
             } else {
                 val roots = treeStore.roots.value
                 for (root in roots) {
-                    syncCoordinator.triggerAntiEntropyResync(root.rootId.value)
+                    syncCoordinator.triggerAntiEntropyResync(root.rootId)
                 }
             }
         }
 
-    override suspend fun triggerAntiEntropyResync(rootId: String): Unit =
+    override suspend fun triggerAntiEntropyResync(rootId: RootId): Unit =
         withContext(dispatcher) {
             forceResync(rootId)
         }
 
-    override suspend fun updatePeerMetrics(peerId: String, metrics: PeerMetricsState): Unit =
+    override suspend fun updatePeerMetrics(peerId: ReplicaId, metrics: PeerMetricsState): Unit =
         withContext(dispatcher) {
             _peerMetrics.update { current ->
                 current + (peerId to metrics)
@@ -102,7 +105,7 @@ public class LavaNetworkDiagnosticsService(
             }
         }
 
-    override suspend fun removePeerMetrics(peerId: String): Unit =
+    override suspend fun removePeerMetrics(peerId: ReplicaId): Unit =
         withContext(dispatcher) {
             _peerMetrics.update { current ->
                 current - peerId

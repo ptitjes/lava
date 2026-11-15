@@ -30,6 +30,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.io.buffered
 import kotlinx.io.readByteArray
 import kotlinx.serialization.json.Json
+import us.tractat.kuilt.crdt.ReplicaId
 
 /**
  * Domain Store responsible for managing local cryptographic identity credentials, Device Key pair,
@@ -226,7 +227,7 @@ public class LavaIdentityStore(
                     localUserIdentity = userIdentity
                     localDeviceKeyPair = deviceKeyPair
                     localDeviceCertificate = stored.deviceCertificate
-                    localPeerId = stored.peerId
+                    localPeerId = stored.peerId.value
 
                     _identityState.value =
                         UserIdentityState(
@@ -255,7 +256,7 @@ public class LavaIdentityStore(
 
             val stored =
                 StoredProfileIdentity(
-                    peerId = peerId,
+                    peerId = ReplicaId(peerId),
                     masterPrivateKeyHex = userIdentity.privateKeyBytes.toHexString(),
                     masterPublicKeyHex = userIdentity.publicKeyBytes.toHexString(),
                     deviceSigningPrivateKeyHex = deviceKeyPair.signingPrivateKeyBytes.toHexString(),
@@ -330,7 +331,7 @@ public class LavaIdentityStore(
 
             val stored =
                 StoredProfileIdentity(
-                    peerId = peerId,
+                    peerId = ReplicaId(peerId),
                     masterPrivateKeyHex = "",
                     masterPublicKeyHex = masterPublicKeyHex,
                     deviceSigningPrivateKeyHex = localDevice.signingPrivateKeyBytes.toHexString(),
@@ -432,7 +433,7 @@ public class LavaIdentityStore(
                 "peer-${userIdentity.userId.take(8)}-${(1..4).map { ('a'..'z').random() }.joinToString("")}"
             val stored =
                 StoredProfileIdentity(
-                    peerId = peerId,
+                    peerId = ReplicaId(peerId),
                     masterPrivateKeyHex = userIdentity.privateKeyBytes.toHex(),
                     masterPublicKeyHex = userIdentity.publicKeyBytes.toHex(),
                     deviceSigningPrivateKeyHex = deviceKeyPair.signingPrivateKeyBytes.toHex(),
@@ -483,7 +484,7 @@ public class LavaIdentityStore(
                     "peer-${userIdentity.userId.take(8)}-${(1..4).map { ('a'..'z').random() }.joinToString("")}"
                 val stored =
                     StoredProfileIdentity(
-                        peerId = peerId,
+                        peerId = ReplicaId(peerId),
                         masterPrivateKeyHex = userIdentity.privateKeyBytes.toHex(),
                         masterPublicKeyHex = userIdentity.publicKeyBytes.toHex(),
                         deviceSigningPrivateKeyHex = deviceKeyPair.signingPrivateKeyBytes.toHex(),

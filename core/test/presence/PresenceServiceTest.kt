@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.core.presence
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
+import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.sync.CursorPosition
 import io.github.ptitjes.lava.core.sync.PeerPresence
 import io.github.ptitjes.lava.core.sync.SelectionRange
@@ -13,14 +14,15 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import us.tractat.kuilt.crdt.ReplicaId
 
 val PresenceServiceTest by testSuite {
 
     testSuite("Ephemeral Peer Presence Lifecycle") {
         test("manages per-document ephemeral PeerPresence state with CaretAnchor and fallback offset.") {
-            val service = LavaPresenceService(localPeerId = "peer-local")
+            val service = LavaPresenceService(peerId = "peer-local")
 
-            val flow = service.observePresence("doc-pres-1")
+            val flow = service.observePresence(DocId("doc-pres-1"))
             assertTrue(flow.value.isEmpty())
 
             val anchor = CaretAnchor(entityId = us.tractat.kuilt.crdt.FugueId(42L, us.tractat.kuilt.crdt.ReplicaId("peer-1"), 1L))
@@ -39,7 +41,7 @@ val PresenceServiceTest by testSuite {
 
             val current = flow.value
             assertEquals(1, current.size)
-            val localPresence = current["peer-local"]
+            val localPresence = current[ReplicaId("peer-local")]
             assertNotNull(localPresence)
             assertEquals(15, localPresence.cursor.index)
             assertEquals(anchor, localPresence.cursor.anchor)
@@ -54,11 +56,11 @@ val PresenceServiceTest by testSuite {
         }
 
         test("merges remote presence and handles peer removal and clear.") {
-            val service = LavaPresenceService(localPeerId = "peer-local")
-            val flow = service.observePresence("doc-pres-2")
+            val service = LavaPresenceService(peerId = "peer-local")
+            val flow = service.observePresence(DocId("doc-pres-2"))
 
             val remotePresence = PeerPresence(
-                peerId = "peer-remote-1",
+                peerId = ReplicaId("peer-remote-1"),
                 cursor = CursorPosition(index = 25, anchor = null),
                 selection = null,
                 updatedAt = 1000L,
@@ -66,7 +68,7 @@ val PresenceServiceTest by testSuite {
             service.updateRemotePresence("doc-pres-2", remotePresence)
 
             assertEquals(1, flow.value.size)
-            assertEquals(25, flow.value["peer-remote-1"]?.cursor?.index)
+            assertEquals(25, flow.value[ReplicaId("peer-remote-1")]?.cursor?.index)
 
             service.removePeerPresence("doc-pres-2", "peer-remote-1")
             assertTrue(flow.value.isEmpty())
@@ -81,10 +83,10 @@ val PresenceServiceTest by testSuite {
         }
 
         test("exposes frame-paced presence flow throttled to 16ms.") {
-            val service = LavaPresenceService(localPeerId = "peer-local")
-            val framePacedFlow = service.observePresenceFramePaced("doc-pres-3", frameDurationMs = 16L)
+            val service = LavaPresenceService(peerId = "peer-local")
+            val framePacedFlow = service.observePresenceFramePaced(DocId("doc-pres-3"), frameDurationMs = 16L)
 
-            val emittedMaps = mutableListOf<Map<String, PeerPresence>>()
+            val emittedMaps = mutableListOf<Map<ReplicaId, PeerPresence>>()
             val job = launch {
                 framePacedFlow.collect { emittedMaps.add(it) }
             }
@@ -101,7 +103,7 @@ val PresenceServiceTest by testSuite {
             assertTrue(emittedMaps.isNotEmpty())
             // Should have been conflated to fewer emissions than 10
             assertTrue(emittedMaps.size < 10)
-            assertEquals(10, emittedMaps.last()["peer-local"]?.cursor?.index)
+            assertEquals(10, emittedMaps.last()[ReplicaId("peer-local")]?.cursor?.index)
 
             job.cancel()
             service.close()

@@ -45,6 +45,7 @@ import io.github.ptitjes.lava.ui.theme.CollaboratorThemeColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.math.roundToInt
 import kotlin.time.Clock
+import us.tractat.kuilt.crdt.ReplicaId
 
 /**
  * Isolated Compose overlay canvas rendering remote collaborator carets, selection highlights, and
@@ -56,8 +57,8 @@ import kotlin.time.Clock
 public fun PresenceOverlay(
     carets: List<PresenceCaret>,
     modifier: Modifier = Modifier,
-    caretPositions: Map<String, Offset> = emptyMap(),
-    selectionBounds: Map<String, List<Pair<Offset, Size>>> = emptyMap(),
+    caretPositions: Map<ReplicaId, Offset> = emptyMap(),
+    selectionBounds: Map<ReplicaId, List<Pair<Offset, Size>>> = emptyMap(),
     currentTimeProvider: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     val isDark = LavaTheme.colors.isDark

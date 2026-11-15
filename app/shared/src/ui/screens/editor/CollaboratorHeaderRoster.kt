@@ -88,8 +88,8 @@ public fun CollaboratorHeaderRoster(
             for (collaborator in visibleCollaborators) {
                 CollaboratorAvatarChip(
                     collaborator = collaborator,
-                    onJump = { eventSink(JumpToCollaborator(collaborator.peerId)) },
-                    onFollow = { eventSink(FollowCollaborator(collaborator.peerId)) },
+                    onJump = { eventSink(JumpToCollaborator(collaborator.peerId.value)) },
+                    onFollow = { eventSink(FollowCollaborator(collaborator.peerId.value)) },
                 )
             }
 
@@ -248,9 +248,9 @@ public fun CollaboratorRosterPopover(
                 for (collab in collaborators) {
                     CollaboratorRosterRow(
                         collaborator = collab,
-                        onJump = { onJump(collab.peerId) },
+                        onJump = { onJump(collab.peerId.value) },
                         onFollow = {
-                            if (collab.isFollowed) onStopFollow() else onFollow(collab.peerId)
+                            if (collab.isFollowed) onStopFollow() else onFollow(collab.peerId.value)
                         },
                     )
                 }

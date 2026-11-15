@@ -9,6 +9,7 @@ import kotlinx.coroutines.launch
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import us.tractat.kuilt.crdt.ReplicaId
 
 val AccessPolicyStoreTest by testSuite {
     testSuite("Access policy persistence, mutations, and events") {

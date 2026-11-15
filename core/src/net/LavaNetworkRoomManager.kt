@@ -28,6 +28,7 @@ import us.tractat.kuilt.core.MuxSeam
 import us.tractat.kuilt.core.Pattern
 import us.tractat.kuilt.core.Rendezvous
 import us.tractat.kuilt.core.Seam
+import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.session.LeaveReason
 import us.tractat.kuilt.session.Room
 import us.tractat.kuilt.session.SeamRoomFactory
@@ -46,9 +47,11 @@ import us.tractat.kuilt.session.SeamRoomFactory
 @Inject
 public class LavaNetworkRoomManager(
     public val loom: Loom,
-    public val peerId: String = "peer-default",
+    peerId: String = "peer-default",
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : NetworkRoomManager, AutoCloseable {
+
+    public val peerId: ReplicaId = ReplicaId(peerId)
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val mutex = Mutex()
@@ -189,7 +192,7 @@ public class LavaNetworkRoomManager(
 
                         val room =
                             if (targetRole == "HOST") {
-                                roomFactory.host(pattern = pattern, memberName = peerId)
+                                roomFactory.host(pattern = pattern, memberName = peerId.value)
                             } else {
                                 val tag =
                                     LavaTag(
@@ -197,7 +200,7 @@ public class LavaNetworkRoomManager(
                                         peerKey = electedHost.value,
                                         roomKey = "",
                                     )
-                                roomFactory.join(tag = tag, memberName = peerId)
+                                roomFactory.join(tag = tag, memberName = peerId.value)
                             }
 
                         currentRoom = room

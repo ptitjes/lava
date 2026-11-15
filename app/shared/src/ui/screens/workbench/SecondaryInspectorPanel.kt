@@ -242,7 +242,7 @@ private fun DefaultInspectorContent(
                     for (collaborator in state.collaborators) {
                         CollaboratorItemRow(
                             displayName = collaborator.displayName,
-                            detail = "Peer: ${collaborator.peerId.take(8)}",
+                            detail = "Peer: ${collaborator.peerId.value.take(8)}",
                             indicatorColor = colors.accentPrimary,
                         )
                     }

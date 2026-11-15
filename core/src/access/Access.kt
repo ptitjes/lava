@@ -4,6 +4,8 @@ import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.DelicateCryptographyApi
 import dev.whyoleg.cryptography.algorithms.ChaCha20Poly1305
 import dev.whyoleg.cryptography.algorithms.XDH
+import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.repository.toRootId
 import kotlin.jvm.JvmName
 import kotlin.random.Random
 import kotlinx.io.bytestring.ByteString
@@ -121,7 +123,7 @@ public data class KeyRatchetResult(
  * causal ordering of policy mutations.
  */
 public data class RootAccessPolicy(
-    public val rootId: String,
+    public val rootId: RootId,
     public val ownerId: ByteArray,
     public var members: LWWMap<String, MemberPolicy> = LWWMap.empty(),
     public var activeEpoch: Long = 1L,
@@ -228,7 +230,7 @@ public data class RootAccessPolicy(
      * @return the newly created [EncryptedKeyBox] for this member
      */
     public suspend fun addMember(
-        replicaId: String,
+        replicaId: ReplicaId,
         memberEncryptionPublicKey: ByteArray,
         role: AccessRole,
         rootContentKey: ByteArray,
@@ -242,13 +244,21 @@ public data class RootAccessPolicy(
                 addedAt = lamportClock,
                 addedBy = ownerId,
             )
-        val patch = members.set(ReplicaId(replicaId), lamportClock, memberKeyHex, policy)
+        val patch = members.set(replicaId, lamportClock, memberKeyHex, policy)
         members = members.piece(patch.delta)
 
         val keyBox = encryptKeyBox(rootContentKey, activeEpoch, memberEncryptionPublicKey)
         keyDistribution = keyDistribution + (memberKeyHex to keyBox)
         return keyBox
     }
+
+    public suspend fun addMember(
+        replicaId: String,
+        memberEncryptionPublicKey: ByteArray,
+        role: AccessRole,
+        rootContentKey: ByteArray,
+    ): EncryptedKeyBox =
+        addMember(ReplicaId(replicaId), memberEncryptionPublicKey, role, rootContentKey)
 
     /**
      * Update an existing member's role.
@@ -258,7 +268,7 @@ public data class RootAccessPolicy(
      * @param newRole the new role to assign
      */
     public fun updateMemberRole(
-        replicaId: String,
+        replicaId: ReplicaId,
         memberKeyHex: String,
         newRole: AccessRole,
     ) {
@@ -273,8 +283,16 @@ public data class RootAccessPolicy(
                 addedAt = current.addedAt,
                 addedBy = current.addedBy,
             )
-        val patch = members.set(ReplicaId(replicaId), lamportClock, memberKeyHex, updated)
+        val patch = members.set(replicaId, lamportClock, memberKeyHex, updated)
         members = members.piece(patch.delta)
+    }
+
+    public fun updateMemberRole(
+        replicaId: String,
+        memberKeyHex: String,
+        newRole: AccessRole,
+    ) {
+        updateMemberRole(ReplicaId(replicaId), memberKeyHex, newRole)
     }
 
     /**
@@ -289,17 +307,22 @@ public data class RootAccessPolicy(
      * @return true if the member was removed
      */
     public fun removeMember(
-        replicaId: String,
+        replicaId: ReplicaId,
         memberKeyHex: String,
     ): Boolean {
         if (memberKeyHex !in members.entries) return false
 
         lamportClock++
-        val patch = members.remove(ReplicaId(replicaId), lamportClock, memberKeyHex)
+        val patch = members.remove(replicaId, lamportClock, memberKeyHex)
         members = members.piece(patch.delta)
         keyDistribution = keyDistribution - memberKeyHex
         return true
     }
+
+    public fun removeMember(
+        replicaId: String,
+        memberKeyHex: String,
+    ): Boolean = removeMember(ReplicaId(replicaId), memberKeyHex)
 
     /**
      * Revoke a member and ratchet the key epoch for forward secrecy.
@@ -318,7 +341,7 @@ public data class RootAccessPolicy(
      *   members
      */
     public suspend fun revokeMemberWithRatchet(
-        replicaId: String,
+        replicaId: ReplicaId,
         memberKeyHex: String,
         newRootContentKey: ByteArray,
     ): KeyRatchetResult {
@@ -335,7 +358,7 @@ public data class RootAccessPolicy(
                 addedBy = current.addedBy,
                 revokedAt = lamportClock,
             )
-        val patch = members.set(ReplicaId(replicaId), lamportClock, memberKeyHex, revokedPolicy)
+        val patch = members.set(replicaId, lamportClock, memberKeyHex, revokedPolicy)
         members = members.piece(patch.delta)
 
         // Remove the revoked member's key box
@@ -367,6 +390,13 @@ public data class RootAccessPolicy(
             revokedMember = memberKeyHex,
         )
     }
+
+    public suspend fun revokeMemberWithRatchet(
+        replicaId: String,
+        memberKeyHex: String,
+        newRootContentKey: ByteArray,
+    ): KeyRatchetResult =
+        revokeMemberWithRatchet(ReplicaId(replicaId), memberKeyHex, newRootContentKey)
 
     /**
      * Verify that a commit author is authorized to write to this root.
@@ -598,8 +628,8 @@ public data class RootAccessPolicy(
 
         /** Create a new [RootAccessPolicy] with the owner as the sole initial member. */
         public fun create(
-            replicaId: String,
-            rootId: String,
+            replicaId: ReplicaId,
+            rootId: RootId,
             ownerId: ByteArray,
         ): RootAccessPolicy {
             return RootAccessPolicy(
@@ -616,7 +646,7 @@ public data class RootAccessPolicy(
                         )
                     val patch =
                         policy.members.set(
-                            ReplicaId(replicaId),
+                            replicaId,
                             1,
                             ownerId.toHexString(),
                             ownerPolicy,
@@ -637,7 +667,7 @@ public data class RootAccessPolicy(
         public fun serialize(policy: RootAccessPolicy): ByteArray {
             val state =
                 PolicySnapshot(
-                    rootId = policy.rootId,
+                    rootId = policy.rootId.value,
                     ownerId = policy.ownerId.toHexString(),
                     membersJson =
                         json.encodeToString(
@@ -679,7 +709,7 @@ public data class RootAccessPolicy(
                     state.epochKeyStoreJson,
                 )
             return RootAccessPolicy(
-                rootId = state.rootId,
+                rootId = state.rootId.toRootId(),
                 ownerId = state.ownerId.hexToByteArray(),
                 members = members,
                 activeEpoch = state.activeEpoch,

@@ -84,7 +84,7 @@ public class CollaboratorPresenceStateProducer(
         LaunchedEffect(currentFollowingPeerId, presenceState.remoteCarets, rope) {
             val followedId = currentFollowingPeerId ?: return@LaunchedEffect
             val followedCaret =
-                presenceState.remoteCarets.firstOrNull { it.peerId == followedId }
+                presenceState.remoteCarets.firstOrNull { it.peerId.value == followedId }
                     ?: return@LaunchedEffect
             val currentRope = rope ?: return@LaunchedEffect
             val resolvedIdx = followedCaret.resolveOffset(currentRope)
@@ -127,7 +127,7 @@ public class CollaboratorPresenceStateProducer(
                             cursorOffset = resolvedOffset,
                             lastActiveTimestamp = caret.lastActiveTimestamp,
                             lifecycleState = lifecycle,
-                            isFollowed = caret.peerId == currentFollowingPeerId,
+                            isFollowed = caret.peerId.value == currentFollowingPeerId,
                         )
                     }
                 val scrollbarMarkers =
@@ -164,7 +164,7 @@ public class CollaboratorPresenceStateProducer(
             }
 
         val jumpToPeer: (String) -> Unit = { peerId ->
-            val caret = presenceState.remoteCarets.firstOrNull { it.peerId == peerId }
+            val caret = presenceState.remoteCarets.firstOrNull { it.peerId.value == peerId }
             val currentRope = rope
             if (caret != null && currentRope != null && currentRope.blocks.isNotEmpty()) {
                 val resolved = caret.resolveOffset(currentRope)

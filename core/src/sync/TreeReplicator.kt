@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core.sync
 
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.tree.ReplicatedTree
 import io.github.ptitjes.lava.core.tree.TreeState
 import io.github.ptitjes.lava.core.util.runSuspendCatching
@@ -34,7 +35,7 @@ import us.tractat.kuilt.session.RoomReplicator
 public class TreeReplicator<K, M>(
     private val replicatedTree: ReplicatedTree<K, M>,
     public val room: Room,
-    private val rootId: String,
+    private val rootId: RootId,
     private val kindSerializer: KSerializer<K>,
     private val metadataSerializer: KSerializer<M>,
     scope: CoroutineScope,
@@ -42,7 +43,7 @@ public class TreeReplicator<K, M>(
         QuilterConfig(antiEntropyInterval = 50.milliseconds, resendRetryInterval = 50.milliseconds),
     private val onTreeUpdated: (suspend () -> Unit)? = null,
 ) {
-    public val channelId: String = "lava:root:$rootId:tree"
+    public val channelId: String = "lava:root:${rootId.value}:tree"
 
     private val replicatorJob = SupervisorJob(scope.coroutineContext[Job])
     private val replicatorScope = scope + replicatorJob

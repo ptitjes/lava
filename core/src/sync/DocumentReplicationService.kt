@@ -10,7 +10,7 @@ import io.github.ptitjes.lava.core.document.DocumentTypeHandler
 import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.presence.PresenceService
-import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
@@ -30,7 +30,6 @@ import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.crdt.EphemeralMap
 import us.tractat.kuilt.crdt.EphemeralMapTracker
-import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.quilter.Quilter
 import us.tractat.kuilt.quilter.QuilterConfig
 
@@ -38,7 +37,7 @@ import us.tractat.kuilt.quilter.QuilterConfig
 @SingleIn(AppScope::class)
 @Inject
 public class DocumentReplicationService(
-    public val docId: String,
+    public val docId: DocId,
     private val networkRoomManager: NetworkRoomManager,
     private val documentStore: DocumentStore,
     private val presenceService: PresenceService,
@@ -67,7 +66,7 @@ public class DocumentReplicationService(
                 if (isStarted) return@withLock
                 isStarted = true
 
-                val acquiredLease = documentStore.acquireLease(docId.toDocId())
+                val acquiredLease = documentStore.acquireLease(docId)
                 lease = acquiredLease
 
                 val channelId = NetworkRoomManager.documentChannelId(docId)
@@ -96,7 +95,7 @@ public class DocumentReplicationService(
 
     private fun setupPresenceReplication(seam: Seam) {
         val serializer = EphemeralMap.serializer(PeerPresence.serializer())
-        val localReplica = ReplicaId(presenceService.localPeerId)
+        val localReplica = presenceService.localPeerId
         val tracker =
             EphemeralMapTracker<PeerPresence>(
                 ttlMs = 30_000L,
@@ -115,7 +114,7 @@ public class DocumentReplicationService(
                     if (update != null) {
                         tracker.received(update)
                         for ((replicaId, peerPresence) in tracker.live()) {
-                            if (replicaId.value != presenceService.localPeerId) {
+                            if (replicaId != presenceService.localPeerId) {
                                 presenceService.updateRemotePresence(docId, peerPresence)
                             }
                         }

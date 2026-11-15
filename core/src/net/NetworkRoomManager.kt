@@ -1,5 +1,7 @@
 package io.github.ptitjes.lava.core.net
 
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.RootId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import us.tractat.kuilt.core.MuxSeam
@@ -33,7 +35,11 @@ public interface NetworkRoomManager : AutoCloseable {
     public companion object {
         public fun userChannelId(userId: String): String = "lava:user:$userId"
 
+        public fun rootChannelId(rootId: RootId): String = "lava:root:${rootId.value}"
+
         public fun rootChannelId(rootId: String): String = "lava:root:$rootId"
+
+        public fun documentChannelId(docId: DocId): String = "lava:doc:${docId.value}"
 
         public fun documentChannelId(docId: String): String = "lava:doc:$docId"
     }

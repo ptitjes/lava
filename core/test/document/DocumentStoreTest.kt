@@ -378,9 +378,12 @@ val DocumentStoreTest by testSuite {
         }
 
         test("pasting markdown via MdEditorController persists across DocumentStore close and reopen") {
-            val tempDir = java.nio.file.Files.createTempDirectory("lava-paste-md-test").toFile()
+            val chars = "abcdefghijklmnopqrstuvwxyz0123456789"
+            val suffix = (1..12).map { chars.random() }.joinToString("")
+            val tempDir = kotlinx.io.files.Path(kotlinx.io.files.SystemTemporaryDirectory, "lava_paste_md_test_$suffix")
+            kotlinx.io.files.SystemFileSystem.createDirectories(tempDir)
             try {
-                val store1 = io.github.ptitjes.lava.core.storage.FileSystemDurableStore(tempDir.absolutePath)
+                val store1 = io.github.ptitjes.lava.core.storage.FileSystemDurableStore(tempDir, kotlinx.io.files.SystemFileSystem)
                 val docStore1 = LavaDocumentStore(store = store1, peerId = "peer-test")
 
                 val lease1 = docStore1.acquireLease(DocId("doc-md-paste"), DocTypeIds.Markdown)
@@ -396,7 +399,7 @@ val DocumentStoreTest by testSuite {
                 docStore1.close()
                 store1.close()
 
-                val store2 = io.github.ptitjes.lava.core.storage.FileSystemDurableStore(tempDir.absolutePath)
+                val store2 = io.github.ptitjes.lava.core.storage.FileSystemDurableStore(tempDir, kotlinx.io.files.SystemFileSystem)
                 val docStore2 = LavaDocumentStore(store = store2, peerId = "peer-test")
                 val lease2 = docStore2.acquireLease(DocId("doc-md-paste"), DocTypeIds.Markdown)
                 @Suppress("UNCHECKED_CAST")
@@ -409,7 +412,16 @@ val DocumentStoreTest by testSuite {
                 docStore2.close()
                 store2.close()
             } finally {
-                tempDir.deleteRecursively()
+                fun deleteRec(path: kotlinx.io.files.Path) {
+                    val meta = kotlinx.io.files.SystemFileSystem.metadataOrNull(path) ?: return
+                    if (meta.isDirectory) {
+                        for (child in kotlinx.io.files.SystemFileSystem.list(path)) {
+                            deleteRec(child)
+                        }
+                    }
+                    kotlinx.io.files.SystemFileSystem.delete(path, false)
+                }
+                deleteRec(tempDir)
             }
         }
     }
