@@ -17,6 +17,8 @@ import io.github.ptitjes.lava.core.editor.controller.MdLdEditorController
 import io.github.ptitjes.lava.core.editor.controller.TextEditorController
 import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.workspace.EditorTab
 import io.github.ptitjes.lava.core.workspace.PaneNode
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen
@@ -35,8 +37,8 @@ val DocumentNavigationFocusTest by testSuite {
             val ctrl1 = TextEditorController(document = doc1)
             val ctrl2 = TextEditorController(document = doc2)
 
-            val tab1 = EditorTab(id = "tab-1", rootId = "root-1", docId = "doc-1", title = "Document 1")
-            val tab2 = EditorTab(id = "tab-2", rootId = "root-1", docId = "doc-2", title = "Document 2")
+            val tab1 = EditorTab(id = "tab-1", rootId = RootId("root-1"), docId = DocId("doc-1"), title = "Document 1")
+            val tab2 = EditorTab(id = "tab-2", rootId = RootId("root-1"), docId = DocId("doc-2"), title = "Document 2")
 
             var currentLeaf by mutableStateOf(
                 PaneNode.Leaf(
@@ -63,7 +65,7 @@ val DocumentNavigationFocusTest by testSuite {
                                 }
                             },
                             editorContent = { tab ->
-                                when (tab.docId) {
+                                when (tab.docId.value) {
                                     "doc-1" -> TextEditorView(controller = ctrl1)
                                     "doc-2" -> TextEditorView(controller = ctrl2)
                                 }
@@ -120,8 +122,8 @@ val DocumentNavigationFocusTest by testSuite {
             val ctrl1 = MdEditorController(document = doc1)
             val ctrl2 = MdEditorController(document = doc2)
 
-            val tab1 = EditorTab(id = "tab-md-1", rootId = "root-1", docId = "doc-1", title = "Markdown 1")
-            val tab2 = EditorTab(id = "tab-md-2", rootId = "root-1", docId = "doc-2", title = "Markdown 2")
+            val tab1 = EditorTab(id = "tab-md-1", rootId = RootId("root-1"), docId = DocId("doc-1"), title = "Markdown 1")
+            val tab2 = EditorTab(id = "tab-md-2", rootId = RootId("root-1"), docId = DocId("doc-2"), title = "Markdown 2")
 
             var currentLeaf by mutableStateOf(
                 PaneNode.Leaf(
@@ -148,7 +150,7 @@ val DocumentNavigationFocusTest by testSuite {
                                 }
                             },
                             editorContent = { tab ->
-                                when (tab.docId) {
+                                when (tab.docId.value) {
                                     "doc-1" -> MdEditorView(controller = ctrl1)
                                     "doc-2" -> MdEditorView(controller = ctrl2)
                                 }
@@ -190,8 +192,8 @@ val DocumentNavigationFocusTest by testSuite {
             val ctrl1 = MdLdEditorController(document = doc1, docId = "doc-1")
             val ctrl2 = MdLdEditorController(document = doc2, docId = "doc-2")
 
-            val tab1 = EditorTab(id = "tab-ld-1", rootId = "root-1", docId = "doc-1", title = "Semantic 1")
-            val tab2 = EditorTab(id = "tab-ld-2", rootId = "root-1", docId = "doc-2", title = "Semantic 2")
+            val tab1 = EditorTab(id = "tab-ld-1", rootId = RootId("root-1"), docId = DocId("doc-1"), title = "Semantic 1")
+            val tab2 = EditorTab(id = "tab-ld-2", rootId = RootId("root-1"), docId = DocId("doc-2"), title = "Semantic 2")
 
             var currentLeaf by mutableStateOf(
                 PaneNode.Leaf(
@@ -218,7 +220,7 @@ val DocumentNavigationFocusTest by testSuite {
                                 }
                             },
                             editorContent = { tab ->
-                                when (tab.docId) {
+                                when (tab.docId.value) {
                                     "doc-1" -> MdLdEditorView(controller = ctrl1)
                                     "doc-2" -> MdLdEditorView(controller = ctrl2)
                                 }

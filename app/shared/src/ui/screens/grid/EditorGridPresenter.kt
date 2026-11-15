@@ -12,6 +12,8 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.document.DocumentStore
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.TreeChangeEvent
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
 import io.github.ptitjes.lava.core.repository.toDocId
@@ -88,8 +90,8 @@ public class EditorGridPresenter(
                         )
                     EditorTab(
                         id = "tab-init",
-                        rootId = screen.initialRootId,
-                        docId = screen.initialDocId,
+                        rootId = screen.initialRootId.toRootId(),
+                        docId = screen.initialDocId.toDocId(),
                         title = initialTitle,
                         isPreview = false,
                     )
@@ -108,9 +110,9 @@ public class EditorGridPresenter(
 
         val extraRootIds =
             remember(stateHolder.rootPane, stateHolder.detachedWindows, screen.initialRootId) {
-                (stateHolder.rootPane.allTabs().map { it.rootId } +
+                (stateHolder.rootPane.allTabs().map { it.rootId.value } +
                         stateHolder.detachedWindows.flatMap { w ->
-                            w.rootPane.allTabs().map { it.rootId }
+                            w.rootPane.allTabs().map { it.rootId.value }
                         } +
                         listOfNotNull(screen.initialRootId))
                     .filter { it.isNotBlank() }
@@ -162,8 +164,8 @@ public class EditorGridPresenter(
                         if (nextActiveTab == null) {
                             navigator?.goTo(
                                 DocumentEditorScreen(
-                                    rootId = "",
-                                    docId = "",
+                                    rootId = RootId(""),
+                                    docId = DocId(""),
                                 ),
                             )
                         } else if (currentActiveTab?.id == event.tabId) {

@@ -180,8 +180,8 @@ public class WorkbenchPresenter(
                         val target = event.screen
                         if (target is DocumentEditorScreen) {
                             navHistory.recordNavigation(
-                                rootId = target.rootId,
-                                docId = target.docId,
+                                rootId = target.rootId.value,
+                                docId = target.docId.value,
                             )
                         }
                     }

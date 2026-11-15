@@ -176,15 +176,18 @@ public class TreeNavigatorPresenter(
                         when (row) {
                             is TreeItemRow.DocRefRow -> {
                                 navigator.goTo(
-                                    DocumentEditorScreen(rootId = row.rootId, docId = row.docId),
+                                    DocumentEditorScreen(
+                                        rootId = row.rootId.toRootId(),
+                                        docId = row.docId.toDocId(),
+                                    ),
                                 )
                             }
                             is TreeItemRow.DocAliasRow -> {
                                 if (!row.isBroken) {
                                     navigator.goTo(
                                         DocumentEditorScreen(
-                                            rootId = row.rootId,
-                                            docId = row.docId,
+                                            rootId = row.rootId.toRootId(),
+                                            docId = row.docId.toDocId(),
                                         ),
                                     )
                                 }
@@ -266,15 +269,18 @@ public class TreeNavigatorPresenter(
                         when (row) {
                             is TreeItemRow.DocRefRow -> {
                                 navigator.goTo(
-                                    DocumentEditorScreen(rootId = row.rootId, docId = row.docId),
+                                    DocumentEditorScreen(
+                                        rootId = row.rootId.toRootId(),
+                                        docId = row.docId.toDocId(),
+                                    ),
                                 )
                             }
                             is TreeItemRow.DocAliasRow -> {
                                 if (!row.isBroken) {
                                     navigator.goTo(
                                         DocumentEditorScreen(
-                                            rootId = row.rootId,
-                                            docId = row.docId,
+                                            rootId = row.rootId.toRootId(),
+                                            docId = row.docId.toDocId(),
                                         ),
                                     )
                                 }
@@ -375,8 +381,8 @@ public class TreeNavigatorPresenter(
                                 )
                             navigator.goTo(
                                 DocumentEditorScreen(
-                                    rootId = event.rootId,
-                                    docId = newDoc.docId.value,
+                                    rootId = event.rootId.toRootId(),
+                                    docId = newDoc.docId,
                                 ),
                             )
                         }

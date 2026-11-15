@@ -7,6 +7,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import io.github.ptitjes.lava.core.navigation.NavPosition
 import io.github.ptitjes.lava.core.navigation.NavigationHistoryManager
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.ui.utils.retain
 
 /** Immutable snapshot of active navigation coordinates and history stack flags. */
@@ -61,8 +63,8 @@ public class NavigationHistoryState(
         if (initialRootId != null && initialDocId != null) {
             historyManager.recordNavigation(
                 NavPosition(
-                    rootId = initialRootId,
-                    docId = initialDocId,
+                    rootId = RootId(initialRootId),
+                    docId = DocId(initialDocId),
                     headingFragment = initialHeading,
                 ),
             )
@@ -85,8 +87,8 @@ public class NavigationHistoryState(
     ) {
         historyManager.recordNavigation(
             NavPosition(
-                rootId = rootId,
-                docId = docId,
+                rootId = RootId(rootId),
+                docId = DocId(docId),
                 headingFragment = headingFragment,
             ),
         )
@@ -105,8 +107,8 @@ public class NavigationHistoryState(
         historyManager.recordNavigation(position)
         coordinates =
             NavigationCoordinates(
-                rootId = position.rootId,
-                docId = position.docId,
+                rootId = position.rootId.value,
+                docId = position.docId.value,
                 heading = position.headingFragment,
                 canGoBack = historyManager.canGoBack,
                 canGoForward = historyManager.canGoForward,
@@ -119,8 +121,8 @@ public class NavigationHistoryState(
         if (previous != null) {
             coordinates =
                 NavigationCoordinates(
-                    rootId = previous.rootId,
-                    docId = previous.docId,
+                    rootId = previous.rootId.value,
+                    docId = previous.docId.value,
                     heading = previous.headingFragment,
                     canGoBack = historyManager.canGoBack,
                     canGoForward = historyManager.canGoForward,
@@ -135,8 +137,8 @@ public class NavigationHistoryState(
         if (next != null) {
             coordinates =
                 NavigationCoordinates(
-                    rootId = next.rootId,
-                    docId = next.docId,
+                    rootId = next.rootId.value,
+                    docId = next.docId.value,
                     heading = next.headingFragment,
                     canGoBack = historyManager.canGoBack,
                     canGoForward = historyManager.canGoForward,

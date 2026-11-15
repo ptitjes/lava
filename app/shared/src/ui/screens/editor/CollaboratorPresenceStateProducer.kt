@@ -18,13 +18,14 @@ import io.github.ptitjes.lava.core.presence.PresenceLifecycleCalculator
 import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.presence.ScrollbarMarker
 import io.github.ptitjes.lava.core.presence.ScrollbarMarkerCalculator
+import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.core.repository.PresenceState
-import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlin.time.Clock
 import kotlinx.coroutines.launch
+import us.tractat.kuilt.crdt.ReplicaId
 
 @Inject
 public class CollaboratorPresenceStateProducer(
@@ -35,13 +36,13 @@ public class CollaboratorPresenceStateProducer(
         val collaborators: List<CollaboratorRosterItem> = emptyList(),
         val presenceDensity: PresenceDensity = PresenceDensity.FullAwareness,
         val isIncognito: Boolean = false,
-        val followingPeerId: String? = null,
+        val followingPeerId: ReplicaId? = null,
         val jumpTargetBlockId: String? = null,
         val focusPulseTimestamp: Long = 0L,
         val isRosterPopoverOpen: Boolean = false,
         val scrollbarMarkers: List<ScrollbarMarker> = emptyList(),
-        val onJumpToCollaborator: (peerId: String) -> Unit = {},
-        val onFollowCollaborator: (peerId: String) -> Unit = {},
+        val onJumpToCollaborator: (peerId: ReplicaId) -> Unit = {},
+        val onFollowCollaborator: (peerId: ReplicaId) -> Unit = {},
         val onStopFollowingCollaborator: () -> Unit = {},
         val onSetPresenceDensity: (density: PresenceDensity) -> Unit = {},
         val onToggleIncognito: (enabled: Boolean) -> Unit = {},
@@ -55,7 +56,7 @@ public class CollaboratorPresenceStateProducer(
 
     @Composable
     public fun produce(
-        docId: String,
+        docId: DocId,
         rope: io.github.ptitjes.lava.core.document.text.TextRope<*>? = null,
         onRevealBlock: ((BlockId) -> Unit)? = null,
         getCurrentSelection: (() -> EditorSelection)? = null,
@@ -67,7 +68,7 @@ public class CollaboratorPresenceStateProducer(
                 .observePresenceState(docId)
                 .collectAsRetainedState(
                     PresenceState(
-                        docId = docId.toDocId(),
+                        docId = docId,
                         localPeerId = presenceService.localPeerId,
                         remoteCarets = emptyList(),
                     ),
@@ -75,7 +76,7 @@ public class CollaboratorPresenceStateProducer(
 
         var currentDensity by retain { mutableStateOf(PresenceDensity.FullAwareness) }
         var isIncognitoMode by retain { mutableStateOf(false) }
-        var currentFollowingPeerId by retain { mutableStateOf<String?>(null) }
+        var currentFollowingPeerId by retain { mutableStateOf<ReplicaId?>(null) }
         var currentJumpTargetBlockId by retain { mutableStateOf<String?>(null) }
         var currentFocusPulseTimestamp by retain { mutableStateOf(0L) }
         var isRosterPopoverOpenState by retain { mutableStateOf(false) }
@@ -84,7 +85,7 @@ public class CollaboratorPresenceStateProducer(
         LaunchedEffect(currentFollowingPeerId, presenceState.remoteCarets, rope) {
             val followedId = currentFollowingPeerId ?: return@LaunchedEffect
             val followedCaret =
-                presenceState.remoteCarets.firstOrNull { it.peerId.value == followedId }
+                presenceState.remoteCarets.firstOrNull { it.peerId == followedId }
                     ?: return@LaunchedEffect
             val currentRope = rope ?: return@LaunchedEffect
             val resolvedIdx = followedCaret.resolveOffset(currentRope)
@@ -127,7 +128,7 @@ public class CollaboratorPresenceStateProducer(
                             cursorOffset = resolvedOffset,
                             lastActiveTimestamp = caret.lastActiveTimestamp,
                             lifecycleState = lifecycle,
-                            isFollowed = caret.peerId.value == currentFollowingPeerId,
+                            isFollowed = caret.peerId == currentFollowingPeerId,
                         )
                     }
                 val scrollbarMarkers =
@@ -163,8 +164,8 @@ public class CollaboratorPresenceStateProducer(
                 }
             }
 
-        val jumpToPeer: (String) -> Unit = { peerId ->
-            val caret = presenceState.remoteCarets.firstOrNull { it.peerId.value == peerId }
+        val jumpToPeer: (ReplicaId) -> Unit = { peerId ->
+            val caret = presenceState.remoteCarets.firstOrNull { it.peerId == peerId }
             val currentRope = rope
             if (caret != null && currentRope != null && currentRope.blocks.isNotEmpty()) {
                 val resolved = caret.resolveOffset(currentRope)
@@ -175,7 +176,7 @@ public class CollaboratorPresenceStateProducer(
             }
         }
 
-        val followPeer: (String) -> Unit = { peerId ->
+        val followPeer: (ReplicaId) -> Unit = { peerId ->
             if (currentFollowingPeerId == peerId) {
                 currentFollowingPeerId = null
             } else {
@@ -264,7 +265,7 @@ public class CollaboratorPresenceStateProducer(
 
     @Composable
     public operator fun invoke(
-        docId: String,
+        docId: DocId,
         rope: io.github.ptitjes.lava.core.document.text.TextRope<*>? = null,
         onRevealBlock: ((BlockId) -> Unit)? = null,
         getCurrentSelection: (() -> EditorSelection)? = null,

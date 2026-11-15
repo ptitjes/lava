@@ -70,8 +70,8 @@ public fun WorkbenchUi(
                                         if (targetScreen is DocumentEditorScreen) {
                                             state.eventSink(
                                                 WorkbenchScreen.Event.SelectDocument(
-                                                    rootId = targetScreen.rootId,
-                                                    docId = targetScreen.docId,
+                                                    rootId = targetScreen.rootId.value,
+                                                    docId = targetScreen.docId.value,
                                                     initialFragment = targetScreen.initialFragment,
                                                 ),
                                             )
@@ -94,8 +94,8 @@ public fun WorkbenchUi(
                                         if (targetScreen is DocumentEditorScreen) {
                                             state.eventSink(
                                                 WorkbenchScreen.Event.SelectDocument(
-                                                    rootId = targetScreen.rootId,
-                                                    docId = targetScreen.docId,
+                                                    rootId = targetScreen.rootId.value,
+                                                    docId = targetScreen.docId.value,
                                                     initialFragment = targetScreen.initialFragment,
                                                 ),
                                             )
@@ -143,8 +143,8 @@ public fun WorkbenchUi(
                             if (targetScreen is DocumentEditorScreen) {
                                 state.eventSink(
                                     WorkbenchScreen.Event.SelectDocument(
-                                        rootId = targetScreen.rootId.ifEmpty { null },
-                                        docId = targetScreen.docId.ifEmpty { null },
+                                        rootId = targetScreen.rootId.value.ifEmpty { null },
+                                        docId = targetScreen.docId.value.ifEmpty { null },
                                         initialFragment = targetScreen.initialFragment,
                                     ),
                                 )
@@ -198,8 +198,8 @@ public fun WorkbenchUi(
                             if (targetScreen is DocumentEditorScreen) {
                                 state.eventSink(
                                     WorkbenchScreen.Event.SelectDocument(
-                                        rootId = targetScreen.rootId,
-                                        docId = targetScreen.docId,
+                                        rootId = targetScreen.rootId.value,
+                                        docId = targetScreen.docId.value,
                                         initialFragment = targetScreen.initialFragment,
                                     ),
                                 )

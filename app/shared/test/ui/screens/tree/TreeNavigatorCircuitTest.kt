@@ -519,15 +519,15 @@ val TreeNavigatorCircuitTest by testSuite {
                 renamedState.eventSink(SelectNode("d1"))
                 val nextScreen = fakeNav.awaitNextScreen()
                 assertIs<DocumentEditorScreen>(nextScreen)
-                assertEquals("root-1", nextScreen.rootId)
-                assertEquals("doc-index", nextScreen.docId)
+                assertEquals(RootId("root-1"), nextScreen.rootId)
+                assertEquals(DocId("doc-index"), nextScreen.docId)
 
                 // Create Document emits goTo on FakeNavigator
                 renamedState.eventSink(CreateDocument(rootId = "root-1", title = "NewNote.md"))
                 val createdScreen = fakeNav.awaitNextScreen()
                 assertIs<DocumentEditorScreen>(createdScreen)
-                assertEquals("root-1", createdScreen.rootId)
-                assertTrue(createdScreen.docId.isNotBlank())
+                assertEquals(RootId("root-1"), createdScreen.rootId)
+                assertTrue(createdScreen.docId.value.isNotBlank())
 
                 // Join Shared Root via invite URI
                 val sharedNodes = listOf(

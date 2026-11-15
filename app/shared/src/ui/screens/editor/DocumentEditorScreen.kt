@@ -17,9 +17,13 @@ import io.github.ptitjes.lava.core.format.markdown.TocNode
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.presence.ScrollbarMarker
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.PresenceCaret
+import io.github.ptitjes.lava.core.repository.RootId
 import kotlinx.serialization.Serializable
+import us.tractat.kuilt.crdt.ReplicaId
 
 /** Sealed stage-specific controller wrapper exposed in [DocumentEditorScreen.State]. */
 public sealed interface StageEditorController {
@@ -49,8 +53,8 @@ public sealed interface StageEditorController {
 
 @Serializable
 public data class DocumentEditorScreen(
-    val rootId: String,
-    val docId: String,
+    val rootId: RootId,
+    val docId: DocId,
     val initialFragment: String? = null,
 ) : Screen {
 
@@ -79,9 +83,9 @@ public data class DocumentEditorScreen(
 
         public data class RevealEntity(val iriOrFragment: String) : Event
 
-        public data class JumpToCollaborator(val peerId: String) : Event
+        public data class JumpToCollaborator(val peerId: ReplicaId) : Event
 
-        public data class FollowCollaborator(val peerId: String) : Event
+        public data class FollowCollaborator(val peerId: ReplicaId) : Event
 
         public data object StopFollowingCollaborator : Event
 
@@ -103,9 +107,9 @@ public data class DocumentEditorScreen(
     }
 
     public data class State(
-        val docId: String,
-        val rootId: String,
-        val docTypeId: String = DocTypeIds.MARKDOWN_LD,
+        val docId: DocId,
+        val rootId: RootId,
+        val docTypeId: DocTypeId = DocTypeIds.MarkdownLd,
         val title: String,
         val text: String,
         val stageController: StageEditorController,
@@ -126,7 +130,7 @@ public data class DocumentEditorScreen(
         val collaborators: List<CollaboratorRosterItem> = emptyList(),
         val presenceDensity: PresenceDensity = PresenceDensity.FullAwareness,
         val isIncognito: Boolean = false,
-        val followingPeerId: String? = null,
+        val followingPeerId: ReplicaId? = null,
         val jumpTargetBlockId: String? = null,
         val focusPulseTimestamp: Long = 0L,
         val isRosterPopoverOpen: Boolean = false,

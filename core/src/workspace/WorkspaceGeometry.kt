@@ -1,5 +1,7 @@
 package io.github.ptitjes.lava.core.workspace
 
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.RootId
 import kotlin.random.Random
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -35,8 +37,8 @@ public enum class DockQuadrant {
 @Serializable
 public data class EditorTab(
     val id: String,
-    val rootId: String,
-    val docId: String,
+    val rootId: RootId,
+    val docId: DocId,
     val title: String,
     val isPinned: Boolean = false,
     val isPreview: Boolean = false,
@@ -152,7 +154,7 @@ public fun PaneNode.allLeaves(): List<PaneNode.Leaf> =
 
 public fun PaneNode.allTabs(): List<EditorTab> = allLeaves().flatMap { it.tabs }
 
-public fun PaneNode.allDocIds(): Set<String> = allTabs().map { it.docId }.toSet()
+public fun PaneNode.allDocIds(): Set<DocId> = allTabs().map { it.docId }.toSet()
 
 public fun PaneNode.findLeaf(leafId: String): PaneNode.Leaf? =
     when (this) {
@@ -167,7 +169,7 @@ public fun PaneNode.findLeafContainingTab(tabId: String): PaneNode.Leaf? =
             first.findLeafContainingTab(tabId) ?: second.findLeafContainingTab(tabId)
     }
 
-public fun PaneNode.findLeafForDoc(rootId: String, docId: String): PaneNode.Leaf? =
+public fun PaneNode.findLeafForDoc(rootId: RootId, docId: DocId): PaneNode.Leaf? =
     when (this) {
         is PaneNode.Leaf ->
             if (tabs.any { it.rootId == rootId && it.docId == docId }) this else null
@@ -285,7 +287,7 @@ public fun PaneNode.unpinTab(tabId: String): PaneNode {
 }
 
 /** Update the display title of all tabs matching ([rootId], [docId]). */
-public fun PaneNode.updateTabTitle(rootId: String, docId: String, newTitle: String): PaneNode {
+public fun PaneNode.updateTabTitle(rootId: RootId, docId: DocId, newTitle: String): PaneNode {
     return transformLeaves { leaf ->
         var changed = false
         val updatedTabs =

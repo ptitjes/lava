@@ -175,7 +175,7 @@ val MetroAppGraphHierarchyTest by testSuite {
 
             val pWorkbench = circuit.presenter(WorkbenchScreen(), navigator)
             val pTree = circuit.presenter(TreeNavigatorScreen(initialRootId = "root-1"), navigator)
-            val pEditor = circuit.presenter(DocumentEditorScreen("root-1", "doc-1"), navigator)
+            val pEditor = circuit.presenter(DocumentEditorScreen(RootId("root-1"), DocId("doc-1")), navigator)
             val pOmni = circuit.presenter(OmnisearchScreen(), navigator)
             val pKeyring = circuit.presenter(PeerKeyringScreen, navigator)
             val pAccess = circuit.presenter(RootAccessPolicyScreen("root-1"), navigator)

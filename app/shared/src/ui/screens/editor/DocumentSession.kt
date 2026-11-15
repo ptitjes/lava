@@ -8,9 +8,9 @@ import io.github.ptitjes.lava.core.format.markdown.TocEntry
 import io.github.ptitjes.lava.core.format.markdown.TocNode
 import io.github.ptitjes.lava.core.navigation.DocumentUrlHelper
 import io.github.ptitjes.lava.core.presence.PresenceService
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
-import io.github.ptitjes.lava.core.repository.toDocId
-import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.tree.TreeStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -27,8 +27,14 @@ public data class TocSnapshot(
  * stage-specific [StageEditorController] and domain stores.
  */
 public interface DocumentSession {
-    public val docId: String
-    public val rootId: String
+    public val docId: DocId
+    public val rootId: RootId
+    public val docIdString: String
+        get() = docId.value
+
+    public val rootIdString: String
+        get() = rootId.value
+
     public val stageController: StageEditorController
     public val baseController: BaseEditorController<*, *, *, *>
         get() = stageController.baseController
@@ -72,8 +78,8 @@ public interface DocumentSession {
 }
 
 public class DefaultDocumentSession(
-    override val docId: String,
-    override val rootId: String,
+    override val docId: DocId,
+    override val rootId: RootId,
     override val stageController: StageEditorController,
     override val documentStore: DocumentStore,
     override val presenceService: PresenceService,
@@ -103,7 +109,7 @@ public class DefaultDocumentSession(
 
     override fun save() {
         coroutineScope.launch {
-            documentStore.saveDocument(docId.toDocId())
+            documentStore.saveDocument(docId)
         }
     }
 
@@ -165,11 +171,11 @@ public class DefaultDocumentSession(
     }
 
     override fun buildCanonicalUrl(fragment: String?): String {
-        return DocumentUrlHelper.buildCanonicalUrl(docId, fragment)
+        return DocumentUrlHelper.buildCanonicalUrl(docId.value, fragment)
     }
 
     override fun buildPathAlias(fragment: String?): String {
-        return DocumentUrlHelper.buildPathAlias(rootId, listOf(docId), fragment)
+        return DocumentUrlHelper.buildPathAlias(rootId.value, listOf(docId.value), fragment)
     }
 
     override fun renameDocument(newTitle: String, treeNodes: List<TreeNodeItemState>) {
@@ -179,11 +185,11 @@ public class DefaultDocumentSession(
                 val targetNodeId =
                     treeNodes
                         .find {
-                            (it is TreeNodeItemState.DocRef && it.docId.value == docId) ||
-                                (it is TreeNodeItemState.DocAlias && it.docId.value == docId)
+                            (it is TreeNodeItemState.DocRef && it.docId == docId) ||
+                                (it is TreeNodeItemState.DocAlias && it.docId == docId)
                         }
-                        ?.nodeId ?: docId
-                treeStore.renameNode(rootId.toRootId(), targetNodeId, trimmed)
+                        ?.nodeId ?: docId.value
+                treeStore.renameNode(rootId, targetNodeId, trimmed)
             }
         }
     }
