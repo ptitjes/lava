@@ -33,6 +33,66 @@ public class AttributeMap<K, V : Quilted<V>>(
 
     override fun causalFloor(): VersionVector = VersionVector()
 
+    /** Maximum Lamport timestamp across all [StampedAttribute] values in this map. */
+    public fun maxLamport(): Long {
+        var max = 0L
+        for (v in entries.values) {
+            if (v is StampedAttribute<*>) {
+                if (v.lamport > max) max = v.lamport
+            }
+        }
+        return max
+    }
+
+    /**
+     * Record the maximum Lamport timestamp per [ReplicaId] across all [StampedAttribute] values.
+     */
+    public fun collectAuthorLamports(into: MutableMap<us.tractat.kuilt.crdt.ReplicaId, Long>) {
+        for (v in entries.values) {
+            if (v is StampedAttribute<*>) {
+                v.collectAuthorLamports(into)
+            }
+        }
+    }
+
+    /** Order-independent 64-bit digest of all entries in this map. */
+    public fun digest(): Long {
+        if (entries.isEmpty()) return 0L
+        var acc = 0L
+        for ((k, v) in entries) {
+            val kh = k.hashCode().toLong() * 0x9E3779B97F4A7C15UL.toLong()
+            val vh =
+                if (v is StampedAttribute<*>) v.digest()
+                else v.hashCode().toLong() * 0xBF58476D1CE4E5B9UL.toLong()
+            acc = acc xor (kh + vh)
+        }
+        return acc
+    }
+
+    /**
+     * Return a minimal [AttributeMap] slice containing only registers newer than
+     * [attributeLamports] per author, or [empty] if [attrsDigest] matches [digest].
+     */
+    @Suppress("UNCHECKED_CAST")
+    public fun sliceSince(
+        attributeLamports: Map<us.tractat.kuilt.crdt.ReplicaId, Long>,
+        attrsDigest: Long,
+    ): AttributeMap<K, V> {
+        if (entries.isEmpty() || digest() == attrsDigest) return empty()
+        val sliced = LinkedHashMap<K, V>()
+        for ((k, v) in entries) {
+            if (v is StampedAttribute<*>) {
+                val slicedAttr = (v as StampedAttribute<V>).sliceSince(attributeLamports)
+                if (slicedAttr != null) {
+                    sliced[k] = slicedAttr
+                }
+            } else {
+                sliced[k] = v
+            }
+        }
+        return if (sliced.isEmpty()) empty() else AttributeMap(sliced)
+    }
+
     public operator fun get(key: K): V? = entries[key]
 
     public fun containsKey(key: K): Boolean = entries.containsKey(key)

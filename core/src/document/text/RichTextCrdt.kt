@@ -8,8 +8,11 @@ import io.github.ptitjes.lava.core.document.text.base.RichTextItem
 import io.github.ptitjes.lava.core.document.text.base.SpanAnchorType
 import io.github.ptitjes.lava.core.document.text.base.SpanId
 import io.github.ptitjes.lava.core.document.util.crdt.AttributeMap
+import io.github.ptitjes.lava.core.document.util.crdt.CausalWatermark
 import io.github.ptitjes.lava.core.document.util.crdt.MutationResult
 import io.github.ptitjes.lava.core.document.util.crdt.ReversibleDeletions
+import io.github.ptitjes.lava.core.document.util.crdt.SliceOutcome
+import io.github.ptitjes.lava.core.document.util.crdt.StampedAttribute
 import io.github.ptitjes.lava.core.document.util.crdt.UndoableFugue
 import io.github.ptitjes.lava.core.document.util.crdt.insertAllAt
 import kotlinx.serialization.KSerializer
@@ -73,7 +76,8 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
     public val entityCount: Int
         get() = baseSequence.size
 
-    override fun maxLamport(): Long = fugue.maxLamport()
+    override fun maxLamport(): Long =
+        maxOf(fugue.maxLamport(), blockAttributes.maxLamport(), spanAttributes.maxLamport())
 
     private fun nextLamport(): Long = maxLamport() + 1L
 
@@ -319,6 +323,29 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
                 deletions = deletionsPatch.delta,
             )
         return MutationResult(newState, Patch(delta), true)
+    }
+
+    /**
+     * Update the block attributes for [blockId] in [blockAttributes], stamping any
+     * [StampedAttribute] with `(replicaId, nextLamport())`.
+     */
+    @Suppress("UNCHECKED_CAST")
+    public fun updateBlock(
+        replicaId: ReplicaId,
+        blockId: BlockId,
+        newAttributes: Block,
+    ): MutationResult<RichTextCrdt<Block, Span>, Boolean> {
+        val stamped =
+            if (newAttributes is StampedAttribute<*>) {
+                (newAttributes as StampedAttribute<Block>).stamp(
+                    previous = blockAttributes[blockId],
+                    lamport = nextLamport(),
+                    replicaId = replicaId,
+                )
+            } else {
+                newAttributes
+            }
+        return updateBlock(blockId, stamped)
     }
 
     /**
@@ -631,6 +658,29 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
     }
 
     /**
+     * Update the span attribute payload for [spanId] in [spanAttributes], stamping any
+     * [StampedAttribute] with `(replicaId, nextLamport())`.
+     */
+    @Suppress("UNCHECKED_CAST")
+    public fun updateSpan(
+        replicaId: ReplicaId,
+        spanId: SpanId,
+        newPayload: Span,
+    ): MutationResult<RichTextCrdt<Block, Span>, Boolean> {
+        val stamped =
+            if (newPayload is StampedAttribute<*>) {
+                (newPayload as StampedAttribute<Span>).stamp(
+                    previous = spanAttributes[spanId],
+                    lamport = nextLamport(),
+                    replicaId = replicaId,
+                )
+            } else {
+                newPayload
+            }
+        return updateSpan(spanId, stamped)
+    }
+
+    /**
      * Update the span attribute payload for [spanId] in [spanAttributes] using lattice-merge
      * [AttributeMap.put].
      */
@@ -818,6 +868,55 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
     override fun causalDots(): Set<Dot> = fugue.causalDots()
 
     override fun causalFloor(): VersionVector = fugue.causalFloor()
+
+    /** Compute a compact [CausalWatermark] representing this document's delivered state. */
+    public fun causalWatermark(): CausalWatermark {
+        val dots = causalDots()
+        val delivered =
+            if (dots.isEmpty()) {
+                VersionVector.EMPTY
+            } else {
+                val maxByReplica = HashMap<ReplicaId, Long>()
+                for (dot in dots) {
+                    val prev = maxByReplica[dot.replica]
+                    if (prev == null || dot.seq > prev) {
+                        maxByReplica[dot.replica] = dot.seq
+                    }
+                }
+                VersionVector(maxByReplica)
+            }
+        val attrLamports = HashMap<ReplicaId, Long>()
+        blockAttributes.collectAuthorLamports(attrLamports)
+        spanAttributes.collectAuthorLamports(attrLamports)
+        return CausalWatermark(
+            delivered = delivered,
+            compactDigest = fugue.compactDigest(),
+            deletionLamports = deletions.authorLamports(),
+            deletionsDigest = deletions.digest(),
+            attributeLamports = attrLamports,
+            blockAttrsDigest = blockAttributes.digest(),
+            spanAttrsDigest = spanAttributes.digest(),
+        )
+    }
+
+    /**
+     * Produce an incremental [SliceOutcome.Delta] relative to [watermark], or
+     * [SliceOutcome.FullState] if [watermark] is behind a compaction boundary.
+     */
+    public fun sliceSince(watermark: CausalWatermark): SliceOutcome<RichTextCrdt<Block, Span>> {
+        val slicedFugue = fugue.sliceSince(watermark) ?: return SliceOutcome.FullState
+        val slicedBlockAttrs =
+            blockAttributes.sliceSince(watermark.attributeLamports, watermark.blockAttrsDigest)
+        val slicedSpanAttrs =
+            spanAttributes.sliceSince(watermark.attributeLamports, watermark.spanAttrsDigest)
+        return SliceOutcome.Delta(
+            RichTextCrdt(
+                fugue = slicedFugue,
+                blockAttributes = slicedBlockAttrs,
+                spanAttributes = slicedSpanAttrs,
+            ),
+        )
+    }
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

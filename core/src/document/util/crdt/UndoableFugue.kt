@@ -352,6 +352,62 @@ internal constructor(
 
     override fun causalFloor(): VersionVector = baseSequence.causalFloor()
 
+    /** Order-independent 64-bit digest of all [FugueOp.Compact] operations in [baseSequence]. */
+    public fun compactDigest(): Long {
+        var acc = 0L
+        for (op in baseSequence.operations()) {
+            if (op is FugueOp.Compact) {
+                var h = op.id.hashCode().toLong() * 0x9E3779B97F4A7C15UL.toLong()
+                for ((k, v) in op.positions) {
+                    val kh = k.hashCode().toLong() * 0xBF58476D1CE4E5B9UL.toLong()
+                    val vh = v.hashCode().toLong() * 0x94D049BB133111EBUL.toLong()
+                    h = h xor (kh + vh)
+                }
+                acc = acc xor h
+            }
+        }
+        return acc
+    }
+
+    /**
+     * Produce a minimal [UndoableFugue] slice containing only operations and deletion records not
+     * yet delivered according to [watermark], or `null` if [watermark] is behind a compaction
+     * boundary.
+     */
+    public fun sliceSince(watermark: CausalWatermark): UndoableFugue<V>? {
+        if (!watermark.delivered.dominates(causalFloor())) return null
+
+        val localCompactDigest = compactDigest()
+        val includeCompact = watermark.compactDigest != localCompactDigest
+        var sliceBase = Fugue.empty<V>()
+
+        for (op in baseSequence.operations()) {
+            when (op) {
+                is FugueOp.Compact -> {
+                    for (compactedId in op.positions.keys) {
+                        if (!watermark.delivered.contains(compactedId.dot)) return null
+                    }
+                    if (includeCompact) {
+                        sliceBase = sliceBase.apply(op)
+                    }
+                }
+                else -> {
+                    if (!watermark.delivered.contains(op.id.dot)) {
+                        sliceBase = sliceBase.apply(op)
+                    }
+                }
+            }
+        }
+
+        val slicedDeletions =
+            deletions.sliceSince(watermark.deletionLamports, watermark.deletionsDigest)
+
+        return UndoableFugue(
+            baseSequence = sliceBase,
+            deletions = slicedDeletions,
+        )
+    }
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is UndoableFugue<*>) return false

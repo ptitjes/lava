@@ -45,4 +45,13 @@ public data class MdSpan(
     override fun causalDots(): Set<Dot> = emptySet()
 
     override fun causalFloor(): VersionVector = VersionVector()
+
+    override fun collectAuthorLamports(into: MutableMap<ReplicaId, Long>) {
+        styleRegister.recordAuthorLamport(into)
+    }
+
+    override fun digest(): Long = styleRegister.digest()
+
+    override fun sliceSince(attributeLamports: Map<ReplicaId, Long>): MdSpan? =
+        if (styleRegister.isNewerThan(attributeLamports)) this else null
 }

@@ -236,6 +236,65 @@ internal constructor(
 
     override fun causalFloor(): VersionVector = VersionVector()
 
+    /** Per-author maximum deletion Lamport timestamp across all tracked records. */
+    public fun authorLamports(): Map<ReplicaId, Long> {
+        if (records.isEmpty()) return emptyMap()
+        val result = HashMap<ReplicaId, Long>()
+        for (peerMap in records.values) {
+            for ((replicaId, record) in peerMap) {
+                val prev = result[replicaId]
+                if (prev == null || record.lamport > prev) {
+                    result[replicaId] = record.lamport
+                }
+            }
+        }
+        return result
+    }
+
+    /** Order-independent 64-bit digest of all deletion records. */
+    public fun digest(): Long {
+        if (records.isEmpty()) return 0L
+        var acc = 0L
+        for ((id, peerMap) in records) {
+            val idHash = id.hashCode().toLong()
+            for ((replicaId, record) in peerMap) {
+                var h = idHash * 0x9E3779B97F4A7C15UL.toLong()
+                h = h xor (replicaId.hashCode().toLong() * 0xBF58476D1CE4E5B9UL.toLong())
+                h = h xor (record.lamport * 0x94D049BB133111EBUL.toLong())
+                if (record.deleted) h = h xor 0x517CC1B727220A95L
+                acc = acc xor h
+            }
+        }
+        return acc
+    }
+
+    /**
+     * Return a minimal [ReversibleDeletions] slice containing only records newer than
+     * [deletionLamports] per author, or [empty] if [deletionsDigest] matches [digest].
+     */
+    public fun sliceSince(
+        deletionLamports: Map<ReplicaId, Long>,
+        deletionsDigest: Long,
+    ): ReversibleDeletions<Id> {
+        if (records.isEmpty() || digest() == deletionsDigest) return empty()
+        val slicedRecords = HashMap<Id, Map<ReplicaId, DeletionRecord>>()
+        for ((id, peerMap) in records) {
+            var slicedPeerMap: HashMap<ReplicaId, DeletionRecord>? = null
+            for ((replicaId, record) in peerMap) {
+                val watermarkLamport = deletionLamports[replicaId] ?: -1L
+                if (record.lamport > watermarkLamport) {
+                    if (slicedPeerMap == null) slicedPeerMap = HashMap()
+                    slicedPeerMap[replicaId] = record
+                }
+            }
+            if (slicedPeerMap != null) {
+                slicedRecords[id] = slicedPeerMap
+            }
+        }
+        if (slicedRecords.isEmpty()) return empty()
+        return ReversibleDeletions(slicedRecords)
+    }
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is ReversibleDeletions<*>) return false
