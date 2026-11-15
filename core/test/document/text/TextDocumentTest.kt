@@ -12,7 +12,6 @@ import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.storage.loadTextDocument
 import io.github.ptitjes.lava.core.storage.save
-import io.github.ptitjes.lava.core.sync.DocumentReplicator
 import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -224,94 +223,6 @@ val TextDocumentTest by testSuite {
             handleB.release()
             wsA.close()
             wsB.close()
-        }
-    }
-
-    testSuite("Document replicator") {
-        test("document replicator broadcasts binary state and converges peer.") {
-            val testJob = SupervisorJob()
-            val scope = CoroutineScope(Dispatchers.Default + testJob)
-            try {
-                val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-                val docA = Text(replicaId = ReplicaId("peer-a"))
-                for (ch in "Replicated Document Content") {
-                    docA.edit { insert(length, ch.toString()) }
-                }
-                docA.edit { delete(0..0) } // tombstone 'R'
-
-                val docB = Text(replicaId = ReplicaId("peer-b"))
-                val repA = DocumentReplicator(document = docA, room = roomA, scope = scope)
-                val repB = DocumentReplicator(document = docB, room = roomB, scope = scope)
-
-                scope.launch {
-                    roomA.incoming.collect { roomA.channelOrNull(repA.channelId)?.deliver(it.sender, it.payload) }
-                }
-                scope.launch {
-                    roomB.incoming.collect { roomB.channelOrNull(repB.channelId)?.deliver(it.sender, it.payload) }
-                }
-
-                repA.broadcast()
-
-                until(3.seconds) {
-                    roomA.broadcasts.any { bytes ->
-                        try {
-                            val decoded = Cbor.decodeFromByteArray(
-                                QuiltMessage.serializer(TextCrdt.serializer()),
-                                bytes,
-                            )
-                            decoded is QuiltMessage.FullState<*> || decoded is QuiltMessage.Delta<*>
-                        } catch (_: Exception) {
-                            false
-                        }
-                    }
-                }
-
-                until(3.seconds) { docB.currentView.text() == docA.currentView.text() }
-
-                assertEquals(docA.currentView.text(), docB.currentView.text())
-                assertEquals(docA.currentState, docB.currentState)
-
-                repA.close()
-                repB.close()
-            } finally {
-                testJob.cancel()
-            }
-        }
-
-        test("document replicator broadcasts and applies discrete mutation ops.") {
-            val testJob = SupervisorJob()
-            val scope = CoroutineScope(Dispatchers.Default + testJob)
-            try {
-                val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-                val docA = Text(replicaId = ReplicaId("peer-a"))
-                val docB = Text(replicaId = ReplicaId("peer-b"))
-                val repA = DocumentReplicator(document = docA, room = roomA, scope = scope)
-                val repB = DocumentReplicator(document = docB, room = roomB, scope = scope)
-
-                scope.launch {
-                    roomA.incoming.collect { roomA.channelOrNull(repA.channelId)?.deliver(it.sender, it.payload) }
-                }
-                scope.launch {
-                    roomB.incoming.collect { roomB.channelOrNull(repB.channelId)?.deliver(it.sender, it.payload) }
-                }
-
-                val insertOp = FugueOp.Insert(
-                    id = us.tractat.kuilt.crdt.FugueId(10L, ReplicaId("peer-a"), 1L),
-                    value = 'Q',
-                    parent = us.tractat.kuilt.crdt.FugueId.HEAD,
-                    side = FugueSide.Right,
-                    rightOrigin = null,
-                )
-                repA.broadcastOp(insertOp)
-
-                until(3.seconds) { docB.currentView.text() == "Q" }
-                assertEquals("Q", docB.currentView.text())
-
-                repA.close()
-                repB.close()
-            } finally {
-                testJob.cancel()
-            }
         }
     }
 

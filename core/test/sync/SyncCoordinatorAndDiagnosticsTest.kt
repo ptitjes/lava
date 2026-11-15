@@ -31,25 +31,22 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
             try {
                 // Identity creation weaves user catalog
                 val identity = ws.identityStore.getOrCreateIdentity()
-                withClue("User catalog service weaved for local identity") {
+                withClue("User catalog room weaved for local identity") {
                     until(5.seconds) {
-                        ws.syncCoordinator.activeUserReplicationServices.containsKey(identity.userId)
+                        ws.syncCoordinator.syncState.value.activeRooms.contains(
+                            io.github.ptitjes.lava.core.net.NetworkRoomManager.userChannelId(identity.userId)
+                        )
                     }
                 }
 
-                // Creating root weaves tree replication
+                // Creating root and sharing root weaves root room
                 val root = ws.treeStore.createRoot("Reactive Handbooks", rootId = RootId("root-react-1"))
-                withClue("Tree replication service weaved for root") {
-                    until(5.seconds) {
-                        ws.syncCoordinator.activeTreeReplicationServices.containsKey(root.rootId.value)
-                    }
-                }
-
-                // Sharing root weaves access policy service
                 ws.treeStore.setRootShared(root.rootId, true)
-                withClue("Access policy service weaved for shared root") {
+                withClue("Shared root room weaved for shared root") {
                     until(5.seconds) {
-                        ws.syncCoordinator.activeAccessPolicyReplicationServices.containsKey(root.rootId.value)
+                        ws.syncCoordinator.syncState.value.activeRooms.contains(
+                            io.github.ptitjes.lava.core.net.NetworkRoomManager.rootChannelId(root.rootId.value)
+                        )
                     }
                 }
 

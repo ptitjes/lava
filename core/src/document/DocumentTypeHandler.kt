@@ -5,11 +5,8 @@ import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.PersistedDocumentSnapshot
-import io.github.ptitjes.lava.core.sync.DocumentReplicator
 import io.github.ptitjes.lava.core.sync.EntityBinding
-import kotlinx.coroutines.CoroutineScope
 import us.tractat.kuilt.crdt.ReplicaId
-import us.tractat.kuilt.session.Room
 
 /**
  * Unified strategy interface defining all storage, text codec, CRDT patching, replication, and
@@ -49,13 +46,6 @@ public interface DocumentTypeHandler<D : Document<*, *, *>> {
     ): EntityBinding
 
     public fun applyRemotePatch(document: D, remoteBytes: ByteArray): Boolean
-
-    public suspend fun connectDocumentReplication(
-        room: Room,
-        docId: DocId,
-        document: D,
-        scope: CoroutineScope,
-    ): DocumentReplicator<*>
 
     // 4. Semantic & Search Projection
     public fun extractProjection(
