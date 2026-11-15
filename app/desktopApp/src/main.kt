@@ -8,7 +8,6 @@ import androidx.compose.ui.window.application
 import io.github.ptitjes.lava.ui.App
 import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 
 fun main(args: Array<String>) = application {
     val graph = remember { JvmAppGraphs.create(args = args) }
@@ -24,7 +23,7 @@ fun main(args: Array<String>) = application {
     ) {
         DisposableEffect(graph) {
             onDispose {
-                runBlocking {
+                scope.launch {
                     graph.close()
                 }
             }
