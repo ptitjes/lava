@@ -33,6 +33,21 @@ public object LavaRendezvous {
     }
 
     /**
+     * Derives a deterministic roomKey bearer secret from the active User's personal sync secret
+     * during Personal Sync Room synchronization (`lava:user:<userId>`).
+     */
+    @OptIn(ExperimentalStdlibApi::class)
+    public suspend fun derivePersonalRoomKey(
+        userId: String,
+        personalSyncSecret: ByteArray,
+    ): String {
+        require(userId.isNotBlank()) { "userId must not be blank" }
+        require(personalSyncSecret.isNotEmpty()) { "personalSyncSecret must not be empty" }
+        val input = "lava:user:$userId:key:${personalSyncSecret.toHexString()}".encodeToByteArray()
+        return sha256(input).toHexString()
+    }
+
+    /**
      * Derives a deterministic roomKey bearer secret from the active Root Content Key and Key Epoch
      * digest during Shared Root synchronization.
      */

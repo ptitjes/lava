@@ -69,7 +69,7 @@ public class DocumentReplicationService(
                 val acquiredLease = documentStore.acquireLease(docId)
                 lease = acquiredLease
 
-                val channelId = NetworkRoomManager.documentChannelId(docId)
+                val channelId = "lava:doc:${docId.value}"
                 val muxSeam = networkRoomManager.getOrCreateMuxSeam(channelId)
 
                 val contentSubSeam = muxSeam.channel(TAG_CONTENT)

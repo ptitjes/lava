@@ -1,24 +1,36 @@
 package io.github.ptitjes.lava.core.net
 
-import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.RootId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import us.tractat.kuilt.core.MuxSeam
 import us.tractat.kuilt.session.Room
 
+/** Handle to an active admitted [Room] and its persistent [MuxSeam]. */
+public data class RoomHandle(
+    public val channelId: String,
+    public val room: Room,
+    public val muxSeam: MuxSeam,
+)
+
 /**
  * Manages entity-scoped [MuxSeam] channels and composite room lifecycles across Kuilt transport
  * fabrics.
  *
- * Supports User Channels (`lava:user:<userId>`), Root Channels (`lava:root:<rootId>`), and Document
- * Channels (`lava:doc:<docId>`).
+ * Supports Personal Sync Rooms (`lava:user:<userId>`) and Shared Root Sync Rooms
+ * (`lava:root:<rootId>`).
  */
 public interface NetworkRoomManager : AutoCloseable {
     public val activeRooms: StateFlow<Map<String, Room>>
         get() = MutableStateFlow(emptyMap())
 
     override fun close() {}
+
+    /** Atomically opens or retrieves the Personal Sync Room (`lava:user:<userId>`). */
+    public suspend fun openUserRoom(userId: String, roomKey: String? = null): RoomHandle
+
+    /** Atomically opens or retrieves a Shared Root Sync Room (`lava:root:<rootId>`). */
+    public suspend fun openSharedRootRoom(rootId: RootId, roomKey: String? = null): RoomHandle
 
     /** Resolves or opens the [Room] associated with the given channel/session identifier. */
     public suspend fun getOrCreateRoom(channelId: String): Room
@@ -38,9 +50,5 @@ public interface NetworkRoomManager : AutoCloseable {
         public fun rootChannelId(rootId: RootId): String = "lava:root:${rootId.value}"
 
         public fun rootChannelId(rootId: String): String = "lava:root:$rootId"
-
-        public fun documentChannelId(docId: DocId): String = "lava:doc:${docId.value}"
-
-        public fun documentChannelId(docId: String): String = "lava:doc:$docId"
     }
 }
