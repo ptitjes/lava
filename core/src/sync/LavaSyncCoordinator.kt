@@ -21,7 +21,6 @@ import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.presence.PresenceService
-import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.RootId
@@ -49,7 +48,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.builtins.serializer
 import us.tractat.kuilt.crdt.LWWMap
-import us.tractat.kuilt.session.Room
 
 /**
  * Concrete implementation of [SyncCoordinator] coordinating replication services reactively over
@@ -466,24 +464,6 @@ public class LavaSyncCoordinator(
         scope.launch {
             networkRoomManager.closeRoom(NetworkRoomManager.rootChannelId(rootId))
         }
-    }
-
-    override fun connectPresenceChannel(room: Room, docId: DocId): PresenceChannel? {
-        val channel =
-            PresenceChannel(
-                room = room,
-                docId = docId,
-                localPeerId = presenceService.localPeerId,
-                scope = scope,
-            )
-        presenceService.bindPresenceChannel(docId, channel)
-        return channel
-    }
-
-    override fun getPresenceChannel(docId: DocId): PresenceChannel? = null
-
-    override fun disconnectPresenceChannel(docId: DocId) {
-        // No-op: PresenceChannel is automatically cleaned up when the room closes or scope cancels.
     }
 
     override suspend fun triggerAntiEntropyResync(rootId: RootId) {

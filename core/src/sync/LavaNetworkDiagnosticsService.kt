@@ -5,6 +5,7 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.NetworkTransportMode
@@ -19,6 +20,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -33,6 +35,7 @@ import us.tractat.kuilt.crdt.ReplicaId
 @Inject
 public class LavaNetworkDiagnosticsService(
     private val syncCoordinator: SyncCoordinator,
+    private val networkRoomManager: NetworkRoomManager,
     private val treeStore: TreeStore,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : NetworkDiagnosticsService, AutoCloseable {
@@ -58,22 +61,55 @@ public class LavaNetworkDiagnosticsService(
 
     init {
         scope.launch {
-            syncCoordinator.syncState.collect { scState ->
-                val isConnected = scState.isConnected
-                val mode =
-                    if (isConnected) NetworkTransportMode.DirectP2P
-                    else NetworkTransportMode.Offline
-
-                _syncState.update { current ->
-                    current.copy(
-                        isConnected = isConnected,
-                        activeRooms = scState.activeRooms,
-                        connectedPeerCount =
-                            maxOf(current.connectedPeerCount, scState.connectedPeerCount),
-                        transportMode = mode,
-                    )
+            combine(syncCoordinator.syncState, networkRoomManager.activeRooms) { scState, rooms ->
+                    scState to rooms
                 }
-            }
+                .collect { (scState, rooms) ->
+                    val activeRoomIds = (rooms.keys + scState.activeRooms).distinct()
+                    val isConnected = scState.isConnected || rooms.isNotEmpty()
+                    val mode =
+                        if (isConnected) NetworkTransportMode.DirectP2P
+                        else NetworkTransportMode.Offline
+
+                    val rosterPeerCount =
+                        rooms.values
+                            .flatMap { it.roster.value.map { peer -> peer.id } }
+                            .distinct()
+                            .size
+                    val metricPeerCount = _peerMetrics.value.values.count { it.isConnected }
+                    val connectedPeerCount =
+                        maxOf(scState.connectedPeerCount, rosterPeerCount, metricPeerCount)
+
+                    val derivedChannelMetrics =
+                        rooms.entries.map { (channelId, room) ->
+                            val channelType =
+                                when {
+                                    channelId.startsWith("lava:user:") -> "User"
+                                    channelId.startsWith("lava:root:") -> "Root"
+                                    else -> "Document"
+                                }
+                            val peerCount = room.roster.value.size
+                            val status =
+                                if (peerCount > 0) "Synced ($peerCount peers)" else "Active"
+                            ChannelSyncMetricsState(
+                                channelId = channelId,
+                                channelType = channelType,
+                                syncStatus = status,
+                            )
+                        }
+
+                    _syncState.update { current ->
+                        current.copy(
+                            isConnected = isConnected,
+                            activeRooms = activeRoomIds,
+                            connectedPeerCount = connectedPeerCount,
+                            transportMode = mode,
+                            channelMetrics =
+                                if (derivedChannelMetrics.isNotEmpty()) derivedChannelMetrics
+                                else current.channelMetrics,
+                        )
+                    }
+                }
         }
     }
 

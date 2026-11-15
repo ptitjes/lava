@@ -163,6 +163,7 @@ public class TestLavaWorkspace(
     public val networkDiagnosticsService: LavaNetworkDiagnosticsService =
         LavaNetworkDiagnosticsService(
             syncCoordinator = syncCoordinator,
+            networkRoomManager = networkRoomManager,
             treeStore = treeStore,
         )
 

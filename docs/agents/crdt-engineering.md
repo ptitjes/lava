@@ -51,7 +51,7 @@ Invariants for implementing `core` CRDT types, `Quilted` / `OpLogCrdt` state mod
 - **`core/src/session/`**: `DocumentSession.kt`, `DocumentSessionManager.kt`
 - **`core/src/persistence/`**: `TextPersistence.kt`
 - **`core/src/editor/`**: `BlockDecomposer.kt`, `DualCoordinateTranslator.kt`, `EditorBlockModels.kt`, `IncrementalTextLayoutCache.kt`, `MarkdownAutoTransforms.kt`, `SlashCommandModels.kt`
-- **`core/src/net/` & `presence/`**: `InMemoryMeshLoom.kt`, `LavaRendezvous.kt`, `NonClosingSeamView.kt`, `PairingMessages.kt`, `PresenceChannel.kt`, `PresenceModels.kt`
+- **`core/src/net/` & `presence/` & `sync/`**: `InMemoryMeshLoom.kt`, `LavaRendezvous.kt`, `NonClosingSeamView.kt`, `PairingMessages.kt`, `KeyedQuilter.kt`, `RoomPresenceReplicator.kt`, `PresenceModels.kt` (using `MuxSeam` `0x00` for `KeyedQuilter<K>` with `CausalWatermark` slicing + cold `sync-summary.cbor` index, and `0x01` for `RoomPresenceReplicator`)
 - **`core/src/navigation/` & `workspace/`**: `DocumentUrlHelper.kt`, `NavigationHistory.kt`, `WorkspaceGeometry.kt`
 - **`core/src/` (Engine Facade, Projections & Formats)**: `LavaRoot.kt`, `LavaTreeNode.kt`, `DocumentReplicator.kt`, `TreeReplicator.kt`, `ProjectionManager.kt`, `TreeProjection.kt`, `FTS5SearchProjection.kt`, `QuadStoreProjection.kt`, `MDLDParser.kt`, `MDLDSerializer.kt`, `FragmentResolver.kt`, `TestLavaWorkspace.kt`
 - **`core/test/` (Mirrored Test Hierarchy)**:

@@ -133,19 +133,16 @@ flowchart TD
    - **`DevicePairingCoordinator`**: Orchestrates ephemeral `lava:pairing:<token>` host and joiner sessions over `NetworkRoomManager` / `Loom`, writing newly enrolled devices and delegated identities to `IdentityStore` and `DeviceRegistryStore`.
    - **`NetworkDiagnosticsService`**: Observes `NetworkRoomManager` and active `ReplicationService`s to expose read-only `NetworkSyncState` and `PeerMetricsState` flows and trigger anti-entropy resyncs.
 
-### 2. Entity-Scoped `Room.channel` + 1-Byte `MuxSeam` Topology
+### 2. Consolidated `Sync Room` + 1-Byte `MuxSeam` (`0x00` / `0x01`) Topology
 
-Within any `Sync Room` (`Personal Sync Room` `lava:user:<userId>` or `Shared Root Sync Room` `lava:root:<rootId>`), each logical entity opens a single admit-gated `Room.channel(entityUrn)` `Seam` wrapped in a `MuxSeam(delegate, scope)` that demultiplexes sub-protocols via a 1-byte tag:
+Within each `Sync Room` (`Personal Sync Room` `lava:user:<userId>` or `Shared Root Sync Room` `lava:root:<rootId>`), a single `MuxSeam(delegate, scope)` demultiplexes all room traffic via a 1-byte tag:
 
-| Entity Channel (`Room.channel`) | `MuxSeam` Tag | Sub-Seam Consumer | Payload / Protocol |
+| Sync Room (`Room`) | `MuxSeam` Tag | Sub-Seam Consumer | Payload / Protocol |
 |---|---|---|---|
-| **User Channel**<br>`"lava:user:<userId>"`<br>*(Personal Sync Room only)* | `0x00` | `UserCatalogReplicationService` | `Quilter<LWWMap<RootId, RootManifest>>` (`Personal Root Catalog`) |
-| | `0x01` | `UserCatalogReplicationService` | `Quilter<LWWMap<DeviceId, EnrolledDevice>>` (`Device Registry`) |
-| | `0x02` | `UserCatalogReplicationService` | `Quilter<LWWMap<UserId, ContactCard>>` (`Peer Keyring`) |
-| **Root Channel**<br>`"lava:root:<rootId>"` | `0x00` | `TreeReplicationService` | `Quilter<TreeState<LavaNodeKind, LavaNodeMetadata>>` |
-| | `0x01` | `AccessPolicyReplicationService` | `Quilter<RootAccessPolicyCrdt>` *(Shared Roots only)* |
-| **Document Channel**<br>`"lava:doc:<docId>"` | `0x00` | `DocumentReplicationService` | `Quilter<S : DocumentCrdt<S>>` (`Content Sub-Seam`) |
-| | `0x01` | `PresenceService` | `EphemeralMap<PeerPresence>` (`Presence Sub-Seam`, active sessions only) |
+| **Personal Sync Room**<br>`"lava:user:<userId>"` | `0x00` | `KeyedQuilter<UserSyncKey>` | `UserSyncKey` (`Catalog`, `Devices`, `Contacts`, `Tree(rootId)`, `Doc(docId)`) with `CausalWatermark` slicing and cold `sync-summary.cbor` index |
+| | `0x01` | `RoomPresenceReplicator` | Ephemeral `PeerPresence` across documents in the room |
+| **Shared Root Sync Room**<br>`"lava:root:<rootId>"` | `0x00` | `KeyedQuilter<RootSyncKey>` | `RootSyncKey` (`Tree`, `Policy`, `Doc(docId)`) with `CausalWatermark` slicing and cold `sync-summary.cbor` index |
+| | `0x01` | `RoomPresenceReplicator` | Ephemeral `PeerPresence` across documents in the shared root |
 
 ### 3. Parallel Weave + Ack-Gated Drain on Key Epoch Rotation
 
