@@ -50,6 +50,15 @@ public sealed interface MdLdSpan : Quilted<MdLdSpan>, MarkdownSpan<MdLdSpan> {
         override fun causalDots(): Set<Dot> = emptySet()
 
         override fun causalFloor(): VersionVector = VersionVector()
+
+        override fun collectAuthorLamports(into: MutableMap<ReplicaId, Long>) {
+            mdSpan.collectAuthorLamports(into)
+        }
+
+        override fun digest(): Long = mdSpan.digest()
+
+        override fun sliceSince(attributeLamports: Map<ReplicaId, Long>): MdLdSpan? =
+            mdSpan.sliceSince(attributeLamports)?.let { Formatting(it) }
     }
 
     @Serializable
@@ -109,5 +118,14 @@ public sealed interface MdLdSpan : Quilted<MdLdSpan>, MarkdownSpan<MdLdSpan> {
         override fun causalDots(): Set<Dot> = emptySet()
 
         override fun causalFloor(): VersionVector = VersionVector()
+
+        override fun collectAuthorLamports(into: MutableMap<ReplicaId, Long>) {
+            payloadRegister.recordAuthorLamport(into)
+        }
+
+        override fun digest(): Long = payloadRegister.digest()
+
+        override fun sliceSince(attributeLamports: Map<ReplicaId, Long>): MdLdSpan? =
+            if (payloadRegister.isNewerThan(attributeLamports)) this else null
     }
 }

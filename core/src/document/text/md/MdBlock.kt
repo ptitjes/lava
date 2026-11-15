@@ -99,6 +99,24 @@ public data class MdBlock(
 
     override fun causalFloor(): VersionVector = VersionVector()
 
+    override fun collectAuthorLamports(into: MutableMap<ReplicaId, Long>) {
+        kindRegister.recordAuthorLamport(into)
+        wrappersRegister.recordAuthorLamport(into)
+    }
+
+    override fun digest(): Long = kindRegister.digest() xor wrappersRegister.digest()
+
+    override fun sliceSince(attributeLamports: Map<ReplicaId, Long>): MdBlock? {
+        val kindNewer = kindRegister.isNewerThan(attributeLamports)
+        val wrappersNewer = wrappersRegister.isNewerThan(attributeLamports)
+        if (!kindNewer && !wrappersNewer) return null
+        return MdBlock(
+            kindRegister = if (kindNewer) kindRegister else kindRegister.asUnmodifiedSentinel(),
+            wrappersRegister =
+                if (wrappersNewer) wrappersRegister else wrappersRegister.asUnmodifiedSentinel(),
+        )
+    }
+
     public companion object {
         public val DEFAULT: MdBlock = MdBlock()
 

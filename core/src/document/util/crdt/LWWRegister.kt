@@ -62,6 +62,36 @@ public data class LWWRegister<V>(
 
     override fun causalFloor(): VersionVector = VersionVector()
 
+    /** Record this register's `(replicaId, lamport)` into [into] if it is the newest seen. */
+    public fun recordAuthorLamport(into: MutableMap<ReplicaId, Long>) {
+        val prev = into[replicaId]
+        if (prev == null || lamport > prev) {
+            into[replicaId] = lamport
+        }
+    }
+
+    /**
+     * Whether this register's [lamport] is strictly newer than [attributeLamports]`[replicaId]`.
+     */
+    public fun isNewerThan(attributeLamports: Map<ReplicaId, Long>): Boolean {
+        val watermarkLamport = attributeLamports[replicaId] ?: -1L
+        return lamport > watermarkLamport
+    }
+
+    /** 64-bit digest of this register's value, lamport, and replicaId. */
+    public fun digest(): Long {
+        var h = (value?.hashCode() ?: 0).toLong() * 0x9E3779B97F4A7C15UL.toLong()
+        h = h xor (lamport * 0xBF58476D1CE4E5B9UL.toLong())
+        h = h xor (replicaId.hashCode().toLong() * 0x94D049BB133111EBUL.toLong())
+        return h
+    }
+
+    /**
+     * Return a sentinel register with [Long.MIN_VALUE] that loses to any real register in [piece].
+     */
+    public fun asUnmodifiedSentinel(): LWWRegister<V> =
+        LWWRegister(value, Long.MIN_VALUE, ReplicaId(""))
+
     public companion object {
         public fun <V> of(
             value: V,

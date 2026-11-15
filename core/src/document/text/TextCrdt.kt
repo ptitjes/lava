@@ -1,8 +1,10 @@
 package io.github.ptitjes.lava.core.document.text
 
 import io.github.ptitjes.lava.core.document.DocumentCrdt
+import io.github.ptitjes.lava.core.document.util.crdt.CausalWatermark
 import io.github.ptitjes.lava.core.document.util.crdt.MutationResult
 import io.github.ptitjes.lava.core.document.util.crdt.ReversibleDeletions
+import io.github.ptitjes.lava.core.document.util.crdt.SliceOutcome
 import io.github.ptitjes.lava.core.document.util.crdt.UndoableFugue
 import io.github.ptitjes.lava.core.document.util.crdt.insertCharsAt
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -239,6 +241,39 @@ private constructor(
     override fun causalDots(): Set<Dot> = fugue.causalDots()
 
     override fun causalFloor(): VersionVector = fugue.causalFloor()
+
+    /** Compute a compact [CausalWatermark] representing this document's delivered state. */
+    public fun causalWatermark(): CausalWatermark {
+        val dots = causalDots()
+        val delivered =
+            if (dots.isEmpty()) {
+                VersionVector.EMPTY
+            } else {
+                val maxByReplica = HashMap<ReplicaId, Long>()
+                for (dot in dots) {
+                    val prev = maxByReplica[dot.replica]
+                    if (prev == null || dot.seq > prev) {
+                        maxByReplica[dot.replica] = dot.seq
+                    }
+                }
+                VersionVector(maxByReplica)
+            }
+        return CausalWatermark(
+            delivered = delivered,
+            compactDigest = fugue.compactDigest(),
+            deletionLamports = deletions.authorLamports(),
+            deletionsDigest = deletions.digest(),
+        )
+    }
+
+    /**
+     * Produce an incremental [SliceOutcome.Delta] relative to [watermark], or
+     * [SliceOutcome.FullState] if [watermark] is behind a compaction boundary.
+     */
+    public fun sliceSince(watermark: CausalWatermark): SliceOutcome<TextCrdt> {
+        val sliced = fugue.sliceSince(watermark) ?: return SliceOutcome.FullState
+        return SliceOutcome.Delta(TextCrdt(sliced))
+    }
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

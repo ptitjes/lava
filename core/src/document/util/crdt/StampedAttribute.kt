@@ -21,4 +21,16 @@ public interface StampedAttribute<Self> {
      * [lamport] and [replicaId].
      */
     public fun stamp(previous: Self?, lamport: Long, replicaId: ReplicaId): Self
+
+    /** Record the maximum Lamport timestamp per [ReplicaId] across this attribute's registers. */
+    public fun collectAuthorLamports(into: MutableMap<ReplicaId, Long>) {}
+
+    /** Order-independent 64-bit digest of this attribute's registers. */
+    public fun digest(): Long = lamport
+
+    /**
+     * Return a copy containing only registers newer than [attributeLamports] per author, or `null`
+     * if no register is newer.
+     */
+    public fun sliceSince(attributeLamports: Map<ReplicaId, Long>): Self? = null
 }

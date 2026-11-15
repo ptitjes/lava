@@ -71,6 +71,33 @@ public data class MdLdBlock(
 
     override fun causalFloor(): VersionVector = VersionVector()
 
+    override fun collectAuthorLamports(into: MutableMap<ReplicaId, Long>) {
+        markdown.collectAuthorLamports(into)
+        ldRegister.recordAuthorLamport(into)
+        prefixRegister.recordAuthorLamport(into)
+    }
+
+    override fun digest(): Long =
+        markdown.digest() xor ldRegister.digest() xor prefixRegister.digest()
+
+    override fun sliceSince(attributeLamports: Map<ReplicaId, Long>): MdLdBlock? {
+        val slicedMd = markdown.sliceSince(attributeLamports)
+        val ldNewer = ldRegister.isNewerThan(attributeLamports)
+        val prefixNewer = prefixRegister.isNewerThan(attributeLamports)
+        if (slicedMd == null && !ldNewer && !prefixNewer) return null
+        return MdLdBlock(
+            markdown =
+                slicedMd
+                    ?: MdBlock(
+                        kindRegister = markdown.kindRegister.asUnmodifiedSentinel(),
+                        wrappersRegister = markdown.wrappersRegister.asUnmodifiedSentinel(),
+                    ),
+            ldRegister = if (ldNewer) ldRegister else ldRegister.asUnmodifiedSentinel(),
+            prefixRegister =
+                if (prefixNewer) prefixRegister else prefixRegister.asUnmodifiedSentinel(),
+        )
+    }
+
     public companion object {
         public val DEFAULT: MdLdBlock = MdLdBlock()
     }
