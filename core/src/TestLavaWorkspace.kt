@@ -21,7 +21,9 @@ import io.github.ptitjes.lava.core.sync.LavaSyncCoordinator
 import io.github.ptitjes.lava.core.tree.LavaTreeStore
 import io.github.ptitjes.lava.core.tree.LavaTreeViewStateStore
 import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
-import io.github.ptitjes.lava.core.util.runBlockingPlatform
+import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import us.tractat.kuilt.core.Loom
@@ -33,6 +35,7 @@ import us.tractat.kuilt.crdt.ReplicaId
  * Category 2 infrastructure seams ([DurableStore], optional SQLite [SqlDriver], and [Loom]) for
  * unit and multi-service integration tests.
  */
+@OptIn(ExperimentalAtomicApi::class)
 public class TestLavaWorkspace(
     public val store: DurableStore = InMemoryDurableStore(),
     public val peerId: ReplicaId = ReplicaId("peer-default"),
@@ -43,7 +46,9 @@ public class TestLavaWorkspace(
     public val debounceTimeoutMs: Long = 0L,
     public val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     public val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
-) : AutoCloseable {
+) {
+
+    private val closed = AtomicBoolean(false)
 
     public val identityStore: LavaIdentityStore =
         LavaIdentityStore(
@@ -161,7 +166,10 @@ public class TestLavaWorkspace(
             treeStore = treeStore,
         )
 
-    override fun close() {
+    public suspend fun close() {
+        if (!closed.compareAndSet(false, true)) {
+            return
+        }
         val _ = runCatching { networkDiagnosticsService.close() }
         val _ = runCatching { devicePairingCoordinator.close() }
         val _ = runCatching { syncCoordinator.close() }
@@ -169,7 +177,7 @@ public class TestLavaWorkspace(
         val _ = runCatching { searchQueryService.close() }
         val _ = runCatching { projectionPipeline.close() }
         val _ = runCatching { presenceService.close() }
-        val _ = runCatching { runBlockingPlatform(dispatcher) { documentStore.close() } }
+        val _ = runSuspendCatching { documentStore.close() }
         val _ = runCatching { accessPolicyStore.close() }
         val _ = runCatching { treeViewStateStore.close() }
         val _ = runCatching { treeStore.close() }

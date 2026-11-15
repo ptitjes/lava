@@ -508,7 +508,13 @@ val DocumentStoreTest by testSuite {
 
         test("closing DocumentStore under a cancelled coroutine context still flushes pending persistence via NonCancellable.") {
             val store = InMemoryDurableStore()
-            val docStore = LavaDocumentStore(store = store, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"), debounceTimeoutMs = 5000L)
+            val docStore =
+                LavaDocumentStore(
+                    store = store,
+                    peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"),
+                    debounceTimeoutMs = 5000L,
+                    evictionTimeoutMs = 5000L,
+                )
 
             val lease = docStore.acquireLease(DocId("doc-cancel-test"), DocTypeIds.Text)
             val doc = lease.document as Text

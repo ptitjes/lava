@@ -21,6 +21,7 @@ import kotlin.time.Duration.Companion.seconds
 val SharedRootPolicyEpochRotationTest by testSuite {
 
     test("revoking collaborator increments key epoch, derives new roomKey, and excludes revoked peer from new sync room") {
+        InMemoryMeshLoom.reset()
         val loomOwner = InMemoryMeshLoom(PeerId("peer-apollo-owner"))
         val loomAlice = InMemoryMeshLoom(PeerId("peer-apollo-alice"))
         val loomBob = InMemoryMeshLoom(PeerId("peer-apollo-bob"))
@@ -86,9 +87,10 @@ val SharedRootPolicyEpochRotationTest by testSuite {
             val policyAfter = accessOwner.observePolicy(RootId("root-apollo")).value
             assertEquals(2L, policyAfter.epoch)
 
-            // Alice rotates epoch to 2 using the ratcheted key
+            // Alice and Owner rotate epoch to 2 using the ratcheted key
             val contentKeyEpoch2 = wsOwner.keyManagementService.getOrCreateRootContentKey(RootId("root-apollo"), 2L)
             val roomKeyEpoch2 = LavaRendezvous.deriveSharedRootRoomKey(RootId("root-apollo"), contentKeyEpoch2, 2L)
+            syncOwner.rotateSharedRootEpoch(RootId("root-apollo"), roomKeyEpoch2)
             syncAlice.rotateSharedRootEpoch(RootId("root-apollo"), roomKeyEpoch2)
 
             withClue("Owner and Alice connected in epoch 2") {
