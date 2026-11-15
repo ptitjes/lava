@@ -24,12 +24,29 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.crdt.ReplicaId
+
+/** Local presence lifecycle events emitted by [PresenceService]. */
+public sealed interface LocalPresenceEvent {
+    public val docId: DocId
+
+    public data class Updated(
+        override val docId: DocId,
+        public val presence: PeerPresence,
+    ) : LocalPresenceEvent
+
+    public data class Cleared(
+        override val docId: DocId,
+    ) : LocalPresenceEvent
+}
 
 /**
  * Zero-dependency ephemeral awareness service managing per-document collaborator presence.
@@ -40,7 +57,17 @@ import us.tractat.kuilt.crdt.ReplicaId
 public interface PresenceService : AutoCloseable {
     public val localPeerId: ReplicaId
 
+    public val localEvents: Flow<LocalPresenceEvent>
+        get() = emptyFlow()
+
     override fun close() {}
+
+    /** Returns the current local peer presence per document. */
+    public fun currentLocalPresence(): Map<DocId, PeerPresence> = emptyMap()
+
+    /** Observe the workspace-wide presence map across all documents. */
+    public fun observeAllPresence(): StateFlow<Map<DocId, Map<ReplicaId, PeerPresence>>> =
+        MutableStateFlow(emptyMap())
 
     /** Observe the reactive presence map of collaborating peers for [docId]. */
     public fun observePresence(docId: DocId): StateFlow<Map<ReplicaId, PeerPresence>>
@@ -95,11 +122,23 @@ public class LavaPresenceService(
 ) : PresenceService {
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val _localEvents = MutableSharedFlow<LocalPresenceEvent>(extraBufferCapacity = 64)
+    override val localEvents: Flow<LocalPresenceEvent> = _localEvents.asSharedFlow()
+
+    private val localPresenceByDoc = AtomicReference<Map<DocId, PeerPresence>>(emptyMap())
+    private val _allPresence =
+        MutableStateFlow<Map<DocId, Map<ReplicaId, PeerPresence>>>(emptyMap())
+
     private val presenceFlows =
         AtomicReference<Map<DocId, MutableStateFlow<Map<ReplicaId, PeerPresence>>>>(emptyMap())
     private val presenceStateFlows =
         AtomicReference<Map<DocId, MutableStateFlow<PresenceState>>>(emptyMap())
     private val activeChannels = AtomicReference<Map<DocId, List<PresenceChannel>>>(emptyMap())
+
+    override fun currentLocalPresence(): Map<DocId, PeerPresence> = localPresenceByDoc.load()
+
+    override fun observeAllPresence(): StateFlow<Map<DocId, Map<ReplicaId, PeerPresence>>> =
+        _allPresence.asStateFlow()
 
     override fun observePresence(docId: DocId): StateFlow<Map<ReplicaId, PeerPresence>> {
         return getOrCreateFlow(docId).asStateFlow()
@@ -194,6 +233,12 @@ public class LavaPresenceService(
             updateStateFlow(docId, next)
             next
         }
+        localPresenceByDoc.update { it + (docId to localPresence) }
+        _allPresence.update { current ->
+            val docMap = current[docId].orEmpty() + (localPeerId to localPresence)
+            current + (docId to docMap)
+        }
+        _localEvents.tryEmit(LocalPresenceEvent.Updated(docId, localPresence))
 
         val channels = activeChannels.load()[docId].orEmpty()
         for (ch in channels) {
@@ -213,6 +258,7 @@ public class LavaPresenceService(
         getOrCreateFlow(docId).update { current ->
             val next = current + (presence.peerId to presence)
             updateStateFlow(docId, next)
+            _allPresence.update { all -> all + (docId to next) }
             next
         }
     }
@@ -221,6 +267,9 @@ public class LavaPresenceService(
         getOrCreateFlow(docId).update { current ->
             val next = current - peerId
             updateStateFlow(docId, next)
+            _allPresence.update { all ->
+                if (next.isEmpty()) all - docId else all + (docId to next)
+            }
             next
         }
     }
@@ -230,6 +279,9 @@ public class LavaPresenceService(
             updateStateFlow(docId, emptyMap())
             emptyMap()
         }
+        localPresenceByDoc.update { it - docId }
+        _allPresence.update { it - docId }
+        _localEvents.tryEmit(LocalPresenceEvent.Cleared(docId))
     }
 
     override fun bindPresenceChannel(docId: DocId, channel: PresenceChannel): AutoCloseable {
