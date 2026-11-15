@@ -28,6 +28,7 @@ import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.core.sync.SyncCoordinator
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.tree.TreeViewStateStore
+import io.github.ptitjes.lava.core.util.runSuspendCatching
 import io.github.ptitjes.lava.core.workspace.InMemoryWorkspaceGeometryStorage
 import io.github.ptitjes.lava.core.workspace.WorkspaceGeometryStorage
 import io.github.ptitjes.lava.ui.screens.editor.DocumentStageAdapter
@@ -35,7 +36,7 @@ import io.github.ptitjes.lava.ui.screens.editor.DocumentStageRegistry
 import kotlinx.coroutines.CoroutineDispatcher
 import us.tractat.kuilt.core.Loom
 
-public interface AppGraph : AutoCloseable {
+public interface AppGraph {
     public val store: DurableStore
     public val projectionDriver: SqlDriver?
     public val peerId: String
@@ -65,7 +66,7 @@ public interface AppGraph : AutoCloseable {
     public val circuit: Circuit
     public val workspaceGeometryStorage: WorkspaceGeometryStorage
 
-    override fun close() {
+    public suspend fun close() {
         val _ = runCatching { networkDiagnosticsService.close() }
         val _ = runCatching { devicePairingCoordinator.close() }
         val _ = runCatching { syncCoordinator.close() }
@@ -73,23 +74,7 @@ public interface AppGraph : AutoCloseable {
         val _ = runCatching { projectionPipeline.close() }
         val _ = runCatching { searchQueryService.close() }
         val _ = runCatching { presenceService.close() }
-        val _ = runCatching { (documentStore as? AutoCloseable)?.close() }
-        val _ = runCatching { accessPolicyStore.close() }
-        val _ = runCatching { treeStore.close() }
-        val _ = runCatching { treeViewStateStore.close() }
-        val _ = runCatching { (loom as? AutoCloseable)?.close() }
-        val _ = runCatching { store.close() }
-    }
-
-    public suspend fun closeGraph() {
-        val _ = runCatching { networkDiagnosticsService.close() }
-        val _ = runCatching { devicePairingCoordinator.close() }
-        val _ = runCatching { syncCoordinator.close() }
-        val _ = runCatching { networkRoomManager.close() }
-        val _ = runCatching { projectionPipeline.close() }
-        val _ = runCatching { searchQueryService.close() }
-        val _ = runCatching { presenceService.close() }
-        val _ = runCatching { documentStore.close() }
+        val _ = runSuspendCatching { documentStore.close() }
         val _ = runCatching { accessPolicyStore.close() }
         val _ = runCatching { treeStore.close() }
         val _ = runCatching { treeViewStateStore.close() }

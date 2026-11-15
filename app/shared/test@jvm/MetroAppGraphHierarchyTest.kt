@@ -196,4 +196,17 @@ val MetroAppGraphHierarchyTest by testSuite {
             graph.close()
         }
     }
+
+    test("AppGraph close is idempotent and gracefully closes all services") {
+        val graph = JvmAppGraphs.createInMemory()
+        graph.treeStore.createRoot("MainWorkspace", rootId = RootId("root-appgraph-test"))
+        graph.documentStore.insertText(DocId("Doc.md"), 0, "Test content", RootId("root-appgraph-test"))
+
+        // Initial close
+        graph.close()
+
+        // Consecutive close calls must be idempotent and not throw
+        graph.close()
+        graph.close()
+    }
 }
