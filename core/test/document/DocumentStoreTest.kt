@@ -15,6 +15,7 @@ import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -482,6 +483,49 @@ val DocumentStoreTest by testSuite {
             assertEquals("Decoded From Content", docStore.readDocumentText(DocId("offline-doc-2")))
 
             docStore.close()
+            store.close()
+        }
+    }
+
+    testSuite("Teardown, Idempotency & NonCancellable Lifecycle") {
+        test("close() is idempotent and safe to call multiple times.") {
+            val store = InMemoryDurableStore()
+            val docStore = LavaDocumentStore(store = store, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"))
+
+            val lease = docStore.acquireLease(DocId("doc-idem-close"), DocTypeIds.Text)
+            val doc = lease.document as Text
+            doc.edit { insert(0, "Idempotent Close Content") }
+            lease.release()
+
+            docStore.close()
+            docStore.close()
+            docStore.close()
+
+            val persisted = store.read(DurableStoreKeys.docText(DocId("doc-idem-close")))?.decodeToString()
+            assertEquals("Idempotent Close Content", persisted)
+            store.close()
+        }
+
+        test("closing DocumentStore under a cancelled coroutine context still flushes pending persistence via NonCancellable.") {
+            val store = InMemoryDurableStore()
+            val docStore = LavaDocumentStore(store = store, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"), debounceTimeoutMs = 5000L)
+
+            val lease = docStore.acquireLease(DocId("doc-cancel-test"), DocTypeIds.Text)
+            val doc = lease.document as Text
+            doc.edit { insert(0, "NonCancellable Flush Content") }
+            lease.release()
+
+            // Persistence is not yet written because of 5000ms debounce
+            assertNull(store.read(DurableStoreKeys.docText(DocId("doc-cancel-test"))))
+
+            val job = launch {
+                coroutineContext.job.cancel()
+                docStore.close()
+            }
+            job.join()
+
+            val persisted = store.read(DurableStoreKeys.docText(DocId("doc-cancel-test")))?.decodeToString()
+            assertEquals("NonCancellable Flush Content", persisted)
             store.close()
         }
     }

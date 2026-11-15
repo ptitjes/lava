@@ -10,8 +10,10 @@ import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.util.runBlockingPlatform
 import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -45,7 +47,9 @@ val DocumentPersisterTest by testSuite {
         }
 
         override fun close() {
-            persister.close()
+            runBlockingPlatform(Dispatchers.Default) {
+                persister.close()
+            }
             store.close()
         }
     }

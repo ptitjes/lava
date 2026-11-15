@@ -21,6 +21,7 @@ import io.github.ptitjes.lava.core.sync.LavaSyncCoordinator
 import io.github.ptitjes.lava.core.tree.LavaTreeStore
 import io.github.ptitjes.lava.core.tree.LavaTreeViewStateStore
 import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
+import io.github.ptitjes.lava.core.util.runBlockingPlatform
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import us.tractat.kuilt.core.Loom
@@ -40,8 +41,8 @@ public class TestLavaWorkspace(
     public val loom: Loom = InMemoryMeshLoom(PeerId(peerId.value)),
     public val evictionTimeoutMs: Long = 0L,
     public val debounceTimeoutMs: Long = 0L,
-    dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
+    public val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    public val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
 ) : AutoCloseable {
 
     public val identityStore: LavaIdentityStore =
@@ -168,7 +169,7 @@ public class TestLavaWorkspace(
         val _ = runCatching { searchQueryService.close() }
         val _ = runCatching { projectionPipeline.close() }
         val _ = runCatching { presenceService.close() }
-        val _ = runCatching { documentStore.close() }
+        val _ = runCatching { runBlockingPlatform(dispatcher) { documentStore.close() } }
         val _ = runCatching { accessPolicyStore.close() }
         val _ = runCatching { treeViewStateStore.close() }
         val _ = runCatching { treeStore.close() }

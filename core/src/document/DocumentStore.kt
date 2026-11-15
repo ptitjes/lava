@@ -14,12 +14,16 @@ import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.DurableStore
+import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
@@ -53,7 +57,7 @@ public interface DocumentLease : AutoCloseable {
  * persists to [DurableStore] and emits [DocumentChangeEvent]s on both local `edit` and remote
  * `piece` mutations.
  */
-public interface DocumentStore : AutoCloseable {
+public interface DocumentStore {
     public val documentEvents: Flow<DocumentChangeEvent>
     public val activeLeases: StateFlow<Set<DocId>>
         get() = MutableStateFlow(emptySet())
@@ -63,7 +67,7 @@ public interface DocumentStore : AutoCloseable {
         docTypeId: DocTypeId,
     ): Document<*, *, *>? = peekDocument(docId)
 
-    override fun close() {}
+    public suspend fun close() {}
 
     /**
      * Acquire a reference-counted lease over the canonical in-memory [Document] instance for
@@ -145,6 +149,7 @@ public interface DocumentStore : AutoCloseable {
     public suspend fun redo(docId: DocId): Boolean
 }
 
+@OptIn(ExperimentalAtomicApi::class)
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class, binding = binding<DocumentStore>())
 public class LavaDocumentStore(
@@ -164,6 +169,8 @@ public class LavaDocumentStore(
             encodeDefaults = true
         }
     }
+
+    private val closed = AtomicBoolean(false)
 
     @Inject
     public constructor(
@@ -402,8 +409,12 @@ public class LavaDocumentStore(
         }
     }
 
-    override fun close() {
-        leaseManager.close()
-        persister.close()
-    }
+    override suspend fun close(): Unit =
+        withContext(NonCancellable) {
+            if (!closed.compareAndSet(false, true)) {
+                return@withContext
+            }
+            leaseManager.close()
+            persister.close()
+        }
 }
