@@ -144,7 +144,7 @@ public class SecondaryInspectorPresenter(
 
         val presenceState =
             if (isInspectorVisible && currentDocId != null) {
-                collaboratorPresenceProducer.produce(docId = currentDocId)
+                collaboratorPresenceProducer.produce(docId = currentDocId.toDocId())
             } else {
                 null
             }

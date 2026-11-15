@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import io.github.ptitjes.lava.core.document.DocumentLease
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.workspace.DetachedWindow
 import io.github.ptitjes.lava.core.workspace.DockQuadrant
 import io.github.ptitjes.lava.core.workspace.EditorTab
@@ -119,7 +120,7 @@ public class EditorGridStateHolder(
     ): Set<Pair<String, String>> {
         val mainTabs = currentRoot.allTabs()
         val detachedTabs = currentDetached.flatMap { it.rootPane.allTabs() }
-        return (mainTabs + detachedTabs).map { it.rootId to it.docId }.toSet()
+        return (mainTabs + detachedTabs).map { it.rootId.value to it.docId.value }.toSet()
     }
 
     public suspend fun syncSessionHandles(
@@ -161,7 +162,7 @@ public class EditorGridStateHolder(
         activeLeafId = newActiveLeafId
         activeTab = newActiveTab
         tabDrag = newTabDrag
-        lastAppliedScreenDoc = newActiveTab?.rootId to newActiveTab?.docId
+        lastAppliedScreenDoc = newActiveTab?.rootId?.value to newActiveTab?.docId?.value
 
         coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
             syncSessionHandles(newRootPane, newDetachedWindows)
@@ -220,7 +221,8 @@ public class EditorGridStateHolder(
         initialTab: EditorTab,
         resolveTitle: (rootId: String, docId: String, fallback: String) -> String,
     ) {
-        val resolved = resolveTitle(initialTab.rootId, initialTab.docId, initialTab.docId)
+        val resolved =
+            resolveTitle(initialTab.rootId.value, initialTab.docId.value, initialTab.docId.value)
         if (resolved != initialTab.title) {
             rootPane = rootPane.updateTabTitle(initialTab.rootId, initialTab.docId, resolved)
             activeTab = rootPane.findLeaf(activeLeafId ?: "")?.activeTab
@@ -246,9 +248,16 @@ public class EditorGridStateHolder(
         val currentLeaf =
             activeLeafId?.let { rootPane.findLeaf(it) } ?: rootPane.allLeaves().firstOrNull()
         val currentActive = currentLeaf?.activeTab
-        if (currentActive?.rootId == targetRootId && currentActive.docId == targetDocId) {
+        if (
+            currentActive?.rootId?.value == targetRootId && currentActive.docId.value == targetDocId
+        ) {
             val titleToApply = resolveFallbackTitle(resolvedTitle, targetDocId, currentActive.title)
-            val updatedPane = rootPane.updateTabTitle(targetRootId, targetDocId, titleToApply)
+            val updatedPane =
+                rootPane.updateTabTitle(
+                    targetRootId.toRootId(),
+                    targetDocId.toDocId(),
+                    titleToApply,
+                )
             val updatedLeaf =
                 updatedPane.findLeaf(currentLeaf.id) ?: updatedPane.allLeaves().firstOrNull()
             updateStateAndPersist(
@@ -263,21 +272,25 @@ public class EditorGridStateHolder(
         val leafWithDoc =
             if (
                 currentLeaf != null &&
-                    currentLeaf.tabs.any { it.rootId == targetRootId && it.docId == targetDocId }
+                    currentLeaf.tabs.any {
+                        it.rootId.value == targetRootId && it.docId.value == targetDocId
+                    }
             ) {
                 currentLeaf
             } else {
-                rootPane.findLeafForDoc(targetRootId, targetDocId)
+                rootPane.findLeafForDoc(targetRootId.toRootId(), targetDocId.toDocId())
             }
 
         if (leafWithDoc != null) {
             val existingTab =
-                leafWithDoc.tabs.first { it.rootId == targetRootId && it.docId == targetDocId }
+                leafWithDoc.tabs.first {
+                    it.rootId.value == targetRootId && it.docId.value == targetDocId
+                }
             val titleToApply = resolveFallbackTitle(resolvedTitle, targetDocId, existingTab.title)
             val selectedGrid =
                 rootPane
                     .selectTab(leafWithDoc.id, existingTab.id)
-                    .updateTabTitle(targetRootId, targetDocId, titleToApply)
+                    .updateTabTitle(targetRootId.toRootId(), targetDocId.toDocId(), titleToApply)
             val updatedLeaf = selectedGrid.findLeaf(leafWithDoc.id)
             updateStateAndPersist(
                 newRootPane = selectedGrid,
@@ -289,15 +302,15 @@ public class EditorGridStateHolder(
             val newTab =
                 EditorTab(
                     id = "tab-${Random.nextLong().toString(16)}",
-                    rootId = targetRootId,
-                    docId = targetDocId,
+                    rootId = targetRootId.toRootId(),
+                    docId = targetDocId.toDocId(),
                     title = resolvedTitle,
                     isPreview = false,
                 )
             val targetLeafId = currentLeaf?.id ?: rootPane.allLeaves().firstOrNull()?.id
             val updatedGrid = rootPane.openTab(newTab, targetLeafId)
             val updatedLeaf =
-                updatedGrid.findLeafForDoc(targetRootId, targetDocId)
+                updatedGrid.findLeafForDoc(targetRootId.toRootId(), targetDocId.toDocId())
                     ?: updatedGrid.findLeaf(targetLeafId ?: "")
                     ?: updatedGrid.allLeaves().firstOrNull()
             updateStateAndPersist(
@@ -315,7 +328,7 @@ public class EditorGridStateHolder(
         var updatedGrid = rootPane
         var gridChanged = false
         for (tab in rootPane.allTabs()) {
-            val resolved = resolveTitle(tab.rootId, tab.docId, tab.title)
+            val resolved = resolveTitle(tab.rootId.value, tab.docId.value, tab.title)
             if (resolved != tab.title) {
                 updatedGrid = updatedGrid.updateTabTitle(tab.rootId, tab.docId, resolved)
                 gridChanged = true
@@ -326,7 +339,7 @@ public class EditorGridStateHolder(
             var winPane = window.rootPane
             var winTitle = window.title
             for (tab in window.rootPane.allTabs()) {
-                val resolved = resolveTitle(tab.rootId, tab.docId, tab.title)
+                val resolved = resolveTitle(tab.rootId.value, tab.docId.value, tab.title)
                 if (resolved != tab.title) {
                     winPane = winPane.updateTabTitle(tab.rootId, tab.docId, resolved)
                     winTitle = resolved
@@ -354,11 +367,16 @@ public class EditorGridStateHolder(
     }
 
     public fun updateSingleDocTitle(rootId: String, docId: String, newTitle: String) {
-        val updatedGrid = rootPane.updateTabTitle(rootId, docId, newTitle)
+        val updatedGrid = rootPane.updateTabTitle(rootId.toRootId(), docId.toDocId(), newTitle)
         val updatedDetached = detachedWindows.map { win ->
-            val newWinPane = win.rootPane.updateTabTitle(rootId, docId, newTitle)
+            val newWinPane =
+                win.rootPane.updateTabTitle(rootId.toRootId(), docId.toDocId(), newTitle)
             val newWinTitle =
-                if (win.rootPane.allTabs().any { it.rootId == rootId && it.docId == docId })
+                if (
+                    win.rootPane.allTabs().any {
+                        it.rootId.value == rootId && it.docId.value == docId
+                    }
+                )
                     newTitle
                 else win.title
             win.copy(rootPane = newWinPane, title = newWinTitle)
@@ -378,22 +396,27 @@ public class EditorGridStateHolder(
     }
 
     public fun closeTabsForDoc(rootId: String, docId: String) {
-        val matchingTabs = rootPane.allTabs().filter { it.rootId == rootId && it.docId == docId }
+        val matchingTabs =
+            rootPane.allTabs().filter { it.rootId.value == rootId && it.docId.value == docId }
         for (tab in matchingTabs) {
             closeTab(tab.id)
         }
         val matchingDetached = detachedWindows.filter { w ->
-            w.rootPane.allTabs().any { it.rootId == rootId && it.docId == docId }
+            w.rootPane.allTabs().any { it.rootId.value == rootId && it.docId.value == docId }
         }
         if (matchingDetached.isNotEmpty()) {
             val newDetached = detachedWindows.mapNotNull { w ->
                 val remainingTabs =
-                    w.rootPane.allTabs().filterNot { it.rootId == rootId && it.docId == docId }
+                    w.rootPane.allTabs().filterNot {
+                        it.rootId.value == rootId && it.docId.value == docId
+                    }
                 if (remainingTabs.isEmpty()) null
                 else {
                     var updated = w.rootPane
                     for (tab in
-                        w.rootPane.allTabs().filter { it.rootId == rootId && it.docId == docId }) {
+                        w.rootPane.allTabs().filter {
+                            it.rootId.value == rootId && it.docId.value == docId
+                        }) {
                         updated = updated.closeTab(tab.id)
                     }
                     w.copy(rootPane = updated)
@@ -419,8 +442,8 @@ public class EditorGridStateHolder(
         val newTab =
             EditorTab(
                 id = "tab-${Random.nextLong().toString(16)}",
-                rootId = rootId,
-                docId = docId,
+                rootId = rootId.toRootId(),
+                docId = docId.toDocId(),
                 title = title,
                 isPreview = isPreview,
                 isPinned = isPinned,
@@ -428,13 +451,13 @@ public class EditorGridStateHolder(
         val targetLeaf = leafId ?: activeLeafId ?: rootPane.allLeaves().firstOrNull()?.id
         val updatedGrid = rootPane.openTab(newTab, targetLeaf)
         val activeLeaf =
-            updatedGrid.findLeafForDoc(rootId, docId)
+            updatedGrid.findLeafForDoc(rootId.toRootId(), docId.toDocId())
                 ?: updatedGrid.findLeafContainingTab(newTab.id)
                 ?: updatedGrid.findLeaf(targetLeaf ?: "")
                 ?: updatedGrid.allLeaves().firstOrNull()
         val nextActiveTab = activeLeaf?.activeTab
         if (nextActiveTab != null) {
-            lastAppliedScreenDoc = nextActiveTab.rootId to nextActiveTab.docId
+            lastAppliedScreenDoc = nextActiveTab.rootId.value to nextActiveTab.docId.value
         }
         updateStateAndPersist(
             newRootPane = updatedGrid,
@@ -450,7 +473,7 @@ public class EditorGridStateHolder(
         val activeLeaf =
             updatedGrid.findLeaf(activeLeafId ?: "") ?: updatedGrid.allLeaves().firstOrNull()
         val nextActiveTab = activeLeaf?.activeTab
-        lastAppliedScreenDoc = nextActiveTab?.rootId to nextActiveTab?.docId
+        lastAppliedScreenDoc = nextActiveTab?.rootId?.value to nextActiveTab?.docId?.value
         updateStateAndPersist(
             newRootPane = updatedGrid,
             newDetachedWindows = detachedWindows,
@@ -465,7 +488,7 @@ public class EditorGridStateHolder(
         val activeLeaf = updatedGrid.findLeaf(leafId)
         val nextActiveTab = activeLeaf?.activeTab
         if (nextActiveTab != null) {
-            lastAppliedScreenDoc = nextActiveTab.rootId to nextActiveTab.docId
+            lastAppliedScreenDoc = nextActiveTab.rootId.value to nextActiveTab.docId.value
         }
         updateStateAndPersist(
             newRootPane = updatedGrid,
@@ -480,7 +503,7 @@ public class EditorGridStateHolder(
         val targetLeaf = rootPane.findLeaf(leafId) ?: return null
         val nextActiveTab = targetLeaf.activeTab
         if (nextActiveTab != null) {
-            lastAppliedScreenDoc = nextActiveTab.rootId to nextActiveTab.docId
+            lastAppliedScreenDoc = nextActiveTab.rootId.value to nextActiveTab.docId.value
         }
         updateStateAndPersist(
             newRootPane = rootPane,
@@ -576,7 +599,7 @@ public class EditorGridStateHolder(
                     ?: updatedGrid.allLeaves().firstOrNull()
             val nextActiveTab = activeLeaf?.activeTab
             if (nextActiveTab != null) {
-                lastAppliedScreenDoc = nextActiveTab.rootId to nextActiveTab.docId
+                lastAppliedScreenDoc = nextActiveTab.rootId.value to nextActiveTab.docId.value
             }
             updateStateAndPersist(
                 newRootPane = updatedGrid,

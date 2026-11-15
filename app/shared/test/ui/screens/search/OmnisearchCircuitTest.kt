@@ -374,8 +374,8 @@ val OmnisearchCircuitTest by testSuite {
                 state.eventSink(SelectResult(docId = "notes.md", rootId = "root-a"))
                 val navigatedScreen = navigator.awaitNextScreen()
                 assertIs<DocumentEditorScreen>(navigatedScreen)
-                assertEquals("notes.md", navigatedScreen.docId)
-                assertEquals("root-a", navigatedScreen.rootId)
+                assertEquals(DocId("notes.md"), navigatedScreen.docId)
+                assertEquals(RootId("root-a"), navigatedScreen.rootId)
 
                 // Move selection and execute selected item
                 state.eventSink(MoveSelection(1))
@@ -387,8 +387,8 @@ val OmnisearchCircuitTest by testSuite {
                 nextState.eventSink(ExecuteSelected)
                 val secondScreen = navigator.awaitNextScreen()
                 assertIs<DocumentEditorScreen>(secondScreen)
-                assertEquals("todo.md", secondScreen.docId)
-                assertEquals("root-a", secondScreen.rootId)
+                assertEquals(DocId("todo.md"), secondScreen.docId)
+                assertEquals(RootId("root-a"), secondScreen.rootId)
 
                 // Dismiss palette pops screen
                 nextState.eventSink(Dismiss)

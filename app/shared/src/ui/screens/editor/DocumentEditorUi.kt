@@ -118,8 +118,7 @@ public fun DocumentEditorView(
                             .firstOrNull {
                                 it.activeBlockId == peerOrBlock || it.peerId.value == peerOrBlock
                             }
-                            ?.peerId
-                            ?.value ?: peerOrBlock
+                            ?.peerId ?: ReplicaId(peerOrBlock)
                     state.eventSink(JumpToCollaborator(peer))
                 },
             )

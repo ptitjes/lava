@@ -1,6 +1,8 @@
 package io.github.ptitjes.lava.workspace
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.workspace.DockQuadrant
 import io.github.ptitjes.lava.core.workspace.EditorTab
 import io.github.ptitjes.lava.core.workspace.PaneNode
@@ -18,7 +20,7 @@ import kotlin.test.assertTrue
 val WorkspaceGeometryTest by testSuite {
     testSuite("Pure BSP geometry docking operations") {
         test("docks tab into empty split leaf without premature pruning.") {
-            val tab1 = EditorTab(id = "tab-1", rootId = "root-1", docId = "Doc1.md", title = "Doc1")
+            val tab1 = EditorTab(id = "tab-1", rootId = RootId("root-1"), docId = DocId("Doc1.md"), title = "Doc1")
             val leaf1 = PaneNode.Leaf(id = "leaf-1", tabs = listOf(tab1), activeTabId = tab1.id)
             val emptyLeaf = PaneNode.Leaf(id = "leaf-2", tabs = emptyList(), activeTabId = null)
 
@@ -44,8 +46,8 @@ val WorkspaceGeometryTest by testSuite {
         }
 
         test("docks tab from multi-tab leaf into empty split leaf preserving both leaves.") {
-            val tab1 = EditorTab(id = "tab-1", rootId = "root-1", docId = "Doc1.md", title = "Doc1")
-            val tab2 = EditorTab(id = "tab-2", rootId = "root-1", docId = "Doc2.md", title = "Doc2")
+            val tab1 = EditorTab(id = "tab-1", rootId = RootId("root-1"), docId = DocId("Doc1.md"), title = "Doc1")
+            val tab2 = EditorTab(id = "tab-2", rootId = RootId("root-1"), docId = DocId("Doc2.md"), title = "Doc2")
             val leaf1 =
                 PaneNode.Leaf(id = "leaf-1", tabs = listOf(tab1, tab2), activeTabId = tab1.id)
             val emptyLeaf = PaneNode.Leaf(id = "leaf-2", tabs = emptyList(), activeTabId = null)
@@ -73,8 +75,8 @@ val WorkspaceGeometryTest by testSuite {
         }
 
         test("splits target leaf when docking into LEFT, RIGHT, TOP, or BOTTOM quadrant.") {
-            val tab1 = EditorTab(id = "tab-1", rootId = "root-1", docId = "Doc1.md", title = "Doc1")
-            val tab2 = EditorTab(id = "tab-2", rootId = "root-1", docId = "Doc2.md", title = "Doc2")
+            val tab1 = EditorTab(id = "tab-1", rootId = RootId("root-1"), docId = DocId("Doc1.md"), title = "Doc1")
+            val tab2 = EditorTab(id = "tab-2", rootId = RootId("root-1"), docId = DocId("Doc2.md"), title = "Doc2")
             val leaf1 = PaneNode.Leaf(id = "leaf-1", tabs = listOf(tab1), activeTabId = tab1.id)
             val leaf2 = PaneNode.Leaf(id = "leaf-2", tabs = listOf(tab2), activeTabId = tab2.id)
 
@@ -102,7 +104,7 @@ val WorkspaceGeometryTest by testSuite {
         }
 
         test("prevents no-op self-split when dropping single-tab leaf onto itself in split quadrant.") {
-            val tab1 = EditorTab(id = "tab-1", rootId = "root-1", docId = "Doc1.md", title = "Doc1")
+            val tab1 = EditorTab(id = "tab-1", rootId = RootId("root-1"), docId = DocId("Doc1.md"), title = "Doc1")
             val leaf1 = PaneNode.Leaf(id = "leaf-1", tabs = listOf(tab1), activeTabId = tab1.id)
 
             val docked = leaf1.dockTab(tab1, "leaf-1", DockQuadrant.RIGHT)
@@ -113,10 +115,10 @@ val WorkspaceGeometryTest by testSuite {
         }
 
         test("deduplicates tab when docking into target leaf that already has same document.") {
-            val tab1 = EditorTab(id = "tab-1", rootId = "root-1", docId = "Doc1.md", title = "Doc1")
+            val tab1 = EditorTab(id = "tab-1", rootId = RootId("root-1"), docId = DocId("Doc1.md"), title = "Doc1")
             val tab1Duplicate =
-                EditorTab(id = "tab-1-dup", rootId = "root-1", docId = "Doc1.md", title = "Doc1")
-            val tab2 = EditorTab(id = "tab-2", rootId = "root-1", docId = "Doc2.md", title = "Doc2")
+                EditorTab(id = "tab-1-dup", rootId = RootId("root-1"), docId = DocId("Doc1.md"), title = "Doc1")
+            val tab2 = EditorTab(id = "tab-2", rootId = RootId("root-1"), docId = DocId("Doc2.md"), title = "Doc2")
 
             val leaf1 =
                 PaneNode.Leaf(

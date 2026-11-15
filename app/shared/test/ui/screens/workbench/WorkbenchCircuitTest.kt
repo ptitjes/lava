@@ -409,14 +409,14 @@ val WorkbenchCircuitTest by testSuite {
         assertTrue(history.canGoBack)
 
         val backPos = history.goBack()
-        assertEquals("doc-2", backPos?.docId)
+        assertEquals(DocId("doc-2"), backPos?.docId)
         assertEquals("doc-2", history.activeDocId)
         assertNull(history.activeHeading)
         assertTrue(history.canGoBack)
         assertTrue(history.canGoForward)
 
         val forwardPos = history.goForward()
-        assertEquals("doc-3", forwardPos?.docId)
+        assertEquals(DocId("doc-3"), forwardPos?.docId)
         assertEquals("doc-3", history.activeDocId)
         assertEquals("section-1", history.activeHeading)
         assertTrue(history.canGoBack)

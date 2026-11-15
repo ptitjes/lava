@@ -15,6 +15,8 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.projection.SearchQueryService
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.SearchResultItemState
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.utils.retain
@@ -169,7 +171,7 @@ public class OmnisearchPresenter(
         rootId: String,
         navigator: Navigator,
     ) {
-        navigator.goTo(DocumentEditorScreen(rootId = rootId, docId = docId))
+        navigator.goTo(DocumentEditorScreen(rootId = RootId(rootId), docId = DocId(docId)))
     }
 
     private fun handleExecuteCommand(

@@ -5,6 +5,7 @@ import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Multibinds
 import dev.zacsweers.metro.SingleIn
+import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 
 @ContributesTo(AppScope::class)
@@ -21,6 +22,8 @@ public interface DocumentStageGraphModule {
 public class DocumentStageRegistry(
     private val stageAdapters: Map<String, DocumentStageAdapter> = ALL_ADAPTERS,
 ) {
+    public fun adapterFor(docTypeId: DocTypeId): DocumentStageAdapter = adapterFor(docTypeId.value)
+
     public fun adapterFor(docTypeId: String = DocTypeIds.MARKDOWN_LD): DocumentStageAdapter =
         stageAdapters[docTypeId]
             ?: stageAdapters[DocTypeIds.MARKDOWN_LD]

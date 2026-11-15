@@ -1,5 +1,7 @@
 package io.github.ptitjes.lava.core.navigation
 
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.RootId
 import kotlin.math.abs
 import kotlin.time.Clock
 import kotlinx.serialization.Serializable
@@ -7,8 +9,8 @@ import kotlinx.serialization.Serializable
 /** A snapshot position within a document navigation history. */
 @Serializable
 public data class NavPosition(
-    val rootId: String,
-    val docId: String,
+    val rootId: RootId,
+    val docId: DocId,
     val blockId: String? = null,
     val blockIndex: Int = 0,
     val entityOffset: Int = 0,

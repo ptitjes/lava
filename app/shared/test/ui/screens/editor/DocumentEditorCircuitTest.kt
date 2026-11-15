@@ -119,7 +119,7 @@ val DocumentEditorCircuitTest by testSuite {
                     assertTrue(quads.any { it.subject == "http://example.org/lava" && it.predicate == "http://example.org/author" && it.obj == "http://example.org/alice" })
 
                     // Verify DocumentEditorPresenter instantiates the matching StageEditorController
-                    val textScreen = DocumentEditorScreen("root-1", "doc-text")
+                    val textScreen = DocumentEditorScreen(RootId("root-1"), DocId("doc-text"))
                     DocumentEditorPresenter(ws.documentStore, ws.presenceService, ws.treeStore, textScreen, FakeNavigator(textScreen)).test {
                         var s = awaitItem()
                         while (s.stageController !is StageEditorController.TextStage) {
@@ -130,7 +130,7 @@ val DocumentEditorCircuitTest by testSuite {
                         cancelAndIgnoreRemainingEvents()
                     }
 
-                    val mdScreen = DocumentEditorScreen("root-1", "doc-md")
+                    val mdScreen = DocumentEditorScreen(RootId("root-1"), DocId("doc-md"))
                     DocumentEditorPresenter(ws.documentStore, ws.presenceService, ws.treeStore, mdScreen, FakeNavigator(mdScreen)).test {
                         var s = awaitItem()
                         while (s.stageController !is StageEditorController.MarkdownStage) {
@@ -141,7 +141,7 @@ val DocumentEditorCircuitTest by testSuite {
                         cancelAndIgnoreRemainingEvents()
                     }
 
-                    val mdldScreen = DocumentEditorScreen("root-1", "doc-mdld")
+                    val mdldScreen = DocumentEditorScreen(RootId("root-1"), DocId("doc-mdld"))
                     DocumentEditorPresenter(ws.documentStore, ws.presenceService, ws.treeStore, mdldScreen, FakeNavigator(mdldScreen)).test {
                         var s = awaitItem()
                         while (s.stageController !is StageEditorController.MdLdStage) {
@@ -173,7 +173,7 @@ val DocumentEditorCircuitTest by testSuite {
                 )
                 ws.documentStore.insertText(DocId("test-doc.md"), 0, "Hello World", root.rootId)
 
-                val screen = DocumentEditorScreen("root-1", "test-doc.md")
+                val screen = DocumentEditorScreen(RootId("root-1"), DocId("test-doc.md"))
                 val presenter = DocumentEditorPresenter(
                     documentStore = ws.documentStore,
                     presenceService = ws.presenceService,
@@ -258,7 +258,7 @@ val DocumentEditorCircuitTest by testSuite {
                 wsB.documentStore.setDocTypeId(DocId("doc-live"), DocTypeIds.Text)
                 val handleB = wsB.documentStore.acquireLease(DocId("doc-live"), DocTypeIds.Text)
 
-                val screen = DocumentEditorScreen(rootId = "root-shared", docId = "doc-live")
+                val screen = DocumentEditorScreen(rootId = RootId("root-shared"), docId = DocId("doc-live"))
                 val presenter = DocumentEditorPresenter(
                     documentStore = wsA.documentStore,
                     presenceService = wsA.presenceService,
@@ -280,15 +280,15 @@ val DocumentEditorCircuitTest by testSuite {
                         (handleB.document as Document<*, TextRope<Unit>, TextEditor<Unit>>).edit(coalesce = false) {
                             insert(0, "Synced over CRDT!")
                         }
-                        wsB.documentStore.saveDocument("doc-live")
-                        wsB.presenceService.updateLocalCaret("doc-live", 7)
+                        wsB.documentStore.saveDocument(DocId("doc-live"))
+                        wsB.presenceService.updateLocalCaret(DocId("doc-live"), 7)
 
                         wsA.documentStore.mergeRemoteDocumentState(
-                            "doc-live",
+                            DocId("doc-live"),
                             io.github.ptitjes.lava.core.document.text.TextCrdt.encode((handleB.document as Text).currentState),
                         )
                         wsA.presenceService.updateRemotePresence(
-                            "doc-live",
+                            DocId("doc-live"),
                             io.github.ptitjes.lava.core.sync.PeerPresence(
                                 peerId = ReplicaId("peer-editor-b"),
                                 cursor = io.github.ptitjes.lava.core.sync.CursorPosition(7),
@@ -332,9 +332,9 @@ val DocumentEditorCircuitTest by testSuite {
             }
             val mdCtrl = MdEditorController(document = mdDoc)
             val state = DocumentEditorScreen.State(
-                docId = "doc-1.md",
-                rootId = "root-1",
-                docTypeId = DocTypeIds.MARKDOWN,
+                docId = DocId("doc-1.md"),
+                rootId = RootId("root-1"),
+                docTypeId = DocTypeIds.Markdown,
                 title = "doc-1.md",
                 text = "Collab text",
                 stageController = StageEditorController.MarkdownStage(mdCtrl),
@@ -358,12 +358,12 @@ val DocumentEditorCircuitTest by testSuite {
                 onNodeWithText("Bob").assertExists()
 
                 onNodeWithText("Follow").performClick()
-                events.assertEvent(FollowCollaborator("peer-bob"))
+                events.assertEvent(FollowCollaborator(ReplicaId("peer-bob")))
 
                 onNodeWithText("Jump").performClick()
                 events.assertEvents(
-                    FollowCollaborator("peer-bob"),
-                    JumpToCollaborator("peer-bob"),
+                    FollowCollaborator(ReplicaId("peer-bob")),
+                    JumpToCollaborator(ReplicaId("peer-bob")),
                 )
             }
 
@@ -387,7 +387,7 @@ val DocumentEditorCircuitTest by testSuite {
                     @Composable
                     override fun present(): CollaboratorPresenceStateProducer.State {
                         return producer.produce(
-                            docId = "doc-test-collab",
+                            docId = DocId("doc-test-collab"),
                             rope = textDoc.currentView,
                             onRevealBlock = { lastRevealedBlockId = it },
                         )
@@ -403,7 +403,7 @@ val DocumentEditorCircuitTest by testSuite {
 
                     // Emit remote presence at offset 22 (inside second block)
                     ws.presenceService.updateRemotePresence(
-                        "doc-test-collab",
+                        DocId("doc-test-collab"),
                         PeerPresence(
                             peerId = ReplicaId("peer-carol"),
                             cursor = CursorPosition(22),
@@ -455,15 +455,15 @@ val DocumentEditorCircuitTest by testSuite {
                     assertEquals(false, state.isIncognito)
 
                     // Follow mode leader scroll tracking
-                    state.onFollowCollaborator("peer-carol")
-                    while (state.followingPeerId != "peer-carol") {
+                    state.onFollowCollaborator(ReplicaId("peer-carol"))
+                    while (state.followingPeerId != ReplicaId("peer-carol")) {
                         state = awaitItem()
                     }
-                    assertEquals("peer-carol", state.followingPeerId)
+                    assertEquals(ReplicaId("peer-carol"), state.followingPeerId)
 
                     // Move Carol's cursor to third block (offset 40)
                     ws.presenceService.updateRemotePresence(
-                        "doc-test-collab",
+                        DocId("doc-test-collab"),
                         PeerPresence(
                             peerId = ReplicaId("peer-carol"),
                             cursor = CursorPosition(40),
@@ -495,7 +495,7 @@ val DocumentEditorCircuitTest by testSuite {
         test("edits plain-text and rich-text with undo/redo, updates TOC, resolves initial fragments and generates URLs") {
             val ws = TestLavaWorkspace(peerId = "peer-editor")
             try {
-                val root = ws.treeStore.createRoot("DocsRoot", rootId = "root-docs")
+                val root = ws.treeStore.createRoot("DocsRoot", rootId = RootId("root-docs"))
 
                 // 1. Plain-text document: verify editing and empty TOC without dummy flow allocations
                 ws.treeStore.createDocRef(
@@ -509,7 +509,7 @@ val DocumentEditorCircuitTest by testSuite {
 
                 val handlePlain = ws.documentStore.acquireLease(DocId("plain.txt"), DocTypeIds.Text)
                 try {
-                    val plainScreen = DocumentEditorScreen("root-docs", "plain.txt")
+                    val plainScreen = DocumentEditorScreen(RootId("root-docs"), DocId("plain.txt"))
                     val plainPresenter = DocumentEditorPresenter(
                         documentStore = ws.documentStore,
                         presenceService = ws.presenceService,
@@ -572,8 +572,8 @@ val DocumentEditorCircuitTest by testSuite {
                     ws.documentStore.saveDocument(DocId("spec.md"))
 
                     val mdScreen = DocumentEditorScreen(
-                        rootId = "root-docs",
-                        docId = "spec.md",
+                        rootId = RootId("root-docs"),
+                        docId = DocId("spec.md"),
                         initialFragment = "#introduction",
                     )
                     val mdPresenter = DocumentEditorPresenter(
@@ -626,7 +626,7 @@ val DocumentEditorCircuitTest by testSuite {
 
                         // Remote collaborator presence & follow mode in presenter
                         ws.presenceService.updateRemotePresence(
-                            "spec.md",
+                            DocId("spec.md"),
                             PeerPresence(
                                 peerId = ReplicaId("peer-dave"),
                                 cursor = CursorPosition(20),
@@ -642,11 +642,11 @@ val DocumentEditorCircuitTest by testSuite {
                         assertEquals(1, state.scrollbarMarkers.size)
 
                         // Engage Follow Mode
-                        state.eventSink(FollowCollaborator("peer-dave"))
-                        while (state.followingPeerId != "peer-dave") {
+                        state.eventSink(FollowCollaborator(ReplicaId("peer-dave")))
+                        while (state.followingPeerId != ReplicaId("peer-dave")) {
                             state = awaitItem()
                         }
-                        assertEquals("peer-dave", state.followingPeerId)
+                        assertEquals(ReplicaId("peer-dave"), state.followingPeerId)
 
                         // Disengage Follow Mode on local edit
                         state.eventSink(InsertText(0, "Edit: "))

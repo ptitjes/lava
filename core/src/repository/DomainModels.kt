@@ -441,3 +441,6 @@ public data class NetworkSyncState(
     val lastResyncTimestamp: Long = 0L,
     val lastProjectionRebuildTimestamp: Long = 0L,
 )
+
+/** Converts a string to a [ReplicaId]. */
+public fun String.toReplicaId(): ReplicaId = ReplicaId(this)
