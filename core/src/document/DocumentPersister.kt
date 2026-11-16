@@ -19,6 +19,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -227,7 +228,11 @@ internal class DocumentPersister(
         forceRemote: Boolean? = null,
     ) {
         context.flushMutex.withLock {
-            context.debounceJob?.cancel()
+            val existingDebounce = context.debounceJob
+            val currentJob = currentCoroutineContext()[Job]
+            if (existingDebounce != null && existingDebounce !== currentJob) {
+                existingDebounce.cancel()
+            }
             context.debounceJob = null
             val targetSeq = context.state.load().pendingSeq
             val isRemote = context.consumeRemoteFlag(forceRemote)

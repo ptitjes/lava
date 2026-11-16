@@ -274,6 +274,7 @@ internal class MdnsWebSocketMeshSeam(
     )
 
     private val links = ConcurrentHashMap<PeerId, PeerLink>()
+    private val inFlightConnects = ConcurrentHashMap.newKeySet<PeerId>()
     private val linkMutex = Mutex()
 
     private val advertisement =
@@ -314,12 +315,21 @@ internal class MdnsWebSocketMeshSeam(
                 val roomMatches =
                     (roomKey.isNullOrEmpty() && ad.roomKey.isNullOrEmpty()) || ad.roomKey == roomKey
                 if (ad.serverPeerId != selfId && sessionMatches && roomMatches) {
-                    if (!links.containsKey(ad.serverPeerId)) {
+                    if (
+                        !links.containsKey(ad.serverPeerId) &&
+                            inFlightConnects.add(ad.serverPeerId)
+                    ) {
                         launch {
-                            if (selfId.value > ad.serverPeerId.value) {
-                                delay(25)
+                            try {
+                                if (selfId.value > ad.serverPeerId.value) {
+                                    delay(1500)
+                                }
+                                if (!links.containsKey(ad.serverPeerId)) {
+                                    connectToPeer(ad)
+                                }
+                            } finally {
+                                inFlightConnects.remove(ad.serverPeerId)
                             }
-                            connectToPeer(ad)
                         }
                     }
                 }

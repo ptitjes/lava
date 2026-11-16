@@ -201,7 +201,7 @@ internal class DocumentLeaseManager(
                 scope.launch(dispatcher) {
                     try {
                         val _ = runSuspendCatching {
-                            persister.flush(managed.docId, force = true)
+                            persister.flush(managed.docId, force = false)
                         }
                     } finally {
                         pendingEvictionFlushes.update { it - managed }
@@ -217,7 +217,7 @@ internal class DocumentLeaseManager(
                             ) {
                                 managed.observationJob?.cancel()
                                 val _ = runSuspendCatching {
-                                    persister.flush(managed.docId, force = true)
+                                    persister.flush(managed.docId, force = false)
                                 }
                                 persister.unregisterDocument(managed.docId)
                                 managedDocuments.update { current ->
@@ -234,7 +234,7 @@ internal class DocumentLeaseManager(
                 scope.launch(dispatcher) {
                     try {
                         val _ = runSuspendCatching {
-                            persister.flush(managed.docId, force = true)
+                            persister.flush(managed.docId, force = false)
                         }
                     } finally {
                         persister.unregisterDocument(managed.docId)
