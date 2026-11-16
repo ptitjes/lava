@@ -6,6 +6,7 @@ import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import io.kotest.assertions.nondeterministic.until
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -121,12 +122,9 @@ private class TestEntityStore(
 }
 
 private suspend fun awaitUntil(timeoutMs: Long = 3000L, condition: () -> Boolean) {
-    val deadline = System.currentTimeMillis() + timeoutMs
-    while (System.currentTimeMillis() < deadline) {
-        if (condition()) return
-        delay(20.milliseconds)
+    until(timeoutMs.milliseconds) {
+        condition()
     }
-    assertTrue(condition(), "Condition not met within ${timeoutMs}ms")
 }
 
 @OptIn(ExperimentalSerializationApi::class)
