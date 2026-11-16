@@ -123,4 +123,66 @@ val KeyedQuilterWorkspaceSyncTest by testSuite {
             wsB.close()
         }
     }
+
+    test("replicates pasted Markdown content in an open Md document across paired peers.") {
+        val loomA = InMemoryMeshLoom(PeerId("peer-md-a"))
+        val loomB = InMemoryMeshLoom(PeerId("peer-md-b"))
+        val wsA = TestLavaWorkspace(store = InMemoryDurableStore(), peerId = ReplicaId("peer-md-a"), loom = loomA)
+        val wsB = TestLavaWorkspace(store = InMemoryDurableStore(), peerId = ReplicaId("peer-md-b"), loom = loomB)
+        try {
+            val idA = wsA.identityStore.getOrCreateIdentity()
+            val kpB = wsB.identityStore.getLocalDeviceKeyPair()
+            val certB =
+                wsA.identityStore.issueCertificateForDevice(
+                    signingPubKeyHex =
+                        kpB.signingPublicKeyBytes.joinToString("") {
+                            it.toUByte().toString(16).padStart(2, '0')
+                        },
+                    encryptionPubKeyHex =
+                        kpB.encryptionPublicKeyBytes.joinToString("") {
+                            it.toUByte().toString(16).padStart(2, '0')
+                        },
+                )
+            wsB.identityStore.setPersonalSyncSecret(wsA.identityStore.getPersonalSyncSecret())
+            wsB.identityStore.importDelegatedIdentity(
+                masterPublicKeyHex = idA.masterPublicKeyHex,
+                deviceCertificate = certB,
+            )
+
+            val root = wsA.treeStore.createRoot("Personal Root", rootId = RootId("root-md-1"))
+            val docId = DocId("doc-md-1")
+            wsA.treeStore.createDocRef(
+                rootId = root.rootId,
+                docId = docId,
+                name = "Untitled.md",
+                docTypeId = io.github.ptitjes.lava.core.repository.DocTypeIds.Markdown,
+            )
+
+            withClue("Peer B receives root and docRef") {
+                until(10.seconds) {
+                    wsB.treeStore.docIdsForRoot(root.rootId).contains(docId)
+                }
+            }
+
+            // Open on both (without passing docTypeId, just like DocumentEditorPresenter -> observeDocument)
+            val leaseA = wsA.documentStore.acquireLease(docId)
+            val leaseB = wsB.documentStore.acquireLease(docId)
+            val mdDocA = leaseA.document as io.github.ptitjes.lava.core.document.text.MdRichText
+            val mdDocB = leaseB.document as io.github.ptitjes.lava.core.document.text.MdRichText
+
+            val controllerA = io.github.ptitjes.lava.core.editor.controller.MdEditorController(mdDocA)
+            controllerA.pasteMarkdown("# Hello\n\nSome **bold** text").join()
+
+            withClue("Peer B receives pasted markdown content (was '${mdDocB.currentView.text()}')") {
+                until(10.seconds) {
+                    mdDocB.currentView.text().contains("Hello")
+                }
+            }
+            leaseA.release()
+            leaseB.release()
+        } finally {
+            wsA.close()
+            wsB.close()
+        }
+    }
 }

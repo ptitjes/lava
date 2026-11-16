@@ -636,8 +636,19 @@ public class LavaTreeStore(
             rootsMutex.withLock {
                 _rootCatalog.update { it.piece(remoteCatalog) }
                 persistPersonalRootCatalog()
-                refreshRoots()
+                for (manifest in _rootCatalog.value.entries.values) {
+                    val manifestKey = DurableStoreKeys.rootManifest(manifest.rootId)
+                    if (store.read(manifestKey) == null) {
+                        store.writeAtomically(
+                            manifestKey,
+                            json
+                                .encodeToString(RootManifest.serializer(), manifest)
+                                .encodeToByteArray(),
+                        )
+                    }
+                }
             }
+            refreshRoots()
         }
 
     override suspend fun getRootCatalog(): LWWMap<String, RootManifest> =
@@ -1194,6 +1205,23 @@ public class LavaTreeStore(
 
             val changed = root.tree.piece(remoteState)
             if (changed) {
+                for (nodeId in root.tree.allNodes()) {
+                    val kind = root.tree.getKind(nodeId)
+                    if (kind is LavaNodeKind.DocRef) {
+                        val metaKey = DurableStoreKeys.docMeta(kind.docId)
+                        if (store.read(metaKey) == null) {
+                            store.write(
+                                metaKey,
+                                json
+                                    .encodeToString(
+                                        DocumentMetadata.serializer(),
+                                        DocumentMetadata(kind.docTypeId.value),
+                                    )
+                                    .encodeToByteArray(),
+                            )
+                        }
+                    }
+                }
                 root.onRemoteStateMerged()
                 refreshRoots()
                 val (flow, _) = getOrCreateTreeFlow(rootId)
