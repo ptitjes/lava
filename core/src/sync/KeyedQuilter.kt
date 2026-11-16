@@ -1,7 +1,6 @@
 package io.github.ptitjes.lava.core.sync
 
 import io.github.ptitjes.lava.core.util.runSuspendCatching
-import java.util.PriorityQueue
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -128,12 +127,12 @@ public class KeyedQuilter<K>(
 
     private var taskOrderSeq = 0L
     private val inboundSyncMutex = Mutex()
-    private val inboundSyncQueue = PriorityQueue<PrioritizedTask>()
+    private val inboundSyncQueue = mutableListOf<PrioritizedTask>()
     private val inboundSyncSignal = Channel<Unit>(Channel.UNLIMITED)
     private val inboundSyncSemaphore = Semaphore(config.maxConcurrentInboundSyncs)
 
     private val outboundSyncMutex = Mutex()
-    private val outboundSyncQueue = PriorityQueue<PrioritizedTask>()
+    private val outboundSyncQueue = mutableListOf<PrioritizedTask>()
     private val outboundSyncSignal = Channel<Unit>(Channel.UNLIMITED)
     private val outboundSyncSemaphore = Semaphore(config.maxConcurrentOutboundSyncs)
 
@@ -627,27 +626,31 @@ public class KeyedQuilter<K>(
 
     private suspend fun enqueueInboundSync(priority: Int, action: suspend () -> Unit) {
         inboundSyncMutex.withLock {
-            inboundSyncQueue.add(PrioritizedTask(priority, taskOrderSeq++, action))
+            val task = PrioritizedTask(priority, taskOrderSeq++, action)
+            val idx = inboundSyncQueue.binarySearch(task).let { if (it < 0) -it - 1 else it }
+            inboundSyncQueue.add(idx, task)
         }
         inboundSyncSignal.trySend(Unit)
     }
 
     private suspend fun enqueueOutboundSync(priority: Int, action: suspend () -> Unit) {
         outboundSyncMutex.withLock {
-            outboundSyncQueue.add(PrioritizedTask(priority, taskOrderSeq++, action))
+            val task = PrioritizedTask(priority, taskOrderSeq++, action)
+            val idx = outboundSyncQueue.binarySearch(task).let { if (it < 0) -it - 1 else it }
+            outboundSyncQueue.add(idx, task)
         }
         outboundSyncSignal.trySend(Unit)
     }
 
     private suspend fun runSyncWorker(
         mutex: Mutex,
-        queue: PriorityQueue<PrioritizedTask>,
+        queue: MutableList<PrioritizedTask>,
         signal: Channel<Unit>,
         semaphore: Semaphore,
     ) {
         for (ignored in signal) {
             while (job.isActive) {
-                val task = mutex.withLock { queue.poll() } ?: break
+                val task = mutex.withLock { queue.removeFirstOrNull() } ?: break
                 semaphore.withPermit {
                     runSuspendCatching { task.action() }
                 }
