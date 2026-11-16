@@ -564,4 +564,99 @@ val PlatformCompositeLoomTest by testSuite {
             graphHost.close()
         }
     }
+
+    test("Paired JvmAppGraphs replicate pasted Markdown content in an open Md document via DocumentEditorPresenter") {
+        val dir1 = java.nio.file.Files.createTempDirectory("lava-md-dev-1").toFile().absolutePath
+        val dir2 = java.nio.file.Files.createTempDirectory("lava-md-dev-2").toFile().absolutePath
+
+        val graph1 = JvmAppGraphs.create(dataDir = dir1)
+        val graph2 = JvmAppGraphs.create(dataDir = dir2)
+
+        try {
+            val id1 = graph1.identityStore.getOrCreateIdentity()
+            val kp2 = graph2.identityStore.getLocalDeviceKeyPair()
+            val cert2 = graph1.identityStore.issueCertificateForDevice(
+                signingPubKeyHex = kp2.signingPublicKeyBytes.joinToString("") { it.toUByte().toString(16).padStart(2, '0') },
+                encryptionPubKeyHex = kp2.encryptionPublicKeyBytes.joinToString("") { it.toUByte().toString(16).padStart(2, '0') },
+            )
+            graph2.identityStore.setPersonalSyncSecret(graph1.identityStore.getPersonalSyncSecret())
+            graph2.identityStore.importDelegatedIdentity(
+                masterPublicKeyHex = id1.masterPublicKeyHex,
+                deviceCertificate = cert2,
+            )
+
+            val root = graph1.treeStore.createRoot("Personal Vault", rootId = RootId("root-md-pers-1"))
+            val docId = DocId("doc-md-pers-1")
+            graph1.treeStore.createDocRef(
+                rootId = root.rootId,
+                docId = docId,
+                name = "Untitled.md",
+                docTypeId = io.github.ptitjes.lava.core.repository.DocTypeIds.Markdown,
+            )
+
+            withClue("Device 2 receives root and docRef") {
+                until(15.seconds) {
+                    graph2.treeStore.docIdsForRoot(root.rootId).contains(docId)
+                }
+            }
+
+            val presenter1 = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorPresenter(
+                documentStore = graph1.documentStore,
+                presenceService = graph1.presenceService,
+                treeStore = graph1.treeStore,
+                screen = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(
+                    rootId = root.rootId,
+                    docId = docId,
+                ),
+                navigator = com.slack.circuit.test.FakeNavigator(
+                    io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(rootId = root.rootId, docId = docId),
+                ),
+            )
+            val presenter2 = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorPresenter(
+                documentStore = graph2.documentStore,
+                presenceService = graph2.presenceService,
+                treeStore = graph2.treeStore,
+                screen = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(
+                    rootId = root.rootId,
+                    docId = docId,
+                ),
+                navigator = com.slack.circuit.test.FakeNavigator(
+                    io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(rootId = root.rootId, docId = docId),
+                ),
+            )
+
+            presenter1.test(timeout = 20.seconds) {
+                var s1 = awaitItem()
+                while (!s1.isLoaded || graph1.documentStore.peekDocument(docId) == null) {
+                    s1 = awaitItem()
+                }
+
+                presenter2.test(timeout = 20.seconds) {
+                    var s2 = awaitItem()
+                    while (!s2.isLoaded || graph2.documentStore.peekDocument(docId) == null) {
+                        s2 = awaitItem()
+                    }
+
+                    val mdStage1 = s1.stageController as io.github.ptitjes.lava.ui.screens.editor.StageEditorController.MarkdownStage
+                    mdStage1.controller.pasteMarkdown("# Hello\n\nSome **bold** text").join()
+
+                    withClue("Device 2 document receives pasted markdown") {
+                        until(15.seconds) {
+                            val doc2 = graph2.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.document.text.MdRichText
+                            doc2?.currentView?.text()?.contains("Hello") == true
+                        }
+                    }
+                    while (!s2.text.contains("Hello")) {
+                        s2 = awaitItem()
+                    }
+                    assertTrue(s2.text.contains("Some bold text"))
+                    cancelAndIgnoreRemainingEvents()
+                }
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            graph2.close()
+            graph1.close()
+        }
+    }
 }
