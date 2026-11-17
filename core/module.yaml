@@ -41,6 +41,8 @@ dependencies@iosSimulatorArm64:
 settings:
   kotlin:
     serialization: enabled
+    optIns:
+      - kotlinx.serialization.ExperimentalSerializationApi
     compilerPlugins:
       - id: dev.zacsweers.metro.compiler
         dependency: $libs.metro.compiler.plugin
