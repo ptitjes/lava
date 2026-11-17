@@ -182,6 +182,7 @@ public class MdnsWebSocketMeshLoom(
                 ?: PeerId("anon-${UUID.randomUUID()}")
         val querySession = queryParams["session"]?.takeIf { it.isNotBlank() }
         val queryRoom = queryParams["room"]?.takeIf { it.isNotBlank() }
+        val remoteInstanceId = queryParams["instance"]?.takeIf { it.isNotBlank() }
 
         val seam =
             activeSeams.firstOrNull {
@@ -204,7 +205,7 @@ public class MdnsWebSocketMeshLoom(
             return
         }
 
-        seam.handleIncomingConnection(clientPeerId, wsSession)
+        seam.handleIncomingConnection(clientPeerId, wsSession, remoteInstanceId)
     }
 
     override fun close() {
@@ -241,17 +242,18 @@ internal class MdnsWebSocketMeshSeam(
     internal val isClosed = AtomicBoolean(false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sequenceCounter = AtomicLong(0L)
+    private val instanceId = UUID.randomUUID().toString().take(8)
 
     private val advertiser: MDNSServiceAdvertiser? = jmdns?.let {
         MDNSServiceAdvertiser(
             serviceType = MDNSServiceType(LavaRendezvous.SERVICE_TYPE),
             jmdns = it,
-            displayName = sessionName,
+            displayName = "$sessionName (${selfId.value})",
             port = boundPort,
             selfId = selfId,
             wsPath = wsPath,
             roomKey = roomKey,
-            txtExtensions = mapOf("session" to sessionName),
+            txtExtensions = mapOf("session" to sessionName, "instance" to instanceId),
         )
     }
     private val discoverer: MDNSServiceDiscoverer? = jmdns?.let {
@@ -274,9 +276,11 @@ internal class MdnsWebSocketMeshSeam(
         val wsSession: WebSocketSession,
         val sendMutex: Mutex = Mutex(),
         val isOutgoing: Boolean,
+        val remoteInstanceId: String? = null,
     )
 
     private val links = ConcurrentHashMap<PeerId, PeerLink>()
+    private val latestAds = ConcurrentHashMap<PeerId, MDNSAdvertisement>()
     private val inFlightConnects = ConcurrentHashMap.newKeySet<PeerId>()
     private val linkMutex = Mutex()
 
@@ -288,7 +292,7 @@ internal class MdnsWebSocketMeshSeam(
             sessionName = sessionName,
             roomKey = roomKey,
             wsPath = wsPath,
-            txtExtensions = mapOf("session" to sessionName),
+            txtExtensions = mapOf("session" to sessionName, "instance" to instanceId),
         )
 
     @Volatile private var registerJob: kotlinx.coroutines.Job? = null
@@ -322,15 +326,30 @@ internal class MdnsWebSocketMeshSeam(
                 val roomMatches =
                     (roomKey.isNullOrEmpty() && ad.roomKey.isNullOrEmpty()) || ad.roomKey == roomKey
                 if (ad.serverPeerId != selfId && sessionMatches && roomMatches) {
+                    latestAds[ad.serverPeerId] = ad
+                    val adInstance = ad.txtExtensions["instance"]
+                    val existingLink = links[ad.serverPeerId]
+                    val isRestartedAd =
+                        existingLink != null &&
+                            adInstance != null &&
+                            existingLink.remoteInstanceId != null &&
+                            existingLink.remoteInstanceId != adInstance
                     if (
-                        !links.containsKey(ad.serverPeerId) && inFlightConnects.add(ad.serverPeerId)
+                        (existingLink == null || isRestartedAd) &&
+                            inFlightConnects.add(ad.serverPeerId)
                     ) {
                         launch {
                             try {
                                 if (selfId.value > ad.serverPeerId.value) {
                                     delay(1500)
                                 }
-                                if (!links.containsKey(ad.serverPeerId)) {
+                                val currentLink = links[ad.serverPeerId]
+                                val stillRestarted =
+                                    currentLink != null &&
+                                        adInstance != null &&
+                                        currentLink.remoteInstanceId != null &&
+                                        currentLink.remoteInstanceId != adInstance
+                                if (currentLink == null || stillRestarted) {
                                     connectToPeer(ad)
                                 }
                             } finally {
@@ -344,23 +363,43 @@ internal class MdnsWebSocketMeshSeam(
     }
 
     private suspend fun connectToPeer(ad: MDNSAdvertisement) {
-        if (isClosed.get() || links.containsKey(ad.serverPeerId)) return
+        if (isClosed.get()) return
+        val adInstance = ad.txtExtensions["instance"]
+        val existingLink = links[ad.serverPeerId]
+        if (
+            existingLink != null &&
+                (adInstance == null ||
+                    existingLink.remoteInstanceId == null ||
+                    existingLink.remoteInstanceId == adInstance)
+        ) {
+            return
+        }
         val targetHost = if (ad.host == "0.0.0.0" || ad.host.isBlank()) "127.0.0.1" else ad.host
-        val query = "peer=${selfId.value}&session=${sessionName}&room=${roomKey.orEmpty()}"
+        val query =
+            "peer=${selfId.value}&session=${sessionName}&room=${roomKey.orEmpty()}&instance=$instanceId"
         val url = "ws://$targetHost:${ad.port}${ad.wsPath}?$query"
         var attempts = 0
-        while (
-            currentCoroutineContext().isActive &&
-                !isClosed.get() &&
-                !links.containsKey(ad.serverPeerId) &&
-                attempts < 20
-        ) {
+        while (currentCoroutineContext().isActive && !isClosed.get() && attempts < 20) {
+            val activeLink = links[ad.serverPeerId]
+            if (
+                activeLink != null &&
+                    (adInstance == null ||
+                        activeLink.remoteInstanceId == null ||
+                        activeLink.remoteInstanceId == adInstance)
+            ) {
+                break
+            }
             attempts++
             try {
                 val session = httpClient.webSocketSession {
                     url(url)
                 }
-                pumpSessionFrames(ad.serverPeerId, session, isOutgoing = true)
+                pumpSessionFrames(
+                    ad.serverPeerId,
+                    session,
+                    isOutgoing = true,
+                    remoteInstanceId = adInstance,
+                )
                 break
             } catch (c: CancellationException) {
                 throw c
@@ -370,14 +409,24 @@ internal class MdnsWebSocketMeshSeam(
         }
     }
 
-    suspend fun handleIncomingConnection(peerId: PeerId, wsSession: WebSocketSession) {
-        pumpSessionFrames(peerId, wsSession, isOutgoing = false)
+    suspend fun handleIncomingConnection(
+        peerId: PeerId,
+        wsSession: WebSocketSession,
+        remoteInstanceId: String? = null,
+    ) {
+        pumpSessionFrames(
+            peerId,
+            wsSession,
+            isOutgoing = false,
+            remoteInstanceId = remoteInstanceId,
+        )
     }
 
     private suspend fun pumpSessionFrames(
         peerId: PeerId,
         wsSession: WebSocketSession,
         isOutgoing: Boolean,
+        remoteInstanceId: String? = null,
     ) {
         if (isClosed.get()) {
             runSuspendCatching {
@@ -387,26 +436,49 @@ internal class MdnsWebSocketMeshSeam(
         }
 
         var shouldCloseSession = false
+        var replacedRestartedRemote = false
         linkMutex.withLock {
             val existing = links[peerId]
             if (existing != null) {
-                // If collision: prefer connection initiated by smaller PeerId
-                val preferNew = if (selfId.value < peerId.value) isOutgoing else !isOutgoing
+                val isRestartedRemote =
+                    remoteInstanceId != null &&
+                        existing.remoteInstanceId != null &&
+                        remoteInstanceId != existing.remoteInstanceId
+                // If collision: prefer restarted remote, else prefer connection initiated by
+                // smaller PeerId
+                val preferNew =
+                    isRestartedRemote ||
+                        (if (selfId.value < peerId.value) isOutgoing else !isOutgoing)
                 if (preferNew) {
+                    replacedRestartedRemote = isRestartedRemote
                     links.remove(peerId)
                     runSuspendCatching {
                         existing.wsSession.close(
                             KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Replaced"),
                         )
                     }
-                    links[peerId] = PeerLink(wsSession, isOutgoing = isOutgoing)
+                    links[peerId] =
+                        PeerLink(
+                            wsSession = wsSession,
+                            isOutgoing = isOutgoing,
+                            remoteInstanceId = remoteInstanceId,
+                        )
                 } else {
                     shouldCloseSession = true
                 }
             } else {
-                links[peerId] = PeerLink(wsSession, isOutgoing = isOutgoing)
+                links[peerId] =
+                    PeerLink(
+                        wsSession = wsSession,
+                        isOutgoing = isOutgoing,
+                        remoteInstanceId = remoteInstanceId,
+                    )
             }
-            _peers.update { setOf(selfId) + links.keys }
+            if (replacedRestartedRemote) {
+                _peers.update { (setOf(selfId) + links.keys) - peerId }
+            } else {
+                _peers.update { setOf(selfId) + links.keys }
+            }
         }
 
         if (shouldCloseSession) {
@@ -414,6 +486,13 @@ internal class MdnsWebSocketMeshSeam(
                 wsSession.close(KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Duplicate link"))
             }
             return
+        }
+
+        if (replacedRestartedRemote) {
+            delay(20)
+            linkMutex.withLock {
+                _peers.update { setOf(selfId) + links.keys }
+            }
         }
 
         try {
@@ -432,11 +511,37 @@ internal class MdnsWebSocketMeshSeam(
         } catch (c: CancellationException) {
             throw c
         } catch (_: Exception) {} finally {
+            var reconnectAd: MDNSAdvertisement? = null
             linkMutex.withLock {
                 val current = links[peerId]
                 if (current?.wsSession === wsSession) {
                     links.remove(peerId)
                     _peers.update { setOf(selfId) + links.keys }
+                    val candidateAd = latestAds[peerId]
+                    val adInstance = candidateAd?.txtExtensions?.get("instance")
+                    if (
+                        !isClosed.get() &&
+                            candidateAd != null &&
+                            adInstance != null &&
+                            adInstance != remoteInstanceId
+                    ) {
+                        reconnectAd = candidateAd
+                    }
+                }
+            }
+            val adToDial = reconnectAd
+            if (adToDial != null && inFlightConnects.add(peerId)) {
+                scope.launch {
+                    try {
+                        if (selfId.value > adToDial.serverPeerId.value) {
+                            delay(1500)
+                        }
+                        if (!links.containsKey(peerId) && !isClosed.get()) {
+                            connectToPeer(adToDial)
+                        }
+                    } finally {
+                        inFlightConnects.remove(peerId)
+                    }
                 }
             }
         }

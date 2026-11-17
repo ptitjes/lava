@@ -65,7 +65,8 @@ public object JvmAppGraphs {
             install(WebSockets)
         },
     ): Loom {
-        val selfPeerId = PeerId(peerId)
+        val sessionSuffix = java.util.UUID.randomUUID().toString().take(8)
+        val selfPeerId = PeerId("$peerId-$sessionSuffix")
         val plies = mutableListOf<Pair<PlyId, Loom>>()
         val mdnsLoom = MdnsWebSocketMeshLoom(selfPeerId = selfPeerId, httpClient = httpClient)
         plies.add(PlyId("mdns") to mdnsLoom)

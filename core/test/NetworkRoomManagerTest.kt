@@ -121,5 +121,58 @@ val NetworkRoomManagerTest by testSuite {
                 mgr.close()
             }
         }
+
+        test("re-adopts Joiner room when elected host PeerId changes without role change.") {
+            InMemoryMeshLoom.reset()
+            val mgrB = LavaNetworkRoomManager(
+                loom = InMemoryMeshLoom(PeerId("peer-z-joiner")),
+                peerId = ReplicaId("peer-z-joiner"),
+            )
+            val mgrA1 = LavaNetworkRoomManager(
+                loom = InMemoryMeshLoom(PeerId("peer-a-host-2")),
+                peerId = ReplicaId("peer-a-host"),
+            )
+            val mgrA2 = LavaNetworkRoomManager(
+                loom = InMemoryMeshLoom(PeerId("peer-a-host-1")),
+                peerId = ReplicaId("peer-a-host"),
+            )
+
+            try {
+                val secret = byteArrayOf(11, 22, 33, 44)
+                val roomKey = LavaRendezvous.derivePersonalRoomKey("bob", secret)
+
+                val handleB = mgrB.openUserRoom("bob", roomKey)
+                val handleA1 = mgrA1.openUserRoom("bob", roomKey)
+
+                until(5.seconds) {
+                    val bRoster = mgrB.activeRooms.value[handleB.channelId]?.roster?.value.orEmpty()
+                    val a1Roster = mgrA1.activeRooms.value[handleA1.channelId]?.roster?.value.orEmpty()
+                    bRoster.any { it.id == PeerId("peer-a-host-2") } &&
+                        a1Roster.any { it.id == PeerId("peer-z-joiner") }
+                }
+
+                // A2 starts with a smaller PeerId while A1 is still present (B stays Joiner, elected host changes!)
+                val handleA2 = mgrA2.openUserRoom("bob", roomKey)
+                mgrA1.close()
+
+                val chA2 = handleA2.muxSeam.channel(0x00)
+                val chB = handleB.muxSeam.channel(0x00)
+                var receivedText: String? = null
+                val collectJob = launch {
+                    chB.incoming.collect {
+                        receivedText = it.toByteArray().decodeToString()
+                    }
+                }
+                until(5.seconds) {
+                    chA2.broadcast("hello-from-new-host".encodeToByteArray())
+                    receivedText == "hello-from-new-host"
+                }
+                collectJob.cancel()
+            } finally {
+                mgrA2.close()
+                mgrA1.close()
+                mgrB.close()
+            }
+        }
     }
 }

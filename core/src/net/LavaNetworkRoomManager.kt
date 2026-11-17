@@ -18,7 +18,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -27,10 +29,12 @@ import us.tractat.kuilt.core.CloseReason
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.MuxSeam
 import us.tractat.kuilt.core.Pattern
+import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.Rendezvous
 import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.session.LeaveReason
+import us.tractat.kuilt.session.MembershipEvent
 import us.tractat.kuilt.session.Room
 import us.tractat.kuilt.session.SeamRoomFactory
 import us.tractat.kuilt.session.SessionRole
@@ -123,7 +127,8 @@ public class LavaNetworkRoomManager(
             if (existing != null) return@withContext existing
 
             getOrCreateRoom(channelId)
-            mutex.withLock { muxSeams[channelId] }!!
+            mutex.withLock { muxSeams[channelId] }
+                ?: throw kotlinx.coroutines.CancellationException("Room $channelId was closed")
         }
 
     override suspend fun closeRoom(channelId: String): Unit =
@@ -180,40 +185,67 @@ public class LavaNetworkRoomManager(
 
             var currentRoom: Room? = null
             var currentRole: SessionRole? = null
+            var currentElectedHost: PeerId? = null
+            var hostLostJob: Job? = null
+            val readoptCounter = MutableStateFlow(0L)
+            var lastReadoptCounter = -1L
 
             val roomFactory = SeamRoomFactory.systemClock(loom = loom, scope = roomScope)
 
             try {
-                rawSeam.peers.collect { peerSet ->
-                    val sortedPeers = peerSet.toList().sortedBy { it.value }
-                    val electedHost = sortedPeers.firstOrNull() ?: rawSeam.selfId
-                    val targetRole =
-                        if (electedHost == rawSeam.selfId) SessionRole.Host else SessionRole.Joiner
+                combine(rawSeam.peers, readoptCounter) { peerSet, counter -> peerSet to counter }
+                    .collect { (peerSet, counter) ->
+                        val sortedPeers = peerSet.toList().sortedBy { it.value }
+                        val electedHost = sortedPeers.firstOrNull() ?: rawSeam.selfId
+                        val targetRole =
+                            if (electedHost == rawSeam.selfId) SessionRole.Host
+                            else SessionRole.Joiner
+                        val hostChanged =
+                            targetRole == SessionRole.Joiner && currentElectedHost != electedHost
+                        val forcedReadopt = counter != lastReadoptCounter && currentRoom != null
 
-                    if (currentRoom == null || currentRole != targetRole) {
-                        currentRoom?.let { prevRoom ->
-                            roomFlow.value = null
-                            proxy.detachRoom()
-                            seamView.deactivateCurrent()
-                            runSuspendCatching { prevRoom.leave(LeaveReason.Normal) }
+                        if (
+                            currentRoom == null ||
+                                currentRole != targetRole ||
+                                hostChanged ||
+                                forcedReadopt
+                        ) {
+                            lastReadoptCounter = counter
+                            hostLostJob?.cancel()
+                            currentRoom?.let { prevRoom ->
+                                roomFlow.value = null
+                                proxy.detachRoom()
+                                seamView.deactivateCurrent()
+                                runSuspendCatching { prevRoom.leave(LeaveReason.Normal) }
+                            }
+                            currentRole = targetRole
+                            currentElectedHost = electedHost
+
+                            val room =
+                                roomFactory.adopt(
+                                    seam = seamView.nextGeneration(),
+                                    role = targetRole,
+                                    memberName = peerId.value,
+                                    roomKey = rKey,
+                                )
+
+                            currentRoom = room
+                            if (targetRole == SessionRole.Joiner) {
+                                hostLostJob = roomScope.launch {
+                                    room.events.collect { event ->
+                                        if (event is MembershipEvent.HostLost) {
+                                            readoptCounter.update { it + 1L }
+                                        }
+                                    }
+                                }
+                            }
+                            proxy.attachRoom(room)
+                            roomFlow.value = room
+                            updateActiveRoomsState()
                         }
-                        currentRole = targetRole
-
-                        val room =
-                            roomFactory.adopt(
-                                seam = seamView.nextGeneration(),
-                                role = targetRole,
-                                memberName = peerId.value,
-                                roomKey = rKey,
-                            )
-
-                        currentRoom = room
-                        proxy.attachRoom(room)
-                        roomFlow.value = room
-                        updateActiveRoomsState()
                     }
-                }
             } finally {
+                hostLostJob?.cancel()
                 withContext(NonCancellable) {
                     proxy.detachRoom()
                     seamView.shutdown()

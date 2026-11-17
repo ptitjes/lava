@@ -907,4 +907,261 @@ val PlatformCompositeLoomTest by testSuite {
             }
         }
     }
+
+    test("Default JvmAppGraphs paired via DevicePairingCoordinator continue syncing via DocumentEditorPresenter after reopening device 2.") {
+        val dir1 = java.nio.file.Files.createTempDirectory("lava-default-reopen-1").toFile().absolutePath
+        val dir2 = java.nio.file.Files.createTempDirectory("lava-default-reopen-2").toFile().absolutePath
+
+        val graph1 = JvmAppGraphs.create(dataDir = dir1)
+        var graph2: JvmAppGraph? = JvmAppGraphs.create(dataDir = dir2)
+
+        try {
+            io.github.ptitjes.lava.ui.screens.workbench.DefaultWorkspaceBootstrapper(graph1.treeStore).bootstrapIfNeeded(null, null)
+            io.github.ptitjes.lava.ui.screens.workbench.DefaultWorkspaceBootstrapper(graph2!!.treeStore).bootstrapIfNeeded(null, null)
+
+            val payload = graph2!!.devicePairingCoordinator.generatePairingPayload(ttlSeconds = 180)
+            val hostSession = graph2!!.devicePairingCoordinator.startPairingHostSession(payload)
+            val joinSession = graph1.devicePairingCoordinator.createPairingJoinerSession(payload)
+            withClue("Joiner reaches WaitingForConfirmation") {
+                until(15.seconds) {
+                    joinSession.state.value is io.github.ptitjes.lava.core.repository.DevicePairingState.WaitingForConfirmation ||
+                        joinSession.state.value is io.github.ptitjes.lava.core.repository.DevicePairingState.Completed
+                }
+            }
+            if (joinSession.state.value is io.github.ptitjes.lava.core.repository.DevicePairingState.WaitingForConfirmation) {
+                joinSession.confirmDelegation("Device 2")
+            }
+            withClue("Pairing completes on both devices") {
+                until(15.seconds) {
+                    hostSession.state.value is io.github.ptitjes.lava.core.repository.DevicePairingState.Completed &&
+                        joinSession.state.value is io.github.ptitjes.lava.core.repository.DevicePairingState.Completed
+                }
+            }
+            hostSession.close()
+            joinSession.close()
+
+            val rootId = RootId("MainWorkspace")
+            val docId = DocId("doc-default-reopen-md")
+            graph1.treeStore.createDocRef(
+                rootId = rootId,
+                docId = docId,
+                name = "Note.md",
+                docTypeId = DocTypeIds.Markdown,
+            )
+
+            withClue("Device 2 receives docRef") {
+                until(15.seconds) {
+                    graph2!!.treeStore.docIdsForRoot(rootId).contains(docId)
+                }
+            }
+
+            val presenter1 = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorPresenter(
+                documentStore = graph1.documentStore,
+                presenceService = graph1.presenceService,
+                treeStore = graph1.treeStore,
+                screen = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(rootId = rootId, docId = docId),
+                navigator = com.slack.circuit.test.FakeNavigator(
+                    io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(rootId = rootId, docId = docId),
+                ),
+            )
+            val presenter2 = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorPresenter(
+                documentStore = graph2!!.documentStore,
+                presenceService = graph2!!.presenceService,
+                treeStore = graph2!!.treeStore,
+                screen = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(rootId = rootId, docId = docId),
+                navigator = com.slack.circuit.test.FakeNavigator(
+                    io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(rootId = rootId, docId = docId),
+                ),
+            )
+
+            presenter1.test(timeout = 30.seconds) {
+                var s1 = awaitItem()
+                while (!s1.isLoaded || graph1.documentStore.peekDocument(docId) == null) {
+                    s1 = awaitItem()
+                }
+
+                presenter2.test(timeout = 30.seconds) {
+                    var s2 = awaitItem()
+                    while (!s2.isLoaded || graph2!!.documentStore.peekDocument(docId) == null) {
+                        s2 = awaitItem()
+                    }
+
+                    val md1 = s1.stageController as io.github.ptitjes.lava.ui.screens.editor.StageEditorController.MarkdownStage
+                    md1.controller.pasteMarkdown("Hello before quit").join()
+
+                    withClue("Device 2 receives Hello before quit") {
+                        until(15.seconds) {
+                            val doc2 = graph2!!.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.document.text.MdRichText
+                            doc2?.currentView?.text()?.contains("Hello before quit") == true
+                        }
+                    }
+
+                    val md2 = s2.stageController as io.github.ptitjes.lava.ui.screens.editor.StageEditorController.MarkdownStage
+                    md2.controller.pasteMarkdown("\nDevice 2 initial edit").join()
+
+                    withClue("Device 1 receives Device 2 initial edit") {
+                        until(15.seconds) {
+                            val doc1 = graph1.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.document.text.MdRichText
+                            doc1?.currentView?.text()?.contains("Device 2 initial edit") == true
+                        }
+                    }
+                    cancelAndIgnoreRemainingEvents()
+                }
+
+                // Quit device 2
+                graph2!!.close()
+                graph2 = null
+
+                // Reopen device 2
+                val reopenedGraph2 = JvmAppGraphs.create(dataDir = dir2)
+                graph2 = reopenedGraph2
+                io.github.ptitjes.lava.ui.screens.workbench.DefaultWorkspaceBootstrapper(reopenedGraph2.treeStore).bootstrapIfNeeded(null, null)
+
+                val presenter2Reopened = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorPresenter(
+                    documentStore = reopenedGraph2.documentStore,
+                    presenceService = reopenedGraph2.presenceService,
+                    treeStore = reopenedGraph2.treeStore,
+                    screen = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(rootId = rootId, docId = docId),
+                    navigator = com.slack.circuit.test.FakeNavigator(
+                        io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(rootId = rootId, docId = docId),
+                    ),
+                )
+
+                presenter2Reopened.test(timeout = 30.seconds) {
+                    var s2r = awaitItem()
+                    while (!s2r.isLoaded || reopenedGraph2.documentStore.peekDocument(docId) == null) {
+                        s2r = awaitItem()
+                    }
+
+                    val md1 = s1.stageController as io.github.ptitjes.lava.ui.screens.editor.StageEditorController.MarkdownStage
+                    md1.controller.pasteMarkdown("\nEdit from 1 after reopen").join()
+
+                    withClue("Reopened device 2 receives Edit from 1 after reopen") {
+                        until(15.seconds) {
+                            val doc2 = reopenedGraph2.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.document.text.MdRichText
+                            doc2?.currentView?.text()?.contains("Edit from 1 after reopen") == true
+                        }
+                    }
+
+                    val md2 = s2r.stageController as io.github.ptitjes.lava.ui.screens.editor.StageEditorController.MarkdownStage
+                    md2.controller.pasteMarkdown("\nEdit from 2 after reopen").join()
+
+                    withClue("Device 1 receives Edit from 2 after reopen") {
+                        until(15.seconds) {
+                            val doc1 = graph1.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.document.text.MdRichText
+                            doc1?.currentView?.text()?.contains("Edit from 2 after reopen") == true
+                        }
+                    }
+                    cancelAndIgnoreRemainingEvents()
+                }
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            graph2?.close()
+            graph1.close()
+        }
+    }
+
+    test("JvmAppGraphs with createDefaultLoom continue syncing after reopening device 2 for both peer orderings and high sequence counts.") {
+        for (p1Smaller in listOf(true, false)) {
+            val peer1 = if (p1Smaller) "peer-comp-aaa-1" else "peer-comp-zzz-1"
+            val peer2 = if (p1Smaller) "peer-comp-zzz-2" else "peer-comp-aaa-2"
+
+            val store1 = io.github.ptitjes.lava.core.storage.InMemoryDurableStore()
+            val store2 = io.github.ptitjes.lava.core.storage.InMemoryDurableStore()
+
+            val graph1 = JvmAppGraphs.createInMemory(
+                peerId = peer1,
+                store = store1,
+                loom = JvmAppGraphs.createDefaultLoom(peer1),
+            )
+            var graph2: JvmAppGraph? = JvmAppGraphs.createInMemory(
+                peerId = peer2,
+                store = store2,
+                loom = JvmAppGraphs.createDefaultLoom(peer2),
+            )
+
+            try {
+                val id1 = graph1.identityStore.getOrCreateIdentity()
+                val kp2 = graph2!!.identityStore.getLocalDeviceKeyPair()
+                val cert2 = graph1.identityStore.issueCertificateForDevice(
+                    signingPubKeyHex = kp2.signingPublicKeyBytes.joinToString("") { it.toUByte().toString(16).padStart(2, '0') },
+                    encryptionPubKeyHex = kp2.encryptionPublicKeyBytes.joinToString("") { it.toUByte().toString(16).padStart(2, '0') },
+                )
+                graph2!!.identityStore.setPersonalSyncSecret(graph1.identityStore.getPersonalSyncSecret())
+                graph2!!.identityStore.importDelegatedIdentity(
+                    masterPublicKeyHex = id1.masterPublicKeyHex,
+                    deviceCertificate = cert2,
+                )
+
+                val root = graph1.treeStore.createRoot("Personal Vault", rootId = RootId("root-comp-$p1Smaller"))
+                val docId = DocId("doc-comp-$p1Smaller")
+                graph1.treeStore.createDocRef(
+                    rootId = root.rootId,
+                    docId = docId,
+                    name = "Untitled.md",
+                    docTypeId = DocTypeIds.Markdown,
+                )
+
+                withClue("p1Smaller=$p1Smaller: Device 2 receives root and docRef") {
+                    until(15.seconds) {
+                        graph2!!.treeStore.docIdsForRoot(root.rootId).contains(docId)
+                    }
+                }
+
+                val lease1 = graph1.documentStore.acquireLease(docId)
+                val lease2 = graph2!!.documentStore.acquireLease(docId)
+                // Send > 35 edits from device 2 so CompositeSeam outSeq exceeds NonClosingSeamView retry count
+                repeat(40) { idx ->
+                    (lease2.document as io.github.ptitjes.lava.core.document.text.MdRichText).edit(coalesce = false) {
+                        insert(0, "$idx ")
+                    }
+                }
+                withClue("p1Smaller=$p1Smaller: Device 1 receives initial edits from Device 2") {
+                    until(15.seconds) {
+                        (lease1.document as io.github.ptitjes.lava.core.document.text.MdRichText).currentView.text().contains("39 ")
+                    }
+                }
+
+                // Close device 2
+                lease2.release()
+                graph2!!.close()
+                graph2 = null
+
+                // Reopen device 2 with createDefaultLoom
+                val reopenedGraph2 = JvmAppGraphs.createInMemory(
+                    peerId = peer2,
+                    store = store2,
+                    loom = JvmAppGraphs.createDefaultLoom(peer2),
+                )
+                graph2 = reopenedGraph2
+
+                val reopenedLease2 = reopenedGraph2.documentStore.acquireLease(docId)
+
+                (lease1.document as io.github.ptitjes.lava.core.document.text.MdRichText).edit(coalesce = false) {
+                    insert(0, "AfterReopen1 ")
+                }
+                withClue("p1Smaller=$p1Smaller: Reopened device 2 receives AfterReopen1") {
+                    until(15.seconds) {
+                        (reopenedLease2.document as io.github.ptitjes.lava.core.document.text.MdRichText).currentView.text().contains("AfterReopen1")
+                    }
+                }
+
+                (reopenedLease2.document as io.github.ptitjes.lava.core.document.text.MdRichText).edit(coalesce = false) {
+                    insert(0, "AfterReopen2 ")
+                }
+                withClue("p1Smaller=$p1Smaller: Device 1 receives AfterReopen2") {
+                    until(15.seconds) {
+                        (lease1.document as io.github.ptitjes.lava.core.document.text.MdRichText).currentView.text().contains("AfterReopen2")
+                    }
+                }
+
+                reopenedLease2.release()
+                lease1.release()
+            } finally {
+                graph2?.close()
+                graph1.close()
+            }
+        }
+    }
 }
