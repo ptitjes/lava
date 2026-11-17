@@ -226,23 +226,25 @@ public class LavaNetworkRoomManager(
     }
 
     override fun close() {
-        scope.cancel()
-        for ((_, mux) in muxSeams) {
-            scope.launch { runSuspendCatching { mux.closeBase() } }
-        }
-        for ((_, rt) in roomRuntimes) {
-            rt.seamView.shutdown()
-            scope.launch { runSuspendCatching { rt.rawSeam.close(CloseReason.Normal) } }
-        }
-        for ((_, flow) in roomFlows) {
-            flow.value?.let { room ->
-                scope.launch { runSuspendCatching { room.leave(LeaveReason.Normal) } }
-            }
-        }
+        val muxList = muxSeams.values.toList()
+        val runtimeList = roomRuntimes.values.toList()
+        val roomList = roomFlows.values.mapNotNull { it.value }
         muxSeams.clear()
         roomRuntimes.clear()
         roomJobs.clear()
         roomFlows.clear()
         updateActiveRoomsState()
+        scope.cancel()
+        val cleanupScope = CoroutineScope(SupervisorJob() + dispatcher)
+        for (mux in muxList) {
+            cleanupScope.launch { runSuspendCatching { mux.closeBase() } }
+        }
+        for (rt in runtimeList) {
+            rt.seamView.shutdown()
+            cleanupScope.launch { runSuspendCatching { rt.rawSeam.close(CloseReason.Normal) } }
+        }
+        for (room in roomList) {
+            cleanupScope.launch { runSuspendCatching { room.leave(LeaveReason.Normal) } }
+        }
     }
 }
