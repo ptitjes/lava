@@ -339,128 +339,6 @@ public class TreeProjection(
         }
     }
 
-    // -- In-memory resolution (delegates to LavaRoot's tree) --
-
-    /** Resolve a Canonical URL (`lava:doc:<docId>`) by scanning the in-memory tree. */
-    public fun resolveCanonicalUrlFromTree(
-        docId: DocId,
-        tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
-    ): CanonicalUrlResolution? {
-        val allNodeIds = mutableSetOf<String>()
-        fun collectChildren(parent: String) {
-            for (childId in tree.childrenOf(parent)) {
-                allNodeIds.add(childId)
-                collectChildren(childId)
-            }
-        }
-        collectChildren(ReplicatedTree.ROOT_ID)
-
-        for (nodeId in allNodeIds) {
-            val kind = tree.getKind(nodeId) ?: continue
-            val meta = tree.getMetadata(nodeId) ?: continue
-            if (kind is LavaNodeKind.DocRef && kind.docId == docId) {
-                val parent = tree.parentOf(nodeId)
-                val parentForDb = if (parent == ReplicatedTree.ROOT_ID) null else parent
-                return CanonicalUrlResolution(
-                    docId = docId,
-                    nodeId = nodeId,
-                    parentNodeId = parentForDb,
-                    name = meta.name,
-                    type = "DocRef",
-                    docTypeId = kind.docTypeId,
-                    pathAlias = buildPathAlias(nodeId, tree),
-                )
-            }
-        }
-        return null
-    }
-
-    /** Resolve a Path Alias by walking the in-memory tree. */
-    public fun resolvePathAliasFromTree(
-        pathSegments: List<String>,
-        tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
-    ): PathAliasResolution? {
-        if (pathSegments.isEmpty()) return null
-
-        var currentParent: String = ReplicatedTree.ROOT_ID
-
-        for (i in pathSegments.indices) {
-            val segment = pathSegments[i]
-            val isLast = i == pathSegments.size - 1
-
-            val childId = findChildByName(tree, currentParent, segment) ?: return null
-            currentParent = childId
-
-            if (!isLast) {
-                val kind = tree.getKind(childId)
-                if (kind !is LavaNodeKind.Folder) return null
-            }
-        }
-
-        val kind = tree.getKind(currentParent) ?: return null
-        val meta = tree.getMetadata(currentParent) ?: return null
-        val parent = tree.parentOf(currentParent)
-        val parentForDb = if (parent == ReplicatedTree.ROOT_ID) null else parent
-
-        return when (kind) {
-            is LavaNodeKind.Folder ->
-                PathAliasResolution(
-                    nodeId = currentParent,
-                    parentNodeId = parentForDb,
-                    name = meta.name,
-                    type = "Folder",
-                    targetDocId = null,
-                    docTypeId = null,
-                )
-            is LavaNodeKind.DocRef ->
-                PathAliasResolution(
-                    nodeId = currentParent,
-                    parentNodeId = parentForDb,
-                    name = meta.name,
-                    type = "DocRef",
-                    targetDocId = kind.docId,
-                    docTypeId = kind.docTypeId,
-                )
-            is LavaNodeKind.DocAlias ->
-                PathAliasResolution(
-                    nodeId = currentParent,
-                    parentNodeId = parentForDb,
-                    name = meta.name,
-                    type = "DocAlias",
-                    targetDocId = kind.docId,
-                    docTypeId = kind.docTypeId,
-                )
-        }
-    }
-
-    private fun findChildByName(
-        tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
-        parent: String,
-        name: String,
-    ): String? {
-        for (childId in tree.childrenOf(parent)) {
-            val meta = tree.getMetadata(childId) ?: continue
-            if (meta.name == name) return childId
-        }
-        return null
-    }
-
-    private fun buildPathAlias(
-        nodeId: String,
-        tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
-    ): String {
-        val pathParts = mutableListOf<String>()
-        var current = nodeId
-        while (true) {
-            val meta = tree.getMetadata(current) ?: break
-            pathParts.add(0, meta.name)
-            val parent = tree.parentOf(current)
-            if (parent == ReplicatedTree.ROOT_ID || parent == null) break
-            current = parent
-        }
-        return "lava:$userId/${rootId.value}/${pathParts.joinToString("/")}"
-    }
-
     // -- Helpers --
 
     private fun esc(s: String): String = s.replace("'", "''")
@@ -493,6 +371,130 @@ public class TreeProjection(
         """
             .trimIndent()
     }
+}
+
+/** Resolve a Canonical URL (`lava:doc:<docId>`) by scanning the in-memory tree. */
+public fun resolveCanonicalUrlFromTree(
+    docId: DocId,
+    tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
+    rootId: RootId,
+    userId: String,
+): CanonicalUrlResolution? {
+    val allNodeIds = mutableSetOf<String>()
+    fun collectChildren(parent: String) {
+        for (childId in tree.childrenOf(parent)) {
+            allNodeIds.add(childId)
+            collectChildren(childId)
+        }
+    }
+    collectChildren(ReplicatedTree.ROOT_ID)
+
+    for (nodeId in allNodeIds) {
+        val kind = tree.getKind(nodeId) ?: continue
+        val meta = tree.getMetadata(nodeId) ?: continue
+        if (kind is LavaNodeKind.DocRef && kind.docId == docId) {
+            val parent = tree.parentOf(nodeId)
+            val parentForDb = if (parent == ReplicatedTree.ROOT_ID) null else parent
+            return CanonicalUrlResolution(
+                docId = docId,
+                nodeId = nodeId,
+                parentNodeId = parentForDb,
+                name = meta.name,
+                type = "DocRef",
+                docTypeId = kind.docTypeId,
+                pathAlias = buildPathAlias(nodeId, tree, rootId, userId),
+            )
+        }
+    }
+    return null
+}
+
+/** Resolve a Path Alias by walking the in-memory tree. */
+public fun resolvePathAliasFromTree(
+    pathSegments: List<String>,
+    tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
+): PathAliasResolution? {
+    if (pathSegments.isEmpty()) return null
+
+    var currentParent: String = ReplicatedTree.ROOT_ID
+
+    for (i in pathSegments.indices) {
+        val segment = pathSegments[i]
+        val isLast = i == pathSegments.size - 1
+
+        val childId = findChildByName(tree, currentParent, segment) ?: return null
+        currentParent = childId
+
+        if (!isLast) {
+            val kind = tree.getKind(childId)
+            if (kind !is LavaNodeKind.Folder) return null
+        }
+    }
+
+    val kind = tree.getKind(currentParent) ?: return null
+    val meta = tree.getMetadata(currentParent) ?: return null
+    val parent = tree.parentOf(currentParent)
+    val parentForDb = if (parent == ReplicatedTree.ROOT_ID) null else parent
+
+    return when (kind) {
+        is LavaNodeKind.Folder ->
+            PathAliasResolution(
+                nodeId = currentParent,
+                parentNodeId = parentForDb,
+                name = meta.name,
+                type = "Folder",
+                targetDocId = null,
+                docTypeId = null,
+            )
+        is LavaNodeKind.DocRef ->
+            PathAliasResolution(
+                nodeId = currentParent,
+                parentNodeId = parentForDb,
+                name = meta.name,
+                type = "DocRef",
+                targetDocId = kind.docId,
+                docTypeId = kind.docTypeId,
+            )
+        is LavaNodeKind.DocAlias ->
+            PathAliasResolution(
+                nodeId = currentParent,
+                parentNodeId = parentForDb,
+                name = meta.name,
+                type = "DocAlias",
+                targetDocId = kind.docId,
+                docTypeId = kind.docTypeId,
+            )
+    }
+}
+
+private fun findChildByName(
+    tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
+    parent: String,
+    name: String,
+): String? {
+    for (childId in tree.childrenOf(parent)) {
+        val meta = tree.getMetadata(childId) ?: continue
+        if (meta.name == name) return childId
+    }
+    return null
+}
+
+private fun buildPathAlias(
+    nodeId: String,
+    tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
+    rootId: RootId,
+    userId: String,
+): String {
+    val pathParts = mutableListOf<String>()
+    var current = nodeId
+    while (true) {
+        val meta = tree.getMetadata(current) ?: break
+        pathParts.add(0, meta.name)
+        val parent = tree.parentOf(current)
+        if (parent == ReplicatedTree.ROOT_ID || parent == null) break
+        current = parent
+    }
+    return "lava:$userId/${rootId.value}/${pathParts.joinToString("/")}"
 }
 
 @Serializable

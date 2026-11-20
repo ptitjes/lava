@@ -1,9 +1,7 @@
 package io.github.ptitjes.lava.core
 
-import app.cash.sqldelight.db.QueryResult
-import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
-import app.cash.sqldelight.db.SqlPreparedStatement
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.document.text.MdLdRichText
 import io.github.ptitjes.lava.core.document.text.base.SpanId
@@ -25,207 +23,24 @@ import us.tractat.kuilt.crdt.ReplicaId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-// -----------------------------------------------------------------------
-// In-memory SQLite driver for Quad Store testing
-// -----------------------------------------------------------------------
-
-private data class TestQuadRecord(
-    val docId: String,
-    val subject: String,
-    val predicate: String,
-    val `object`: String,
-    val graph: String,
-    val lamport: Long,
-)
-
-@OptIn(ExperimentalAtomicApi::class)
-private class InMemoryQuadDriver : SqlDriver {
-    private val quadsRef = AtomicReference<List<TestQuadRecord>>(emptyList())
-
-    private fun getQuads(): List<TestQuadRecord> = quadsRef.load()
-    private fun setQuads(newQuads: List<TestQuadRecord>) { quadsRef.store(newQuads) }
-
-    override fun execute(
-        identifier: Int?,
-        sql: String,
-        parameters: Int,
-        binders: (SqlPreparedStatement.() -> Unit)?,
-    ) = QueryResult.Value(executeImpl(sql))
-
-    private fun executeImpl(sql: String): Long {
-        val upper = sql.uppercase()
-
-        if (upper.contains("CREATE TABLE") || upper.contains("CREATE INDEX")) {
-            return 0L
-        }
-
-        if (upper.contains("BEGIN TRANSACTION")) {
-            return 0L
-        }
-
-        if (upper.contains("COMMIT")) {
-            return 0L
-        }
-
-        if (upper.contains("ROLLBACK")) {
-            return 0L
-        }
-
-        // Handle DELETE FROM ld_quads WHERE doc_id = '...'
-        if (upper.contains("DELETE FROM") && upper.contains("LD_QUADS")) {
-            val docId = extractSingleValue(sql, "doc_id")
-            if (docId != null) {
-                while (true) {
-                    val current = quadsRef.load()
-                    val updated = current.filterNot { it.docId == docId }
-                    if (quadsRef.compareAndSet(current, updated)) break
-                }
-            } else {
-                quadsRef.store(emptyList())
-            }
-            return 0L
-        }
-
-        // Handle INSERT OR REPLACE INTO ld_quads
-        if (upper.contains("INSERT") && upper.contains("LD_QUADS")) {
-            val values = extractInsertValues(sql)
-            if (values != null && values.size >= 6) {
-                val newRecord = TestQuadRecord(
-                    docId = values[0],
-                    subject = values[1],
-                    predicate = values[2],
-                    `object` = values[3],
-                    graph = values[4],
-                    lamport = values[5].toLongOrNull() ?: 0L,
-                )
-                while (true) {
-                    val current = quadsRef.load()
-                    val filtered = current.filterNot {
-                        it.docId == newRecord.docId &&
-                        it.subject == newRecord.subject &&
-                        it.predicate == newRecord.predicate &&
-                        it.`object` == newRecord.`object`
-                    }
-                    val updated = filtered + newRecord
-                    if (quadsRef.compareAndSet(current, updated)) break
-                }
-            }
-            return 0L
-        }
-
-        return 0L
-    }
-
-    private fun extractSingleValue(sql: String, column: String): String? {
-        // Match both "WHERE column = '...'" and "AND column = '...'"
-        val patterns = listOf("WHERE ${column} = '", "AND ${column} = '")
-        for (pattern in patterns) {
-            val idx = sql.indexOf(pattern, ignoreCase = true)
-            if (idx != -1) {
-                val start = idx + pattern.length
-                val end = sql.indexOf("'", start)
-                if (end != -1) return sql.substring(start, end)
-            }
-        }
-        return null
-    }
-
-    private fun extractInsertValues(sql: String): List<String>? {
-        val valuesIdx = sql.indexOf("VALUES (", ignoreCase = true)
-        if (valuesIdx == -1) return null
-        val afterValues = sql.substring(valuesIdx + 8).trimStart()
-        val end = afterValues.lastIndexOf(')')
-        if (end == -1) return null
-        val inner = afterValues.substring(0, end)
-        return inner.split(",").map { it.trim().removeSurrounding("'") }
-    }
-
-    override fun <R> executeQuery(
-        identifier: Int?,
-        sql: String,
-        mapper: (SqlCursor) -> QueryResult<R>,
-        parameters: Int,
-        binders: (SqlPreparedStatement.() -> Unit)?,
-    ): QueryResult<R> {
-        val results = filterQuads(sql)
-        val cursor = QuadStoreCursor(results)
-        return mapper(cursor)
-    }
-
-    private fun filterQuads(sql: String): List<TestQuadRecord> {
-        val upper = sql.uppercase()
-        if (!upper.contains("LD_QUADS")) return emptyList()
-
-        val docId = extractSingleValue(sql, "doc_id")
-        val subject = extractSingleValue(sql, "subject")
-        val objVal = extractSingleValue(sql, "object")
-        val predicate = extractSingleValue(sql, "predicate")
-
-        return quadsRef.load().filter {
-            (docId == null || it.docId == docId) &&
-            (subject == null || it.subject == subject) &&
-            (objVal == null || it.`object` == objVal) &&
-            (predicate == null || it.predicate == predicate)
-        }
-    }
-
-    override fun newTransaction() = throw UnsupportedOperationException()
-    override fun currentTransaction() = null
-    override fun addListener(vararg queryKeys: String, listener: app.cash.sqldelight.Query.Listener) {}
-    override fun removeListener(vararg queryKeys: String, listener: app.cash.sqldelight.Query.Listener) {}
-    override fun notifyListeners(vararg queryKeys: String) {}
-    override fun close() {}
-}
-
-private class QuadStoreCursor(
-    private val rows: List<TestQuadRecord>,
-) : SqlCursor {
-    private var position = -1
-
-    override fun next(): QueryResult<Boolean> {
-        position++
-        return QueryResult.Value(position < rows.size)
-    }
-
-    override fun getString(index: Int): String? {
-        if (position < 0 || position >= rows.size) return null
-        val row = rows[position]
-        return when (index) {
-            0 -> row.docId
-            1 -> row.subject
-            2 -> row.predicate
-            3 -> row.`object`
-            4 -> row.graph
-            else -> null
-        }
-    }
-
-    override fun getLong(index: Int): Long? {
-        if (position < 0 || position >= rows.size) return null
-        val row = rows[position]
-        return when (index) {
-            5 -> row.lamport
-            else -> null
-        }
-    }
-
-    override fun getBytes(index: Int): ByteArray? = null
-    override fun getDouble(index: Int): Double? = null
-    override fun getBoolean(index: Int): Boolean? = null
+private suspend fun createTestSqliteDriver(): SqlDriver {
+    val file = java.io.File.createTempFile("quad_test_", ".db")
+    file.deleteOnExit()
+    val driver = JdbcSqliteDriver("jdbc:sqlite:${file.absolutePath}")
+    QuadStoreProjection.createTables(driver)
+    return driver
 }
 
 val QuadStoreProjectionTest by testSuite {
 
     testSuite("Quad store table creation") {
         test("creates ld_quads table with SPO, OPS, PSO indices.") {
-            val driver = InMemoryQuadDriver()
+            val driver = createTestSqliteDriver()
             QuadStoreProjection.createTables(driver)
 
             val quadStore = QuadStoreProjection(driver, debounceMs = 0L)
@@ -251,7 +66,7 @@ val QuadStoreProjectionTest by testSuite {
 
     testSuite("Quad projection with debouncing") {
         test("projects quads for a document with entity annotations.") {
-            val driver = InMemoryQuadDriver()
+            val driver = createTestSqliteDriver()
             val quadStore = QuadStoreProjection(driver, debounceMs = 0L)
 
             val quads = listOf(
@@ -278,7 +93,7 @@ val QuadStoreProjectionTest by testSuite {
         }
 
         test("replaces existing quads when document is updated.") {
-            val driver = InMemoryQuadDriver()
+            val driver = createTestSqliteDriver()
             val quadStore = QuadStoreProjection(driver, debounceMs = 0L)
 
             // Initial quads
@@ -320,7 +135,7 @@ val QuadStoreProjectionTest by testSuite {
 
     testSuite("Empty span phantom assertion prevention") {
         test("emits zero quads when entity span text carrier is deleted.") {
-            val driver = InMemoryQuadDriver()
+            val driver = createTestSqliteDriver()
             val quadStore = QuadStoreProjection(driver, debounceMs = 0L)
 
             // First, project quads for a document with entity annotations
@@ -348,7 +163,7 @@ val QuadStoreProjectionTest by testSuite {
 
     testSuite("Graph query methods") {
         test("returns forward connections for a subject.") {
-            val driver = InMemoryQuadDriver()
+            val driver = createTestSqliteDriver()
             val quadStore = QuadStoreProjection(driver, debounceMs = 0L)
 
             val quads = listOf(
@@ -381,7 +196,7 @@ val QuadStoreProjectionTest by testSuite {
         }
 
         test("returns backlinks to an object.") {
-            val driver = InMemoryQuadDriver()
+            val driver = createTestSqliteDriver()
             val quadStore = QuadStoreProjection(driver, debounceMs = 0L)
 
             val quads = listOf(
@@ -411,7 +226,7 @@ val QuadStoreProjectionTest by testSuite {
         }
 
         test("returns typed relationships for a subject.") {
-            val driver = InMemoryQuadDriver()
+            val driver = createTestSqliteDriver()
             val quadStore = QuadStoreProjection(driver, debounceMs = 0L)
 
             val quads = listOf(
@@ -447,7 +262,7 @@ val QuadStoreProjectionTest by testSuite {
 
     testSuite("Query scalability") {
         test("handles large dataset with quads across multiple documents.") {
-            val driver = InMemoryQuadDriver()
+            val driver = createTestSqliteDriver()
             val quadStore = QuadStoreProjection(driver, debounceMs = 0L)
 
             // Insert quads across 10 documents
@@ -479,7 +294,7 @@ val QuadStoreProjectionTest by testSuite {
         }
 
         test("confines concurrent queueQuads, flush, and graph queries to single-thread sqliteDispatcher without races.") {
-            val driver = InMemoryQuadDriver()
+            val driver = createTestSqliteDriver()
             val quadStore = QuadStoreProjection(driver, debounceMs = 5L)
 
             coroutineScope {
@@ -682,7 +497,7 @@ val QuadStoreEndToEndTest by testSuite {
         }
 
         test("undoing a Linked Data entity creation immediately retracts the corresponding quads from SQLite ld_quads projection.") {
-            val driver = InMemoryQuadDriver()
+            val driver = createTestSqliteDriver()
             QuadStoreProjection.createTables(driver)
             val store = InMemoryDurableStore()
             val ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-test"), projectionDriver = driver)
