@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.document.LavaDocumentStore
 import io.github.ptitjes.lava.core.document.text.TextEditor
 import io.github.ptitjes.lava.core.document.text.TextRope
 import io.github.ptitjes.lava.core.identity.LavaDevicePairingCoordinator
@@ -9,7 +10,6 @@ import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
-import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.storage.loadTextDocument
 import io.github.ptitjes.lava.core.util.runSuspendCatching
@@ -138,9 +138,7 @@ val CooperativeCancellationTest by testSuite {
     testSuite("DocumentStore teardown") {
         test("closing DocumentStore flushes pending edits and saves managed documents.") {
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-teardown"))
-            ws.treeStore.createRoot("Workspace", rootId = RootId("root-teardown"))
-            val documentStore = ws.documentStore
+            val documentStore = LavaDocumentStore(store = store, peerId = ReplicaId("peer-teardown"))
 
             val lease = documentStore.acquireLease(DocId("doc-teardown"), DocTypeIds.Text)
             val doc = lease.document
@@ -162,8 +160,6 @@ val CooperativeCancellationTest by testSuite {
             }
             val loaded = loadTextDocument(store, DocId("doc-teardown"), ReplicaId("peer-teardown"))
             assertEquals("XYZ", loaded?.currentView?.text())
-
-            ws.close()
         }
     }
 }

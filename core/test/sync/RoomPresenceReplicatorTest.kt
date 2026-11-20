@@ -1,21 +1,53 @@
 package io.github.ptitjes.lava.core.sync
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
-import io.github.ptitjes.lava.core.net.LavaNetworkRoomManager
-import io.github.ptitjes.lava.core.net.LavaRendezvous
-import io.github.ptitjes.lava.core.presence.LavaPresenceService
+import dev.mokkery.MockMode
+import dev.mokkery.answering.calls
+import dev.mokkery.answering.returns
+import dev.mokkery.every
+import dev.mokkery.everySuspend
+import dev.mokkery.matcher.any
+import dev.mokkery.mock
+import dev.mokkery.verifySuspend
+import io.github.ptitjes.lava.core.presence.LocalPresenceEvent
+import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.repository.DocId
 import io.kotest.assertions.nondeterministic.until
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.session.test.fakeRoomPair
+
+private fun mockSenderPresenceService(
+    localEvents: MutableSharedFlow<LocalPresenceEvent>,
+    currentLocal: () -> Map<DocId, PeerPresence> = { emptyMap() },
+): PresenceService =
+    mock(MockMode.autofill) {
+        every { this@mock.localEvents } returns localEvents
+        every { currentLocalPresence() } calls { currentLocal() }
+    }
+
+private fun mockReceiverPresenceService(
+    onUpdate: (DocId, PeerPresence) -> Unit = { _, _ -> },
+    onRemove: (DocId, ReplicaId) -> Unit = { _, _ -> },
+): PresenceService =
+    mock(MockMode.autofill) {
+        every { localEvents } returns emptyFlow()
+        every { currentLocalPresence() } returns emptyMap()
+        everySuspend { updateRemotePresence(any(), any()) } calls { (docId: DocId, presence: PeerPresence) ->
+            onUpdate(docId, presence)
+        }
+        everySuspend { removePeerPresence(any(), any()) } calls { (docId: DocId, peerId: ReplicaId) ->
+            onRemove(docId, peerId)
+        }
+    }
 
 val RoomPresenceReplicatorTest by testSuite {
 
@@ -24,38 +56,44 @@ val RoomPresenceReplicatorTest by testSuite {
             val scopeA = CoroutineScope(Dispatchers.Default + SupervisorJob())
             val scopeB = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
-            val mgrA = LavaNetworkRoomManager(InMemoryMeshLoom(PeerId("peer-a")), ReplicaId("peer-a"))
-            val mgrB = LavaNetworkRoomManager(InMemoryMeshLoom(PeerId("peer-b")), ReplicaId("peer-b"))
+            val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
+            val seamA = roomA.channel("presence")
+            val seamB = roomB.channel("presence")
 
-            val presenceA = LavaPresenceService(ReplicaId("peer-a"))
-            val presenceB = LavaPresenceService(ReplicaId("peer-b"))
-
-            val roomKey = LavaRendezvous.derivePersonalRoomKey("alice", byteArrayOf(1, 2, 3, 4))
-            val handleA = mgrA.openUserRoom("alice", roomKey)
-            val handleB = mgrB.openUserRoom("alice", roomKey)
+            val eventsA = MutableSharedFlow<LocalPresenceEvent>(extraBufferCapacity = 16)
+            val presenceA = mockSenderPresenceService(eventsA)
+            val receivedUpdates = mutableMapOf<Pair<DocId, ReplicaId>, PeerPresence>()
+            val presenceB = mockReceiverPresenceService(
+                onUpdate = { docId, presence -> receivedUpdates[docId to presence.peerId] = presence },
+            )
 
             val repA = RoomPresenceReplicator(
                 localPeerId = ReplicaId("peer-a"),
-                presenceSeam = handleA.muxSeam.channel(RoomPresenceReplicator.TAG_PRESENCE),
+                presenceSeam = seamA,
                 presenceService = presenceA,
                 scope = scopeA,
             )
             val repB = RoomPresenceReplicator(
                 localPeerId = ReplicaId("peer-b"),
-                presenceSeam = handleB.muxSeam.channel(RoomPresenceReplicator.TAG_PRESENCE),
+                presenceSeam = seamB,
                 presenceService = presenceB,
                 scope = scopeB,
             )
 
             try {
                 val docId = DocId("doc-1")
-                presenceA.updateLocalCaret(docId, offset = 42, selectionStart = 10, selectionEnd = 42)
+                val localPresence = PeerPresence(
+                    peerId = ReplicaId("peer-a"),
+                    cursor = CursorPosition(index = 42),
+                    selection = SelectionRange(start = 10, end = 42),
+                )
+                eventsA.emit(LocalPresenceEvent.Updated(docId, localPresence))
 
                 until(5.seconds) {
-                    presenceB.observeAllPresence().value[docId]?.get(ReplicaId("peer-a"))?.cursor?.index == 42
+                    receivedUpdates[docId to ReplicaId("peer-a")]?.cursor?.index == 42
                 }
 
-                val remote = presenceB.observePresence(docId).value[ReplicaId("peer-a")]
+                val remote = receivedUpdates[docId to ReplicaId("peer-a")]
                 assertEquals(42, remote?.cursor?.index)
                 assertEquals(10, remote?.selection?.start)
                 assertEquals(42, remote?.selection?.end)
@@ -64,10 +102,6 @@ val RoomPresenceReplicatorTest by testSuite {
                 repB.close()
                 scopeA.cancel()
                 scopeB.cancel()
-                mgrA.close()
-                mgrB.close()
-                presenceA.close()
-                presenceB.close()
             }
         }
     }
@@ -78,26 +112,28 @@ val RoomPresenceReplicatorTest by testSuite {
             val scopeA2 = CoroutineScope(Dispatchers.Default + SupervisorJob())
             val scopeB = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
-            val mgrA = LavaNetworkRoomManager(InMemoryMeshLoom(PeerId("peer-a")), ReplicaId("peer-a"))
-            val mgrB = LavaNetworkRoomManager(InMemoryMeshLoom(PeerId("peer-b")), ReplicaId("peer-b"))
+            val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
+            val seamA = roomA.channel("presence")
+            val seamB = roomB.channel("presence")
 
-            val presenceA = LavaPresenceService(ReplicaId("peer-a"))
-            val presenceB = LavaPresenceService(ReplicaId("peer-b"))
-
-            val roomKey = LavaRendezvous.derivePersonalRoomKey("alice", byteArrayOf(5, 6, 7, 8))
-            val handleA = mgrA.openUserRoom("alice", roomKey)
-            val handleB = mgrB.openUserRoom("alice", roomKey)
+            val eventsA = MutableSharedFlow<LocalPresenceEvent>(extraBufferCapacity = 16)
+            val presenceA = mockSenderPresenceService(eventsA)
+            val remoteByPeer = mutableMapOf<Pair<DocId, ReplicaId>, PeerPresence?>()
+            val presenceB = mockReceiverPresenceService(
+                onUpdate = { docId, presence -> remoteByPeer[docId to presence.peerId] = presence },
+                onRemove = { docId, peerId -> remoteByPeer[docId to peerId] = null },
+            )
 
             val repA1 = RoomPresenceReplicator(
                 localPeerId = ReplicaId("peer-a"),
-                presenceSeam = handleA.muxSeam.channel(RoomPresenceReplicator.TAG_PRESENCE),
+                presenceSeam = seamA,
                 presenceService = presenceA,
                 scope = scopeA1,
                 bootEpoch = 100L,
             )
             val repB = RoomPresenceReplicator(
                 localPeerId = ReplicaId("peer-b"),
-                presenceSeam = handleB.muxSeam.channel(RoomPresenceReplicator.TAG_PRESENCE),
+                presenceSeam = seamB,
                 presenceService = presenceB,
                 scope = scopeB,
                 bootEpoch = 100L,
@@ -105,15 +141,24 @@ val RoomPresenceReplicatorTest by testSuite {
 
             try {
                 val docId = DocId("doc-restart")
-                presenceA.updateLocalCaret(docId, offset = 5)
+                eventsA.emit(
+                    LocalPresenceEvent.Updated(
+                        docId,
+                        PeerPresence(
+                            peerId = ReplicaId("peer-a"),
+                            cursor = CursorPosition(index = 5),
+                            selection = null,
+                        ),
+                    ),
+                )
                 until(5.seconds) {
-                    presenceB.observePresence(docId).value[ReplicaId("peer-a")]?.cursor?.index == 5
+                    remoteByPeer[docId to ReplicaId("peer-a")]?.cursor?.index == 5
                 }
 
                 // Peer A clears presence (sends leave tombstone) and closes
-                presenceA.clearPresence(docId)
+                eventsA.emit(LocalPresenceEvent.Cleared(docId))
                 until(5.seconds) {
-                    presenceB.observePresence(docId).value[ReplicaId("peer-a")] == null
+                    remoteByPeer[docId to ReplicaId("peer-a")] == null
                 }
                 repA1.close()
                 scopeA1.cancel()
@@ -121,17 +166,26 @@ val RoomPresenceReplicatorTest by testSuite {
                 // Peer A restarts with a newer bootEpoch
                 val repA2 = RoomPresenceReplicator(
                     localPeerId = ReplicaId("peer-a"),
-                    presenceSeam = handleA.muxSeam.channel(RoomPresenceReplicator.TAG_PRESENCE),
+                    presenceSeam = seamA,
                     presenceService = presenceA,
                     scope = scopeA2,
                     bootEpoch = 200L,
                 )
                 try {
-                    presenceA.updateLocalCaret(docId, offset = 99)
+                    eventsA.emit(
+                        LocalPresenceEvent.Updated(
+                            docId,
+                            PeerPresence(
+                                peerId = ReplicaId("peer-a"),
+                                cursor = CursorPosition(index = 99),
+                                selection = null,
+                            ),
+                        ),
+                    )
                     until(5.seconds) {
-                        presenceB.observePresence(docId).value[ReplicaId("peer-a")]?.cursor?.index == 99
+                        remoteByPeer[docId to ReplicaId("peer-a")]?.cursor?.index == 99
                     }
-                    assertEquals(99, presenceB.observePresence(docId).value[ReplicaId("peer-a")]?.cursor?.index)
+                    assertEquals(99, remoteByPeer[docId to ReplicaId("peer-a")]?.cursor?.index)
                 } finally {
                     repA2.close()
                 }
@@ -139,10 +193,6 @@ val RoomPresenceReplicatorTest by testSuite {
                 repB.close()
                 scopeA2.cancel()
                 scopeB.cancel()
-                mgrA.close()
-                mgrB.close()
-                presenceA.close()
-                presenceB.close()
             }
         }
     }
@@ -153,26 +203,28 @@ val RoomPresenceReplicatorTest by testSuite {
             val scopeB = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
             var nowB = 1_000L
-            val mgrA = LavaNetworkRoomManager(InMemoryMeshLoom(PeerId("peer-a")), ReplicaId("peer-a"))
-            val mgrB = LavaNetworkRoomManager(InMemoryMeshLoom(PeerId("peer-b")), ReplicaId("peer-b"))
+            val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
+            val seamA = roomA.channel("presence")
+            val seamB = roomB.channel("presence")
 
-            val presenceA = LavaPresenceService(ReplicaId("peer-a"))
-            val presenceB = LavaPresenceService(ReplicaId("peer-b"))
-
-            val roomKey = LavaRendezvous.derivePersonalRoomKey("alice", byteArrayOf(9, 10, 11, 12))
-            val handleA = mgrA.openUserRoom("alice", roomKey)
-            val handleB = mgrB.openUserRoom("alice", roomKey)
+            val eventsA = MutableSharedFlow<LocalPresenceEvent>(extraBufferCapacity = 16)
+            val presenceA = mockSenderPresenceService(eventsA)
+            val remoteByPeer = mutableMapOf<Pair<DocId, ReplicaId>, PeerPresence?>()
+            val presenceB = mockReceiverPresenceService(
+                onUpdate = { docId, presence -> remoteByPeer[docId to presence.peerId] = presence },
+                onRemove = { docId, peerId -> remoteByPeer[docId to peerId] = null },
+            )
 
             val repA = RoomPresenceReplicator(
                 localPeerId = ReplicaId("peer-a"),
-                presenceSeam = handleA.muxSeam.channel(RoomPresenceReplicator.TAG_PRESENCE),
+                presenceSeam = seamA,
                 presenceService = presenceA,
                 scope = scopeA,
                 ttlMs = 500L,
             )
             val repB = RoomPresenceReplicator(
                 localPeerId = ReplicaId("peer-b"),
-                presenceSeam = handleB.muxSeam.channel(RoomPresenceReplicator.TAG_PRESENCE),
+                presenceSeam = seamB,
                 presenceService = presenceB,
                 scope = scopeB,
                 ttlMs = 500L,
@@ -181,9 +233,18 @@ val RoomPresenceReplicatorTest by testSuite {
 
             try {
                 val docId = DocId("doc-ttl")
-                presenceA.updateLocalCaret(docId, offset = 15)
+                eventsA.emit(
+                    LocalPresenceEvent.Updated(
+                        docId,
+                        PeerPresence(
+                            peerId = ReplicaId("peer-a"),
+                            cursor = CursorPosition(index = 15),
+                            selection = null,
+                        ),
+                    ),
+                )
                 until(5.seconds) {
-                    presenceB.observePresence(docId).value[ReplicaId("peer-a")]?.cursor?.index == 15
+                    remoteByPeer[docId to ReplicaId("peer-a")]?.cursor?.index == 15
                 }
 
                 // Stop A so no more heartbeats arrive, then advance B's clock past TTL
@@ -193,14 +254,10 @@ val RoomPresenceReplicatorTest by testSuite {
                 nowB += 1_000L
                 repB.sweepExpiredRemotePeers()
 
-                assertNull(presenceB.observePresence(docId).value[ReplicaId("peer-a")])
+                verifySuspend { presenceB.removePeerPresence(docId, ReplicaId("peer-a")) }
             } finally {
                 repB.close()
                 scopeB.cancel()
-                mgrA.close()
-                mgrB.close()
-                presenceA.close()
-                presenceB.close()
             }
         }
     }
