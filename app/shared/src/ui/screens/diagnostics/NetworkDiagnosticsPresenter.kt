@@ -13,7 +13,7 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
-import io.github.ptitjes.lava.core.repository.ProjectionPipeline
+import io.github.ptitjes.lava.core.repository.ProjectionService
 import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.core.util.runSuspendCatching
@@ -25,7 +25,7 @@ import us.tractat.kuilt.crdt.ReplicaId
 @AssistedInject
 public class NetworkDiagnosticsPresenter(
     public val diagnosticsService: NetworkDiagnosticsService,
-    public val projectionPipeline: ProjectionPipeline? = null,
+    public val projectionPipeline: ProjectionService? = null,
     @Suppress("UnusedPrivateProperty")
     @Assisted
     private val screen: NetworkDiagnosticsScreen = NetworkDiagnosticsScreen(),

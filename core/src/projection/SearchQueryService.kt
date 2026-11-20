@@ -20,7 +20,6 @@ import io.github.ptitjes.lava.core.repository.EntityItemState
 import io.github.ptitjes.lava.core.repository.ForwardConnectionState
 import io.github.ptitjes.lava.core.repository.OutgoingReferenceKind
 import io.github.ptitjes.lava.core.repository.OutgoingReferenceState
-import io.github.ptitjes.lava.core.repository.ProjectionPipeline
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.SearchResultItemState
 import io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState
@@ -261,7 +260,7 @@ public suspend fun SearchQueryService.getUnlinkedMentions(
 @ContributesBinding(AppScope::class, binding = binding<SearchQueryService>())
 @Inject
 public class LavaSearchQueryService(
-    public val projectionPipeline: ProjectionPipeline,
+    public val projectionPipeline: io.github.ptitjes.lava.core.repository.ProjectionService,
     public val peerId: String = "peer-default",
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : SearchQueryService {
