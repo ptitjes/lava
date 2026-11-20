@@ -2,8 +2,10 @@ package io.github.ptitjes.lava.core.repository
 
 import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.document.Document
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.document.DocumentTypeHandler
@@ -52,11 +54,12 @@ import us.tractat.kuilt.crdt.ReplicaId
  */
 @OptIn(ExperimentalAtomicApi::class)
 @SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class, binding = binding<ProjectionService>())
 public class ProjectionPipeline(
     public val store: DurableStore,
     public val treeStore: TreeStore,
-    public val documentStore: DocumentStore,
-    public val projectionDriver: SqlDriver? = null,
+    override val documentStore: DocumentStore,
+    override val projectionDriver: SqlDriver? = null,
     public val peerId: ReplicaId = ReplicaId("peer-default"),
     public val userId: String = peerId.value,
     private val typeRegistry: io.github.ptitjes.lava.core.document.DocumentTypeRegistry =
@@ -64,7 +67,7 @@ public class ProjectionPipeline(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
     public val scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
-) : AutoCloseable {
+) : ProjectionService, AutoCloseable {
 
     @Inject
     public constructor(
@@ -857,7 +860,7 @@ public class ProjectionPipeline(
     }
 
     /** Full index reconstruction sharing the exact same projection paths. */
-    public suspend fun rebuildAll(): Unit =
+    override suspend fun rebuildAll(): Unit =
         withContext(dispatcher) {
             flush()
             val driver = projectionDriver
@@ -1134,12 +1137,12 @@ public class ProjectionPipeline(
 
     // --- Graph and Search Query Methods ---
 
-    public suspend fun search(query: String): List<SearchResult> {
+    override suspend fun search(query: String): List<SearchResult> {
         flush()
         return ftsProjection?.search(query) ?: searchInMemory(query)
     }
 
-    public suspend fun forwardConnections(subject: String): List<Quad> {
+    override suspend fun forwardConnections(subject: String): List<Quad> {
         flush()
         val quads = quadStore?.forwardConnections(subject)
         val expanded = QuadExtractor.expandCurieOrIri(subject, QuadExtractor.BUILT_IN_PREFIXES, "")
@@ -1150,7 +1153,7 @@ public class ProjectionPipeline(
         return if (quads.isNullOrEmpty()) inMem else quads
     }
 
-    public suspend fun backlinks(`object`: String): List<Quad> {
+    override suspend fun backlinks(`object`: String): List<Quad> {
         flush()
         val quads = quadStore?.backlinks(`object`)
         val expanded = QuadExtractor.expandCurieOrIri(`object`, QuadExtractor.BUILT_IN_PREFIXES, "")
@@ -1161,7 +1164,7 @@ public class ProjectionPipeline(
         return if (quads.isNullOrEmpty()) inMem else quads
     }
 
-    public suspend fun typedRelationships(subject: String): List<Quad> {
+    override suspend fun typedRelationships(subject: String): List<Quad> {
         flush()
         return quadStore?.typedRelationships(subject)
             ?: inMemoryQuads.load().values.flatten().filter {
@@ -1170,7 +1173,7 @@ public class ProjectionPipeline(
             }
     }
 
-    public suspend fun allQuads(): List<Quad> {
+    override suspend fun allQuads(): List<Quad> {
         flush()
         return quadStore?.allQuads() ?: inMemoryQuads.load().values.flatten()
     }
@@ -1184,12 +1187,12 @@ public class ProjectionPipeline(
     public suspend fun quadsForDocument(docId: String): List<Quad> =
         quadsForDocument(docId.toDocId())
 
-    public suspend fun queryQuads(
-        subject: String? = null,
-        predicate: String? = null,
-        `object`: String? = null,
-        graph: String? = null,
-        docId: DocId? = null,
+    override suspend fun queryQuads(
+        subject: String?,
+        predicate: String?,
+        `object`: String?,
+        graph: String?,
+        docId: DocId?,
     ): List<Quad> {
         flush()
         val all = if (docId != null) quadsForDocument(docId) else allQuads()

@@ -1,6 +1,7 @@
 test-dependencies:
   - $libs.testBalloon.framework.core
   - $libs.testBalloon.integration.kotest.assertions
+  - $libs.mokkery.runtime
 
 test-dependencies@jvm:
   - $libs.slf4j.simple
@@ -10,6 +11,8 @@ test-settings:
     compilerPlugins:
       - id: de.infix.testBalloon
         dependency: $libs.testBalloon.compiler.plugin
+      - id: dev.mokkery
+        dependency: $libs.mokkery.plugin
   jvm:
     test:
       freeJvmArgs:
