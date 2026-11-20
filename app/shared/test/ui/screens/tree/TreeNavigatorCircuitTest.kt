@@ -11,23 +11,24 @@ import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
+import dev.mokkery.answering.calls
+import dev.mokkery.answering.returns
+import dev.mokkery.every
+import dev.mokkery.everySuspend
+import dev.mokkery.matcher.any
+import dev.mokkery.mock
 import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.RootItemState
-import io.github.ptitjes.lava.core.repository.TreeChangeEvent
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
 import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.repository.toDocTypeId
 import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.tree.LavaTreeViewStateStore
-import io.github.ptitjes.lava.core.tree.RootManifest
 import io.github.ptitjes.lava.core.tree.TreeStore
-import us.tractat.kuilt.crdt.LWWMap
-import us.tractat.kuilt.crdt.VersionVector
-import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.tree.JoinRootDialogStateHolder
 import io.github.ptitjes.lava.ui.screens.tree.TreeDropPosition
@@ -65,254 +66,151 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-private class FakeTreeStore(
+private fun mockTreeStore(
     initialRoots: List<RootItemState> = emptyList(),
     initialNodes: Map<String, List<TreeNodeItemState>> = emptyMap(),
-) : TreeStore {
-    private val _roots = MutableStateFlow(initialRoots)
-    override val roots: StateFlow<List<RootItemState>> = _roots.asStateFlow()
-    override val treeEvents: kotlinx.coroutines.flow.Flow<TreeChangeEvent> = kotlinx.coroutines.flow.emptyFlow()
-
-    private val treeFlows = initialNodes.mapValues { MutableStateFlow(it.value) }.toMutableMap()
-
-    fun setNodesForRoot(rootId: String, nodes: List<TreeNodeItemState>) {
-        val flow = treeFlows.getOrPut(rootId) { MutableStateFlow(emptyList()) }
-        flow.value = nodes
-    }
-
-    override suspend fun refreshRoots() {}
-
-    override fun observeTree(rootId: RootId): StateFlow<List<TreeNodeItemState>> {
-        return treeFlows.getOrPut(rootId.value) { MutableStateFlow(emptyList()) }.asStateFlow()
-    }
-
-    override suspend fun createRoot(name: String, rootId: RootId?): RootItemState {
-        val id = rootId ?: RootId("root-${name.lowercase()}")
-        val created = RootItemState(rootId = id, name = name)
-        _roots.value = _roots.value + created
-        return created
-    }
-
-    override suspend fun renameRoot(rootId: RootId, newName: String): Boolean {
-        _roots.value = _roots.value.map { if (it.rootId == rootId) it.copy(name = newName) else it }
-        return true
-    }
-
-    override suspend fun setRootShared(rootId: RootId, isShared: Boolean) {
-        _roots.value = _roots.value.map { if (it.rootId == rootId) it.copy(isShared = isShared) else it }
-    }
-
-    override suspend fun docIdsForRoot(rootId: RootId): Set<DocId> = emptySet()
-    override suspend fun getEagerDocIds(rootId: RootId): Set<DocId> = emptySet()
-    override suspend fun findDocTitle(docId: DocId): String? = null
-    override fun peekDocumentTitle(rootId: RootId, docId: DocId): String = docId.value
-    override suspend fun encodeTreeState(rootId: RootId): ByteArray? = null
-    override suspend fun mergeRemoteTreeState(rootId: RootId, remoteBytes: ByteArray): Boolean = false
-    override suspend fun compactRoot(rootId: RootId, maxOpsThreshold: Int): Boolean = false
-    override suspend fun compactRoot(rootId: RootId, moveCut: VersionVector, metaCut: VersionVector, clockCut: VersionVector): Boolean = false
-    override suspend fun getRootCatalog(): LWWMap<String, RootManifest> = LWWMap.empty()
-    override suspend fun mergeRootCatalog(remoteCatalog: LWWMap<String, RootManifest>) {}
-    override fun handleRemoteTreeChange(rootId: RootId) {}
-
-    override suspend fun createFolder(
-        rootId: RootId,
-        name: String,
-        parentFolderId: String?,
-        sortOrder: Double,
-    ): TreeNodeItemState.Folder {
-        val flow = treeFlows.getOrPut(rootId.value) { MutableStateFlow(emptyList()) }
-        val folder = TreeNodeItemState.Folder(
-            nodeId = "folder-${name.lowercase().replace(' ', '-')}",
-            rootId = rootId,
-            parentId = parentFolderId,
-            name = name,
-            sortOrder = sortOrder,
-            isPinned = false,
-            childCount = 0,
-        )
-        flow.value = flow.value + folder
-        return folder
-    }
-
-    override suspend fun createDocRef(
-        rootId: RootId,
-        docId: DocId,
-        name: String,
-        docTypeId: DocTypeId,
-        parentFolderId: String?,
-        sortOrder: Double,
-    ): TreeNodeItemState.DocRef {
-        val flow = treeFlows.getOrPut(rootId.value) { MutableStateFlow(emptyList()) }
-        val docRef = TreeNodeItemState.DocRef(
-            nodeId = "ref-${docId.value}",
-            rootId = rootId,
-            parentId = parentFolderId,
-            name = name,
-            sortOrder = sortOrder,
-            isPinned = false,
-            docId = docId,
-            docTypeId = docTypeId,
-        )
-        flow.value = flow.value + docRef
-        return docRef
-    }
-
-    override suspend fun createDocAlias(
-        rootId: RootId,
-        docId: DocId,
-        name: String,
-        docTypeId: DocTypeId,
-        parentFolderId: String?,
-        sortOrder: Double,
-    ): TreeNodeItemState.DocAlias {
-        val flow = treeFlows.getOrPut(rootId.value) { MutableStateFlow(emptyList()) }
-        val docAlias = TreeNodeItemState.DocAlias(
-            nodeId = "alias-${docId.value}",
-            rootId = rootId,
-            parentId = parentFolderId,
-            name = name,
-            sortOrder = sortOrder,
-            isPinned = false,
-            docId = docId,
-            docTypeId = docTypeId,
-            isBroken = false,
-        )
-        flow.value = flow.value + docAlias
-        return docAlias
-    }
-
-    override suspend fun moveNode(
-        rootId: RootId,
-        nodeId: String,
-        newParentId: String,
-        sortOrder: Double,
-    ): Boolean {
-        val flow = treeFlows[rootId.value] ?: return false
-        val current = flow.value
-        val updated = current.map { item ->
-            if (item.nodeId == nodeId) {
-                when (item) {
-                    is TreeNodeItemState.Folder -> item.copy(parentId = if (newParentId == rootId.value) null else newParentId, sortOrder = sortOrder)
-                    is TreeNodeItemState.DocRef -> item.copy(parentId = if (newParentId == rootId.value) null else newParentId, sortOrder = sortOrder)
-                    is TreeNodeItemState.DocAlias -> item.copy(parentId = if (newParentId == rootId.value) null else newParentId, sortOrder = sortOrder)
+    rootsFlow: MutableStateFlow<List<RootItemState>> = MutableStateFlow(initialRoots),
+    treeFlows: MutableMap<String, MutableStateFlow<List<TreeNodeItemState>>> =
+        initialNodes.mapValues { MutableStateFlow(it.value) }.toMutableMap(),
+): TreeStore =
+    mock<TreeStore> {
+        every { roots } returns rootsFlow.asStateFlow()
+        every { observeTree(any()) } calls { (rootId: RootId) ->
+            treeFlows.getOrPut(rootId.value) { MutableStateFlow(emptyList()) }.asStateFlow()
+        }
+        every { peekDocumentTitle(any(), any()) } calls { args -> args.arg<DocId>(1).value }
+        everySuspend { createRoot(any(), any()) } calls { (name: String, rootId: RootId?) ->
+            val id = rootId ?: RootId("root-${name.lowercase()}")
+            val created = RootItemState(rootId = id, name = name)
+            rootsFlow.value = rootsFlow.value + created
+            created
+        }
+        everySuspend { setRootShared(any(), any()) } calls { (rootId: RootId, isShared: Boolean) ->
+            rootsFlow.value = rootsFlow.value.map { if (it.rootId == rootId) it.copy(isShared = isShared) else it }
+        }
+        everySuspend { createFolder(any(), any(), any(), any()) } calls { (rootId: RootId, name: String, parentFolderId: String?, sortOrder: Double) ->
+            val flow = treeFlows.getOrPut(rootId.value) { MutableStateFlow(emptyList()) }
+            val folder = TreeNodeItemState.Folder(
+                nodeId = "folder-${name.lowercase().replace(' ', '-')}",
+                rootId = rootId,
+                parentId = parentFolderId,
+                name = name,
+                sortOrder = sortOrder,
+                isPinned = false,
+                childCount = 0,
+            )
+            flow.value = flow.value + folder
+            folder
+        }
+        everySuspend { createDocRef(any(), any(), any(), any(), any(), any()) } calls { (rootId: RootId, docId: DocId, name: String, docTypeId: DocTypeId, parentFolderId: String?, sortOrder: Double) ->
+            val flow = treeFlows.getOrPut(rootId.value) { MutableStateFlow(emptyList()) }
+            val docRef = TreeNodeItemState.DocRef(
+                nodeId = "ref-${docId.value}",
+                rootId = rootId,
+                parentId = parentFolderId,
+                name = name,
+                sortOrder = sortOrder,
+                isPinned = false,
+                docId = docId,
+                docTypeId = docTypeId,
+            )
+            flow.value = flow.value + docRef
+            docRef
+        }
+        everySuspend { createDocAlias(any(), any(), any(), any(), any(), any()) } calls { (rootId: RootId, docId: DocId, name: String, docTypeId: DocTypeId, parentFolderId: String?, sortOrder: Double) ->
+            val flow = treeFlows.getOrPut(rootId.value) { MutableStateFlow(emptyList()) }
+            val docAlias = TreeNodeItemState.DocAlias(
+                nodeId = "alias-${docId.value}",
+                rootId = rootId,
+                parentId = parentFolderId,
+                name = name,
+                sortOrder = sortOrder,
+                isPinned = false,
+                docId = docId,
+                docTypeId = docTypeId,
+                isBroken = false,
+            )
+            flow.value = flow.value + docAlias
+            docAlias
+        }
+        everySuspend { moveNode(any(), any(), any(), any()) } calls { (rootId: RootId, nodeId: String, newParentId: String, sortOrder: Double) ->
+            val flow = treeFlows[rootId.value] ?: return@calls false
+            flow.value = flow.value.map { item ->
+                if (item.nodeId == nodeId) {
+                    val parent = if (newParentId == rootId.value) null else newParentId
+                    when (item) {
+                        is TreeNodeItemState.Folder -> item.copy(parentId = parent, sortOrder = sortOrder)
+                        is TreeNodeItemState.DocRef -> item.copy(parentId = parent, sortOrder = sortOrder)
+                        is TreeNodeItemState.DocAlias -> item.copy(parentId = parent, sortOrder = sortOrder)
+                    }
+                } else {
+                    item
                 }
-            } else item
+            }
+            true
         }
-        flow.value = updated
-        return true
-    }
-
-    override suspend fun moveNodeAcrossRoots(
-        sourceRootId: RootId,
-        nodeId: String,
-        targetRootId: RootId,
-        targetParentId: String?,
-        sortOrder: Double,
-    ): Boolean {
-        val sourceFlow = treeFlows[sourceRootId.value] ?: return false
-        val targetFlow = treeFlows.getOrPut(targetRootId.value) { MutableStateFlow(emptyList()) }
-        val nodeToMove = sourceFlow.value.find { it.nodeId == nodeId } ?: return false
-
-        sourceFlow.value = sourceFlow.value.filter { it.nodeId != nodeId }
-        val updatedNode = when (nodeToMove) {
-            is TreeNodeItemState.Folder -> nodeToMove.copy(rootId = targetRootId, parentId = targetParentId, sortOrder = sortOrder)
-            is TreeNodeItemState.DocRef -> nodeToMove.copy(rootId = targetRootId, parentId = targetParentId, sortOrder = sortOrder)
-            is TreeNodeItemState.DocAlias -> nodeToMove.copy(rootId = targetRootId, parentId = targetParentId, sortOrder = sortOrder)
+        everySuspend { moveNodeAcrossRoots(any(), any(), any(), any(), any()) } calls { (sourceRootId: RootId, nodeId: String, targetRootId: RootId, targetParentId: String?, sortOrder: Double) ->
+            val sourceFlow = treeFlows[sourceRootId.value] ?: return@calls false
+            val targetFlow = treeFlows.getOrPut(targetRootId.value) { MutableStateFlow(emptyList()) }
+            val nodeToMove = sourceFlow.value.find { it.nodeId == nodeId } ?: return@calls false
+            sourceFlow.value = sourceFlow.value.filter { it.nodeId != nodeId }
+            val updatedNode = when (nodeToMove) {
+                is TreeNodeItemState.Folder -> nodeToMove.copy(rootId = targetRootId, parentId = targetParentId, sortOrder = sortOrder)
+                is TreeNodeItemState.DocRef -> nodeToMove.copy(rootId = targetRootId, parentId = targetParentId, sortOrder = sortOrder)
+                is TreeNodeItemState.DocAlias -> nodeToMove.copy(rootId = targetRootId, parentId = targetParentId, sortOrder = sortOrder)
+            }
+            targetFlow.value = targetFlow.value + updatedNode
+            true
         }
-        targetFlow.value = targetFlow.value + updatedNode
-        return true
-    }
-
-    override suspend fun createCrossRootAlias(
-        sourceRootId: RootId,
-        nodeId: String,
-        targetRootId: RootId,
-        targetParentId: String?,
-        sortOrder: Double,
-    ): TreeNodeItemState.DocAlias? {
-        val sourceFlow = treeFlows[sourceRootId.value] ?: return null
-        val sourceNode = sourceFlow.value.find { it.nodeId == nodeId } ?: return null
-        val (docId, docTypeId) = when (sourceNode) {
-            is TreeNodeItemState.DocRef -> sourceNode.docId to sourceNode.docTypeId
-            is TreeNodeItemState.DocAlias -> sourceNode.docId to sourceNode.docTypeId
-            else -> return null
+        everySuspend { createCrossRootAlias(any(), any(), any(), any(), any()) } calls { (sourceRootId: RootId, nodeId: String, targetRootId: RootId, targetParentId: String?, sortOrder: Double) ->
+            val sourceFlow = treeFlows[sourceRootId.value] ?: return@calls null
+            val sourceNode = sourceFlow.value.find { it.nodeId == nodeId } ?: return@calls null
+            val (docId, docTypeId) = when (sourceNode) {
+                is TreeNodeItemState.DocRef -> sourceNode.docId to sourceNode.docTypeId
+                is TreeNodeItemState.DocAlias -> sourceNode.docId to sourceNode.docTypeId
+                else -> return@calls null
+            }
+            val targetFlow = treeFlows.getOrPut(targetRootId.value) { MutableStateFlow(emptyList()) }
+            val docAlias = TreeNodeItemState.DocAlias(
+                nodeId = "alias-${docId.value}",
+                rootId = targetRootId,
+                parentId = targetParentId,
+                name = sourceNode.name,
+                sortOrder = sortOrder,
+                isPinned = false,
+                docId = docId,
+                docTypeId = docTypeId,
+                isBroken = false,
+            )
+            targetFlow.value = targetFlow.value + docAlias
+            docAlias
         }
-        return createDocAlias(targetRootId, docId, sourceNode.name, docTypeId, targetParentId, sortOrder)
-    }
-
-    override suspend fun relinkAlias(
-        rootId: RootId,
-        nodeId: String,
-        newDocId: DocId,
-        newDocTypeId: DocTypeId,
-        newName: String?,
-    ): Boolean {
-        val flow = treeFlows[rootId.value] ?: return false
-        flow.value = flow.value.map { item ->
-            if (item is TreeNodeItemState.DocAlias && item.nodeId == nodeId) {
-                item.copy(docId = newDocId, docTypeId = newDocTypeId, isBroken = false, name = newName ?: item.name)
-            } else item
-        }
-        return true
-    }
-
-    override suspend fun renameNode(rootId: RootId, nodeId: String, newName: String): Boolean {
-        if (nodeId == rootId.value) {
-            _roots.value = _roots.value.map { if (it.rootId == rootId) it.copy(name = newName) else it }
-            return true
-        }
-        val inferredDocTypeId =
-            when {
+        everySuspend { renameNode(any(), any(), any()) } calls { (rootId: RootId, nodeId: String, newName: String) ->
+            if (nodeId == rootId.value) {
+                rootsFlow.value = rootsFlow.value.map { if (it.rootId == rootId) it.copy(name = newName) else it }
+                return@calls true
+            }
+            val inferredDocTypeId = when {
                 newName.endsWith(".txt", ignoreCase = true) -> DocTypeIds.Text
                 newName.endsWith(".md", ignoreCase = true) -> DocTypeIds.Markdown
                 newName.endsWith(".mdld", ignoreCase = true) -> DocTypeIds.MarkdownLd
                 else -> null
             }
-        val flow = treeFlows[rootId.value] ?: return false
-        flow.value = flow.value.map { item ->
-            if (item.nodeId == nodeId) {
-                when (item) {
-                    is TreeNodeItemState.Folder -> item.copy(name = newName)
-                    is TreeNodeItemState.DocRef ->
-                        item.copy(
-                            name = newName,
-                            docTypeId = inferredDocTypeId ?: item.docTypeId,
-                        )
-                    is TreeNodeItemState.DocAlias ->
-                        item.copy(
-                            name = newName,
-                            docTypeId = inferredDocTypeId ?: item.docTypeId,
-                        )
+            val flow = treeFlows[rootId.value] ?: return@calls false
+            flow.value = flow.value.map { item ->
+                if (item.nodeId == nodeId) {
+                    when (item) {
+                        is TreeNodeItemState.Folder -> item.copy(name = newName)
+                        is TreeNodeItemState.DocRef -> item.copy(name = newName, docTypeId = inferredDocTypeId ?: item.docTypeId)
+                        is TreeNodeItemState.DocAlias -> item.copy(name = newName, docTypeId = inferredDocTypeId ?: item.docTypeId)
+                    }
+                } else {
+                    item
                 }
-            } else item
-        }
-        return true
-    }
-
-    override suspend fun deleteNode(rootId: RootId, nodeId: String): Boolean {
-        val flow = treeFlows[rootId.value] ?: return false
-        flow.value = flow.value.filter { it.nodeId != nodeId }
-        return true
-    }
-
-    override suspend fun setPinned(rootId: RootId, nodeId: String, pinned: Boolean) {
-        val flow = treeFlows[rootId.value] ?: return
-        flow.value = flow.value.map { item ->
-            if (item.nodeId == nodeId || (item is TreeNodeItemState.DocRef && item.docId.value == nodeId)) {
-                when (item) {
-                    is TreeNodeItemState.Folder -> item.copy(isPinned = pinned)
-                    is TreeNodeItemState.DocRef -> item.copy(isPinned = pinned)
-                    is TreeNodeItemState.DocAlias -> item.copy(isPinned = pinned)
-                }
-            } else item
+            }
+            true
         }
     }
-
-    override suspend fun isPinned(rootId: RootId, nodeId: String): Boolean {
-        val flow = treeFlows[rootId.value] ?: return false
-        return flow.value.find { it.nodeId == nodeId || (it is TreeNodeItemState.DocRef && it.docId.value == nodeId) }?.isPinned ?: false
-    }
-}
 
 val TreeNavigatorCircuitTest by testSuite {
 
@@ -453,7 +351,8 @@ val TreeNavigatorCircuitTest by testSuite {
 
     testSuite("Presenter interactions and navigation") {
         test("manages selection, expansion, renaming, and document navigation with FakeNavigator") {
-            val fakeRepo = FakeTreeStore(
+            val treeFlows = mutableMapOf<String, MutableStateFlow<List<TreeNodeItemState>>>()
+            val fakeRepo = mockTreeStore(
                 initialRoots = listOf(
                     RootItemState(rootId = RootId("root-1"), name = "Primary Root"),
                 ),
@@ -463,7 +362,19 @@ val TreeNavigatorCircuitTest by testSuite {
                         TreeNodeItemState.DocRef(nodeId = "d1", rootId = RootId("root-1"), parentId = null, name = "Index.md", docId = DocId("doc-index"), docTypeId = DocTypeIds.MarkdownLd, sortOrder = 1.0, isPinned = false),
                         TreeNodeItemState.DocRef(nodeId = "d2", rootId = RootId("root-1"), parentId = "f1", name = "Sub.md", docId = DocId("doc-sub"), docTypeId = DocTypeIds.MarkdownLd, sortOrder = 0.0, isPinned = false),
                     )
-                )
+                ),
+                treeFlows = treeFlows.apply {
+                    put(
+                        "root-1",
+                        MutableStateFlow(
+                            listOf(
+                                TreeNodeItemState.Folder(nodeId = "f1", rootId = RootId("root-1"), parentId = null, name = "Notes", sortOrder = 0.0, isPinned = false, childCount = 1),
+                                TreeNodeItemState.DocRef(nodeId = "d1", rootId = RootId("root-1"), parentId = null, name = "Index.md", docId = DocId("doc-index"), docTypeId = DocTypeIds.MarkdownLd, sortOrder = 1.0, isPinned = false),
+                                TreeNodeItemState.DocRef(nodeId = "d2", rootId = RootId("root-1"), parentId = "f1", name = "Sub.md", docId = DocId("doc-sub"), docTypeId = DocTypeIds.MarkdownLd, sortOrder = 0.0, isPinned = false),
+                            )
+                        ),
+                    )
+                },
             )
 
             val fakeNav = FakeNavigator(TreeNavigatorScreen(initialRootId = "root-1"))
@@ -542,7 +453,7 @@ val TreeNavigatorCircuitTest by testSuite {
                         docTypeId = DocTypeIds.MarkdownLd,
                     )
                 )
-                fakeRepo.setNodesForRoot("shared-root", sharedNodes)
+                treeFlows.getOrPut("shared-root") { MutableStateFlow(emptyList()) }.value = sharedNodes
 
                 renamedState.eventSink(OpenJoinRootDialog)
                 var dialogState = awaitItem()
@@ -570,7 +481,7 @@ val TreeNavigatorCircuitTest by testSuite {
 
         test("creates typed documents and updates docTypeId when renaming file extension") {
             val fakeRepo =
-                FakeTreeStore(
+                mockTreeStore(
                     initialRoots =
                         listOf(
                             RootItemState(rootId = RootId("root-1"), name = "Primary Root"),
@@ -650,7 +561,7 @@ val TreeNavigatorCircuitTest by testSuite {
 
         test("creates personal root and shared root from CreateRoot event") {
             val fakeRepo =
-                FakeTreeStore(
+                mockTreeStore(
                     initialRoots =
                         listOf(
                             RootItemState(rootId = RootId("root-1"), name = "Primary Root"),
@@ -695,7 +606,7 @@ val TreeNavigatorCircuitTest by testSuite {
         }
 
         test("Keyboard arrow navigation moves selection and toggles expansion.") {
-            val fakeRepo = FakeTreeStore(
+            val fakeRepo = mockTreeStore(
                 initialRoots = listOf(
                     RootItemState(rootId = RootId("root-1"), name = "Personal Root"),
                 ),
@@ -784,7 +695,7 @@ val TreeNavigatorCircuitTest by testSuite {
         }
 
         test("Drag and drop dispatches intra-root and cross-root moves and aliases.") {
-            val fakeRepo = FakeTreeStore(
+            val fakeRepo = mockTreeStore(
                 initialRoots = listOf(
                     RootItemState(rootId = RootId("root-1"), name = "Primary Root"),
                     RootItemState(rootId = RootId("root-2"), name = "Secondary Root"),
@@ -891,7 +802,7 @@ val TreeNavigatorCircuitTest by testSuite {
 
     testSuite("WorkspaceTreeStateProducer") {
         test("Observes roots, combines tree nodes, and resolves document titles.") {
-            val fakeRepo = FakeTreeStore(
+            val fakeRepo = mockTreeStore(
                 initialRoots = listOf(
                     RootItemState(rootId = RootId("root-1"), name = "Primary Root"),
                 ),
@@ -980,7 +891,7 @@ val TreeNavigatorCircuitTest by testSuite {
 
     testSuite("TreeDropOperations") {
         test("Executes drop above, below, and into folders.") {
-            val fakeRepo = FakeTreeStore(
+            val fakeRepo = mockTreeStore(
                 initialRoots = listOf(
                     RootItemState(rootId = RootId("root-1"), name = "Primary Root"),
                 ),
