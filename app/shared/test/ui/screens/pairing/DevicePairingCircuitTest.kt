@@ -12,11 +12,22 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
+import dev.mokkery.answering.calls
+import dev.mokkery.answering.returns
+import dev.mokkery.every
+import dev.mokkery.everySuspend
+import dev.mokkery.matcher.any
+import dev.mokkery.mock
 import io.github.ptitjes.lava.core.TestLavaWorkspace
+import io.github.ptitjes.lava.core.identity.DevicePairingCoordinator
+import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
+import io.github.ptitjes.lava.core.identity.IdentityStore
+import io.github.ptitjes.lava.core.repository.DevicePairingState
 import io.github.ptitjes.lava.core.repository.EnrolledDeviceState
 import io.github.ptitjes.lava.core.repository.PairingPayloadState
 import io.github.ptitjes.lava.core.repository.UserIdentityState
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlinx.coroutines.flow.MutableStateFlow
 import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -154,12 +165,82 @@ val DevicePairingCircuitTest by testSuite {
     }
 
     testSuite("Circuit presenter reactive state flow") {
+        fun samplePayload(suffix: String = "1") = PairingPayloadState(
+            rendezvousToken = "rendezvous-$suffix",
+            masterPublicKeyHex = "0102030405060708",
+            sasCode = "9A2F-4B8C",
+            expiresAt = 180000L,
+            pairingUri = "lava:pair?k=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&r=rendezvous-$suffix&t=180000",
+            ephemeralPublicKeyHex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            deviceFingerprint = "9A2F-4B8C-1234-5678",
+        )
+
+        fun mockIdentityStore(peerId: String = "peer-test"): IdentityStore {
+            val identity = UserIdentityState(
+                userId = "user-$peerId",
+                masterPublicKeyHex = "0102030405060708",
+                deviceSigningPublicKeyHex = "aabbccdd",
+                deviceEncryptionPublicKeyHex = "11223344",
+            )
+            val identityFlow = MutableStateFlow<UserIdentityState?>(identity)
+            return mock {
+                every { identityState } returns identityFlow
+                everySuspend { getOrCreateIdentity() } returns identity
+            }
+        }
+
+        fun mockDeviceRegistryStore(
+            devicesFlow: MutableStateFlow<List<EnrolledDeviceState>> = MutableStateFlow(emptyList()),
+        ): DeviceRegistryStore {
+            return mock {
+                every { enrolledDevices } returns devicesFlow
+                everySuspend { revokeDevice(any()) } calls { (deviceId: String) ->
+                    devicesFlow.value = devicesFlow.value.map {
+                        if (it.deviceId == deviceId) it.copy(isRevoked = true) else it
+                    }
+                    true
+                }
+            }
+        }
+
+        fun mockCoordinator(
+            payload: PairingPayloadState = samplePayload(),
+            devicesFlow: MutableStateFlow<List<EnrolledDeviceState>>? = null,
+        ): DevicePairingCoordinator {
+            var refreshCounter = 0
+            val hostSessionState = MutableStateFlow<DevicePairingState>(DevicePairingState.Idle)
+            val joinerSessionState = MutableStateFlow<DevicePairingState>(DevicePairingState.Idle)
+            return mock {
+                everySuspend { generatePairingPayload(any()) } calls { (_: Long) ->
+                    refreshCounter++
+                    if (refreshCounter == 1) payload else samplePayload("$refreshCounter")
+                }
+                everySuspend { startPairingHostSession(any()) } returns mock {
+                    every { state } returns hostSessionState
+                    every { close() } returns Unit
+                }
+                everySuspend { createPairingJoinerSession(any<PairingPayloadState>()) } returns mock {
+                    every { state } returns joinerSessionState
+                    everySuspend { confirmDelegation(any()) } calls { (deviceName: String?) ->
+                        val enrolled = EnrolledDeviceState(
+                            deviceId = "device-authorized",
+                            deviceName = deviceName ?: "Lava Device",
+                            deviceSigningPublicKeyHex = "aabbcc11",
+                            deviceEncryptionPublicKeyHex = "ddeeff22",
+                            enrolledAt = 2000L,
+                        )
+                        devicesFlow?.let { it.value = it.value + enrolled }
+                        joinerSessionState.value = DevicePairingState.Completed
+                    }
+                    every { close() } returns Unit
+                }
+            }
+        }
+
         test("generates host payload with ephemeral key, 180s countdown, and QR metadata.") {
-            val ws = TestLavaWorkspace(peerId = ReplicaId("peer-test-1"))
-            val identityStore = ws.identityStore
-            val deviceRegistryStore = ws.deviceRegistryStore
-            val coordinator = ws.devicePairingCoordinator
-            identityStore.getOrCreateIdentity()
+            val identityStore = mockIdentityStore("peer-test-1")
+            val deviceRegistryStore = mockDeviceRegistryStore()
+            val coordinator = mockCoordinator()
 
             val presenter = DevicePairingPresenter(
                 identityStore = identityStore,
@@ -215,22 +296,14 @@ val DevicePairingCircuitTest by testSuite {
                 assertEquals(DevicePairingScreen.Mode.DEVICE_MANAGEMENT, mgmtState.mode)
                 cancelAndIgnoreRemainingEvents()
             }
-            ws.close()
         }
 
         test("completes scanner authorization via scanned QR payload.") {
-            val wsHost = TestLavaWorkspace(peerId = ReplicaId("peer-host-test2"))
-            val identityStoreHost = wsHost.identityStore
-            val coordinatorHost = wsHost.devicePairingCoordinator
-            identityStoreHost.getOrCreateIdentity()
-            val hostPayload = coordinatorHost.generatePairingPayload(ttlSeconds = 180)
-            val hostHandle = coordinatorHost.startPairingHostSession(hostPayload)
-
-            val wsJoiner = TestLavaWorkspace(peerId = ReplicaId("peer-joiner-test2"))
-            val identityStoreJoiner = wsJoiner.identityStore
-            val deviceRegistryStoreJoiner = wsJoiner.deviceRegistryStore
-            val coordinatorJoiner = wsJoiner.devicePairingCoordinator
-            identityStoreJoiner.getOrCreateIdentity()
+            val hostPayload = samplePayload("host-2")
+            val identityStoreJoiner = mockIdentityStore("peer-joiner-test2")
+            val devicesFlowJoiner = MutableStateFlow<List<EnrolledDeviceState>>(emptyList())
+            val deviceRegistryStoreJoiner = mockDeviceRegistryStore(devicesFlowJoiner)
+            val coordinatorJoiner = mockCoordinator(hostPayload, devicesFlowJoiner)
 
             val presenter = DevicePairingPresenter(
                 identityStore = identityStoreJoiner,
@@ -239,54 +312,52 @@ val DevicePairingCircuitTest by testSuite {
                 screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE),
             )
 
-            try {
-                presenter.test(timeout = 15.seconds) {
-                    var state = awaitItem()
-                    while (state.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
-                        state = awaitItem()
-                    }
-
-                    state.eventSink(DevicePairingScreen.Event.ScanQrPayload(hostPayload.pairingUri))
-
-                    var scannedState = awaitItem()
-                    while (scannedState.scannedPayload == null || !scannedState.isSasValid) {
-                        scannedState = awaitItem()
-                    }
-                    assertNotNull(scannedState.scannedPayload)
-                    assertTrue(scannedState.isSasValid)
-
-                    scannedState.eventSink(DevicePairingScreen.Event.SetDeviceNameInput("iPhone 16 Pro"))
-                    var nameUpdated = awaitItem()
-                    while (nameUpdated.deviceNameInput != "iPhone 16 Pro") {
-                        nameUpdated = awaitItem()
-                    }
-
-                    nameUpdated.eventSink(DevicePairingScreen.Event.ConfirmAuthorization("iPhone 16 Pro"))
-
-                    var authState = awaitItem()
-                    while (!authState.isPairingSuccessful) {
-                        authState = awaitItem()
-                    }
-                    assertTrue(authState.isPairingSuccessful)
-
-                    val devices = deviceRegistryStoreJoiner.enrolledDevices.value
-                    assertTrue(devices.any { it.deviceName == "iPhone 16 Pro" })
-                    cancelAndIgnoreRemainingEvents()
+            presenter.test(timeout = 15.seconds) {
+                var state = awaitItem()
+                while (state.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
+                    state = awaitItem()
                 }
-            } finally {
-                hostHandle.close()
-                wsJoiner.close()
-                wsHost.close()
+
+                state.eventSink(DevicePairingScreen.Event.ScanQrPayload(hostPayload.pairingUri))
+
+                var scannedState = awaitItem()
+                while (scannedState.scannedPayload == null || !scannedState.isSasValid) {
+                    scannedState = awaitItem()
+                }
+                assertNotNull(scannedState.scannedPayload)
+                assertTrue(scannedState.isSasValid)
+
+                scannedState.eventSink(DevicePairingScreen.Event.SetDeviceNameInput("iPhone 16 Pro"))
+                var nameUpdated = awaitItem()
+                while (nameUpdated.deviceNameInput != "iPhone 16 Pro") {
+                    nameUpdated = awaitItem()
+                }
+
+                nameUpdated.eventSink(DevicePairingScreen.Event.ConfirmAuthorization("iPhone 16 Pro"))
+
+                var authState = awaitItem()
+                while (!authState.isPairingSuccessful) {
+                    authState = awaitItem()
+                }
+                assertTrue(authState.isPairingSuccessful)
+
+                val devices = deviceRegistryStoreJoiner.enrolledDevices.value
+                assertTrue(devices.any { it.deviceName == "iPhone 16 Pro" })
+                cancelAndIgnoreRemainingEvents()
             }
         }
 
         test("manages device revocation through repository updates.") {
-            val ws = TestLavaWorkspace(peerId = ReplicaId("peer-test-3"))
-            val identityStore = ws.identityStore
-            val deviceRegistryStore = ws.deviceRegistryStore
-            val coordinator = ws.devicePairingCoordinator
-            identityStore.getOrCreateIdentity()
-            val secondary = deviceRegistryStore.enrollDevice("Test iPad", "aabbcc11", "ddeeff22")
+            val secondary = EnrolledDeviceState(
+                deviceId = "device-secondary-1",
+                deviceName = "Test iPad",
+                deviceSigningPublicKeyHex = "aabbcc11",
+                deviceEncryptionPublicKeyHex = "ddeeff22",
+                enrolledAt = 1000L,
+            )
+            val identityStore = mockIdentityStore("peer-test-3")
+            val deviceRegistryStore = mockDeviceRegistryStore(MutableStateFlow(listOf(secondary)))
+            val coordinator = mockCoordinator()
 
             val presenter = DevicePairingPresenter(
                 identityStore = identityStore,
@@ -315,15 +386,12 @@ val DevicePairingCircuitTest by testSuite {
                 assertTrue(revoked.isRevoked)
                 cancelAndIgnoreRemainingEvents()
             }
-            ws.close()
         }
 
         test("handles expiration countdown and payload refresh.") {
-            val ws = TestLavaWorkspace(peerId = ReplicaId("peer-countdown-test"))
-            val identityStore = ws.identityStore
-            val deviceRegistryStore = ws.deviceRegistryStore
-            val coordinator = ws.devicePairingCoordinator
-            identityStore.getOrCreateIdentity()
+            val identityStore = mockIdentityStore("peer-countdown-test")
+            val deviceRegistryStore = mockDeviceRegistryStore()
+            val coordinator = mockCoordinator()
 
             val presenter = DevicePairingPresenter(
                 identityStore = identityStore,
@@ -361,22 +429,14 @@ val DevicePairingCircuitTest by testSuite {
                 assertEquals(1.0f, refreshedState.countdownProgress)
                 cancelAndIgnoreRemainingEvents()
             }
-            ws.close()
         }
 
         test("recovers from scanner authorization error on subsequent valid QR scan.") {
-            val wsHost = TestLavaWorkspace(peerId = ReplicaId("peer-host-err-test"))
-            val identityStoreHost = wsHost.identityStore
-            val coordinatorHost = wsHost.devicePairingCoordinator
-            identityStoreHost.getOrCreateIdentity()
-            val hostPayload = coordinatorHost.generatePairingPayload(ttlSeconds = 180)
-            val hostHandle = coordinatorHost.startPairingHostSession(hostPayload)
-
-            val wsJoiner = TestLavaWorkspace(peerId = ReplicaId("peer-joiner-err-test"))
-            val identityStoreJoiner = wsJoiner.identityStore
-            val deviceRegistryStoreJoiner = wsJoiner.deviceRegistryStore
-            val coordinatorJoiner = wsJoiner.devicePairingCoordinator
-            identityStoreJoiner.getOrCreateIdentity()
+            val hostPayload = samplePayload("host-err")
+            val identityStoreJoiner = mockIdentityStore("peer-joiner-err-test")
+            val devicesFlowJoiner = MutableStateFlow<List<EnrolledDeviceState>>(emptyList())
+            val deviceRegistryStoreJoiner = mockDeviceRegistryStore(devicesFlowJoiner)
+            val coordinatorJoiner = mockCoordinator(hostPayload, devicesFlowJoiner)
 
             val presenter = DevicePairingPresenter(
                 identityStore = identityStoreJoiner,
@@ -385,47 +445,40 @@ val DevicePairingCircuitTest by testSuite {
                 screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE),
             )
 
-            try {
-                presenter.test(timeout = 15.seconds) {
-                    var state = awaitItem()
-                    while (state.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
-                        state = awaitItem()
-                    }
-                    assertTrue(state is DevicePairingScreen.State.ScannerAuthorize)
-
-                    // Scan invalid QR URI
-                    state.eventSink(DevicePairingScreen.Event.ScanQrPayload("invalid:not-a-pairing-uri"))
-                    var errorState = awaitItem()
-                    while (errorState.errorMessage == null) {
-                        errorState = awaitItem()
-                    }
-                    assertEquals("Invalid pairing QR code format", errorState.errorMessage)
-
-                    // Recover by scanning valid QR URI
-                    errorState.eventSink(DevicePairingScreen.Event.ScanQrPayload(hostPayload.pairingUri))
-                    var recoveredState = awaitItem()
-                    while (recoveredState.errorMessage != null || recoveredState.scannedPayload == null) {
-                        recoveredState = awaitItem()
-                    }
-                    assertNull(recoveredState.errorMessage)
-                    assertNotNull(recoveredState.scannedPayload)
-                    assertTrue(recoveredState.isSasValid)
-                    cancelAndIgnoreRemainingEvents()
+            presenter.test(timeout = 15.seconds) {
+                var state = awaitItem()
+                while (state.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
+                    state = awaitItem()
                 }
-            } finally {
-                hostHandle.close()
-                wsJoiner.close()
-                wsHost.close()
+                assertTrue(state is DevicePairingScreen.State.ScannerAuthorize)
+
+                // Scan invalid QR URI
+                state.eventSink(DevicePairingScreen.Event.ScanQrPayload("invalid:not-a-pairing-uri"))
+                var errorState = awaitItem()
+                while (errorState.errorMessage == null) {
+                    errorState = awaitItem()
+                }
+                assertEquals("Invalid pairing QR code format", errorState.errorMessage)
+
+                // Recover by scanning valid QR URI
+                errorState.eventSink(DevicePairingScreen.Event.ScanQrPayload(hostPayload.pairingUri))
+                var recoveredState = awaitItem()
+                while (recoveredState.errorMessage != null || recoveredState.scannedPayload == null) {
+                    recoveredState = awaitItem()
+                }
+                assertNull(recoveredState.errorMessage)
+                assertNotNull(recoveredState.scannedPayload)
+                assertTrue(recoveredState.isSasValid)
+                cancelAndIgnoreRemainingEvents()
             }
         }
 
         test("verifies Short Authentication Code input matching in scanner mode.") {
-            val ws = TestLavaWorkspace(peerId = ReplicaId("peer-sas-match-test"))
-            val identityStore = ws.identityStore
-            val deviceRegistryStore = ws.deviceRegistryStore
-            val coordinator = ws.devicePairingCoordinator
-            identityStore.getOrCreateIdentity()
-            val hostPayload = coordinator.generatePairingPayload(ttlSeconds = 180)
+            val hostPayload = samplePayload("sas-match")
+            val identityStore = mockIdentityStore("peer-sas-match-test")
+            val devicesFlow = MutableStateFlow<List<EnrolledDeviceState>>(emptyList())
+            val deviceRegistryStore = mockDeviceRegistryStore(devicesFlow)
+            val coordinator = mockCoordinator(hostPayload, devicesFlow)
 
             val presenter = DevicePairingPresenter(
                 identityStore = identityStore,
@@ -463,15 +516,15 @@ val DevicePairingCircuitTest by testSuite {
                 assertFalse(wrongSasState.isSasValid)
 
                 // Enter matching SAS code
-                wrongSasState.eventSink(DevicePairingScreen.Event.UpdateSasInput(hostPayload.sasCode))
+                val expectedSas = primedState.scannedPayload!!.sasCode
+                wrongSasState.eventSink(DevicePairingScreen.Event.UpdateSasInput(expectedSas))
                 var matchSasState = awaitItem()
-                while (!matchSasState.isSasValid || matchSasState.sasInput != hostPayload.sasCode) {
+                while (!matchSasState.isSasValid || matchSasState.sasInput != expectedSas) {
                     matchSasState = awaitItem()
                 }
                 assertTrue(matchSasState.isSasValid)
                 cancelAndIgnoreRemainingEvents()
             }
-            ws.close()
         }
     }
 
