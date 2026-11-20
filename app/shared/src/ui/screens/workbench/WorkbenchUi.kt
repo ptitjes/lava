@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import com.slack.circuit.foundation.CircuitContent
 import com.slack.circuit.foundation.NavEvent
+import com.slack.circuit.runtime.screen.Screen
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.ui.components.DrawerCard
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
@@ -40,6 +41,27 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 public fun WorkbenchUi(
     state: WorkbenchScreen.State,
     modifier: Modifier = Modifier,
+) {
+    WorkbenchUi(
+        state = state,
+        modifier = modifier,
+        childContent = { screen, key, onNavEvent ->
+            CircuitContent(
+                screen = screen,
+                key = key,
+                onNavEvent = onNavEvent,
+            )
+        },
+    )
+}
+
+@Composable
+public fun WorkbenchUi(
+    state: WorkbenchScreen.State,
+    modifier: Modifier = Modifier,
+    childContent:
+        @Composable
+        (screen: Screen, key: String?, onNavEvent: (NavEvent) -> Unit) -> Unit,
 ) {
     val colors = LavaTheme.colors
 
@@ -63,57 +85,57 @@ public fun WorkbenchUi(
                     PrimarySidebar(state = state) {
                         when (state.activeActivity) {
                             ActivityItem.EXPLORER -> {
-                                CircuitContent(
-                                    screen = TreeNavigatorScreen(),
-                                    onNavEvent = { navEvent ->
-                                        val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
-                                        if (targetScreen is DocumentEditorScreen) {
-                                            state.eventSink(
-                                                WorkbenchScreen.Event.SelectDocument(
-                                                    rootId = targetScreen.rootId.value,
-                                                    docId = targetScreen.docId.value,
-                                                    initialFragment = targetScreen.initialFragment,
-                                                ),
-                                            )
-                                        } else if (targetScreen is RootAccessPolicyScreen) {
-                                            state.eventSink(
-                                                WorkbenchScreen.Event.OpenShareRoot(
-                                                    targetScreen.rootId,
-                                                ),
-                                            )
-                                        }
-                                    },
-                                )
+                                childContent(
+                                    TreeNavigatorScreen(),
+                                    null,
+                                ) { navEvent ->
+                                    val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
+                                    if (targetScreen is DocumentEditorScreen) {
+                                        state.eventSink(
+                                            WorkbenchScreen.Event.SelectDocument(
+                                                rootId = targetScreen.rootId.value,
+                                                docId = targetScreen.docId.value,
+                                                initialFragment = targetScreen.initialFragment,
+                                            ),
+                                        )
+                                    } else if (targetScreen is RootAccessPolicyScreen) {
+                                        state.eventSink(
+                                            WorkbenchScreen.Event.OpenShareRoot(
+                                                targetScreen.rootId,
+                                            ),
+                                        )
+                                    }
+                                }
                             }
 
                             ActivityItem.SEARCH -> {
-                                CircuitContent(
-                                    screen = OmnisearchScreen(),
-                                    onNavEvent = { navEvent ->
-                                        val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
-                                        if (targetScreen is DocumentEditorScreen) {
-                                            state.eventSink(
-                                                WorkbenchScreen.Event.SelectDocument(
-                                                    rootId = targetScreen.rootId.value,
-                                                    docId = targetScreen.docId.value,
-                                                    initialFragment = targetScreen.initialFragment,
-                                                ),
-                                            )
-                                        }
-                                    },
-                                )
+                                childContent(
+                                    OmnisearchScreen(),
+                                    null,
+                                ) { navEvent ->
+                                    val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
+                                    if (targetScreen is DocumentEditorScreen) {
+                                        state.eventSink(
+                                            WorkbenchScreen.Event.SelectDocument(
+                                                rootId = targetScreen.rootId.value,
+                                                docId = targetScreen.docId.value,
+                                                initialFragment = targetScreen.initialFragment,
+                                            ),
+                                        )
+                                    }
+                                }
                             }
 
                             ActivityItem.KEYRING -> {
-                                CircuitContent(
-                                    screen = PeerKeyringScreen,
-                                    onNavEvent = { navEvent ->
-                                        val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
-                                        if (targetScreen is DevicePairingScreen) {
-                                            // Handle pairing navigation
-                                        }
-                                    },
-                                )
+                                childContent(
+                                    PeerKeyringScreen,
+                                    null,
+                                ) { navEvent ->
+                                    val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
+                                    if (targetScreen is DevicePairingScreen) {
+                                        // Handle pairing navigation
+                                    }
+                                }
                             }
 
                             ActivityItem.BACKLINKS -> {
@@ -121,7 +143,7 @@ public fun WorkbenchUi(
                             }
 
                             ActivityItem.SETTINGS -> {
-                                CircuitContent(screen = DevicePairingScreen())
+                                childContent(DevicePairingScreen(), null, {})
                             }
                         }
                     }
@@ -131,26 +153,24 @@ public fun WorkbenchUi(
                 Box(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 ) {
-                    CircuitContent(
-                        screen =
-                            EditorGridScreen(
-                                initialRootId = state.activeRootId,
-                                initialDocId = state.activeDocId,
-                            ),
-                        key = "editor-grid",
-                        onNavEvent = { navEvent ->
-                            val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
-                            if (targetScreen is DocumentEditorScreen) {
-                                state.eventSink(
-                                    WorkbenchScreen.Event.SelectDocument(
-                                        rootId = targetScreen.rootId.value.ifEmpty { null },
-                                        docId = targetScreen.docId.value.ifEmpty { null },
-                                        initialFragment = targetScreen.initialFragment,
-                                    ),
-                                )
-                            }
-                        },
-                    )
+                    childContent(
+                        EditorGridScreen(
+                            initialRootId = state.activeRootId,
+                            initialDocId = state.activeDocId,
+                        ),
+                        "editor-grid",
+                    ) { navEvent ->
+                        val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
+                        if (targetScreen is DocumentEditorScreen) {
+                            state.eventSink(
+                                WorkbenchScreen.Event.SelectDocument(
+                                    rootId = targetScreen.rootId.value.ifEmpty { null },
+                                    docId = targetScreen.docId.value.ifEmpty { null },
+                                    initialFragment = targetScreen.initialFragment,
+                                ),
+                            )
+                        }
+                    }
                 }
 
                 // Secondary Inspector Panel on right edge
@@ -191,24 +211,24 @@ public fun WorkbenchUi(
                                 onClick = {}, // Consume clicks inside modal
                             ),
                 ) {
-                    CircuitContent(
-                        screen = OmnisearchScreen(),
-                        onNavEvent = { navEvent ->
-                            val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
-                            if (targetScreen is DocumentEditorScreen) {
-                                state.eventSink(
-                                    WorkbenchScreen.Event.SelectDocument(
-                                        rootId = targetScreen.rootId.value,
-                                        docId = targetScreen.docId.value,
-                                        initialFragment = targetScreen.initialFragment,
-                                    ),
-                                )
-                                state.eventSink(WorkbenchScreen.Event.DismissQuickSwitcher)
-                            } else if (navEvent is NavEvent.Pop) {
-                                state.eventSink(WorkbenchScreen.Event.DismissQuickSwitcher)
-                            }
-                        },
-                    )
+                    childContent(
+                        OmnisearchScreen(),
+                        null,
+                    ) { navEvent ->
+                        val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
+                        if (targetScreen is DocumentEditorScreen) {
+                            state.eventSink(
+                                WorkbenchScreen.Event.SelectDocument(
+                                    rootId = targetScreen.rootId.value,
+                                    docId = targetScreen.docId.value,
+                                    initialFragment = targetScreen.initialFragment,
+                                ),
+                            )
+                            state.eventSink(WorkbenchScreen.Event.DismissQuickSwitcher)
+                        } else if (navEvent is NavEvent.Pop) {
+                            state.eventSink(WorkbenchScreen.Event.DismissQuickSwitcher)
+                        }
+                    }
                 }
             }
         }
@@ -220,27 +240,27 @@ public fun WorkbenchUi(
                     state.eventSink(WorkbenchScreen.Event.SetDiagnosticsDrawerOpen(false))
                 },
             ) {
-                CircuitContent(
-                    screen = NetworkDiagnosticsScreen(),
-                    onNavEvent = { navEvent ->
-                        if (navEvent is NavEvent.Pop) {
-                            state.eventSink(WorkbenchScreen.Event.SetDiagnosticsDrawerOpen(false))
-                        }
-                    },
-                )
+                childContent(
+                    NetworkDiagnosticsScreen(),
+                    null,
+                ) { navEvent ->
+                    if (navEvent is NavEvent.Pop) {
+                        state.eventSink(WorkbenchScreen.Event.ToggleDiagnosticsDrawer)
+                    }
+                }
             }
         }
 
         // Share Root Modal Overlay
         state.activeShareRootId?.let { rootId ->
-            CircuitContent(
-                screen = RootAccessPolicyScreen(rootId),
-                onNavEvent = { navEvent ->
-                    if (navEvent is NavEvent.Pop) {
-                        state.eventSink(WorkbenchScreen.Event.DismissShareRoot)
-                    }
-                },
-            )
+            childContent(
+                RootAccessPolicyScreen(rootId),
+                null,
+            ) { navEvent ->
+                if (navEvent is NavEvent.Pop) {
+                    state.eventSink(WorkbenchScreen.Event.DismissShareRoot)
+                }
+            }
         }
     }
 }
