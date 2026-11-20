@@ -9,6 +9,10 @@ import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
+import dev.mokkery.answering.calls
+import dev.mokkery.every
+import dev.mokkery.matcher.any
+import dev.mokkery.mock
 import io.github.ptitjes.lava.core.coalescing.debounceQuery
 import io.github.ptitjes.lava.core.format.mdld.FragmentResolution
 import io.github.ptitjes.lava.core.format.mdld.Quad
@@ -42,117 +46,32 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-private class TestSearchQueryService(
-    initialResults: List<SearchResultItemState> = emptyList(),
-) : SearchQueryService {
-    private val resultsFlow = MutableStateFlow(initialResults)
-    val observedQueries = mutableListOf<String>()
-
-    fun setResults(results: List<SearchResultItemState>) {
-        resultsFlow.value = results
-    }
-
-    override fun observeSearch(query: String): Flow<List<SearchResultItemState>> = flow {
-        observedQueries.add(query)
-        if (query.isBlank()) {
-            emit(emptyList())
-        } else {
-            val q = query.lowercase()
-            emit(
-                resultsFlow.value.filter {
-                    it.title.lowercase().contains(q) ||
-                        it.snippet.lowercase().contains(q) ||
-                        it.path.lowercase().contains(q)
-                }
-            )
-        }
-    }
-
-    override fun observeSearch(query: String, debounceMs: Long): Flow<List<SearchResultItemState>> = observeSearch(query)
-
-    override fun observeSearch(queryFlow: Flow<String>, debounceMs: Long): Flow<List<SearchResultItemState>> {
-        return if (debounceMs > 0L) {
-            queryFlow.debounceQuery(debounceMs) { q ->
-                observedQueries.add(q)
+private fun mockSearchQueryService(
+    results: List<SearchResultItemState> = emptyList(),
+    observedQueries: MutableList<String>? = null,
+): SearchQueryService =
+    mock<SearchQueryService> {
+        every { observeSearch(any<Flow<String>>(), any()) } calls { (queryFlow: Flow<String>, debounceMs: Long) ->
+            val filterResults: (String) -> List<SearchResultItemState> = { q ->
+                observedQueries?.add(q)
                 if (q.isBlank() || q.startsWith(">")) {
                     emptyList()
                 } else {
                     val lower = q.lowercase()
-                    resultsFlow.value.filter {
+                    results.filter {
                         it.title.lowercase().contains(lower) ||
                             it.snippet.lowercase().contains(lower) ||
                             it.path.lowercase().contains(lower)
                     }
                 }
             }
-        } else {
-            queryFlow.map { q ->
-                observedQueries.add(q)
-                if (q.isBlank() || q.startsWith(">")) {
-                    emptyList()
-                } else {
-                    val lower = q.lowercase()
-                    resultsFlow.value.filter {
-                        it.title.lowercase().contains(lower) ||
-                            it.snippet.lowercase().contains(lower) ||
-                            it.path.lowercase().contains(lower)
-                    }
-                }
+            if (debounceMs > 0L) {
+                queryFlow.debounceQuery(debounceMs, filterResults)
+            } else {
+                queryFlow.map(filterResults)
             }
         }
     }
-
-    override suspend fun search(query: String): List<SearchResultItemState> = resultsFlow.value
-    override suspend fun searchComposite(query: String, now: Long): List<SearchResultItemState> = resultsFlow.value
-
-    override fun observeBacklinks(objectIri: String): Flow<List<io.github.ptitjes.lava.core.repository.BacklinkItemState>> = flow { emit(emptyList()) }
-    override fun observeBacklinks(objectIri: String, debounceMs: Long): Flow<List<io.github.ptitjes.lava.core.repository.BacklinkItemState>> = flow { emit(emptyList()) }
-    override fun observeBacklinks(objectIriFlow: Flow<String>, debounceMs: Long): Flow<List<io.github.ptitjes.lava.core.repository.BacklinkItemState>> = flow { emit(emptyList()) }
-
-    override fun observeForwardConnections(subjectIri: String): Flow<List<io.github.ptitjes.lava.core.repository.ForwardConnectionState>> = flow { emit(emptyList()) }
-    override fun observeForwardConnections(subjectIri: String, debounceMs: Long): Flow<List<io.github.ptitjes.lava.core.repository.ForwardConnectionState>> = flow { emit(emptyList()) }
-    override fun observeForwardConnections(subjectIriFlow: Flow<String>, debounceMs: Long): Flow<List<io.github.ptitjes.lava.core.repository.ForwardConnectionState>> = flow { emit(emptyList()) }
-
-    override fun observeTypedRelationships(subjectIri: String): Flow<List<io.github.ptitjes.lava.core.repository.TypedRelationshipState>> = flow { emit(emptyList()) }
-    override fun observeTypedRelationships(subjectIri: String, debounceMs: Long): Flow<List<io.github.ptitjes.lava.core.repository.TypedRelationshipState>> = flow { emit(emptyList()) }
-    override fun observeTypedRelationships(subjectIriFlow: Flow<String>, debounceMs: Long): Flow<List<io.github.ptitjes.lava.core.repository.TypedRelationshipState>> = flow { emit(emptyList()) }
-
-    override suspend fun getBacklinks(objectIri: String): List<io.github.ptitjes.lava.core.repository.BacklinkItemState> = emptyList()
-    override suspend fun getForwardConnections(subjectIri: String): List<io.github.ptitjes.lava.core.repository.ForwardConnectionState> = emptyList()
-    override suspend fun getTypedRelationships(subjectIri: String): List<io.github.ptitjes.lava.core.repository.TypedRelationshipState> = emptyList()
-
-    override fun observeForwardLinks(subjectIri: String): Flow<List<io.github.ptitjes.lava.core.repository.ForwardConnectionState>> = flow { emit(emptyList()) }
-    override fun observeForwardLinks(subjectIri: String, debounceMs: Long): Flow<List<io.github.ptitjes.lava.core.repository.ForwardConnectionState>> = flow { emit(emptyList()) }
-    override fun observeForwardLinks(subjectIriFlow: Flow<String>, debounceMs: Long): Flow<List<io.github.ptitjes.lava.core.repository.ForwardConnectionState>> = flow { emit(emptyList()) }
-
-    override fun observeEntities(query: String): Flow<List<io.github.ptitjes.lava.core.repository.EntityItemState>> = flow { emit(emptyList()) }
-    override fun observeEntities(query: String, debounceMs: Long): Flow<List<io.github.ptitjes.lava.core.repository.EntityItemState>> = flow { emit(emptyList()) }
-    override fun observeEntities(queryFlow: Flow<String>, debounceMs: Long): Flow<List<io.github.ptitjes.lava.core.repository.EntityItemState>> = flow { emit(emptyList()) }
-    override suspend fun getEntities(query: String): List<io.github.ptitjes.lava.core.repository.EntityItemState> = emptyList()
-
-    override suspend fun queryQuads(
-        subject: String?,
-        predicate: String?,
-        objectIri: String?,
-        graph: String?,
-        docId: DocId?,
-    ): List<Quad> = emptyList()
-
-    override suspend fun resolveFragment(docId: DocId, fragment: String): FragmentResolution? = null
-    override suspend fun resolveCanonicalUrl(docId: DocId): io.github.ptitjes.lava.core.projection.CanonicalUrlResolution? = null
-    override suspend fun resolvePathAlias(pathSegments: List<String>): io.github.ptitjes.lava.core.projection.PathAliasResolution? = null
-    override suspend fun resolvePathAlias(url: String): io.github.ptitjes.lava.core.projection.PathAliasResolution? = null
-
-    override fun observeIncomingBacklinkGroups(docId: DocId, entityIris: List<String>): Flow<List<io.github.ptitjes.lava.core.repository.BacklinkGroupState>> = flow { emit(emptyList()) }
-    override fun observeOutgoingReferences(docId: DocId, content: String): Flow<List<io.github.ptitjes.lava.core.repository.OutgoingReferenceState>> = flow { emit(emptyList()) }
-    override fun observeSemanticAssertionGroups(docId: DocId, entityIris: List<String>): Flow<List<io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState>> = flow { emit(emptyList()) }
-    override fun observeUnlinkedMentions(activeDocId: DocId, activeDocTitle: String, aliases: List<String>): Flow<List<io.github.ptitjes.lava.core.repository.UnlinkedMentionItemState>> = flow { emit(emptyList()) }
-
-    override suspend fun getIncomingBacklinkGroups(docId: DocId, entityIris: List<String>): List<io.github.ptitjes.lava.core.repository.BacklinkGroupState> = emptyList()
-    override suspend fun getOutgoingReferences(docId: DocId, content: String): List<io.github.ptitjes.lava.core.repository.OutgoingReferenceState> = emptyList()
-    override suspend fun getSemanticAssertionGroups(docId: DocId, entityIris: List<String>): List<io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState> = emptyList()
-    override suspend fun getUnlinkedMentions(activeDocId: DocId, activeDocTitle: String, aliases: List<String>): List<io.github.ptitjes.lava.core.repository.UnlinkedMentionItemState> = emptyList()
-}
 
 val OmnisearchCircuitTest by testSuite {
 
@@ -174,7 +93,7 @@ val OmnisearchCircuitTest by testSuite {
                 path = "roadmap.md",
             )
 
-            val searchService = TestSearchQueryService(listOf(doc1, doc2))
+            val searchService = mockSearchQueryService(listOf(doc1, doc2))
             val screen = OmnisearchScreen()
             val navigator = FakeNavigator(screen)
 
@@ -225,7 +144,7 @@ val OmnisearchCircuitTest by testSuite {
                 snippet = "Content snippet",
                 path = "doc-1.md",
             )
-            val searchService = TestSearchQueryService(listOf(doc))
+            val searchService = mockSearchQueryService(listOf(doc))
             val screen = OmnisearchScreen()
             val navigator = FakeNavigator(screen)
 
@@ -281,7 +200,7 @@ val OmnisearchCircuitTest by testSuite {
             val doc2 = SearchResultItemState(docId = DocId("2"), rootId = RootId("r"), title = "Doc 2", snippet = "", path = "2")
             val doc3 = SearchResultItemState(docId = DocId("3"), rootId = RootId("r"), title = "Doc 3", snippet = "", path = "3")
 
-            val searchService = TestSearchQueryService(listOf(doc1, doc2, doc3))
+            val searchService = mockSearchQueryService(listOf(doc1, doc2, doc3))
             val screen = OmnisearchScreen(initialQuery = "Doc")
             val navigator = FakeNavigator(screen)
 
@@ -354,7 +273,7 @@ val OmnisearchCircuitTest by testSuite {
             val doc1 = SearchResultItemState(docId = DocId("notes.md"), rootId = RootId("root-a"), title = "Notes", snippet = "", path = "notes.md")
             val doc2 = SearchResultItemState(docId = DocId("todo.md"), rootId = RootId("root-a"), title = "Todo", snippet = "", path = "todo.md")
 
-            val searchService = TestSearchQueryService(listOf(doc1, doc2))
+            val searchService = mockSearchQueryService(listOf(doc1, doc2))
             val screen = OmnisearchScreen(initialQuery = "o")
             val navigator = FakeNavigator(screen)
 
@@ -417,7 +336,8 @@ val OmnisearchCircuitTest by testSuite {
 
         test("rapid keystrokes reuse upstream flow subscription and debounce queries") {
             val doc1 = SearchResultItemState(docId = DocId("1"), rootId = RootId("r"), title = "Arch", snippet = "", path = "1")
-            val searchService = TestSearchQueryService(listOf(doc1))
+            val observedQueries = mutableListOf<String>()
+            val searchService = mockSearchQueryService(listOf(doc1), observedQueries)
             val screen = OmnisearchScreen()
             val navigator = FakeNavigator(screen)
 
@@ -445,8 +365,8 @@ val OmnisearchCircuitTest by testSuite {
                 assertEquals(DocId("1"), results.first().docId)
 
                 // Intermediate query "A" should have been debounced
-                assertFalse(searchService.observedQueries.contains("A"))
-                assertTrue(searchService.observedQueries.contains("Arch"))
+                assertFalse(observedQueries.contains("A"))
+                assertTrue(observedQueries.contains("Arch"))
 
                 // Clearing query immediately clears results
                 queriedState.eventSink(UpdateQuery(""))
