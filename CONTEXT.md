@@ -252,6 +252,10 @@ _Avoid_: Application window, dashboard, main frame
 A dynamic binary space partitioning (BSP) pane container managing arbitrary horizontal and vertical splits, tab stacks, and docking zones for active document editors.
 _Avoid_: Editor view, split container, tabs area
 
+**Workbench Geometry**:
+The serializable UI layout snapshot capturing the Editor Grid's pane split tree, tab stacks, sidebar and inspector widths, and detached window bounds.
+_Avoid_: Workspace geometry, window layout config
+
 **LavaTheme**:
 A platform-agnostic design token system mapping semantic typography, spacing, and color palettes to JetBrains Jewel on Desktop JVM and Compose Foundation across other platforms.
 _Avoid_: UI styles, app skin, theme config
