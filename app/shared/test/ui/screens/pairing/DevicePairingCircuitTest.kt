@@ -18,7 +18,7 @@ import dev.mokkery.every
 import dev.mokkery.everySuspend
 import dev.mokkery.matcher.any
 import dev.mokkery.mock
-import io.github.ptitjes.lava.core.TestLavaWorkspace
+import io.github.ptitjes.lava.app.di.createTestCoreGraph
 import io.github.ptitjes.lava.core.identity.DevicePairingCoordinator
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
@@ -530,13 +530,13 @@ val DevicePairingCircuitTest by testSuite {
 
     testSuite("Live multi-instance device pairing handshake over Loom") {
         test("two presenter instances complete live pairing handshake and certificate delegation.") {
-            val wsAuthorizing = TestLavaWorkspace(peerId = ReplicaId("authorizing-peer"))
+            val wsAuthorizing = createTestCoreGraph(peerId = "authorizing-peer")
             val identityAuthorizing = wsAuthorizing.identityStore
             val registryAuthorizing = wsAuthorizing.deviceRegistryStore
             val coordinatorAuthorizing = wsAuthorizing.devicePairingCoordinator
             identityAuthorizing.getOrCreateIdentity()
 
-            val wsEnrolling = TestLavaWorkspace(peerId = ReplicaId("enrolling-peer"))
+            val wsEnrolling = createTestCoreGraph(peerId = "enrolling-peer")
             val identityEnrolling = wsEnrolling.identityStore
             val registryEnrolling = wsEnrolling.deviceRegistryStore
             val coordinatorEnrolling = wsEnrolling.devicePairingCoordinator
@@ -622,13 +622,13 @@ val DevicePairingCircuitTest by testSuite {
         }
 
         test("two presenter instances complete zero-prompt pairing using autonomously advertised device name.") {
-            val wsAuthorizing = TestLavaWorkspace(peerId = ReplicaId("authorizing-peer-zp"))
+            val wsAuthorizing = createTestCoreGraph(peerId = "authorizing-peer-zp")
             val identityAuthorizing = wsAuthorizing.identityStore
             val registryAuthorizing = wsAuthorizing.deviceRegistryStore
             val coordinatorAuthorizing = wsAuthorizing.devicePairingCoordinator
             identityAuthorizing.getOrCreateIdentity()
 
-            val wsEnrolling = TestLavaWorkspace(peerId = ReplicaId("enrolling-peer-zp"))
+            val wsEnrolling = createTestCoreGraph(peerId = "enrolling-peer-zp")
             val identityEnrolling = wsEnrolling.identityStore
             val registryEnrolling = wsEnrolling.deviceRegistryStore
             val coordinatorEnrolling = wsEnrolling.devicePairingCoordinator

@@ -6,7 +6,7 @@ import dev.mokkery.answering.returns
 import dev.mokkery.every
 import dev.mokkery.everySuspend
 import dev.mokkery.mock
-import io.github.ptitjes.lava.core.TestLavaWorkspace
+import io.github.ptitjes.lava.core.di.createTestCoreGraph
 import io.github.ptitjes.lava.core.access.AccessPolicyStore
 import io.github.ptitjes.lava.core.access.KeyManagementService
 import io.github.ptitjes.lava.core.document.DocSyncSummary
@@ -104,8 +104,8 @@ val KeyedQuilterWorkspaceSyncTest by testSuite {
     test("replicates catalog, devices, contacts, and personal tree across peers via KeyedQuilter.") {
         val loomA = InMemoryMeshLoom(PeerId("peer-user-a"))
         val loomB = InMemoryMeshLoom(PeerId("peer-user-b"))
-        val wsA = TestLavaWorkspace(store = InMemoryDurableStore(), peerId = ReplicaId("peer-user-a"), loom = loomA)
-        val wsB = TestLavaWorkspace(store = InMemoryDurableStore(), peerId = ReplicaId("peer-user-b"), loom = loomB)
+        val wsA = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-user-a", loom = loomA)
+        val wsB = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-user-b", loom = loomB)
         try {
             val idA = wsA.identityStore.getOrCreateIdentity()
             val kpB = wsB.identityStore.getLocalDeviceKeyPair()
@@ -162,8 +162,8 @@ val KeyedQuilterWorkspaceSyncTest by testSuite {
     test("replicates pasted Markdown content in an open Md document across paired peers.") {
         val loomA = InMemoryMeshLoom(PeerId("peer-md-a"))
         val loomB = InMemoryMeshLoom(PeerId("peer-md-b"))
-        val wsA = TestLavaWorkspace(store = InMemoryDurableStore(), peerId = ReplicaId("peer-md-a"), loom = loomA)
-        val wsB = TestLavaWorkspace(store = InMemoryDurableStore(), peerId = ReplicaId("peer-md-b"), loom = loomB)
+        val wsA = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-md-a", loom = loomA)
+        val wsB = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-md-b", loom = loomB)
         try {
             val idA = wsA.identityStore.getOrCreateIdentity()
             val kpB = wsB.identityStore.getLocalDeviceKeyPair()

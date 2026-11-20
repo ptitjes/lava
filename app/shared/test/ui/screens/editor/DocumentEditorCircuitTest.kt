@@ -16,7 +16,7 @@ import dev.mokkery.every
 import dev.mokkery.everySuspend
 import dev.mokkery.matcher.any
 import dev.mokkery.mock
-import io.github.ptitjes.lava.core.TestLavaWorkspace
+import io.github.ptitjes.lava.app.di.createTestCoreGraph
 import io.github.ptitjes.lava.core.document.Document
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.document.text.MdLdRichText
@@ -78,7 +78,7 @@ val DocumentEditorCircuitTest by testSuite {
     testSuite("Multi-type AnyDocumentSession and DocumentEditorPresenter stage dispatch") {
 
         test("dispatches Text, MdRichText, and MdLdRichText by DocTypeId and feeds FTS5 + QuadStore projections directly from rope.") {
-            val ws = TestLavaWorkspace(peerId = ReplicaId("peer-a"))
+            val ws = createTestCoreGraph(peerId = "peer-a")
             try {
                 val root = ws.treeStore.createRoot("WorkspaceRoot", rootId = RootId("root-1"))
                 ws.treeStore.createDocRef(
@@ -176,7 +176,7 @@ val DocumentEditorCircuitTest by testSuite {
         }
 
         test("emits initial loaded state and processes edit intents with undo/redo.") {
-            val ws = TestLavaWorkspace(peerId = ReplicaId("peer-a"))
+            val ws = createTestCoreGraph(peerId = "peer-a")
             try {
                 val root = ws.treeStore.createRoot("TestRoot", rootId = RootId("root-1"))
                 ws.treeStore.createDocRef(
@@ -250,8 +250,8 @@ val DocumentEditorCircuitTest by testSuite {
         }
 
         test("propagates remote DocumentReplicator edits and late-connected PresenceChannel carets to mounted DocumentEditorPresenter.") {
-            val wsA = TestLavaWorkspace(peerId = ReplicaId("peer-editor-a"))
-            val wsB = TestLavaWorkspace(peerId = ReplicaId("peer-editor-b"))
+            val wsA = createTestCoreGraph(peerId = "peer-editor-a")
+            val wsB = createTestCoreGraph(peerId = "peer-editor-b")
             try {
                 val rootA = wsA.treeStore.createRoot("SharedRoot", rootId = RootId("root-shared"))
                 wsA.treeStore.createDocRef(

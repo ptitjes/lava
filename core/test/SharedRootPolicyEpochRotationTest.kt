@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.di.createTestCoreGraph
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.repository.DocId
@@ -30,9 +31,9 @@ val SharedRootPolicyEpochRotationTest by testSuite {
         val storeAlice = InMemoryDurableStore()
         val storeBob = InMemoryDurableStore()
 
-        val wsOwner = TestLavaWorkspace(store = storeOwner, peerId = ReplicaId("peer-apollo-owner"), loom = loomOwner)
-        val wsAlice = TestLavaWorkspace(store = storeAlice, peerId = ReplicaId("peer-apollo-alice"), loom = loomAlice)
-        val wsBob = TestLavaWorkspace(store = storeBob, peerId = ReplicaId("peer-apollo-bob"), loom = loomBob)
+        val wsOwner = createTestCoreGraph(store = storeOwner, peerId = "peer-apollo-owner", loom = loomOwner)
+        val wsAlice = createTestCoreGraph(store = storeAlice, peerId = "peer-apollo-alice", loom = loomAlice)
+        val wsBob = createTestCoreGraph(store = storeBob, peerId = "peer-apollo-bob", loom = loomBob)
 
         val idOwner = wsOwner.identityStore
         val idAlice = wsAlice.identityStore

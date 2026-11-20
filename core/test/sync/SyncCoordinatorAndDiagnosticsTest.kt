@@ -6,7 +6,7 @@ import dev.mokkery.answering.returns
 import dev.mokkery.every
 import dev.mokkery.mock
 import dev.mokkery.verifySuspend
-import io.github.ptitjes.lava.core.TestLavaWorkspace
+import io.github.ptitjes.lava.core.di.createTestCoreGraph
 import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.document.text.TextRope
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
@@ -36,7 +36,7 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
         test("reactively weaves user catalog, tree, access policy, and document replication services.") {
             val loom = InMemoryMeshLoom(PeerId("peer-coord-1"))
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-coord-1"), loom = loom)
+            val ws = createTestCoreGraph(store = store, peerId = "peer-coord-1", loom = loom)
 
             try {
                 // Identity creation weaves user catalog
@@ -71,8 +71,8 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
         test("replicates document edits over MuxSeam across peers reactively.") {
             val loomA = InMemoryMeshLoom(PeerId("peer-mux-a"))
             val loomB = InMemoryMeshLoom(PeerId("peer-mux-b"))
-            val wsA = TestLavaWorkspace(store = InMemoryDurableStore(), peerId = ReplicaId("peer-mux-a"), loom = loomA)
-            val wsB = TestLavaWorkspace(store = InMemoryDurableStore(), peerId = ReplicaId("peer-mux-b"), loom = loomB)
+            val wsA = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-mux-a", loom = loomA)
+            val wsB = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-mux-b", loom = loomB)
 
             try {
                 val rootId = RootId("root-shared-mux")
@@ -118,7 +118,7 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
     testSuite("Key Epoch Rotation Cutover") {
         test("handles collaborator revocation by ratcheting epoch and broadcasting policy delta.") {
             val loom = InMemoryMeshLoom(PeerId("peer-epoch-1"))
-            val ws = TestLavaWorkspace(store = InMemoryDurableStore(), peerId = ReplicaId("peer-epoch-1"), loom = loom)
+            val ws = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-epoch-1", loom = loom)
 
             try {
                 val root = ws.treeStore.createRoot("Secured Documents", rootId = RootId("root-sec-1"))
@@ -151,8 +151,8 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
             val loomHost = InMemoryMeshLoom(PeerId("peer-pair-host"))
             val loomJoiner = InMemoryMeshLoom(PeerId("peer-pair-joiner"))
 
-            val wsHost = TestLavaWorkspace(store = InMemoryDurableStore(), peerId = ReplicaId("peer-pair-host"), loom = loomHost)
-            val wsJoiner = TestLavaWorkspace(store = InMemoryDurableStore(), peerId = ReplicaId("peer-pair-joiner"), loom = loomJoiner)
+            val wsHost = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-pair-host", loom = loomHost)
+            val wsJoiner = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-pair-joiner", loom = loomJoiner)
 
             try {
                 // Host generates payload
