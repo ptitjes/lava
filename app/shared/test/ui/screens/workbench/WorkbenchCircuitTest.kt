@@ -410,9 +410,9 @@ val WorkbenchCircuitTest by testSuite {
         assertFalse(history.canGoForward)
     }
 
-    test("DefaultWorkspaceBootstrapper bootstraps empty workspace without documents.") {
+    test("DefaultWorkbenchBootstrapper bootstraps empty workspace without documents.") {
         val treeStore = mockTreeStore()
-        val bootstrapper = DefaultWorkspaceBootstrapper(treeStore)
+        val bootstrapper = DefaultWorkbenchBootstrapper(treeStore)
 
         // When workspace is empty, it creates MainWorkspace root but returns null coords
         val initialCoords = bootstrapper.bootstrapIfNeeded(null, null)

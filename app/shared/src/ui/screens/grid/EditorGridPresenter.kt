@@ -19,9 +19,6 @@ import io.github.ptitjes.lava.core.repository.TreeNodeItemState
 import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.tree.TreeStore
-import io.github.ptitjes.lava.core.workspace.EditorTab
-import io.github.ptitjes.lava.core.workspace.WorkspaceGeometryStorage
-import io.github.ptitjes.lava.core.workspace.allTabs
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.CloseDetachedWindow
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.CloseTab
@@ -38,23 +35,26 @@ import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.StartTabDra
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.TearOffTab
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.UnpinTab
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.UpdateTabDrag
-import io.github.ptitjes.lava.ui.screens.tree.WorkspaceTreeStateProducer
+import io.github.ptitjes.lava.ui.screens.tree.WorkbenchTreeStateProducer
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
+import io.github.ptitjes.lava.ui.workbench.EditorTab
+import io.github.ptitjes.lava.ui.workbench.WorkbenchGeometryStorage
+import io.github.ptitjes.lava.ui.workbench.allTabs
 
 @AssistedInject
 public class EditorGridPresenter(
     private val documentStore: DocumentStore,
-    private val storage: WorkspaceGeometryStorage,
+    private val storage: WorkbenchGeometryStorage,
     private val treeStore: TreeStore,
-    private val treeProducer: WorkspaceTreeStateProducer,
+    private val treeProducer: WorkbenchTreeStateProducer,
     @Assisted private val screen: EditorGridScreen,
     @Assisted private val navigator: Navigator? = null,
 ) : Presenter<EditorGridScreen.State> {
 
     public constructor(
         documentStore: DocumentStore,
-        storage: WorkspaceGeometryStorage,
+        storage: WorkbenchGeometryStorage,
         treeStore: TreeStore,
         screen: EditorGridScreen,
         navigator: Navigator? = null,
@@ -62,7 +62,7 @@ public class EditorGridPresenter(
         documentStore = documentStore,
         storage = storage,
         treeStore = treeStore,
-        treeProducer = WorkspaceTreeStateProducer(treeStore),
+        treeProducer = WorkbenchTreeStateProducer(treeStore),
         screen = screen,
         navigator = navigator,
     )

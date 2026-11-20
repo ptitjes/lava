@@ -3,13 +3,13 @@ package io.github.ptitjes.lava.ui.screens.grid
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
-import io.github.ptitjes.lava.core.workspace.DetachedWindow
-import io.github.ptitjes.lava.core.workspace.DockQuadrant
-import io.github.ptitjes.lava.core.workspace.EditorTab
-import io.github.ptitjes.lava.core.workspace.PaneNode
-import io.github.ptitjes.lava.core.workspace.SplitOrientation
-import io.github.ptitjes.lava.core.workspace.WindowBounds
-import io.github.ptitjes.lava.core.workspace.WorkspaceGeometry
+import io.github.ptitjes.lava.ui.workbench.DetachedWindow
+import io.github.ptitjes.lava.ui.workbench.DockQuadrant
+import io.github.ptitjes.lava.ui.workbench.EditorTab
+import io.github.ptitjes.lava.ui.workbench.PaneNode
+import io.github.ptitjes.lava.ui.workbench.SplitOrientation
+import io.github.ptitjes.lava.ui.workbench.WindowBounds
+import io.github.ptitjes.lava.ui.workbench.WorkbenchGeometry
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -60,7 +60,7 @@ public data class EditorGridScreen(
             val quadrant: DockQuadrant = DockQuadrant.CENTER,
         ) : Event
 
-        public data class RestoreGeometry(val geometry: WorkspaceGeometry) : Event
+        public data class RestoreGeometry(val geometry: WorkbenchGeometry) : Event
     }
 
     public data class TabDragState(

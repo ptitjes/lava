@@ -117,13 +117,13 @@ val MetroAppGraphHierarchyTest by testSuite {
         }
     }
 
-    test("preserves document edits across close and reopen via DefaultWorkspaceBootstrapper") {
+    test("preserves document edits across close and reopen via DefaultWorkbenchBootstrapper") {
         val dir = Files.createTempDirectory("lava-bootstrapper-profile").toFile().absolutePath
 
         val initialGraph = JvmAppGraphs.create(dataDir = dir)
         try {
             val bootstrapper =
-                io.github.ptitjes.lava.ui.screens.workbench.DefaultWorkspaceBootstrapper(
+                io.github.ptitjes.lava.ui.screens.workbench.DefaultWorkbenchBootstrapper(
                     treeStore = initialGraph.treeStore,
                 )
             val coords = bootstrapper.bootstrapIfNeeded(null, null)
@@ -152,7 +152,7 @@ val MetroAppGraphHierarchyTest by testSuite {
         val reopenedGraph = JvmAppGraphs.create(dataDir = dir)
         try {
             val bootstrapper =
-                io.github.ptitjes.lava.ui.screens.workbench.DefaultWorkspaceBootstrapper(
+                io.github.ptitjes.lava.ui.screens.workbench.DefaultWorkbenchBootstrapper(
                     treeStore = reopenedGraph.treeStore,
                 )
             val coords = bootstrapper.bootstrapIfNeeded(null, null)

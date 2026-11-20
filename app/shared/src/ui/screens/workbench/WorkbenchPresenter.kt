@@ -36,7 +36,7 @@ public class WorkbenchPresenter(
     private val networkDiagnosticsService: NetworkDiagnosticsService,
     private val secondaryInspectorPresenter: SecondaryInspectorPresenter,
     private val breadcrumbProducer: BreadcrumbStateProducer,
-    private val defaultBootstrapper: DefaultWorkspaceBootstrapper,
+    private val defaultBootstrapper: DefaultWorkbenchBootstrapper,
     @Assisted private val screen: WorkbenchScreen,
 ) : Presenter<WorkbenchScreen.State> {
 
@@ -57,7 +57,7 @@ public class WorkbenchPresenter(
                 collaboratorPresenceProducer = CollaboratorPresenceStateProducer(presenceService),
             ),
         breadcrumbProducer = BreadcrumbStateProducer(treeStore),
-        defaultBootstrapper = DefaultWorkspaceBootstrapper(treeStore),
+        defaultBootstrapper = DefaultWorkbenchBootstrapper(treeStore),
         screen = screen,
     )
 

@@ -12,11 +12,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import io.github.ptitjes.lava.core.workspace.DockQuadrant
-import io.github.ptitjes.lava.core.workspace.EditorTab
-import io.github.ptitjes.lava.core.workspace.PaneNode
-import io.github.ptitjes.lava.core.workspace.SplitOrientation
 import io.github.ptitjes.lava.ui.screens.workbench.DraggableSplitter
+import io.github.ptitjes.lava.ui.workbench.DockQuadrant
+import io.github.ptitjes.lava.ui.workbench.EditorTab
+import io.github.ptitjes.lava.ui.workbench.PaneNode
+import io.github.ptitjes.lava.ui.workbench.SplitOrientation
 
 @Composable
 public fun EditorGridView(

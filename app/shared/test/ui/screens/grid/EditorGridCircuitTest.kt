@@ -26,17 +26,17 @@ import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.TreeChangeEvent
 import io.github.ptitjes.lava.core.tree.TreeStore
-import io.github.ptitjes.lava.core.workspace.DetachedWindow
-import io.github.ptitjes.lava.core.workspace.DockQuadrant
-import io.github.ptitjes.lava.core.workspace.EditorTab
-import io.github.ptitjes.lava.core.workspace.InMemoryWorkspaceGeometryStorage
-import io.github.ptitjes.lava.core.workspace.PaneNode
-import io.github.ptitjes.lava.core.workspace.SplitOrientation
-import io.github.ptitjes.lava.core.workspace.WindowBounds
-import io.github.ptitjes.lava.core.workspace.WorkspaceGeometry
-import io.github.ptitjes.lava.core.workspace.WorkspaceGeometrySerializer
-import io.github.ptitjes.lava.core.workspace.allLeaves
-import io.github.ptitjes.lava.core.workspace.allTabs
+import io.github.ptitjes.lava.ui.workbench.DetachedWindow
+import io.github.ptitjes.lava.ui.workbench.DockQuadrant
+import io.github.ptitjes.lava.ui.workbench.EditorTab
+import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage
+import io.github.ptitjes.lava.ui.workbench.PaneNode
+import io.github.ptitjes.lava.ui.workbench.SplitOrientation
+import io.github.ptitjes.lava.ui.workbench.WindowBounds
+import io.github.ptitjes.lava.ui.workbench.WorkbenchGeometry
+import io.github.ptitjes.lava.ui.workbench.WorkbenchGeometrySerializer
+import io.github.ptitjes.lava.ui.workbench.allLeaves
+import io.github.ptitjes.lava.ui.workbench.allTabs
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridPresenter
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen
@@ -91,7 +91,7 @@ val EditorGridCircuitTest by testSuite {
 
     testSuite("Tab opening, preview tab replacement, and pinning") {
         test("opens documents, replaces transient previews, and pins tabs via presenter.test.") {
-                val storage = InMemoryWorkspaceGeometryStorage()
+                val storage = InMemoryWorkbenchGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-1", initialDocId = "Doc1.md")
                 val presenter = EditorGridPresenter(
                     documentStore = mockDocumentStore(),
@@ -180,7 +180,7 @@ val EditorGridCircuitTest by testSuite {
 
     testSuite("Horizontal and vertical pane splitting and pruning") {
         test("splits editor pane horizontally and vertically, adjusts ratios, and prunes empty leaves.") {
-                val storage = InMemoryWorkspaceGeometryStorage()
+                val storage = InMemoryWorkbenchGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-1", initialDocId = "Main.md")
                 val presenter = EditorGridPresenter(
                     documentStore = mockDocumentStore(),
@@ -263,7 +263,7 @@ val EditorGridCircuitTest by testSuite {
 
     testSuite("Quadrant drag-and-drop docking") {
         test("docks tabs into TOP, BOTTOM, LEFT, RIGHT, and CENTER quadrants.") {
-                val storage = InMemoryWorkspaceGeometryStorage()
+                val storage = InMemoryWorkbenchGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-1", initialDocId = "DocA.md")
                 val presenter = EditorGridPresenter(
                     documentStore = mockDocumentStore(),
@@ -326,7 +326,7 @@ val EditorGridCircuitTest by testSuite {
         }
 
         test("docks tab into empty split pane without premature pruning and synchronizes navigator.") {
-                val storage = InMemoryWorkspaceGeometryStorage()
+                val storage = InMemoryWorkbenchGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-1", initialDocId = "Doc1.md")
                 val navigator = FakeNavigator(screen)
                 val presenter = EditorGridPresenter(
@@ -387,7 +387,7 @@ val EditorGridCircuitTest by testSuite {
         }
 
         test("docks tab from one partition to another with CENTER quadrant and prunes source leaf.") {
-                val storage = InMemoryWorkspaceGeometryStorage()
+                val storage = InMemoryWorkbenchGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-1", initialDocId = "Doc1.md")
                 val presenter = EditorGridPresenter(
                     documentStore = mockDocumentStore(),
@@ -454,7 +454,7 @@ val EditorGridCircuitTest by testSuite {
 
     testSuite("Detached window tear-off and re-docking") {
         test("tears off tab into detached window, re-docks it, and closes detached windows.") {
-                val storage = InMemoryWorkspaceGeometryStorage()
+                val storage = InMemoryWorkbenchGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-1", initialDocId = "Doc1.md")
                 val presenter = EditorGridPresenter(
                     documentStore = mockDocumentStore(),
@@ -563,9 +563,9 @@ val EditorGridCircuitTest by testSuite {
                 )
             )
 
-            val original = WorkspaceGeometry(rootPane = split, detachedWindows = detached)
-            val json = WorkspaceGeometrySerializer.encode(original)
-            val deserialized = WorkspaceGeometrySerializer.decode(json)
+            val original = WorkbenchGeometry(rootPane = split, detachedWindows = detached)
+            val json = WorkbenchGeometrySerializer.encode(original)
+            val deserialized = WorkbenchGeometrySerializer.decode(json)
 
             assertEquals(original, deserialized)
         }
@@ -573,7 +573,7 @@ val EditorGridCircuitTest by testSuite {
 
     testSuite("Document lease reference counting integration") {
         test("acquires document leases on tab open and releases them when tabs close.") {
-                val storage = InMemoryWorkspaceGeometryStorage()
+                val storage = InMemoryWorkbenchGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-sess", initialDocId = "SessionDoc1.md")
                 val presenter = EditorGridPresenter(
                     documentStore = mockDocumentStore(),
@@ -735,7 +735,7 @@ val EditorGridCircuitTest by testSuite {
                 val treeEvents = MutableSharedFlow<TreeChangeEvent>()
                 val treeStore = mockTreeStore(events = treeEvents, titles = titles)
 
-                val savedGeometry = WorkspaceGeometry(
+                val savedGeometry = WorkbenchGeometry(
                     rootPane = PaneNode.Leaf(
                         id = "leaf-restored",
                         tabs = listOf(
@@ -750,7 +750,7 @@ val EditorGridCircuitTest by testSuite {
                     ),
                     activeLeafId = "leaf-restored",
                 )
-                val storage = InMemoryWorkspaceGeometryStorage(savedGeometry)
+                val storage = InMemoryWorkbenchGeometryStorage(savedGeometry)
                 val navigator = FakeNavigator(EditorGridScreen(rootId.value, docId1.value))
 
                 var currentScreen by mutableStateOf(
@@ -933,7 +933,7 @@ val EditorGridCircuitTest by testSuite {
 
     testSuite("EditorGridStateHolder retained operations and reference-counted session lifecycle") {
         test("manages split, tab, drag, detached windows, and reference-counted session acquisition/release") {
-                val storage = InMemoryWorkspaceGeometryStorage()
+                val storage = InMemoryWorkbenchGeometryStorage()
                 val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
                 val initialTab = EditorTab(
                     id = "tab-init",

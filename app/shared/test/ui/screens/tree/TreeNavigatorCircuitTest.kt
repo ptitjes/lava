@@ -37,7 +37,7 @@ import io.github.ptitjes.lava.ui.screens.tree.TreeItemRow
 import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorPresenter
 import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen
 import io.github.ptitjes.lava.ui.screens.tree.TreeSelectionStateHolder
-import io.github.ptitjes.lava.ui.screens.tree.WorkspaceTreeStateProducer
+import io.github.ptitjes.lava.ui.screens.tree.WorkbenchTreeStateProducer
 import io.github.ptitjes.lava.ui.screens.tree.executeTreeDrop
 import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen.Event.CreateDocument
 import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen.Event.CreateFolder
@@ -800,7 +800,7 @@ val TreeNavigatorCircuitTest by testSuite {
         }
     }
 
-    testSuite("WorkspaceTreeStateProducer") {
+    testSuite("WorkbenchTreeStateProducer") {
         test("Observes roots, combines tree nodes, and resolves document titles.") {
             val fakeRepo = mockTreeStore(
                 initialRoots = listOf(
@@ -814,10 +814,10 @@ val TreeNavigatorCircuitTest by testSuite {
                 )
             )
 
-            val producer = WorkspaceTreeStateProducer(fakeRepo)
-            val testPresenter = object : Presenter<WorkspaceTreeStateProducer.State> {
+            val producer = WorkbenchTreeStateProducer(fakeRepo)
+            val testPresenter = object : Presenter<WorkbenchTreeStateProducer.State> {
                 @Composable
-                override fun present(): WorkspaceTreeStateProducer.State = producer.produce()
+                override fun present(): WorkbenchTreeStateProducer.State = producer.produce()
             }
 
             testPresenter.test {

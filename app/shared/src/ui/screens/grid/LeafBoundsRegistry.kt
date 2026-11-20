@@ -5,7 +5,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntSize
-import io.github.ptitjes.lava.core.workspace.DockQuadrant
+import io.github.ptitjes.lava.ui.workbench.DockQuadrant
 
 /**
  * Calculates which [DockQuadrant] a relative pointer offset falls into within a pane of the given

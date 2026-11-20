@@ -11,8 +11,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import io.github.ptitjes.lava.core.workspace.DockQuadrant
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.ui.workbench.DockQuadrant
 
 /** Visual quadrant docking overlay displayed when a tab is being dragged over a leaf pane. */
 @Composable

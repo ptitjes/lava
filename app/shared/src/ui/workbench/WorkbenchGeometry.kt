@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.core.workspace
+package io.github.ptitjes.lava.ui.workbench
 
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.RootId
@@ -96,7 +96,7 @@ public data class DetachedWindow(
 
 /** Complete serializable snapshot of the editor workspace layout. */
 @Serializable
-public data class WorkspaceGeometry(
+public data class WorkbenchGeometry(
     val rootPane: PaneNode,
     val activeLeafId: String? = null,
     val activeTabId: String? = null,
@@ -107,35 +107,35 @@ public data class WorkspaceGeometry(
     val isInspectorVisible: Boolean = false,
 )
 
-/** Persistence interface for saving and loading [WorkspaceGeometry]. */
-public interface WorkspaceGeometryStorage {
-    public suspend fun loadGeometry(): WorkspaceGeometry?
+/** Persistence interface for saving and loading [WorkbenchGeometry]. */
+public interface WorkbenchGeometryStorage {
+    public suspend fun loadGeometry(): WorkbenchGeometry?
 
-    public suspend fun saveGeometry(geometry: WorkspaceGeometry)
+    public suspend fun saveGeometry(geometry: WorkbenchGeometry)
 }
 
-/** In-memory implementation of [WorkspaceGeometryStorage] for testing and non-file environments. */
-public class InMemoryWorkspaceGeometryStorage(
-    private var initialGeometry: WorkspaceGeometry? = null,
-) : WorkspaceGeometryStorage {
-    override suspend fun loadGeometry(): WorkspaceGeometry? = initialGeometry
+/** In-memory implementation of [WorkbenchGeometryStorage] for testing and non-file environments. */
+public class InMemoryWorkbenchGeometryStorage(
+    private var initialGeometry: WorkbenchGeometry? = null,
+) : WorkbenchGeometryStorage {
+    override suspend fun loadGeometry(): WorkbenchGeometry? = initialGeometry
 
-    override suspend fun saveGeometry(geometry: WorkspaceGeometry) {
+    override suspend fun saveGeometry(geometry: WorkbenchGeometry) {
         initialGeometry = geometry
     }
 }
 
-/** JSON serialization helper for [WorkspaceGeometry]. */
-public object WorkspaceGeometrySerializer {
+/** JSON serialization helper for [WorkbenchGeometry]. */
+public object WorkbenchGeometrySerializer {
     private val json = Json {
         prettyPrint = true
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
 
-    public fun encode(geometry: WorkspaceGeometry): String = json.encodeToString(geometry)
+    public fun encode(geometry: WorkbenchGeometry): String = json.encodeToString(geometry)
 
-    public fun decode(jsonString: String): WorkspaceGeometry = json.decodeFromString(jsonString)
+    public fun decode(jsonString: String): WorkbenchGeometry = json.decodeFromString(jsonString)
 }
 
 public fun generatePaneId(): String = "pane-${Random.nextLong().toString(16)}"
