@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.sync
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.TestLavaWorkspace
+import io.github.ptitjes.lava.core.di.createTestCoreGraph
 import io.github.ptitjes.lava.core.document.text.TextRope
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.repository.DocId
@@ -20,15 +20,15 @@ val KeyedSyncIntegrationTest by testSuite {
             val loomA = InMemoryMeshLoom(PeerId("peer-k-a"))
             val loomB = InMemoryMeshLoom(PeerId("peer-k-b"))
             val wsA =
-                TestLavaWorkspace(
+                createTestCoreGraph(
                     store = InMemoryDurableStore(),
-                    peerId = ReplicaId("peer-k-a"),
+                    peerId = "peer-k-a",
                     loom = loomA,
                 )
             val wsB =
-                TestLavaWorkspace(
+                createTestCoreGraph(
                     store = InMemoryDurableStore(),
-                    peerId = ReplicaId("peer-k-b"),
+                    peerId = "peer-k-b",
                     loom = loomB,
                 )
 
@@ -82,15 +82,15 @@ val KeyedSyncIntegrationTest by testSuite {
             val loomA = InMemoryMeshLoom(PeerId("peer-rc-a"))
             val loomB1 = InMemoryMeshLoom(PeerId("peer-rc-b"))
             val wsA =
-                TestLavaWorkspace(
+                createTestCoreGraph(
                     store = InMemoryDurableStore(),
-                    peerId = ReplicaId("peer-rc-a"),
+                    peerId = "peer-rc-a",
                     loom = loomA,
                 )
             val wsB1 =
-                TestLavaWorkspace(
+                createTestCoreGraph(
                     store = storeB,
-                    peerId = ReplicaId("peer-rc-b"),
+                    peerId = "peer-rc-b",
                     loom = loomB1,
                 )
 
@@ -121,9 +121,9 @@ val KeyedSyncIntegrationTest by testSuite {
             // Peer B reconnects on the same DurableStore
             val loomB2 = InMemoryMeshLoom(PeerId("peer-rc-b"))
             val wsB2 =
-                TestLavaWorkspace(
+                createTestCoreGraph(
                     store = storeB,
-                    peerId = ReplicaId("peer-rc-b"),
+                    peerId = "peer-rc-b",
                     loom = loomB2,
                 )
             try {
@@ -144,15 +144,15 @@ val KeyedSyncIntegrationTest by testSuite {
             val loomA = InMemoryMeshLoom(PeerId("peer-pr-a"))
             val loomB = InMemoryMeshLoom(PeerId("peer-pr-b"))
             val wsA =
-                TestLavaWorkspace(
+                createTestCoreGraph(
                     store = InMemoryDurableStore(),
-                    peerId = ReplicaId("peer-pr-a"),
+                    peerId = "peer-pr-a",
                     loom = loomA,
                 )
             val wsB =
-                TestLavaWorkspace(
+                createTestCoreGraph(
                     store = InMemoryDurableStore(),
-                    peerId = ReplicaId("peer-pr-b"),
+                    peerId = "peer-pr-b",
                     loom = loomB,
                 )
 

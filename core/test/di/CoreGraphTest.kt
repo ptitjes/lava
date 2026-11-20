@@ -55,6 +55,23 @@ public val CoreGraphTest by testSuite {
         graph.close()
     }
 
+    test("CoreGraph close is idempotent after document and tree mutations") {
+        val store = InMemoryDurableStore()
+        val graph = createTestCoreGraph(store = store, peerId = "peer-lifecycle")
+
+        val root = graph.treeStore.createRoot("Vault", rootId = io.github.ptitjes.lava.core.repository.RootId("root-lifecycle"))
+        graph.documentStore.insertText(
+            docId = io.github.ptitjes.lava.core.repository.DocId("Doc.md"),
+            offset = 0,
+            text = "Initial content",
+            rootId = root.rootId,
+        )
+
+        graph.close()
+        graph.close()
+        graph.close()
+    }
+
     test("CoreGraph supports createDynamicGraphFactory overrides with @BindingContainer") {
         val store = InMemoryDurableStore()
         val peerId = "peer-dynamic-test"

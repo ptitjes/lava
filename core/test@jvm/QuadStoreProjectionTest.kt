@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.core
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.di.createTestCoreGraph
 import io.github.ptitjes.lava.core.document.text.MdLdRichText
 import io.github.ptitjes.lava.core.document.text.base.SpanId
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdClassSpec
@@ -460,7 +461,7 @@ val QuadStoreEndToEndTest by testSuite {
 
         test("fragment resolution works end-to-end through SearchQueryService.") {
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-test"))
+            val ws = createTestCoreGraph(store = store, peerId = "peer-test")
             ws.treeStore.createRoot("Test Root", rootId = RootId("test-root"))
             ws.documentStore.insertText(DocId("doc-1"), 0, "Hello {=http://example.org/World}world{/}!", RootId("test-root"))
 
@@ -483,7 +484,7 @@ val QuadStoreEndToEndTest by testSuite {
 
         test("fragment resolution with heading fallback.") {
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-test"))
+            val ws = createTestCoreGraph(store = store, peerId = "peer-test")
             ws.treeStore.createRoot("Test Root", rootId = RootId("test-root"))
             ws.documentStore.insertText(DocId("doc-1"), 0, "# Introduction\nSome content here.", RootId("test-root"))
 
@@ -500,7 +501,7 @@ val QuadStoreEndToEndTest by testSuite {
             val driver = createTestSqliteDriver()
             QuadStoreProjection.createTables(driver)
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-test"), projectionDriver = driver)
+            val ws = createTestCoreGraph(store = store, peerId = "peer-test", projectionDriver = driver)
             ws.treeStore.createRoot("Test Root", rootId = RootId("test-root"))
             val lease = ws.documentStore.acquireLease(DocId("doc-1"))
 
