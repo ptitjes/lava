@@ -10,24 +10,31 @@ import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import kotlinx.coroutines.launch
 
 fun main(args: Array<String>) = application {
-    val graph = remember { JvmAppGraphs.create(args = args) }
+    val (coreGraph, appGraph) =
+        remember {
+            val (core, app) = JvmAppGraphs.create(args = args)
+            core.start()
+            core to app
+        }
     val scope = rememberCoroutineScope()
     Window(
         onCloseRequest = {
             scope.launch {
-                graph.close()
+                appGraph.close()
+                coreGraph.close()
                 exitApplication()
             }
         },
         title = "lava",
     ) {
-        DisposableEffect(graph) {
+        DisposableEffect(coreGraph, appGraph) {
             onDispose {
                 scope.launch {
-                    graph.close()
+                    appGraph.close()
+                    coreGraph.close()
                 }
             }
         }
-        App(graph = graph)
+        App(circuit = appGraph.circuit)
     }
 }

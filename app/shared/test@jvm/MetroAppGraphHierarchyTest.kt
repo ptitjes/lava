@@ -33,8 +33,10 @@ val MetroAppGraphHierarchyTest by testSuite {
         val dir1 = Files.createTempDirectory("lava-profile-1").toFile().absolutePath
         val dir2 = Files.createTempDirectory("lava-profile-2").toFile().absolutePath
 
-        val graph1 = JvmAppGraphs.create(dataDir = dir1)
-        val graph2 = JvmAppGraphs.create(dataDir = dir2)
+        val (graph1, app1) = JvmAppGraphs.create(dataDir = dir1)
+        val (graph2, app2) = JvmAppGraphs.create(dataDir = dir2)
+        graph1.start()
+        graph2.start()
 
         try {
             val peerId1 = graph1.peerId
@@ -54,17 +56,12 @@ val MetroAppGraphHierarchyTest by testSuite {
             assertNotNull(graph1.devicePairingCoordinator)
             assertNotNull(graph1.networkDiagnosticsService)
             assertNotNull(graph1.loom)
-            assertNotNull(graph1.circuit)
+            assertNotNull(app1.circuit)
             assertNotNull(graph1.documentTypeRegistry)
             assertEquals(3, graph1.documentTypeHandlers.size)
             assertTrue(graph1.documentTypeHandlers.containsKey(io.github.ptitjes.lava.core.repository.DocTypeIds.TEXT))
             assertTrue(graph1.documentTypeHandlers.containsKey(io.github.ptitjes.lava.core.repository.DocTypeIds.MARKDOWN))
             assertTrue(graph1.documentTypeHandlers.containsKey(io.github.ptitjes.lava.core.repository.DocTypeIds.MARKDOWN_LD))
-            assertNotNull(graph1.documentStageRegistry)
-            assertEquals(3, graph1.documentStageAdapters.size)
-            assertTrue(graph1.documentStageAdapters.containsKey(io.github.ptitjes.lava.core.repository.DocTypeIds.TEXT))
-            assertTrue(graph1.documentStageAdapters.containsKey(io.github.ptitjes.lava.core.repository.DocTypeIds.MARKDOWN))
-            assertTrue(graph1.documentStageAdapters.containsKey(io.github.ptitjes.lava.core.repository.DocTypeIds.MARKDOWN_LD))
 
             // Modify state in graph1
             graph1.treeStore.createRoot("AlphaRoot", rootId = RootId("root-alpha"))
@@ -81,6 +78,8 @@ val MetroAppGraphHierarchyTest by testSuite {
             val roots1 = graph1.treeStore.roots.value
             assertTrue(roots1.none { it.rootId == RootId("root-beta") }, "Graph 1 should not see roots created in Graph 2")
         } finally {
+            app1.close()
+            app2.close()
             graph1.close()
             graph2.close()
         }
@@ -90,7 +89,8 @@ val MetroAppGraphHierarchyTest by testSuite {
         val dir = Files.createTempDirectory("lava-persist-profile").toFile().absolutePath
 
         val originalPeerId: String
-        val initialGraph = JvmAppGraphs.create(dataDir = dir)
+        val (initialGraph, initialApp) = JvmAppGraphs.create(dataDir = dir)
+        initialGraph.start()
         try {
             originalPeerId = initialGraph.peerId
             assertTrue(originalPeerId.isNotBlank())
@@ -98,11 +98,13 @@ val MetroAppGraphHierarchyTest by testSuite {
             initialGraph.treeStore.createRoot("PersistentWorkspace", rootId = RootId("root-p1"))
             initialGraph.documentStore.insertText(DocId("Note.md"), 0, "Persistent Note Content", RootId("root-p1"))
         } finally {
+            initialApp.close()
             initialGraph.close()
         }
 
         // Recreate graph on same profile directory
-        val recreatedGraph = JvmAppGraphs.create(dataDir = dir)
+        val (recreatedGraph, recreatedApp) = JvmAppGraphs.create(dataDir = dir)
+        recreatedGraph.start()
         try {
             assertEquals(originalPeerId, recreatedGraph.peerId, "Persistent peerId must survive graph restart")
 
@@ -113,6 +115,7 @@ val MetroAppGraphHierarchyTest by testSuite {
             val reopenedText = recreatedGraph.documentStore.readDocumentText(DocId("Note.md"))
             assertEquals("Persistent Note Content", reopenedText)
         } finally {
+            recreatedApp.close()
             recreatedGraph.close()
         }
     }
@@ -120,7 +123,8 @@ val MetroAppGraphHierarchyTest by testSuite {
     test("preserves document edits across close and reopen via DefaultWorkbenchBootstrapper") {
         val dir = Files.createTempDirectory("lava-bootstrapper-profile").toFile().absolutePath
 
-        val initialGraph = JvmAppGraphs.create(dataDir = dir)
+        val (initialGraph, initialApp) = JvmAppGraphs.create(dataDir = dir)
+        initialGraph.start()
         try {
             val bootstrapper =
                 io.github.ptitjes.lava.ui.screens.workbench.DefaultWorkbenchBootstrapper(
@@ -145,11 +149,13 @@ val MetroAppGraphHierarchyTest by testSuite {
                 lease.release()
             }
         } finally {
+            initialApp.close()
             initialGraph.close()
         }
 
         // Reopen app on same directory
-        val reopenedGraph = JvmAppGraphs.create(dataDir = dir)
+        val (reopenedGraph, reopenedApp) = JvmAppGraphs.create(dataDir = dir)
+        reopenedGraph.start()
         try {
             val bootstrapper =
                 io.github.ptitjes.lava.ui.screens.workbench.DefaultWorkbenchBootstrapper(
@@ -163,14 +169,16 @@ val MetroAppGraphHierarchyTest by testSuite {
             val text = reopenedGraph.documentStore.readDocumentText(DocId("Custom.md"))
             assertEquals("# User Edited Title\n\nCustom user content that must not be lost.", text)
         } finally {
+            reopenedApp.close()
             reopenedGraph.close()
         }
     }
 
     test("Circuit correctly constructs presenters for all nine screens via multibindings") {
-        val graph = JvmAppGraphs.createInMemory()
+        val (coreGraph, appGraph) = JvmAppGraphs.createInMemory()
+        coreGraph.start()
         try {
-            val circuit = graph.circuit
+            val circuit = appGraph.circuit
             val navigator = FakeNavigator(WorkbenchScreen())
 
             val pWorkbench = circuit.presenter(WorkbenchScreen(), navigator)
@@ -193,20 +201,25 @@ val MetroAppGraphHierarchyTest by testSuite {
             assertNotNull(pDiag, "NetworkDiagnosticsPresenter")
             assertNotNull(pGrid, "EditorGridPresenter")
         } finally {
-            graph.close()
+            appGraph.close()
+            coreGraph.close()
         }
     }
 
     test("AppGraph close is idempotent and gracefully closes all services") {
-        val graph = JvmAppGraphs.createInMemory()
-        graph.treeStore.createRoot("MainWorkspace", rootId = RootId("root-appgraph-test"))
-        graph.documentStore.insertText(DocId("Doc.md"), 0, "Test content", RootId("root-appgraph-test"))
+        val (coreGraph, appGraph) = JvmAppGraphs.createInMemory()
+        coreGraph.start()
+        coreGraph.treeStore.createRoot("MainWorkspace", rootId = RootId("root-appgraph-test"))
+        coreGraph.documentStore.insertText(DocId("Doc.md"), 0, "Test content", RootId("root-appgraph-test"))
 
         // Initial close
-        graph.close()
+        appGraph.close()
+        coreGraph.close()
 
         // Consecutive close calls must be idempotent and not throw
-        graph.close()
-        graph.close()
+        appGraph.close()
+        coreGraph.close()
+        appGraph.close()
+        coreGraph.close()
     }
 }

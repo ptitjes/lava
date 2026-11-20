@@ -1,27 +1,34 @@
 package io.github.ptitjes.lava.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import com.slack.circuit.foundation.Circuit
 import com.slack.circuit.foundation.CircuitCompositionLocals
 import com.slack.circuit.foundation.CircuitContent
 import com.slack.circuit.overlay.ContentWithOverlays
+import dev.zacsweers.metro.createGraphFactory
+import io.github.ptitjes.lava.core.di.CoreGraph
+import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
+import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.ui.di.AppGraph
-import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.reload.DevelopmentEntryPoint
+import us.tractat.kuilt.core.PeerId
 
 @Composable
-@Preview
-@DevelopmentEntryPoint
 public fun App(
-    graph: AppGraph = remember { getPlatformAppGraph() },
+    circuit: Circuit,
     modifier: Modifier = Modifier,
 ) {
     LavaTheme {
-        CircuitCompositionLocals(circuit = graph.circuit) {
+        CircuitCompositionLocals(circuit = circuit) {
             ContentWithOverlays(modifier = modifier) {
                 CircuitContent(
                     screen = WorkbenchScreen(),
@@ -29,4 +36,38 @@ public fun App(
             }
         }
     }
+}
+
+@Composable
+@Preview
+@DevelopmentEntryPoint
+public fun AppPreview(
+    modifier: Modifier = Modifier,
+) {
+    val (coreGraph, appGraph) =
+        remember {
+            val peerId = "peer-preview-1"
+            val coreGraph =
+                createGraphFactory<CoreGraph.Factory>()
+                    .create(
+                        store = InMemoryDurableStore(),
+                        projectionDriver = null,
+                        peerId = peerId,
+                        loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
+                        dispatcher = Dispatchers.Default,
+                    )
+            val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
+            coreGraph.start()
+            coreGraph to appGraph
+        }
+    val scope = rememberCoroutineScope()
+    DisposableEffect(coreGraph, appGraph) {
+        onDispose {
+            appGraph.close()
+            scope.launch {
+                coreGraph.close()
+            }
+        }
+    }
+    App(circuit = appGraph.circuit, modifier = modifier)
 }

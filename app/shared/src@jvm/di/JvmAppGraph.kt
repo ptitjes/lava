@@ -2,10 +2,6 @@ package io.github.ptitjes.lava.ui.di
 
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
-import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.DependencyGraph
-import dev.zacsweers.metro.Includes
-import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.di.CoreGraph
 import io.github.ptitjes.lava.core.identity.IdentityStore
@@ -27,18 +23,6 @@ import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.PlyId
 import us.tractat.kuilt.core.composite.CompositeLoom
-
-@SingleIn(AppScope::class)
-@DependencyGraph(AppScope::class)
-public interface JvmAppGraph : AppGraph {
-
-    @DependencyGraph.Factory
-    public fun interface Factory {
-        public fun create(
-            @Includes coreGraph: CoreGraph,
-        ): JvmAppGraph
-    }
-}
 
 private class CloseableCompositeLoom(
     private val plies: List<Pair<PlyId, Loom>>,
@@ -81,7 +65,7 @@ public object JvmAppGraphs {
             ),
         loom: Loom? = null,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    ): JvmAppGraph {
+    ): Pair<CoreGraph, AppGraph> {
         val dirPath = Path(dataDir)
         val storePath = Path(dirPath, "store")
         val store =
@@ -107,10 +91,8 @@ public object JvmAppGraphs {
                     loom = activeLoom,
                     dispatcher = dispatcher,
                 )
-        val graph = createGraphFactory<JvmAppGraph.Factory>().create(coreGraph = coreGraph)
-        coreGraph.start()
-
-        return graph
+        val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
+        return coreGraph to appGraph
     }
 
     public fun createInMemory(
@@ -119,7 +101,7 @@ public object JvmAppGraphs {
         driver: SqlDriver? = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY),
         loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    ): JvmAppGraph {
+    ): Pair<CoreGraph, AppGraph> {
         val coreGraph =
             createGraphFactory<CoreGraph.Factory>()
                 .create(
@@ -129,10 +111,7 @@ public object JvmAppGraphs {
                     loom = loom,
                     dispatcher = dispatcher,
                 )
-        val graph = createGraphFactory<JvmAppGraph.Factory>().create(coreGraph = coreGraph)
-        coreGraph.start()
-        return graph
+        val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
+        return coreGraph to appGraph
     }
 }
-
-public actual fun getPlatformAppGraph(): AppGraph = JvmAppGraphs.createInMemory()

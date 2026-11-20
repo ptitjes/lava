@@ -6,22 +6,40 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
+import io.github.ptitjes.lava.core.di.CoreGraph
 import io.github.ptitjes.lava.ui.App
+import io.github.ptitjes.lava.ui.AppPreview
 import io.github.ptitjes.lava.ui.di.AndroidAppGraphs
+import io.github.ptitjes.lava.ui.di.AppGraph
+import kotlinx.coroutines.runBlocking
 
 class MainActivity : ComponentActivity() {
+    private var coreGraph: CoreGraph? = null
+    private var appGraph: AppGraph? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        val graph = AndroidAppGraphs.createForFilesDir(filesDir = filesDir.absolutePath)
+        val (core, app) = AndroidAppGraphs.createForFilesDir(filesDir = filesDir.absolutePath)
+        core.start()
+        coreGraph = core
+        appGraph = app
         setContent {
-            App(graph = graph)
+            App(circuit = app.circuit)
         }
+    }
+
+    override fun onDestroy() {
+        appGraph?.close()
+        runBlocking { coreGraph?.close() }
+        appGraph = null
+        coreGraph = null
+        super.onDestroy()
     }
 }
 
 @Preview
 @Composable
 fun AppAndroidPreview() {
-    App(graph = AndroidAppGraphs.createInMemoryDefault())
+    AppPreview()
 }

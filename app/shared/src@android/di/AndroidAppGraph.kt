@@ -1,10 +1,6 @@
 package io.github.ptitjes.lava.ui.di
 
 import app.cash.sqldelight.db.SqlDriver
-import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.DependencyGraph
-import dev.zacsweers.metro.Includes
-import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.di.CoreGraph
 import io.github.ptitjes.lava.core.identity.IdentityStore
@@ -24,18 +20,6 @@ import us.tractat.kuilt.core.PlyId
 import us.tractat.kuilt.core.composite.CompositeLoom
 import us.tractat.kuilt.nearby.NearbyLoom
 
-@SingleIn(AppScope::class)
-@DependencyGraph(AppScope::class)
-public interface AndroidAppGraph : AppGraph {
-
-    @DependencyGraph.Factory
-    public fun interface Factory {
-        public fun create(
-            @Includes coreGraph: CoreGraph,
-        ): AndroidAppGraph
-    }
-}
-
 public object AndroidAppGraphs {
     public fun createDefaultLoom(
         peerId: String,
@@ -54,14 +38,14 @@ public object AndroidAppGraphs {
         }
     }
 
-    public fun createForFilesDir(filesDir: String): AndroidAppGraph = create(filesDir = filesDir)
+    public fun createForFilesDir(filesDir: String): Pair<CoreGraph, AppGraph> = create(filesDir = filesDir)
 
     public fun create(
         filesDir: String = "lava-android",
         driver: SqlDriver? = null,
         loom: Loom? = null,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    ): AndroidAppGraph {
+    ): Pair<CoreGraph, AppGraph> {
         val storePath = Path(filesDir, "store")
         val store = FileSystemDurableStore(storePath, SystemFileSystem, ioDispatcher = Dispatchers.IO)
         val storedIdentity = runBlocking { IdentityStore.bootstrapSync(storePath, SystemFileSystem) }
@@ -75,12 +59,11 @@ public object AndroidAppGraphs {
             loom = activeLoom,
             dispatcher = dispatcher,
         )
-        val graph = createGraphFactory<AndroidAppGraph.Factory>().create(coreGraph = coreGraph)
-        coreGraph.start()
-        return graph
+        val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
+        return coreGraph to appGraph
     }
 
-    public fun createInMemoryDefault(): AndroidAppGraph = createInMemory()
+    public fun createInMemoryDefault(): Pair<CoreGraph, AppGraph> = createInMemory()
 
     public fun createInMemory(
         peerId: String = "peer-android-1",
@@ -88,7 +71,7 @@ public object AndroidAppGraphs {
         driver: SqlDriver? = null,
         loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    ): AndroidAppGraph {
+    ): Pair<CoreGraph, AppGraph> {
         val coreGraph = createGraphFactory<CoreGraph.Factory>().create(
             store = store,
             projectionDriver = driver,
@@ -96,10 +79,7 @@ public object AndroidAppGraphs {
             loom = loom,
             dispatcher = dispatcher,
         )
-        val graph = createGraphFactory<AndroidAppGraph.Factory>().create(coreGraph = coreGraph)
-        coreGraph.start()
-        return graph
+        val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
+        return coreGraph to appGraph
     }
 }
-
-public actual fun getPlatformAppGraph(): AppGraph = AndroidAppGraphs.createInMemory()
