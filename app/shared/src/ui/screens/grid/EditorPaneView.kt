@@ -12,11 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.slack.circuit.foundation.CircuitContent
-import io.github.ptitjes.lava.core.workspace.DockQuadrant
-import io.github.ptitjes.lava.core.workspace.EditorTab
-import io.github.ptitjes.lava.core.workspace.PaneNode
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.ui.workbench.DockQuadrant
+import io.github.ptitjes.lava.ui.workbench.EditorTab
+import io.github.ptitjes.lava.ui.workbench.PaneNode
 
 /**
  * An individual editor pane (a leaf node in the BSP grid) containing its tab strip, active document

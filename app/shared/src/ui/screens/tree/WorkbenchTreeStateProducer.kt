@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 
 @Inject
-public class WorkspaceTreeStateProducer(
+public class WorkbenchTreeStateProducer(
     private val treeStore: TreeStore,
 ) {
     public data class State(

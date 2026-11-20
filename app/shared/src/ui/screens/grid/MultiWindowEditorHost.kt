@@ -28,12 +28,12 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import io.github.ptitjes.lava.core.workspace.DetachedWindow
-import io.github.ptitjes.lava.core.workspace.DockQuadrant
-import io.github.ptitjes.lava.core.workspace.EditorTab
 import io.github.ptitjes.lava.ui.screens.workbench.CloseIcon
 import io.github.ptitjes.lava.ui.screens.workbench.TearOffIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.ui.workbench.DetachedWindow
+import io.github.ptitjes.lava.ui.workbench.DockQuadrant
+import io.github.ptitjes.lava.ui.workbench.EditorTab
 import kotlin.math.roundToInt
 
 /** Top-level host for the multi-pane editor grid and detached floating windows. */

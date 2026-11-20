@@ -7,29 +7,29 @@ import io.github.ptitjes.lava.core.document.DocumentLease
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.repository.toRootId
-import io.github.ptitjes.lava.core.workspace.DetachedWindow
-import io.github.ptitjes.lava.core.workspace.DockQuadrant
-import io.github.ptitjes.lava.core.workspace.EditorTab
-import io.github.ptitjes.lava.core.workspace.PaneNode
-import io.github.ptitjes.lava.core.workspace.SplitOrientation
-import io.github.ptitjes.lava.core.workspace.WindowBounds
-import io.github.ptitjes.lava.core.workspace.WorkspaceGeometry
-import io.github.ptitjes.lava.core.workspace.WorkspaceGeometryStorage
-import io.github.ptitjes.lava.core.workspace.allLeaves
-import io.github.ptitjes.lava.core.workspace.allTabs
-import io.github.ptitjes.lava.core.workspace.closeTab
-import io.github.ptitjes.lava.core.workspace.dockTab
-import io.github.ptitjes.lava.core.workspace.findLeaf
-import io.github.ptitjes.lava.core.workspace.findLeafContainingTab
-import io.github.ptitjes.lava.core.workspace.findLeafForDoc
-import io.github.ptitjes.lava.core.workspace.openTab
-import io.github.ptitjes.lava.core.workspace.pinTab
-import io.github.ptitjes.lava.core.workspace.selectTab
-import io.github.ptitjes.lava.core.workspace.setSplitRatio
-import io.github.ptitjes.lava.core.workspace.splitLeaf
-import io.github.ptitjes.lava.core.workspace.tearOffTab
-import io.github.ptitjes.lava.core.workspace.unpinTab
-import io.github.ptitjes.lava.core.workspace.updateTabTitle
+import io.github.ptitjes.lava.ui.workbench.DetachedWindow
+import io.github.ptitjes.lava.ui.workbench.DockQuadrant
+import io.github.ptitjes.lava.ui.workbench.EditorTab
+import io.github.ptitjes.lava.ui.workbench.PaneNode
+import io.github.ptitjes.lava.ui.workbench.SplitOrientation
+import io.github.ptitjes.lava.ui.workbench.WindowBounds
+import io.github.ptitjes.lava.ui.workbench.WorkbenchGeometry
+import io.github.ptitjes.lava.ui.workbench.WorkbenchGeometryStorage
+import io.github.ptitjes.lava.ui.workbench.allLeaves
+import io.github.ptitjes.lava.ui.workbench.allTabs
+import io.github.ptitjes.lava.ui.workbench.closeTab
+import io.github.ptitjes.lava.ui.workbench.dockTab
+import io.github.ptitjes.lava.ui.workbench.findLeaf
+import io.github.ptitjes.lava.ui.workbench.findLeafContainingTab
+import io.github.ptitjes.lava.ui.workbench.findLeafForDoc
+import io.github.ptitjes.lava.ui.workbench.openTab
+import io.github.ptitjes.lava.ui.workbench.pinTab
+import io.github.ptitjes.lava.ui.workbench.selectTab
+import io.github.ptitjes.lava.ui.workbench.setSplitRatio
+import io.github.ptitjes.lava.ui.workbench.splitLeaf
+import io.github.ptitjes.lava.ui.workbench.tearOffTab
+import io.github.ptitjes.lava.ui.workbench.unpinTab
+import io.github.ptitjes.lava.ui.workbench.updateTabTitle
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -39,14 +39,14 @@ import kotlinx.coroutines.sync.Mutex
 public class EditorGridStateHolder(
     initialLeaf: PaneNode.Leaf,
     private val documentStore: DocumentStore,
-    private val storage: WorkspaceGeometryStorage,
+    private val storage: WorkbenchGeometryStorage,
     private val coroutineScope: CoroutineScope,
     initialScreenDoc: Pair<String?, String?> = null to null,
 ) {
     public constructor(
         initialTab: EditorTab?,
         documentStore: DocumentStore,
-        storage: WorkspaceGeometryStorage,
+        storage: WorkbenchGeometryStorage,
         coroutineScope: CoroutineScope,
         initialScreenDoc: Pair<String?, String?> = null to null,
     ) : this(
@@ -167,7 +167,7 @@ public class EditorGridStateHolder(
         coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
             syncSessionHandles(newRootPane, newDetachedWindows)
             storage.saveGeometry(
-                WorkspaceGeometry(
+                WorkbenchGeometry(
                     rootPane = newRootPane,
                     activeLeafId = newActiveLeafId,
                     activeTabId = newActiveTab?.id,
@@ -190,7 +190,7 @@ public class EditorGridStateHolder(
     }
 
     public fun hydrateSavedGeometry(
-        saved: WorkspaceGeometry,
+        saved: WorkbenchGeometry,
         initialRootId: String?,
         initialDocId: String?,
         resolveTitle: (rootId: String, docId: String, fallback: String) -> String,
@@ -660,7 +660,7 @@ public class EditorGridStateHolder(
         )
     }
 
-    public fun restoreGeometry(geometry: WorkspaceGeometry) {
+    public fun restoreGeometry(geometry: WorkbenchGeometry) {
         val activeLeaf = geometry.rootPane.allLeaves().firstOrNull()
         updateStateAndPersist(
             newRootPane = geometry.rootPane,

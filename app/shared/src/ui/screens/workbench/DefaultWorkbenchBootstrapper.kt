@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
  * active root and document coordinates when none are set.
  */
 @Inject
-public class DefaultWorkspaceBootstrapper(
+public class DefaultWorkbenchBootstrapper(
     private val treeStore: TreeStore,
 ) {
     public data class Coordinates(

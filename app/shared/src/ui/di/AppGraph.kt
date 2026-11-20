@@ -29,10 +29,10 @@ import io.github.ptitjes.lava.core.sync.SyncCoordinator
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.tree.TreeViewStateStore
 import io.github.ptitjes.lava.core.util.runSuspendCatching
-import io.github.ptitjes.lava.core.workspace.InMemoryWorkspaceGeometryStorage
-import io.github.ptitjes.lava.core.workspace.WorkspaceGeometryStorage
 import io.github.ptitjes.lava.ui.screens.editor.DocumentStageAdapter
 import io.github.ptitjes.lava.ui.screens.editor.DocumentStageRegistry
+import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage
+import io.github.ptitjes.lava.ui.workbench.WorkbenchGeometryStorage
 import kotlinx.coroutines.CoroutineDispatcher
 import us.tractat.kuilt.core.Loom
 
@@ -64,7 +64,7 @@ public interface AppGraph {
     public val loom: Loom
 
     public val circuit: Circuit
-    public val workspaceGeometryStorage: WorkspaceGeometryStorage
+    public val workbenchGeometryStorage: WorkbenchGeometryStorage
 
     public suspend fun close() {
         val _ = runCatching { networkDiagnosticsService.close() }
@@ -103,8 +103,8 @@ public interface CircuitGraphModule {
 
     @SingleIn(AppScope::class)
     @Provides
-    public fun provideWorkspaceGeometryStorage(): WorkspaceGeometryStorage =
-        InMemoryWorkspaceGeometryStorage()
+    public fun provideWorkbenchGeometryStorage(): WorkbenchGeometryStorage =
+        InMemoryWorkbenchGeometryStorage()
 
     @SingleIn(AppScope::class)
     @Provides

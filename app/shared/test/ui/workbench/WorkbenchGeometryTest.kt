@@ -1,23 +1,23 @@
-package io.github.ptitjes.lava.workspace
+package io.github.ptitjes.lava.ui.workbench
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.core.workspace.DockQuadrant
-import io.github.ptitjes.lava.core.workspace.EditorTab
-import io.github.ptitjes.lava.core.workspace.PaneNode
-import io.github.ptitjes.lava.core.workspace.SplitOrientation
-import io.github.ptitjes.lava.core.workspace.allLeaves
-import io.github.ptitjes.lava.core.workspace.allTabs
-import io.github.ptitjes.lava.core.workspace.dockTab
-import io.github.ptitjes.lava.core.workspace.findLeaf
-import io.github.ptitjes.lava.core.workspace.splitLeaf
+import io.github.ptitjes.lava.ui.workbench.DockQuadrant
+import io.github.ptitjes.lava.ui.workbench.EditorTab
+import io.github.ptitjes.lava.ui.workbench.PaneNode
+import io.github.ptitjes.lava.ui.workbench.SplitOrientation
+import io.github.ptitjes.lava.ui.workbench.allLeaves
+import io.github.ptitjes.lava.ui.workbench.allTabs
+import io.github.ptitjes.lava.ui.workbench.dockTab
+import io.github.ptitjes.lava.ui.workbench.findLeaf
+import io.github.ptitjes.lava.ui.workbench.splitLeaf
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-val WorkspaceGeometryTest by testSuite {
+val WorkbenchGeometryTest by testSuite {
     testSuite("Pure BSP geometry docking operations") {
         test("docks tab into empty split leaf without premature pruning.") {
             val tab1 = EditorTab(id = "tab-1", rootId = RootId("root-1"), docId = DocId("Doc1.md"), title = "Doc1")

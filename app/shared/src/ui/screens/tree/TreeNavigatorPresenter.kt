@@ -41,7 +41,7 @@ public val TreeItemRow.name: String
 public class TreeNavigatorPresenter(
     private val treeStore: TreeStore,
     private val treeViewStateStore: TreeViewStateStore,
-    private val workspaceTreeProducer: WorkspaceTreeStateProducer,
+    private val workspaceTreeProducer: WorkbenchTreeStateProducer,
     private val stageRegistry: io.github.ptitjes.lava.ui.screens.editor.DocumentStageRegistry =
         DocumentStageRegistry.INSTANCE,
     @Assisted private val screen: TreeNavigatorScreen,
@@ -56,7 +56,7 @@ public class TreeNavigatorPresenter(
     ) : this(
         treeStore = treeStore,
         treeViewStateStore = treeViewStateStore,
-        workspaceTreeProducer = WorkspaceTreeStateProducer(treeStore),
+        workspaceTreeProducer = WorkbenchTreeStateProducer(treeStore),
         stageRegistry = DocumentStageRegistry.INSTANCE,
         screen = screen,
         navigator = navigator,
