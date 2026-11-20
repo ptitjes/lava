@@ -3,9 +3,10 @@ package io.github.ptitjes.lava.ui.di
 import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.DependencyGraph
-import dev.zacsweers.metro.Provides
+import dev.zacsweers.metro.Includes
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.createGraphFactory
+import io.github.ptitjes.lava.core.di.CoreGraph
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.storage.DurableStore
@@ -14,7 +15,6 @@ import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.ktor.client.*
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
@@ -31,11 +31,7 @@ public interface AndroidAppGraph : AppGraph {
     @DependencyGraph.Factory
     public fun interface Factory {
         public fun create(
-            @Provides store: DurableStore,
-            @Provides projectionDriver: SqlDriver?,
-            @Provides peerId: String,
-            @Provides loom: Loom,
-            @Provides dispatcher: CoroutineDispatcher,
+            @Includes coreGraph: CoreGraph,
         ): AndroidAppGraph
     }
 }
@@ -72,18 +68,15 @@ public object AndroidAppGraphs {
         val peerId = storedIdentity.peerId.value
         val activeLoom = loom ?: createDefaultLoom(peerId)
 
-        val factory = createGraphFactory<AndroidAppGraph.Factory>()
-        val graph = factory.create(
+        val coreGraph = createGraphFactory<CoreGraph.Factory>().create(
             store = store,
             projectionDriver = driver,
             peerId = peerId,
             loom = activeLoom,
             dispatcher = dispatcher,
         )
-        graph.syncCoordinator
-        graph.projectionPipeline.scope.launch {
-            graph.projectionPipeline.catchUp()
-        }
+        val graph = createGraphFactory<AndroidAppGraph.Factory>().create(coreGraph = coreGraph)
+        coreGraph.start()
         return graph
     }
 
@@ -96,18 +89,15 @@ public object AndroidAppGraphs {
         loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): AndroidAppGraph {
-        val factory = createGraphFactory<AndroidAppGraph.Factory>()
-        val graph = factory.create(
+        val coreGraph = createGraphFactory<CoreGraph.Factory>().create(
             store = store,
             projectionDriver = driver,
             peerId = peerId,
             loom = loom,
             dispatcher = dispatcher,
         )
-        graph.syncCoordinator
-        graph.projectionPipeline.scope.launch {
-            graph.projectionPipeline.catchUp()
-        }
+        val graph = createGraphFactory<AndroidAppGraph.Factory>().create(coreGraph = coreGraph)
+        coreGraph.start()
         return graph
     }
 }

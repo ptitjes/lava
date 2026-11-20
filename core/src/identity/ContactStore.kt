@@ -1,10 +1,10 @@
 package io.github.ptitjes.lava.core.identity
 
-import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.repository.ContactCardState
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.StoreKey
@@ -61,8 +61,8 @@ public interface ContactStore : AutoCloseable {
     public suspend fun merge(remote: LWWMap<String, ContactCard>)
 }
 
-@SingleIn(AppScope::class)
-@ContributesBinding(AppScope::class, binding = binding<ContactStore>())
+@SingleIn(CoreScope::class)
+@ContributesBinding(CoreScope::class, binding = binding<ContactStore>())
 @Inject
 public class LavaContactStore(
     private val store: DurableStore,

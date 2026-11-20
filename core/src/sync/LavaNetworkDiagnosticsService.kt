@@ -1,10 +1,10 @@
 package io.github.ptitjes.lava.core.sync
 
-import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
@@ -30,8 +30,8 @@ import us.tractat.kuilt.crdt.ReplicaId
  * Concrete implementation of [NetworkDiagnosticsService] tracking active rooms, peer metrics, and
  * orchestrating anti-entropy resync passes.
  */
-@SingleIn(AppScope::class)
-@ContributesBinding(AppScope::class, binding = binding<NetworkDiagnosticsService>())
+@SingleIn(CoreScope::class)
+@ContributesBinding(CoreScope::class, binding = binding<NetworkDiagnosticsService>())
 @Inject
 public class LavaNetworkDiagnosticsService(
     private val syncCoordinator: SyncCoordinator,

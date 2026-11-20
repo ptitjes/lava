@@ -1,10 +1,10 @@
 package io.github.ptitjes.lava.core.net
 
-import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
@@ -48,8 +48,8 @@ import us.tractat.kuilt.session.SessionRole
  * - Root Channels (`lava:root:<rootId>`)
  * - Document Channels (`lava:doc:<docId>`)
  */
-@SingleIn(AppScope::class)
-@ContributesBinding(AppScope::class, binding = binding<NetworkRoomManager>())
+@SingleIn(CoreScope::class)
+@ContributesBinding(CoreScope::class, binding = binding<NetworkRoomManager>())
 @Inject
 public class LavaNetworkRoomManager(
     public val loom: Loom,

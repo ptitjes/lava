@@ -1,10 +1,11 @@
 package io.github.ptitjes.lava.core.document
 
-import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.di.CoreConfig
+import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.document.text.TextEditor
 import io.github.ptitjes.lava.core.document.text.TextRope
 import io.github.ptitjes.lava.core.repository.DocId
@@ -185,8 +186,8 @@ public interface DocumentStore {
 }
 
 @OptIn(ExperimentalAtomicApi::class)
-@SingleIn(AppScope::class)
-@ContributesBinding(AppScope::class, binding = binding<DocumentStore>())
+@SingleIn(CoreScope::class)
+@ContributesBinding(CoreScope::class, binding = binding<DocumentStore>())
 public class LavaDocumentStore(
     public val store: DurableStore,
     public val peerId: ReplicaId = ReplicaId("peer-default"),
@@ -213,11 +214,12 @@ public class LavaDocumentStore(
         peerId: ReplicaId,
         typeRegistry: DocumentTypeRegistry,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
+        config: CoreConfig = CoreConfig(),
     ) : this(
         store = store,
         peerId = peerId,
-        evictionTimeoutMs = DEFAULT_EVICTION_TIMEOUT_MS,
-        debounceTimeoutMs = DEFAULT_DEBOUNCE_TIMEOUT_MS,
+        evictionTimeoutMs = config.documentEvictionTimeoutMs,
+        debounceTimeoutMs = config.documentDebounceTimeoutMs,
         typeRegistry = typeRegistry,
         dispatcher = dispatcher,
     )

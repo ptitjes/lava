@@ -1,0 +1,82 @@
+package io.github.ptitjes.lava.core.di
+
+import de.infix.testBalloon.framework.core.testSuite
+import dev.zacsweers.metro.BindingContainer
+import dev.zacsweers.metro.Provides
+import dev.zacsweers.metro.SingleIn
+import dev.zacsweers.metro.createDynamicGraphFactory
+import dev.zacsweers.metro.createGraphFactory
+import io.github.ptitjes.lava.core.document.LavaDocumentStore
+import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
+import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import kotlin.test.assertEquals
+import kotlin.test.assertSame
+import kotlinx.coroutines.Dispatchers
+import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.crdt.ReplicaId
+
+@BindingContainer
+internal object FastTestCoreBindings {
+    @SingleIn(CoreScope::class)
+    @Provides
+    fun provideFastCoreConfig(): CoreConfig =
+        CoreConfig(
+            documentEvictionTimeoutMs = 0L,
+            documentDebounceTimeoutMs = 0L,
+            userId = "test-user-override",
+        )
+}
+
+public val CoreGraphTest by testSuite {
+    test("CoreGraph creation, ReplicaId provisioning, start, and idempotent close") {
+        val store = InMemoryDurableStore()
+        val peerId = "peer-core-test"
+        val loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId))
+
+        val graph =
+            createGraphFactory<CoreGraph.Factory>()
+                .create(
+                    store = store,
+                    projectionDriver = null,
+                    peerId = peerId,
+                    loom = loom,
+                    dispatcher = Dispatchers.Default,
+                )
+
+        assertEquals(ReplicaId(peerId), graph.replicaId)
+        assertSame(graph.projectionPipeline, graph.projectionService)
+        assertEquals(LavaDocumentStore.DEFAULT_EVICTION_TIMEOUT_MS, graph.config.documentEvictionTimeoutMs)
+        assertEquals(LavaDocumentStore.DEFAULT_DEBOUNCE_TIMEOUT_MS, graph.config.documentDebounceTimeoutMs)
+
+        graph.start()
+
+        // Idempotent close: calling twice should not throw
+        graph.close()
+        graph.close()
+    }
+
+    test("CoreGraph supports createDynamicGraphFactory overrides with @BindingContainer") {
+        val store = InMemoryDurableStore()
+        val peerId = "peer-dynamic-test"
+        val loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId))
+
+        val graph =
+            createDynamicGraphFactory<CoreGraph.Factory>(FastTestCoreBindings)
+                .create(
+                    store = store,
+                    projectionDriver = null,
+                    peerId = peerId,
+                    loom = loom,
+                    dispatcher = Dispatchers.Default,
+                )
+
+        assertEquals(0L, graph.config.documentEvictionTimeoutMs)
+        assertEquals(0L, graph.config.documentDebounceTimeoutMs)
+        assertEquals("test-user-override", graph.config.userId)
+        val docStore = graph.documentStore as LavaDocumentStore
+        assertEquals(0L, docStore.evictionTimeoutMs)
+        assertEquals(0L, docStore.debounceTimeoutMs)
+
+        graph.close()
+    }
+}

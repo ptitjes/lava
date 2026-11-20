@@ -1,24 +1,24 @@
 package io.github.ptitjes.lava.core.document
 
-import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Multibinds
 import dev.zacsweers.metro.SingleIn
+import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.document.text.MdDocumentTypeHandler
 import io.github.ptitjes.lava.core.document.text.MdLdDocumentTypeHandler
 import io.github.ptitjes.lava.core.document.text.TextDocumentTypeHandler
 import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 
-@ContributesTo(AppScope::class)
+@ContributesTo(CoreScope::class)
 public interface DocumentTypeGraphModule {
     @Multibinds(allowEmpty = true)
     public fun documentTypeHandlers(): Map<String, DocumentTypeHandler<*>>
 }
 
 /** Registry resolving [DocumentTypeHandler] instances for document type IDs and file extensions. */
-@SingleIn(AppScope::class)
+@SingleIn(CoreScope::class)
 @Inject
 public class DocumentTypeRegistry(
     private val typeHandlers: Map<String, DocumentTypeHandler<*>> = ALL_HANDLERS,

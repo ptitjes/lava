@@ -1,10 +1,10 @@
 package io.github.ptitjes.lava.core.identity
 
-import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.repository.EnrolledDeviceState
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.StoreKey
@@ -89,8 +89,8 @@ public interface DeviceRegistryStore : AutoCloseable {
     public suspend fun merge(remote: LWWMap<String, EnrolledDevice>)
 }
 
-@SingleIn(AppScope::class)
-@ContributesBinding(AppScope::class, binding = binding<DeviceRegistryStore>())
+@SingleIn(CoreScope::class)
+@ContributesBinding(CoreScope::class, binding = binding<DeviceRegistryStore>())
 @Inject
 public class LavaDeviceRegistryStore(
     private val store: DurableStore,

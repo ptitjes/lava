@@ -3,11 +3,11 @@ package io.github.ptitjes.lava.core.identity
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.EdDSA
 import dev.whyoleg.cryptography.algorithms.XDH
-import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.repository.DeviceCertificateState
 import io.github.ptitjes.lava.core.repository.StoredProfileIdentity
 import io.github.ptitjes.lava.core.repository.UserIdentityState
@@ -103,8 +103,8 @@ public interface IdentityStore : AutoCloseable {
     }
 }
 
-@SingleIn(AppScope::class)
-@ContributesBinding(AppScope::class, binding = binding<IdentityStore>())
+@SingleIn(CoreScope::class)
+@ContributesBinding(CoreScope::class, binding = binding<IdentityStore>())
 @Inject
 public class LavaIdentityStore(
     private val store: DurableStore,

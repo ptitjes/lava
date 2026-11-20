@@ -4,11 +4,11 @@ import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.DelicateCryptographyApi
 import dev.whyoleg.cryptography.algorithms.ChaCha20Poly1305
 import dev.whyoleg.cryptography.algorithms.XDH
-import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.DurableStore
@@ -42,8 +42,8 @@ public interface KeyManagementService {
     ): ByteArray?
 }
 
-@SingleIn(AppScope::class)
-@ContributesBinding(AppScope::class, binding = binding<KeyManagementService>())
+@SingleIn(CoreScope::class)
+@ContributesBinding(CoreScope::class, binding = binding<KeyManagementService>())
 @Inject
 public class LavaKeyManagementService(
     private val store: DurableStore,

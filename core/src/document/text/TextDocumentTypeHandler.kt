@@ -1,10 +1,10 @@
 package io.github.ptitjes.lava.core.document.text
 
-import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.document.DocSyncSummary
 import io.github.ptitjes.lava.core.document.DocTypeKey
 import io.github.ptitjes.lava.core.document.DocumentProjectionData
@@ -23,8 +23,8 @@ import io.github.ptitjes.lava.core.sync.EntitySyncSummary
 import io.github.ptitjes.lava.core.sync.TypedEntityBinding
 import us.tractat.kuilt.crdt.ReplicaId
 
-@SingleIn(AppScope::class)
-@ContributesIntoMap(AppScope::class, binding = binding<DocumentTypeHandler<*>>())
+@SingleIn(CoreScope::class)
+@ContributesIntoMap(CoreScope::class, binding = binding<DocumentTypeHandler<*>>())
 @DocTypeKey(DocTypeIds.TEXT)
 @Inject
 public class TextDocumentTypeHandler : DocumentTypeHandler<Text> {

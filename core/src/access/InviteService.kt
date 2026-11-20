@@ -1,10 +1,10 @@
 package io.github.ptitjes.lava.core.access
 
-import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.toRootId
 import us.tractat.kuilt.crdt.ReplicaId
@@ -41,8 +41,8 @@ public interface InviteService {
     public fun parsePairingPayload(uriOrText: String): PairingPayload?
 }
 
-@SingleIn(AppScope::class)
-@ContributesBinding(AppScope::class, binding = binding<InviteService>())
+@SingleIn(CoreScope::class)
+@ContributesBinding(CoreScope::class, binding = binding<InviteService>())
 @Inject
 public class LavaInviteService : InviteService {
 

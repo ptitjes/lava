@@ -1,11 +1,11 @@
 package io.github.ptitjes.lava.core.tree
 
-import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.document.DocumentMetadata
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId
@@ -161,8 +161,8 @@ public interface TreeStore : AutoCloseable {
 }
 
 @OptIn(ExperimentalAtomicApi::class)
-@SingleIn(AppScope::class)
-@ContributesBinding(AppScope::class, binding = binding<TreeStore>())
+@SingleIn(CoreScope::class)
+@ContributesBinding(CoreScope::class, binding = binding<TreeStore>())
 public class LavaTreeStore(
     public val store: DurableStore,
     public val peerId: ReplicaId = ReplicaId("peer-default"),
