@@ -1,9 +1,5 @@
 package io.github.ptitjes.lava.core.projection
 
-import app.cash.sqldelight.db.QueryResult
-import app.cash.sqldelight.db.SqlCursor
-import app.cash.sqldelight.db.SqlDriver
-import app.cash.sqldelight.db.SqlPreparedStatement
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId
@@ -22,31 +18,6 @@ import kotlin.test.assertTrue
 
 val TreeProjectionTest by testSuite {
 
-    val noopDriver = object : SqlDriver {
-        override fun addListener(vararg queryKeys: String, listener: app.cash.sqldelight.Query.Listener) {}
-        override fun removeListener(vararg queryKeys: String, listener: app.cash.sqldelight.Query.Listener) {}
-        override fun notifyListeners(vararg queryKeys: String) {}
-        override fun close() {}
-        override fun currentTransaction(): app.cash.sqldelight.Transacter.Transaction? = null
-        override fun newTransaction(): QueryResult<app.cash.sqldelight.Transacter.Transaction> = throw UnsupportedOperationException()
-        override fun execute(identifier: Int?, sql: String, parameters: Int, binders: (SqlPreparedStatement.() -> Unit)?): QueryResult<Long> = QueryResult.Value(0L)
-        override fun <R> executeQuery(identifier: Int?, sql: String, mapper: (SqlCursor) -> QueryResult<R>, parameters: Int, binders: (SqlPreparedStatement.() -> Unit)?): QueryResult<R> {
-            val emptyCursor = object : SqlCursor {
-                override fun next(): QueryResult<Boolean> = QueryResult.Value(false)
-                override fun getString(index: Int): String? = null
-                override fun getLong(index: Int): Long? = null
-                override fun getBytes(index: Int): ByteArray? = null
-                override fun getDouble(index: Int): Double? = null
-                override fun getBoolean(index: Int): Boolean? = null
-            }
-            return mapper(emptyCursor)
-        }
-    }
-
-    fun makeProjection(rootId: String = "ws-1", userId: String = "user-1"): TreeProjection {
-        return TreeProjection(driver = noopDriver, rootId = rootId.toRootId(), userId = userId)
-    }
-
     testSuite("Canonical URL resolution") {
         test("resolves lava:doc:<docId> to the correct DocRef location.") {
             val store = InMemoryDurableStore()
@@ -62,8 +33,7 @@ val TreeProjectionTest by testSuite {
                 parentFolderId = docsFolder.nodeId,
             )
 
-            val proj = makeProjection("ws-1", "user-1")
-            val resolution = proj.resolveCanonicalUrlFromTree(DocId("doc-abc-123"), root.tree)
+            val resolution = resolveCanonicalUrlFromTree(DocId("doc-abc-123"), root.tree, RootId("ws-1"), "user-1")
             assertNotNull(resolution)
             assertEquals(DocId("doc-abc-123"), resolution.docId)
             assertEquals(docRef.nodeId, resolution.nodeId)
@@ -77,8 +47,7 @@ val TreeProjectionTest by testSuite {
             treeRepo.createRoot("Workspace", rootId = RootId("ws-1"))
             val root = requireNotNull(treeRepo.getInternalRootForTesting("ws-1"))
 
-            val proj = makeProjection("ws-1", "user-1")
-            val resolution = proj.resolveCanonicalUrlFromTree(DocId("doc-nonexistent"), root.tree)
+            val resolution = resolveCanonicalUrlFromTree(DocId("doc-nonexistent"), root.tree, RootId("ws-1"), "user-1")
             assertNull(resolution)
         }
 
@@ -98,10 +67,8 @@ val TreeProjectionTest by testSuite {
                 parentFolderId = folderA.nodeId,
             )
 
-            val proj = makeProjection("ws-1", "user-1")
-
             // Initial resolution under Folder A
-            var resolution = proj.resolveCanonicalUrlFromTree(DocId("doc-shared"), root.tree)
+            var resolution = resolveCanonicalUrlFromTree(DocId("doc-shared"), root.tree, RootId("ws-1"), "user-1")
             assertNotNull(resolution)
             assertEquals(DocId("doc-shared"), resolution.docId)
 
@@ -110,7 +77,7 @@ val TreeProjectionTest by testSuite {
             assertTrue(root.move(docRefNode.nodeId, folderB.nodeId))
 
             // Verify resolution still works after move
-            resolution = proj.resolveCanonicalUrlFromTree(DocId("doc-shared"), root.tree)
+            resolution = resolveCanonicalUrlFromTree(DocId("doc-shared"), root.tree, RootId("ws-1"), "user-1")
             assertNotNull(resolution)
             assertEquals(DocId("doc-shared"), resolution.docId)
         }
@@ -132,9 +99,8 @@ val TreeProjectionTest by testSuite {
             // Rename folder
             assertTrue(root.rename(docsFolder.nodeId, "Archive"))
 
-            val proj = makeProjection("ws-1", "user-1")
             // Canonical URL should still resolve
-            val resolution = proj.resolveCanonicalUrlFromTree(DocId("doc-1"), root.tree)
+            val resolution = resolveCanonicalUrlFromTree(DocId("doc-1"), root.tree, RootId("ws-1"), "user-1")
             assertNotNull(resolution)
             assertEquals(DocId("doc-1"), resolution.docId)
         }
@@ -156,8 +122,7 @@ val TreeProjectionTest by testSuite {
                 parentFolderId = notes.nodeId,
             )
 
-            val proj = makeProjection("ws-1", "user-1")
-            val resolution = proj.resolvePathAliasFromTree(listOf("Research", "Notes", "Paper"), root.tree)
+            val resolution = resolvePathAliasFromTree(listOf("Research", "Notes", "Paper"), root.tree)
             assertNotNull(resolution)
             assertEquals(docRef.nodeId, resolution.nodeId)
             assertEquals("Paper", resolution.name)
@@ -173,8 +138,7 @@ val TreeProjectionTest by testSuite {
             val research = root.createFolder("Research", sortOrder = 0.0)
             val notes = root.createFolder("Notes", parentFolderId = research.nodeId, sortOrder = 0.0)
 
-            val proj = makeProjection("ws-1", "user-1")
-            val resolution = proj.resolvePathAliasFromTree(listOf("Research", "Notes"), root.tree)
+            val resolution = resolvePathAliasFromTree(listOf("Research", "Notes"), root.tree)
             assertNotNull(resolution)
             assertEquals(notes.nodeId, resolution.nodeId)
             assertEquals("Notes", resolution.name)
@@ -189,8 +153,7 @@ val TreeProjectionTest by testSuite {
 
             root.createFolder("Research", sortOrder = 0.0)
 
-            val proj = makeProjection("ws-1", "user-1")
-            val resolution = proj.resolvePathAliasFromTree(listOf("Research", "NonExistent"), root.tree)
+            val resolution = resolvePathAliasFromTree(listOf("Research", "NonExistent"), root.tree)
             assertNull(resolution)
         }
 
@@ -200,8 +163,7 @@ val TreeProjectionTest by testSuite {
             treeRepo.createRoot("Workspace", rootId = RootId("ws-1"))
             val root = requireNotNull(treeRepo.getInternalRootForTesting("ws-1"))
 
-            val proj = makeProjection("ws-1", "user-1")
-            val resolution = proj.resolvePathAliasFromTree(emptyList(), root.tree)
+            val resolution = resolvePathAliasFromTree(emptyList(), root.tree)
             assertNull(resolution)
         }
 
@@ -215,10 +177,8 @@ val TreeProjectionTest by testSuite {
             val folderB = root.createFolder("Folder B", sortOrder = 1.0)
             val subFolder = root.createFolder("Sub", parentFolderId = folderA.nodeId, sortOrder = 0.0)
 
-            val proj = makeProjection("ws-1", "user-1")
-
             // Path resolves via Folder A
-            var resolution = proj.resolvePathAliasFromTree(listOf("Folder A", "Sub"), root.tree)
+            var resolution = resolvePathAliasFromTree(listOf("Folder A", "Sub"), root.tree)
             assertNotNull(resolution)
             assertEquals(subFolder.nodeId, resolution.nodeId)
 
@@ -226,11 +186,11 @@ val TreeProjectionTest by testSuite {
             assertTrue(root.move(subFolder.nodeId, folderB.nodeId))
 
             // Old path no longer resolves
-            resolution = proj.resolvePathAliasFromTree(listOf("Folder A", "Sub"), root.tree)
+            resolution = resolvePathAliasFromTree(listOf("Folder A", "Sub"), root.tree)
             assertNull(resolution)
 
             // New path resolves
-            resolution = proj.resolvePathAliasFromTree(listOf("Folder B", "Sub"), root.tree)
+            resolution = resolvePathAliasFromTree(listOf("Folder B", "Sub"), root.tree)
             assertNotNull(resolution)
             assertEquals(subFolder.nodeId, resolution.nodeId)
         }
@@ -244,21 +204,18 @@ val TreeProjectionTest by testSuite {
             val research = root.createFolder("Research", sortOrder = 0.0)
             root.createFolder("Notes", parentFolderId = research.nodeId, sortOrder = 0.0)
 
-            val proj = makeProjection("ws-1", "user-1")
-
             // Old path resolves
-            var resolution = proj.resolvePathAliasFromTree(listOf("Research", "Notes"), root.tree)
+            var resolution = resolvePathAliasFromTree(listOf("Research", "Notes"), root.tree)
             assertNotNull(resolution)
 
-            // Rename Research -> R&D
             assertTrue(root.rename(research.nodeId, "R&D"))
 
             // Old path no longer resolves
-            resolution = proj.resolvePathAliasFromTree(listOf("Research", "Notes"), root.tree)
+            resolution = resolvePathAliasFromTree(listOf("Research", "Notes"), root.tree)
             assertNull(resolution)
 
             // New path resolves
-            resolution = proj.resolvePathAliasFromTree(listOf("R&D", "Notes"), root.tree)
+            resolution = resolvePathAliasFromTree(listOf("R&D", "Notes"), root.tree)
             assertNotNull(resolution)
         }
     }
@@ -278,12 +235,10 @@ val TreeProjectionTest by testSuite {
                 }
             }
 
-            val proj = makeProjection("ws-1", "user-1")
-
             // Multiple resolutions should be fast
             for (i in 1..10) {
                 for (j in 1..5) {
-                    val res = proj.resolveCanonicalUrlFromTree(DocId("doc-$i-$j"), root.tree)
+                    val res = resolveCanonicalUrlFromTree(DocId("doc-$i-$j"), root.tree, RootId("ws-1"), "user-1")
                     assertNotNull(res)
                     assertEquals("Doc $i-$j", res.name)
                 }
