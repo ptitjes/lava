@@ -1,69 +1,104 @@
 package io.github.ptitjes.lava.core.sync
 
 import de.infix.testBalloon.framework.core.testSuite
+import dev.mokkery.MockMode
+import dev.mokkery.answering.returns
+import dev.mokkery.every
+import dev.mokkery.everySuspend
+import dev.mokkery.mock
 import io.github.ptitjes.lava.core.TestLavaWorkspace
+import io.github.ptitjes.lava.core.access.AccessPolicyStore
+import io.github.ptitjes.lava.core.access.KeyManagementService
+import io.github.ptitjes.lava.core.document.DocSyncSummary
+import io.github.ptitjes.lava.core.document.DocumentStore
+import io.github.ptitjes.lava.core.document.util.crdt.CausalWatermark
 import io.github.ptitjes.lava.core.identity.ContactCard
+import io.github.ptitjes.lava.core.identity.ContactStore
+import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.EnrolledDevice
+import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.repository.RootItemState
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.tree.TreeStore
 import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.ReplicaId
 
 val KeyedQuilterWorkspaceSyncTest by testSuite {
     test("personal-to-shared Root transition excludes UserSyncKey.Root from Personal Sync Room.") {
-        val loom = InMemoryMeshLoom(PeerId("peer-trans-1"))
-        val ws = TestLavaWorkspace(store = InMemoryDurableStore(), peerId = ReplicaId("peer-trans-1"), loom = loom)
-        try {
-            val root = ws.treeStore.createRoot("Personal-to-Shared", rootId = RootId("root-trans-1"))
-            val docId = DocId("doc-trans-1")
-            ws.treeStore.createDocRef(rootId = root.rootId, docId = docId, name = "Note")
-            val lease = ws.documentStore.acquireLease(docId)
-            ws.documentStore.insertText(docId, 0, "hello")
-            lease.release()
+        val rootId = RootId("root-trans-1")
+        val docId = DocId("doc-trans-1")
+        val rootsFlow = MutableStateFlow(
+            listOf(RootItemState(rootId = rootId, name = "Personal-to-Shared", isShared = false)),
+        )
 
-            val userProvider =
-                UserSyncEntityProvider(
-                    documentStore = ws.documentStore,
-                    treeStore = ws.treeStore,
-                    deviceRegistryStore = ws.deviceRegistryStore,
-                    contactStore = ws.contactStore,
-                )
-            userProvider.refreshSummaries()
-            assertTrue(userProvider.listSummaries().containsKey(UserSyncKey.Catalog))
-            assertTrue(userProvider.listSummaries().containsKey(UserSyncKey.Root.Tree(root.rootId)))
-
-            // Promote to shared
-            ws.syncCoordinator.hostSharedRoot(root.rootId)
-            userProvider.refreshSummaries()
-
-            assertFalse(userProvider.listSummaries().containsKey(UserSyncKey.Root.Tree(root.rootId)))
-            assertTrue(userProvider.openBinding(UserSyncKey.Root.Tree(root.rootId)) == null)
-
-            val rootProvider =
-                RootSyncEntityProvider(
-                    rootId = root.rootId,
-                    documentStore = ws.documentStore,
-                    treeStore = ws.treeStore,
-                    accessPolicyStore = ws.accessPolicyStore,
-                    keyManagementService = ws.keyManagementService,
-                    identityStore = ws.identityStore,
-                )
-            rootProvider.refreshSummaries()
-            assertTrue(rootProvider.listSummaries().containsKey(RootSyncKey.Policy))
-            assertTrue(rootProvider.listSummaries().containsKey(RootSyncKey.Tree))
-            assertTrue(
-                rootProvider.listSummaries().keys.any { it is RootSyncKey.Doc && it.docId == docId },
+        val documentStore = mock<DocumentStore>(MockMode.autofill) {
+            everySuspend { listSyncSummaries() } returns mapOf(
+                docId to DocSyncSummary(
+                    docTypeId = DocTypeIds.Text,
+                    watermark = CausalWatermark(),
+                    stateRoot = 0L,
+                ),
             )
-        } finally {
-            ws.close()
         }
+        val treeStore = mock<TreeStore>(MockMode.autofill) {
+            every { roots } returns rootsFlow
+            everySuspend { docIdsForRoot(rootId) } returns setOf(docId)
+            everySuspend { getRootCatalog() } returns LWWMap.empty()
+        }
+        val deviceRegistryStore = mock<DeviceRegistryStore>(MockMode.autofill) {
+            every { devices } returns MutableStateFlow(LWWMap.empty())
+        }
+        val contactStore = mock<ContactStore>(MockMode.autofill) {
+            every { contacts } returns MutableStateFlow(LWWMap.empty())
+        }
+        val accessPolicyStore = mock<AccessPolicyStore>(MockMode.autofill)
+        val keyManagementService = mock<KeyManagementService>(MockMode.autofill)
+        val identityStore = mock<IdentityStore>(MockMode.autofill)
+
+        val userProvider =
+            UserSyncEntityProvider(
+                documentStore = documentStore,
+                treeStore = treeStore,
+                deviceRegistryStore = deviceRegistryStore,
+                contactStore = contactStore,
+            )
+        userProvider.refreshSummaries()
+        assertTrue(userProvider.listSummaries().containsKey(UserSyncKey.Catalog))
+        assertTrue(userProvider.listSummaries().containsKey(UserSyncKey.Root.Tree(rootId)))
+
+        // Promote to shared
+        rootsFlow.value = listOf(RootItemState(rootId = rootId, name = "Personal-to-Shared", isShared = true))
+        userProvider.refreshSummaries()
+
+        assertFalse(userProvider.listSummaries().containsKey(UserSyncKey.Root.Tree(rootId)))
+        assertTrue(userProvider.openBinding(UserSyncKey.Root.Tree(rootId)) == null)
+
+        val rootProvider =
+            RootSyncEntityProvider(
+                rootId = rootId,
+                documentStore = documentStore,
+                treeStore = treeStore,
+                accessPolicyStore = accessPolicyStore,
+                keyManagementService = keyManagementService,
+                identityStore = identityStore,
+            )
+        rootProvider.refreshSummaries()
+        assertTrue(rootProvider.listSummaries().containsKey(RootSyncKey.Policy))
+        assertTrue(rootProvider.listSummaries().containsKey(RootSyncKey.Tree))
+        assertTrue(
+            rootProvider.listSummaries().keys.any { it is RootSyncKey.Doc && it.docId == docId },
+        )
     }
 
     test("replicates catalog, devices, contacts, and personal tree across peers via KeyedQuilter.") {

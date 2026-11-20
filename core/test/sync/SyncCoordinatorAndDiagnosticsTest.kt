@@ -1,6 +1,11 @@
 package io.github.ptitjes.lava.core.sync
 
 import de.infix.testBalloon.framework.core.testSuite
+import dev.mokkery.MockMode
+import dev.mokkery.answering.returns
+import dev.mokkery.every
+import dev.mokkery.mock
+import dev.mokkery.verifySuspend
 import io.github.ptitjes.lava.core.TestLavaWorkspace
 import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.document.text.TextRope
@@ -8,12 +13,17 @@ import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.repository.DevicePairingState
 import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.NetworkSyncState
+import io.github.ptitjes.lava.core.repository.NetworkTransportMode
 import io.github.ptitjes.lava.core.repository.PeerMetricsState
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.tree.TreeStore
 import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
+import kotlinx.coroutines.flow.MutableStateFlow
 import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.session.Room
 import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -192,15 +202,39 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
 
     testSuite("NetworkDiagnosticsService") {
         test("tracks active rooms, peer metrics, and triggers anti-entropy resync.") {
-            val loom = InMemoryMeshLoom(PeerId("peer-diag-1"))
-            val ws = TestLavaWorkspace(store = InMemoryDurableStore(), peerId = ReplicaId("peer-diag-1"), loom = loom)
+            val channelId = NetworkRoomManager.rootChannelId(RootId("root-diag-1"))
+            val syncStateFlow = MutableStateFlow(
+                NetworkSyncState(
+                    isConnected = false,
+                    connectedPeerCount = 0,
+                    activeRooms = emptyList(),
+                    transportMode = NetworkTransportMode.Offline,
+                    pendingSyncOperations = 0,
+                    channelMetrics = emptyList(),
+                ),
+            )
+            val room = mock<Room>(MockMode.autofill) {
+                every { roster } returns MutableStateFlow(emptySet())
+            }
+            val activeRoomsFlow = MutableStateFlow<Map<String, Room>>(emptyMap())
+
+            val syncCoordinator = mock<SyncCoordinator>(MockMode.autofill) {
+                every { syncState } returns syncStateFlow
+            }
+            val networkRoomManager = mock<NetworkRoomManager>(MockMode.autofill) {
+                every { activeRooms } returns activeRoomsFlow
+            }
+            val treeStore = mock<TreeStore>(MockMode.autofill)
+
+            val diagService = LavaNetworkDiagnosticsService(
+                syncCoordinator = syncCoordinator,
+                networkRoomManager = networkRoomManager,
+                treeStore = treeStore,
+            )
 
             try {
-                val diagService = ws.networkDiagnosticsService
-
-                // Open room via NetworkRoomManager
-                val channelId = NetworkRoomManager.rootChannelId(RootId("root-diag-1"))
-                ws.networkRoomManager.getOrCreateRoom(channelId)
+                // Simulate room opening
+                activeRoomsFlow.value = mapOf(channelId to room)
 
                 withClue("Diagnostics syncState observes active room") {
                     until(5.seconds) {
@@ -218,7 +252,7 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                         isConnected = true,
                         rttMillis = 45L,
                         packetLossRate = 0.01,
-                    )
+                    ),
                 )
 
                 assertEquals(1, diagService.peerMetrics.value.size)
@@ -226,8 +260,9 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
 
                 // Trigger force resync
                 diagService.forceResync(RootId("root-diag-1"))
+                verifySuspend { syncCoordinator.triggerAntiEntropyResync(RootId("root-diag-1")) }
             } finally {
-                ws.close()
+                diagService.close()
             }
         }
     }

@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.document.text
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.TestLavaWorkspace
+import io.github.ptitjes.lava.core.document.LavaDocumentStore
 import io.github.ptitjes.lava.core.document.text.base.BlockId
 import io.github.ptitjes.lava.core.document.text.base.BlockRange
 import io.github.ptitjes.lava.core.document.text.base.Position
@@ -165,12 +165,12 @@ val TextDocumentTest by testSuite {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
 
-            val wsA = TestLavaWorkspace(store = storeA, peerId = ReplicaId("peer-a"))
-            val wsB = TestLavaWorkspace(store = storeB, peerId = ReplicaId("peer-b"))
+            val docStoreA = LavaDocumentStore(store = storeA, peerId = ReplicaId("peer-a"))
+            val docStoreB = LavaDocumentStore(store = storeB, peerId = ReplicaId("peer-b"))
 
             // Both peers open the same document
-            val handleA = wsA.documentStore.acquireLease(DocId("doc-1"), io.github.ptitjes.lava.core.repository.DocTypeIds.Text)
-            val handleB = wsB.documentStore.acquireLease(DocId("doc-1"), io.github.ptitjes.lava.core.repository.DocTypeIds.Text)
+            val handleA = docStoreA.acquireLease(DocId("doc-1"), io.github.ptitjes.lava.core.repository.DocTypeIds.Text)
+            val handleB = docStoreB.acquireLease(DocId("doc-1"), io.github.ptitjes.lava.core.repository.DocTypeIds.Text)
             val docA = handleA.document as Text
             val docB = handleB.document as Text
 
@@ -187,8 +187,8 @@ val TextDocumentTest by testSuite {
 
             handleA.release()
             handleB.release()
-            wsA.close()
-            wsB.close()
+            docStoreA.close()
+            docStoreB.close()
         }
     }
 
@@ -197,11 +197,11 @@ val TextDocumentTest by testSuite {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
 
-            val wsA = TestLavaWorkspace(store = storeA, peerId = ReplicaId("peer-a"))
-            val wsB = TestLavaWorkspace(store = storeB, peerId = ReplicaId("peer-b"))
+            val docStoreA = LavaDocumentStore(store = storeA, peerId = ReplicaId("peer-a"))
+            val docStoreB = LavaDocumentStore(store = storeB, peerId = ReplicaId("peer-b"))
 
-            val handleA = wsA.documentStore.acquireLease(DocId("doc-1"), io.github.ptitjes.lava.core.repository.DocTypeIds.Text)
-            val handleB = wsB.documentStore.acquireLease(DocId("doc-1"), io.github.ptitjes.lava.core.repository.DocTypeIds.Text)
+            val handleA = docStoreA.acquireLease(DocId("doc-1"), io.github.ptitjes.lava.core.repository.DocTypeIds.Text)
+            val handleB = docStoreB.acquireLease(DocId("doc-1"), io.github.ptitjes.lava.core.repository.DocTypeIds.Text)
             val docA = handleA.document as Text
             val docB = handleB.document as Text
 
@@ -221,8 +221,8 @@ val TextDocumentTest by testSuite {
 
             handleA.release()
             handleB.release()
-            wsA.close()
-            wsB.close()
+            docStoreA.close()
+            docStoreB.close()
         }
     }
 
