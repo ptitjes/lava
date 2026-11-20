@@ -11,7 +11,6 @@ import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.storage.FileSystemDurableStore
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
-import io.github.ptitjes.lava.core.tree.SqliteTreeExpansionStorage
 import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
 import kotlinx.io.files.Path
@@ -287,7 +286,7 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
             tempDir.deleteRecursively()
         }
 
-        test("persists TreeProjection, FTS5 index, QuadStore, and expansion state across restarts with FileSystemDurableStore") {
+        test("persists TreeProjection, FTS5 index, and QuadStore across restarts with FileSystemDurableStore") {
             val tempDir = File(System.getProperty("java.io.tmpdir"), "lava_proj_test_${System.nanoTime()}")
             tempDir.mkdirs()
             try {
@@ -298,17 +297,11 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                 // Session 1: Create workspace backed by disk store and disk SQLite database
                 var driver = JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}")
                 var ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-alpha"), userId = "user-alpha", projectionDriver = driver)
-                var expansionStorage = SqliteTreeExpansionStorage(driver)
 
                 ws.treeStore.createRoot("Research Workspace", RootId("root-research"))
                 val folder = ws.treeStore.createFolder(RootId("root-research"), "Articles")
                 ws.treeStore.createDocRef(RootId("root-research"), DocId("doc-crdt"), "CRDT Deep Dive", DocTypeIds.MarkdownLd, folder.nodeId)
                 ws.documentStore.insertText(DocId("doc-crdt"), 0, "# CRDT Deep Dive\nExplaining state-based replication.", RootId("root-research"))
-
-                // Update expansion state in SQLite
-                expansionStorage.setNodeExpanded(RootId("root-research"), folder.nodeId, true)
-                val expandedBefore = expansionStorage.loadExpandedNodes(RootId("root-research"))
-                assertTrue(expandedBefore.contains(folder.nodeId))
 
                 // Flush projections
                 ws.projectionPipeline.catchUp()
@@ -326,11 +319,6 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                 val store2 = FileSystemDurableStore(storePath, SystemFileSystem)
                 driver = JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}")
                 ws = TestLavaWorkspace(store = store2, peerId = ReplicaId("peer-alpha"), userId = "user-alpha", projectionDriver = driver)
-                expansionStorage = SqliteTreeExpansionStorage(driver)
-
-                // Verify folder expansion survived restart
-                val expandedAfter = expansionStorage.loadExpandedNodes(RootId("root-research"))
-                assertTrue(expandedAfter.contains(folder.nodeId))
 
                 // Verify search index survived restart
                 ws.projectionPipeline.catchUp()

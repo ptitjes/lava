@@ -27,10 +27,10 @@ import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.core.sync.SyncCoordinator
 import io.github.ptitjes.lava.core.tree.TreeStore
-import io.github.ptitjes.lava.core.tree.TreeViewStateStore
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import io.github.ptitjes.lava.ui.screens.editor.DocumentStageAdapter
 import io.github.ptitjes.lava.ui.screens.editor.DocumentStageRegistry
+import io.github.ptitjes.lava.ui.screens.tree.TreeViewStateStore
 import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage
 import io.github.ptitjes.lava.ui.workbench.WorkbenchGeometryStorage
 import kotlinx.coroutines.CoroutineDispatcher
