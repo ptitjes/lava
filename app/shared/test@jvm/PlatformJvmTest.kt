@@ -1,16 +1,20 @@
 package io.github.ptitjes.lava
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
+import io.github.ptitjes.lava.ui.di.JvmAppGraphs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 val PlatformJvmTest by testSuite {
     test("reports a non-blank platform app graph.") {
-        val graph = getPlatformAppGraph()
+        val (coreGraph, appGraph) = JvmAppGraphs.createInMemory()
+        coreGraph.start()
         try {
-            assertTrue(graph.peerId.isNotBlank())
+            assertTrue(coreGraph.peerId.isNotBlank())
+            assertNotNull(appGraph.circuit)
         } finally {
-            graph.close()
+            appGraph.close()
+            coreGraph.close()
         }
     }
 }

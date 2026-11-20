@@ -1,10 +1,6 @@
 package io.github.ptitjes.lava.ui.di
 
 import app.cash.sqldelight.db.SqlDriver
-import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.DependencyGraph
-import dev.zacsweers.metro.Includes
-import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.di.CoreGraph
 import io.github.ptitjes.lava.core.identity.IdentityStore
@@ -25,18 +21,6 @@ import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.PlyId
 import us.tractat.kuilt.core.composite.CompositeLoom
 
-@SingleIn(AppScope::class)
-@DependencyGraph(AppScope::class)
-public interface IosAppGraph : AppGraph {
-
-    @DependencyGraph.Factory
-    public fun interface Factory {
-        public fun create(
-            @Includes coreGraph: CoreGraph,
-        ): IosAppGraph
-    }
-}
-
 public object IosAppGraphs {
     public fun createDefaultLoom(
         peerId: String,
@@ -54,7 +38,7 @@ public object IosAppGraphs {
         driver: SqlDriver? = null,
         loom: Loom? = null,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    ): IosAppGraph {
+    ): Pair<CoreGraph, AppGraph> {
         val storePath = Path(dataDir, "store")
         val store = FileSystemDurableStore(storePath, SystemFileSystem, ioDispatcher = Dispatchers.IO)
         val storedIdentity = runBlocking { IdentityStore.bootstrapSync(storePath, SystemFileSystem) }
@@ -68,9 +52,8 @@ public object IosAppGraphs {
             loom = activeLoom,
             dispatcher = dispatcher,
         )
-        val graph = createGraphFactory<IosAppGraph.Factory>().create(coreGraph = coreGraph)
-        coreGraph.start()
-        return graph
+        val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
+        return coreGraph to appGraph
     }
 
     public fun createInMemory(
@@ -79,7 +62,7 @@ public object IosAppGraphs {
         driver: SqlDriver? = null,
         loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    ): IosAppGraph {
+    ): Pair<CoreGraph, AppGraph> {
         val coreGraph = createGraphFactory<CoreGraph.Factory>().create(
             store = store,
             projectionDriver = driver,
@@ -87,10 +70,7 @@ public object IosAppGraphs {
             loom = loom,
             dispatcher = dispatcher,
         )
-        val graph = createGraphFactory<IosAppGraph.Factory>().create(coreGraph = coreGraph)
-        coreGraph.start()
-        return graph
+        val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
+        return coreGraph to appGraph
     }
 }
-
-public actual fun getPlatformAppGraph(): AppGraph = IosAppGraphs.createInMemory()

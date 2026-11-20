@@ -10,9 +10,9 @@ import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.repository.toRootId
+import io.github.ptitjes.lava.core.di.CoreGraph
 import io.github.ptitjes.lava.net.MdnsWebSocketMeshLoom
 import io.github.ptitjes.lava.net.NwPlatformLoom
-import io.github.ptitjes.lava.ui.di.JvmAppGraph
 import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingPresenter
 import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen
@@ -34,6 +34,27 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+
+private fun createStartedInMemoryCoreGraph(
+    peerId: String = "peer-jvm-1",
+    store: io.github.ptitjes.lava.core.storage.DurableStore = io.github.ptitjes.lava.core.storage.InMemoryDurableStore(),
+    loom: us.tractat.kuilt.core.Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
+): CoreGraph {
+    val (coreGraph, appGraph) = JvmAppGraphs.createInMemory(peerId = peerId, store = store, loom = loom)
+    appGraph.close()
+    coreGraph.start()
+    return coreGraph
+}
+
+private fun createStartedCoreGraph(
+    dataDir: String,
+    loom: us.tractat.kuilt.core.Loom? = null,
+): CoreGraph {
+    val (coreGraph, appGraph) = JvmAppGraphs.create(dataDir = dataDir, loom = loom)
+    appGraph.close()
+    coreGraph.start()
+    return coreGraph
+}
 
 val PlatformCompositeLoomTest by testSuite {
 
@@ -202,8 +223,8 @@ val PlatformCompositeLoomTest by testSuite {
         val storeEnrolling = io.github.ptitjes.lava.core.storage.InMemoryDurableStore()
         val storeAuthorizing = io.github.ptitjes.lava.core.storage.InMemoryDurableStore()
 
-        val graphEnrolling = JvmAppGraphs.createInMemory(peerId = "enrolling-peer", loom = hostLoom, store = storeEnrolling)
-        val graphAuthorizing = JvmAppGraphs.createInMemory(peerId = "authorizing-peer", loom = joinerLoom, store = storeAuthorizing)
+        val graphEnrolling = createStartedInMemoryCoreGraph(peerId = "enrolling-peer", loom = hostLoom, store = storeEnrolling)
+        val graphAuthorizing = createStartedInMemoryCoreGraph(peerId = "authorizing-peer", loom = joinerLoom, store = storeAuthorizing)
 
         graphEnrolling.identityStore.getOrCreateIdentity()
         graphAuthorizing.identityStore.getOrCreateIdentity()
@@ -290,8 +311,8 @@ val PlatformCompositeLoomTest by testSuite {
         // 8. Verify restart survival: recreate both instances with their durable stores
         val restartedHostLoom = InMemoryMeshLoom(PeerId("enrolling-peer"))
         val restartedJoinerLoom = InMemoryMeshLoom(PeerId("authorizing-peer"))
-        val restartedEnrolling = JvmAppGraphs.createInMemory(peerId = "enrolling-peer", loom = restartedHostLoom, store = storeEnrolling)
-        val restartedAuthorizing = JvmAppGraphs.createInMemory(peerId = "authorizing-peer", loom = restartedJoinerLoom, store = storeAuthorizing)
+        val restartedEnrolling = createStartedInMemoryCoreGraph(peerId = "enrolling-peer", loom = restartedHostLoom, store = storeEnrolling)
+        val restartedAuthorizing = createStartedInMemoryCoreGraph(peerId = "authorizing-peer", loom = restartedJoinerLoom, store = storeAuthorizing)
 
         try {
             restartedEnrolling.identityStore.getOrCreateIdentity()
@@ -331,8 +352,8 @@ val PlatformCompositeLoomTest by testSuite {
         val storeEnrolling = io.github.ptitjes.lava.core.storage.InMemoryDurableStore()
         val storeAuthorizing = io.github.ptitjes.lava.core.storage.InMemoryDurableStore()
 
-        val graphEnrolling = JvmAppGraphs.createInMemory(peerId = "mdns-enrolling-peer", loom = loomEnrolling, store = storeEnrolling)
-        val graphAuthorizing = JvmAppGraphs.createInMemory(peerId = "mdns-authorizing-peer", loom = loomAuthorizing, store = storeAuthorizing)
+        val graphEnrolling = createStartedInMemoryCoreGraph(peerId = "mdns-enrolling-peer", loom = loomEnrolling, store = storeEnrolling)
+        val graphAuthorizing = createStartedInMemoryCoreGraph(peerId = "mdns-authorizing-peer", loom = loomAuthorizing, store = storeAuthorizing)
 
         graphEnrolling.identityStore.getOrCreateIdentity()
         graphAuthorizing.identityStore.getOrCreateIdentity()
@@ -421,8 +442,8 @@ val PlatformCompositeLoomTest by testSuite {
         val dirHost = java.nio.file.Files.createTempDirectory("lava-e2e-host").toFile().absolutePath
         val dirJoiner = java.nio.file.Files.createTempDirectory("lava-e2e-joiner").toFile().absolutePath
 
-        val graphHost = JvmAppGraphs.create(dataDir = dirHost)
-        val graphJoiner = JvmAppGraphs.create(dataDir = dirJoiner)
+        val graphHost = createStartedCoreGraph(dataDir = dirHost)
+        val graphJoiner = createStartedCoreGraph(dataDir = dirJoiner)
 
         try {
             // 1. Host creates a Root and an initial Document
@@ -570,8 +591,8 @@ val PlatformCompositeLoomTest by testSuite {
         val dir1 = java.nio.file.Files.createTempDirectory("lava-md-dev-1").toFile().absolutePath
         val dir2 = java.nio.file.Files.createTempDirectory("lava-md-dev-2").toFile().absolutePath
 
-        val graph1 = JvmAppGraphs.create(dataDir = dir1)
-        val graph2 = JvmAppGraphs.create(dataDir = dir2)
+        val graph1 = createStartedCoreGraph(dataDir = dir1)
+        val graph2 = createStartedCoreGraph(dataDir = dir2)
 
         try {
             val id1 = graph1.identityStore.getOrCreateIdentity()
@@ -671,8 +692,8 @@ val PlatformCompositeLoomTest by testSuite {
         val loom1 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(id1Stored.peerId.value), useLoopbackRegistry = false)
         var loom2 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(id2Stored.peerId.value), useLoopbackRegistry = false)
 
-        val graph1 = JvmAppGraphs.create(dataDir = dir1, loom = loom1)
-        var graph2: JvmAppGraph? = JvmAppGraphs.create(dataDir = dir2, loom = loom2)
+        val graph1 = createStartedCoreGraph(dataDir = dir1, loom = loom1)
+        var graph2: CoreGraph? = createStartedCoreGraph(dataDir = dir2, loom = loom2)
 
         try {
             val id1 = graph1.identityStore.getOrCreateIdentity()
@@ -757,7 +778,7 @@ val PlatformCompositeLoomTest by testSuite {
 
                 // Reopen device 2
                 loom2 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(id2Stored.peerId.value), useLoopbackRegistry = false)
-                val reopenedGraph2 = JvmAppGraphs.create(dataDir = dir2, loom = loom2)
+                val reopenedGraph2 = createStartedCoreGraph(dataDir = dir2, loom = loom2)
                 graph2 = reopenedGraph2
 
                 val presenter2Reopened = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorPresenter(
@@ -822,8 +843,8 @@ val PlatformCompositeLoomTest by testSuite {
             val loom1 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(peer1), useLoopbackRegistry = false)
             var loom2 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(peer2), useLoopbackRegistry = false)
 
-            val graph1 = JvmAppGraphs.createInMemory(peerId = peer1, store = store1, loom = loom1)
-            var graph2: JvmAppGraph? = JvmAppGraphs.createInMemory(peerId = peer2, store = store2, loom = loom2)
+            val graph1 = createStartedInMemoryCoreGraph(peerId = peer1, store = store1, loom = loom1)
+            var graph2: CoreGraph? = createStartedInMemoryCoreGraph(peerId = peer2, store = store2, loom = loom2)
 
             try {
                 val id1 = graph1.identityStore.getOrCreateIdentity()
@@ -876,7 +897,7 @@ val PlatformCompositeLoomTest by testSuite {
 
                 // Reopen device 2 with same store2 and peer2
                 loom2 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(peer2), useLoopbackRegistry = false)
-                val reopenedGraph2 = JvmAppGraphs.createInMemory(peerId = peer2, store = store2, loom = loom2)
+                val reopenedGraph2 = createStartedInMemoryCoreGraph(peerId = peer2, store = store2, loom = loom2)
                 graph2 = reopenedGraph2
 
                 val reopenedLease2 = reopenedGraph2.documentStore.acquireLease(docId)
@@ -912,8 +933,8 @@ val PlatformCompositeLoomTest by testSuite {
         val dir1 = java.nio.file.Files.createTempDirectory("lava-default-reopen-1").toFile().absolutePath
         val dir2 = java.nio.file.Files.createTempDirectory("lava-default-reopen-2").toFile().absolutePath
 
-        val graph1 = JvmAppGraphs.create(dataDir = dir1)
-        var graph2: JvmAppGraph? = JvmAppGraphs.create(dataDir = dir2)
+        val graph1 = createStartedCoreGraph(dataDir = dir1)
+        var graph2: CoreGraph? = createStartedCoreGraph(dataDir = dir2)
 
         try {
             io.github.ptitjes.lava.ui.screens.workbench.DefaultWorkbenchBootstrapper(graph1.treeStore).bootstrapIfNeeded(null, null)
@@ -1013,7 +1034,7 @@ val PlatformCompositeLoomTest by testSuite {
                 graph2 = null
 
                 // Reopen device 2
-                val reopenedGraph2 = JvmAppGraphs.create(dataDir = dir2)
+                val reopenedGraph2 = createStartedCoreGraph(dataDir = dir2)
                 graph2 = reopenedGraph2
                 io.github.ptitjes.lava.ui.screens.workbench.DefaultWorkbenchBootstrapper(reopenedGraph2.treeStore).bootstrapIfNeeded(null, null)
 
@@ -1070,12 +1091,12 @@ val PlatformCompositeLoomTest by testSuite {
             val store1 = io.github.ptitjes.lava.core.storage.InMemoryDurableStore()
             val store2 = io.github.ptitjes.lava.core.storage.InMemoryDurableStore()
 
-            val graph1 = JvmAppGraphs.createInMemory(
+            val graph1 = createStartedInMemoryCoreGraph(
                 peerId = peer1,
                 store = store1,
                 loom = JvmAppGraphs.createDefaultLoom(peer1),
             )
-            var graph2: JvmAppGraph? = JvmAppGraphs.createInMemory(
+            var graph2: CoreGraph? = createStartedInMemoryCoreGraph(
                 peerId = peer2,
                 store = store2,
                 loom = JvmAppGraphs.createDefaultLoom(peer2),
@@ -1129,7 +1150,7 @@ val PlatformCompositeLoomTest by testSuite {
                 graph2 = null
 
                 // Reopen device 2 with createDefaultLoom
-                val reopenedGraph2 = JvmAppGraphs.createInMemory(
+                val reopenedGraph2 = createStartedInMemoryCoreGraph(
                     peerId = peer2,
                     store = store2,
                     loom = JvmAppGraphs.createDefaultLoom(peer2),

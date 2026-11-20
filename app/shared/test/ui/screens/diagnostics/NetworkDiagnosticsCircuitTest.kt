@@ -15,21 +15,27 @@ import dev.mokkery.everySuspend
 import dev.mokkery.matcher.any
 import dev.mokkery.mock
 import dev.mokkery.verifySuspend
+import dev.zacsweers.metro.createGraphFactory
+import io.github.ptitjes.lava.core.di.CoreGraph
+import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.NetworkTransportMode
 import io.github.ptitjes.lava.core.repository.PeerMetricsState
 import io.github.ptitjes.lava.core.repository.ProjectionService
 import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
-import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
+import io.github.ptitjes.lava.ui.di.AppGraph
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsPresenter
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsScreen
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsUi
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.session.Room
 import kotlin.test.assertEquals
@@ -42,9 +48,17 @@ import kotlin.time.Duration.Companion.seconds
 val NetworkDiagnosticsCircuitTest by testSuite {
     testSuite("Circuit DI resolution") {
         test("AppGraph.circuit resolves both NetworkDiagnosticsPresenter and NetworkDiagnosticsUi.") {
-            val graph = getPlatformAppGraph()
+            val coreGraph = createGraphFactory<CoreGraph.Factory>().create(
+                store = InMemoryDurableStore(),
+                projectionDriver = null,
+                peerId = "peer-test-1",
+                loom = InMemoryMeshLoom(selfPeerId = PeerId("peer-test-1")),
+                dispatcher = Dispatchers.Default,
+            )
+            val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
+            coreGraph.start()
             try {
-                val circuit = graph.circuit
+                val circuit = appGraph.circuit
                 assertNotNull(circuit)
 
                 val presenter = circuit.presenter(NetworkDiagnosticsScreen(), FakeNavigator(NetworkDiagnosticsScreen()))
@@ -53,7 +67,8 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                 val ui = circuit.ui(NetworkDiagnosticsScreen())
                 assertNotNull(ui, "Circuit must resolve NetworkDiagnosticsUi from Metro multibindings")
             } finally {
-                graph.close()
+                appGraph.close()
+                coreGraph.close()
             }
         }
     }

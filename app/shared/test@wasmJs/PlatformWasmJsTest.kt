@@ -6,22 +6,32 @@ import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.ui.di.WasmJsAppGraphs
-import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
 import kotlinx.coroutines.launch
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 val PlatformWasmJsTest by testSuite {
     test("reports a non-blank platform app graph.") {
-        assertTrue(getPlatformAppGraph().peerId.isNotBlank())
+        val (coreGraph, appGraph) = WasmJsAppGraphs.createDefault()
+        coreGraph.start()
+        try {
+            assertTrue(coreGraph.peerId.isNotBlank())
+            assertNotNull(appGraph.circuit)
+        } finally {
+            appGraph.close()
+            coreGraph.close()
+        }
     }
 
     test("End-to-end two-instance shared editing over localhost WebSockets: Share Root -> Join Shared Root -> Open Document -> Concurrent Fugue Editing, FTS5/Backlinks Projection, & Live Presence Carets") {
-        val graphHost = WasmJsAppGraphs.create(peerId = "peer-wasm-host")
-        val graphJoiner = WasmJsAppGraphs.create(peerId = "peer-wasm-joiner")
+        val (graphHost, appHost) = WasmJsAppGraphs.create(peerId = "peer-wasm-host")
+        val (graphJoiner, appJoiner) = WasmJsAppGraphs.create(peerId = "peer-wasm-joiner")
+        graphHost.start()
+        graphJoiner.start()
 
         try {
             // 1. Host creates a Root and an initial Document
@@ -160,6 +170,8 @@ val PlatformWasmJsTest by testSuite {
             joinerDocJob.cancel()
             joinerLateDocJob.cancel()
         } finally {
+            appJoiner.close()
+            appHost.close()
             graphJoiner.close()
             graphHost.close()
         }

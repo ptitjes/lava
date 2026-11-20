@@ -22,7 +22,7 @@ dependencies:
   - $libs.androidx.lifecycle.viewmodel.compose
   - $libs.androidx.lifecycle.runtime.compose
   - $libs.metro.runtime
-  - $libs.circuit.foundation
+  - $libs.circuit.foundation: exported
   - $libs.circuit.codegen.annotations
   - $libs.circuit.overlay
   - $libs.circuit.serialization
