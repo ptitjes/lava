@@ -19,7 +19,6 @@ import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.repository.toDocTypeId
 import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.tree.TreeStore
-import io.github.ptitjes.lava.core.tree.TreeViewStateStore
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.editor.DocumentStageRegistry

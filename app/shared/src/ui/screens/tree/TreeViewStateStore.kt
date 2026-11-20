@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.core.tree
+package io.github.ptitjes.lava.ui.screens.tree
 
 import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.AppScope
@@ -6,15 +6,17 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import io.github.ptitjes.lava.core.projection.TreeProjection
 import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+private val defaultTreeExpansionDispatcher: CoroutineDispatcher =
+    Dispatchers.Default.limitedParallelism(1)
 
 public interface TreeViewStateStore : AutoCloseable {
     override fun close() {}
@@ -60,11 +62,22 @@ public class InMemoryTreeExpansionStorage : TreeExpansionStorage {
 
 public class SqliteTreeExpansionStorage(
     private val driver: SqlDriver,
-    private val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
+    private val sqliteDispatcher: CoroutineDispatcher = defaultTreeExpansionDispatcher,
 ) : TreeExpansionStorage {
 
     private fun createTables() {
-        TreeProjection.createTablesOnDispatcher(driver)
+        driver.execute(
+            identifier = null,
+            sql =
+                "CREATE TABLE IF NOT EXISTS tree_expansion_states (" +
+                    "root_id TEXT NOT NULL, " +
+                    "node_id TEXT NOT NULL, " +
+                    "is_expanded INTEGER NOT NULL DEFAULT 1, " +
+                    "updated_at INTEGER NOT NULL, " +
+                    "PRIMARY KEY (root_id, node_id)" +
+                    ")",
+            parameters = 0,
+        )
     }
 
     override suspend fun loadExpandedNodes(rootId: RootId): Set<String> =
@@ -142,7 +155,7 @@ public class LavaTreeViewStateStore(
     @Inject
     public constructor(
         driver: SqlDriver? = null,
-        sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
+        sqliteDispatcher: CoroutineDispatcher = defaultTreeExpansionDispatcher,
     ) : this(
         expansionStorage =
             driver?.let { SqliteTreeExpansionStorage(it, sqliteDispatcher) }

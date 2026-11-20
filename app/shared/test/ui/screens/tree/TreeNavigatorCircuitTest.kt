@@ -27,7 +27,7 @@ import io.github.ptitjes.lava.core.repository.TreeNodeItemState
 import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.repository.toDocTypeId
 import io.github.ptitjes.lava.core.repository.toRootId
-import io.github.ptitjes.lava.core.tree.LavaTreeViewStateStore
+import io.github.ptitjes.lava.ui.screens.tree.LavaTreeViewStateStore
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.tree.JoinRootDialogStateHolder

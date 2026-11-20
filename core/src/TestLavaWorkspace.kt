@@ -19,7 +19,6 @@ import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.sync.LavaNetworkDiagnosticsService
 import io.github.ptitjes.lava.core.sync.LavaSyncCoordinator
 import io.github.ptitjes.lava.core.tree.LavaTreeStore
-import io.github.ptitjes.lava.core.tree.LavaTreeViewStateStore
 import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.concurrent.atomics.AtomicBoolean
@@ -75,8 +74,6 @@ public class TestLavaWorkspace(
             peerId = peerId,
             dispatcher = dispatcher,
         )
-
-    public val treeViewStateStore: LavaTreeViewStateStore = LavaTreeViewStateStore()
 
     public val keyManagementService: LavaKeyManagementService =
         LavaKeyManagementService(
@@ -180,7 +177,6 @@ public class TestLavaWorkspace(
         val _ = runCatching { presenceService.close() }
         val _ = runSuspendCatching { documentStore.close() }
         val _ = runCatching { accessPolicyStore.close() }
-        val _ = runCatching { treeViewStateStore.close() }
         val _ = runCatching { treeStore.close() }
         val _ = runCatching { (loom as? AutoCloseable)?.close() }
         val _ = runCatching { store.close() }
