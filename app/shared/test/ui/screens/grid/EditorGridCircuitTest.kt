@@ -1,6 +1,6 @@
 package io.github.ptitjes.lava.grid
 
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,14 +10,23 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.v2.runComposeUiTest
-import com.slack.circuit.foundation.LocalCircuit
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.presenterTestOf
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.workspace.DetachedWindow
+import dev.mokkery.answering.calls
+import dev.mokkery.answering.returns
+import dev.mokkery.every
+import dev.mokkery.everySuspend
+import dev.mokkery.matcher.any
+import dev.mokkery.mock
+import io.github.ptitjes.lava.core.document.DocumentLease
+import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.repository.TreeChangeEvent
+import io.github.ptitjes.lava.core.tree.TreeStore
+import io.github.ptitjes.lava.core.workspace.DetachedWindow
 import io.github.ptitjes.lava.core.workspace.DockQuadrant
 import io.github.ptitjes.lava.core.workspace.EditorTab
 import io.github.ptitjes.lava.core.workspace.InMemoryWorkspaceGeometryStorage
@@ -28,7 +37,6 @@ import io.github.ptitjes.lava.core.workspace.WorkspaceGeometry
 import io.github.ptitjes.lava.core.workspace.WorkspaceGeometrySerializer
 import io.github.ptitjes.lava.core.workspace.allLeaves
 import io.github.ptitjes.lava.core.workspace.allTabs
-import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridPresenter
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen
@@ -53,18 +61,42 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+
+private fun mockDocumentStore(): DocumentStore = mock {
+    everySuspend { acquireLease(any()) } calls { (targetDocId: DocId) ->
+        mock<DocumentLease> {
+            every { docId } returns targetDocId
+            every { release() } returns Unit
+            every { close() } returns Unit
+        }
+    }
+}
+
+private fun mockTreeStore(
+    events: kotlinx.coroutines.flow.Flow<TreeChangeEvent> = emptyFlow(),
+    titles: Map<Pair<RootId, DocId>, String> = emptyMap(),
+): TreeStore = mock {
+    every { roots } returns MutableStateFlow(emptyList())
+    every { observeTree(any()) } returns MutableStateFlow(emptyList())
+    every { treeEvents } returns events
+    every { peekDocumentTitle(any(), any()) } calls { (rootId: RootId, docId: DocId) ->
+        titles[rootId to docId] ?: docId.value
+    }
+}
+
 val EditorGridCircuitTest by testSuite {
 
     testSuite("Tab opening, preview tab replacement, and pinning") {
         test("opens documents, replaces transient previews, and pins tabs via presenter.test.") {
-            val graph = getPlatformAppGraph()
-            try {
                 val storage = InMemoryWorkspaceGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-1", initialDocId = "Doc1.md")
                 val presenter = EditorGridPresenter(
-                    documentStore = graph.documentStore,
+                    documentStore = mockDocumentStore(),
                     storage = storage,
-                    treeStore = graph.treeStore,
+                    treeStore = mockTreeStore(),
                     screen = screen,
                 )
 
@@ -143,22 +175,17 @@ val EditorGridCircuitTest by testSuite {
 
                     cancelAndIgnoreRemainingEvents()
                 }
-            } finally {
-                graph.close()
-            }
         }
     }
 
     testSuite("Horizontal and vertical pane splitting and pruning") {
         test("splits editor pane horizontally and vertically, adjusts ratios, and prunes empty leaves.") {
-            val graph = getPlatformAppGraph()
-            try {
                 val storage = InMemoryWorkspaceGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-1", initialDocId = "Main.md")
                 val presenter = EditorGridPresenter(
-                    documentStore = graph.documentStore,
+                    documentStore = mockDocumentStore(),
                     storage = storage,
-                    treeStore = graph.treeStore,
+                    treeStore = mockTreeStore(),
                     screen = screen,
                 )
 
@@ -231,22 +258,17 @@ val EditorGridCircuitTest by testSuite {
 
                     cancelAndIgnoreRemainingEvents()
                 }
-            } finally {
-                graph.close()
-            }
         }
     }
 
     testSuite("Quadrant drag-and-drop docking") {
         test("docks tabs into TOP, BOTTOM, LEFT, RIGHT, and CENTER quadrants.") {
-            val graph = getPlatformAppGraph()
-            try {
                 val storage = InMemoryWorkspaceGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-1", initialDocId = "DocA.md")
                 val presenter = EditorGridPresenter(
-                    documentStore = graph.documentStore,
+                    documentStore = mockDocumentStore(),
                     storage = storage,
-                    treeStore = graph.treeStore,
+                    treeStore = mockTreeStore(),
                     screen = screen,
                 )
 
@@ -301,21 +323,16 @@ val EditorGridCircuitTest by testSuite {
 
                     cancelAndIgnoreRemainingEvents()
                 }
-            } finally {
-                graph.close()
-            }
         }
 
         test("docks tab into empty split pane without premature pruning and synchronizes navigator.") {
-            val graph = getPlatformAppGraph()
-            try {
                 val storage = InMemoryWorkspaceGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-1", initialDocId = "Doc1.md")
                 val navigator = FakeNavigator(screen)
                 val presenter = EditorGridPresenter(
-                    documentStore = graph.documentStore,
+                    documentStore = mockDocumentStore(),
                     storage = storage,
-                    treeStore = graph.treeStore,
+                    treeStore = mockTreeStore(),
                     screen = screen,
                     navigator = navigator,
                 )
@@ -367,20 +384,15 @@ val EditorGridCircuitTest by testSuite {
 
                     cancelAndIgnoreRemainingEvents()
                 }
-            } finally {
-                graph.close()
-            }
         }
 
         test("docks tab from one partition to another with CENTER quadrant and prunes source leaf.") {
-            val graph = getPlatformAppGraph()
-            try {
                 val storage = InMemoryWorkspaceGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-1", initialDocId = "Doc1.md")
                 val presenter = EditorGridPresenter(
-                    documentStore = graph.documentStore,
+                    documentStore = mockDocumentStore(),
                     storage = storage,
-                    treeStore = graph.treeStore,
+                    treeStore = mockTreeStore(),
                     screen = screen,
                 )
 
@@ -437,22 +449,17 @@ val EditorGridCircuitTest by testSuite {
 
                     cancelAndIgnoreRemainingEvents()
                 }
-            } finally {
-                graph.close()
-            }
         }
     }
 
     testSuite("Detached window tear-off and re-docking") {
         test("tears off tab into detached window, re-docks it, and closes detached windows.") {
-            val graph = getPlatformAppGraph()
-            try {
                 val storage = InMemoryWorkspaceGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-1", initialDocId = "Doc1.md")
                 val presenter = EditorGridPresenter(
-                    documentStore = graph.documentStore,
+                    documentStore = mockDocumentStore(),
                     storage = storage,
-                    treeStore = graph.treeStore,
+                    treeStore = mockTreeStore(),
                     screen = screen,
                 )
 
@@ -516,9 +523,6 @@ val EditorGridCircuitTest by testSuite {
 
                     cancelAndIgnoreRemainingEvents()
                 }
-            } finally {
-                graph.close()
-            }
         }
     }
 
@@ -569,14 +573,12 @@ val EditorGridCircuitTest by testSuite {
 
     testSuite("Document lease reference counting integration") {
         test("acquires document leases on tab open and releases them when tabs close.") {
-            val graph = getPlatformAppGraph()
-            try {
                 val storage = InMemoryWorkspaceGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-sess", initialDocId = "SessionDoc1.md")
                 val presenter = EditorGridPresenter(
-                    documentStore = graph.documentStore,
+                    documentStore = mockDocumentStore(),
                     storage = storage,
-                    treeStore = graph.treeStore,
+                    treeStore = mockTreeStore(),
                     screen = screen,
                 )
 
@@ -614,131 +616,124 @@ val EditorGridCircuitTest by testSuite {
                     assertFalse(afterClose.rootPane.allTabs().any { it.docId.value == "SessionDoc1.md" })
                     cancelAndIgnoreRemainingEvents()
                 }
-            } finally {
-                graph.close()
-            }
         }
     }
 
     @OptIn(ExperimentalTestApi::class)
     testSuite("EditorGridUi Composable Rendering") {
         test("renders tab strip with tab items and responds to tab selection.") {
-            val graph = getPlatformAppGraph()
-            try {
-                var selectedTabId: String? = null
-                val state = EditorGridScreen.State(
-                    rootPane = PaneNode.Leaf(
-                        id = "leaf-test",
-                        tabs = listOf(
-                            EditorTab("tab-1", RootId("root-1"), DocId("doc1"), "Document One"),
-                            EditorTab("tab-2", RootId("root-1"), DocId("doc2"), "Document Two"),
-                        ),
-                        activeTabId = "tab-1",
+            var selectedTabId: String? = null
+            val state = EditorGridScreen.State(
+                rootPane = PaneNode.Leaf(
+                    id = "leaf-test",
+                    tabs = listOf(
+                        EditorTab("tab-1", RootId("root-1"), DocId("doc1"), "Document One"),
+                        EditorTab("tab-2", RootId("root-1"), DocId("doc2"), "Document Two"),
                     ),
-                    activeLeafId = "leaf-test",
-                    activeTab = EditorTab("tab-1", RootId("root-1"), DocId("doc1"), "Document One"),
-                    eventSink = { event ->
-                        if (event is SelectTab) {
-                            selectedTabId = event.tabId
-                        }
-                    },
-                )
-
-                runComposeUiTest {
-                    setContent {
-                        CompositionLocalProvider(LocalCircuit provides graph.circuit) {
-                            LavaTheme {
-                                EditorGridUi(state = state)
-                            }
-                        }
+                    activeTabId = "tab-1",
+                ),
+                activeLeafId = "leaf-test",
+                activeTab = EditorTab("tab-1", RootId("root-1"), DocId("doc1"), "Document One"),
+                eventSink = { event ->
+                    if (event is SelectTab) {
+                        selectedTabId = event.tabId
                     }
+                },
+            )
 
-                    onNodeWithText("Document One").assertExists()
-                    onNodeWithText("Document Two").assertExists()
-
-                    onNodeWithText("Document Two").performClick()
-                    assertEquals("tab-2", selectedTabId)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        EditorGridUi(
+                            state = state,
+                            editorContent = { tab -> Text("Stub: ${tab.title}") },
+                        )
+                    }
                 }
-            } finally {
-                graph.close()
+
+                onNodeWithText("Document One").assertExists()
+                onNodeWithText("Document Two").assertExists()
+
+                onNodeWithText("Document Two").performClick()
+                assertEquals("tab-2", selectedTabId)
             }
         }
 
         test("initiates and tracks drag gestures across partitions in Compose UI.") {
-            val graph = getPlatformAppGraph()
-            try {
-                val emittedEvents = mutableListOf<EditorGridScreen.Event>()
-                val tab1 = EditorTab("tab-1", RootId("root-1"), DocId("doc1"), "Document One")
-                val tab2 = EditorTab("tab-2", RootId("root-1"), DocId("doc2"), "Document Two")
-                val leaf1 = PaneNode.Leaf(id = "leaf-1", tabs = listOf(tab1), activeTabId = "tab-1")
-                val leaf2 = PaneNode.Leaf(id = "leaf-2", tabs = listOf(tab2), activeTabId = "tab-2")
-                val split = PaneNode.Split(
-                    orientation = SplitOrientation.HORIZONTAL,
-                    ratio = 0.5f,
-                    first = leaf1,
-                    second = leaf2,
-                )
+            val emittedEvents = mutableListOf<EditorGridScreen.Event>()
+            val tab1 = EditorTab("tab-1", RootId("root-1"), DocId("doc1"), "Document One")
+            val tab2 = EditorTab("tab-2", RootId("root-1"), DocId("doc2"), "Document Two")
+            val leaf1 = PaneNode.Leaf(id = "leaf-1", tabs = listOf(tab1), activeTabId = "tab-1")
+            val leaf2 = PaneNode.Leaf(id = "leaf-2", tabs = listOf(tab2), activeTabId = "tab-2")
+            val split = PaneNode.Split(
+                orientation = SplitOrientation.HORIZONTAL,
+                ratio = 0.5f,
+                first = leaf1,
+                second = leaf2,
+            )
 
-                var tabDragState by mutableStateOf<EditorGridScreen.TabDragState?>(null)
+            var tabDragState by mutableStateOf<EditorGridScreen.TabDragState?>(null)
 
-                runComposeUiTest {
-                    setContent {
-                        val state =
-                            EditorGridScreen.State(
-                                rootPane = split,
-                                activeLeafId = "leaf-1",
-                                activeTab = tab1,
-                                tabDrag = tabDragState,
-                                eventSink = { event ->
-                                    emittedEvents.add(event)
-                                    if (event is StartTabDrag) {
-                                        tabDragState = EditorGridScreen.TabDragState(event.tab)
-                                    } else if (event is UpdateTabDrag) {
-                                        tabDragState =
-                                            tabDragState?.copy(
-                                                hoveredLeafId = event.targetLeafId,
-                                                quadrant = event.quadrant,
-                                            )
-                                    } else if (event is EndTabDrag) {
-                                        tabDragState = null
-                                    }
-                                },
-                            )
+            runComposeUiTest {
+                setContent {
+                    val state =
+                        EditorGridScreen.State(
+                            rootPane = split,
+                            activeLeafId = "leaf-1",
+                            activeTab = tab1,
+                            tabDrag = tabDragState,
+                            eventSink = { event ->
+                                emittedEvents.add(event)
+                                if (event is StartTabDrag) {
+                                    tabDragState = EditorGridScreen.TabDragState(event.tab)
+                                } else if (event is UpdateTabDrag) {
+                                    tabDragState =
+                                        tabDragState?.copy(
+                                            hoveredLeafId = event.targetLeafId,
+                                            quadrant = event.quadrant,
+                                        )
+                                } else if (event is EndTabDrag) {
+                                    tabDragState = null
+                                }
+                            },
+                        )
 
-                        CompositionLocalProvider(LocalCircuit provides graph.circuit) {
-                            LavaTheme {
-                                EditorGridUi(state = state)
-                            }
-                        }
+                    LavaTheme {
+                        EditorGridUi(
+                            state = state,
+                            editorContent = { tab -> Text("Stub: ${tab.title}") },
+                        )
                     }
-
-                    onNodeWithText("Document One").assertExists()
-                    onNodeWithText("Document Two").assertExists()
-
-                    // Perform drag on Document One tab item
-                    onNodeWithText("Document One").performTouchInput {
-                        swipeRight(startX = 10f, endX = 300f, durationMillis = 200)
-                    }
-
-                    // Verify drag events were initiated and finished
-                    assertTrue(emittedEvents.any { it is StartTabDrag })
-                    assertTrue(emittedEvents.any { it is EndTabDrag })
                 }
-            } finally {
-                graph.close()
+
+                onNodeWithText("Document One").assertExists()
+                onNodeWithText("Document Two").assertExists()
+
+                // Perform drag on Document One tab item
+                onNodeWithText("Document One").performTouchInput {
+                    swipeRight(startX = 10f, endX = 300f, durationMillis = 200)
+                }
+
+                // Verify drag events were initiated and finished
+                assertTrue(emittedEvents.any { it is StartTabDrag })
+                assertTrue(emittedEvents.any { it is EndTabDrag })
             }
         }
     }
 
     testSuite("Bidirectional Workbench synchronization and live title updates") {
         test("reacts to changes in initialRootId and initialDocId after geometry restoration, resolves human-readable titles, updates on rename, and emits DocumentEditorScreen on SelectTab, CloseTab, and FocusPane.") {
-            val graph = getPlatformAppGraph()
-            try {
-                val treeStore = graph.treeStore
-                val root = treeStore.createRoot("Shared Vault", rootId = RootId("root-sync"))
-                val docRef1 = treeStore.createDocRef(rootId = root.rootId, docId = DocId("doc-uuid-1"), name = "Architecture.md")
-                val docRef2 = treeStore.createDocRef(rootId = root.rootId, docId = DocId("doc-uuid-2"), name = "Roadmap.md")
-                val docRef3 = treeStore.createDocRef(rootId = root.rootId, docId = DocId("doc-uuid-3"), name = "Changelog.md")
+                val rootId = RootId("root-sync")
+                val docId1 = DocId("doc-uuid-1")
+                val docId2 = DocId("doc-uuid-2")
+                val docId3 = DocId("doc-uuid-3")
+                val titles = mutableMapOf(
+                    (rootId to docId1) to "Architecture.md",
+                    (rootId to docId2) to "Roadmap.md",
+                    (rootId to docId3) to "Changelog.md",
+                )
+                val treeEvents = MutableSharedFlow<TreeChangeEvent>()
+                val treeStore = mockTreeStore(events = treeEvents, titles = titles)
 
                 val savedGeometry = WorkspaceGeometry(
                     rootPane = PaneNode.Leaf(
@@ -746,8 +741,8 @@ val EditorGridCircuitTest by testSuite {
                         tabs = listOf(
                             EditorTab(
                                 id = "tab-saved-1",
-                                rootId = root.rootId,
-                                docId = docRef1.docId,
+                                rootId = rootId,
+                                docId = docId1,
                                 title = "Architecture.md",
                             )
                         ),
@@ -756,19 +751,19 @@ val EditorGridCircuitTest by testSuite {
                     activeLeafId = "leaf-restored",
                 )
                 val storage = InMemoryWorkspaceGeometryStorage(savedGeometry)
-                val navigator = FakeNavigator(EditorGridScreen(root.rootId.value, docRef1.docId.value))
+                val navigator = FakeNavigator(EditorGridScreen(rootId.value, docId1.value))
 
                 var currentScreen by mutableStateOf(
                     EditorGridScreen(
-                        initialRootId = root.rootId.value,
-                        initialDocId = docRef2.docId.value,
+                        initialRootId = rootId.value,
+                        initialDocId = docId2.value,
                     )
                 )
 
                 presenterTestOf(
                     presentFunction = {
                         val presenter = EditorGridPresenter(
-                            documentStore = graph.documentStore,
+                            documentStore = mockDocumentStore(),
                             storage = storage,
                             treeStore = treeStore,
                             screen = currentScreen,
@@ -788,8 +783,8 @@ val EditorGridCircuitTest by testSuite {
 
                     // 2. Reacts to screen change (selecting doc-uuid-3 in Workbench/TreeNavigator)
                     currentScreen = EditorGridScreen(
-                        initialRootId = root.rootId.value,
-                        initialDocId = docRef3.docId.value,
+                        initialRootId = rootId.value,
+                        initialDocId = docId3.value,
                     )
                     while (state.activeTab?.docId?.value != "doc-uuid-3" || state.activeTab.title != "Changelog.md") {
                         state = awaitItem()
@@ -800,8 +795,8 @@ val EditorGridCircuitTest by testSuite {
 
                     // 3. Selecting an already-open document via screen change focuses existing tab without duplicating
                     currentScreen = EditorGridScreen(
-                        initialRootId = root.rootId.value,
-                        initialDocId = docRef1.docId.value,
+                        initialRootId = rootId.value,
+                        initialDocId = docId1.value,
                     )
                     while (state.activeTab?.docId?.value != "doc-uuid-1") {
                         state = awaitItem()
@@ -811,7 +806,16 @@ val EditorGridCircuitTest by testSuite {
                     assertEquals(3, state.rootPane.allTabs().size)
 
                     // 4. Renaming document in TreeStore reactively updates open tab title
-                    treeStore.renameNode(root.rootId, docRef1.nodeId, "System Architecture.md")
+                    titles[rootId to docId1] = "System Architecture.md"
+                    treeEvents.emit(
+                        TreeChangeEvent.NodeMutated(
+                            rootId = rootId,
+                            nodeId = "node-1",
+                            docId = docId1,
+                            title = "System Architecture.md",
+                            causalWatermark = 0,
+                        )
+                    )
                     while (state.activeTab?.title != "System Architecture.md") {
                         state = awaitItem()
                     }
@@ -826,7 +830,7 @@ val EditorGridCircuitTest by testSuite {
                     }
                     val navSelect = navigator.awaitNextScreen()
                     assertIs<DocumentEditorScreen>(navSelect)
-                    assertEquals(root.rootId, navSelect.rootId)
+                    assertEquals(rootId, navSelect.rootId)
                     assertEquals(DocId("doc-uuid-2"), navSelect.docId)
 
                     // 6. CloseTab emits Navigator.goTo(DocumentEditorScreen) for newly active tab
@@ -836,7 +840,7 @@ val EditorGridCircuitTest by testSuite {
                     }
                     val navClose = navigator.awaitNextScreen()
                     assertIs<DocumentEditorScreen>(navClose)
-                    assertEquals(root.rootId, navClose.rootId)
+                    assertEquals(rootId, navClose.rootId)
                     assertEquals(state.activeTab?.docId, navClose.docId)
 
                     // 7. Split pane, open a tab in secondLeaf, select tab1 in firstLeaf, and FocusPane on secondLeaf emits Navigator.goTo(DocumentEditorScreen)
@@ -849,13 +853,13 @@ val EditorGridCircuitTest by testSuite {
                     val secondLeaf = leaves[1]
                     state.eventSink(
                         OpenTab(
-                            rootId = root.rootId.value,
-                            docId = docRef2.docId.value,
+                            rootId = rootId.value,
+                            docId = docId2.value,
                             title = "Roadmap.md",
                             leafId = secondLeaf.id,
                         )
                     )
-                    while (state.activeLeafId != secondLeaf.id || state.activeTab?.docId != docRef2.docId) {
+                    while (state.activeLeafId != secondLeaf.id || state.activeTab?.docId != docId2) {
                         state = awaitItem()
                     }
 
@@ -874,7 +878,7 @@ val EditorGridCircuitTest by testSuite {
                     }
                     val navFocus = navigator.awaitNextScreen()
                     assertIs<DocumentEditorScreen>(navFocus)
-                    assertEquals(root.rootId, navFocus.rootId)
+                    assertEquals(rootId, navFocus.rootId)
                     assertEquals(DocId("doc-uuid-2"), navFocus.docId)
 
                     // 8. Closing all tabs emits empty DocumentEditorScreen and leaves activeTab null without auto-reopening
@@ -912,28 +916,23 @@ val EditorGridCircuitTest by testSuite {
                     // 9. Reopening a document via screen selection opens it properly into the empty grid
                     currentScreen =
                         EditorGridScreen(
-                            initialRootId = root.rootId.value,
-                            initialDocId = docRef2.docId.value,
+                            initialRootId = rootId.value,
+                            initialDocId = docId2.value,
                         )
-                    while (state.activeTab?.docId != docRef2.docId) {
+                    while (state.activeTab?.docId != docId2) {
                         state = awaitItem()
                     }
-                    assertEquals(docRef2.docId, state.activeTab.docId)
+                    assertEquals(docId2, state.activeTab.docId)
                     assertEquals("Roadmap.md", state.activeTab.title)
                     assertEquals(1, state.rootPane.allTabs().size)
 
                     cancelAndIgnoreRemainingEvents()
                 }
-            } finally {
-                graph.close()
-            }
         }
     }
 
     testSuite("EditorGridStateHolder retained operations and reference-counted session lifecycle") {
         test("manages split, tab, drag, detached windows, and reference-counted session acquisition/release") {
-            val graph = getPlatformAppGraph()
-            try {
                 val storage = InMemoryWorkspaceGeometryStorage()
                 val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
                 val initialTab = EditorTab(
@@ -944,7 +943,7 @@ val EditorGridCircuitTest by testSuite {
                 )
                 val holder = io.github.ptitjes.lava.ui.screens.grid.EditorGridStateHolder(
                     initialTab = initialTab,
-                    documentStore = graph.documentStore,
+                    documentStore = mockDocumentStore(),
                     storage = storage,
                     coroutineScope = scope,
                     initialScreenDoc = "root-1" to "DocInit.md",
@@ -1033,9 +1032,6 @@ val EditorGridCircuitTest by testSuite {
 
                 // Release all sessions
                 holder.releaseAllSessions()
-            } finally {
-                graph.close()
-            }
         }
     }
 }
