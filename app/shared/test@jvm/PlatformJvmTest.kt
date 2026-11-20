@@ -6,6 +6,11 @@ import kotlin.test.assertTrue
 
 val PlatformJvmTest by testSuite {
     test("reports a non-blank platform app graph.") {
-        assertTrue(getPlatformAppGraph().peerId.isNotBlank())
+        val graph = getPlatformAppGraph()
+        try {
+            assertTrue(graph.peerId.isNotBlank())
+        } finally {
+            graph.close()
+        }
     }
 }

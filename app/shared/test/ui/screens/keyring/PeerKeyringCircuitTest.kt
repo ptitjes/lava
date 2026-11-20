@@ -11,8 +11,16 @@ import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
+import dev.mokkery.answering.calls
+import dev.mokkery.answering.returns
+import dev.mokkery.every
+import dev.mokkery.everySuspend
+import dev.mokkery.matcher.any
+import dev.mokkery.mock
+import io.github.ptitjes.lava.core.identity.ContactStore
+import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.repository.ContactCardState
-import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
+import io.github.ptitjes.lava.core.repository.UserIdentityState
 import io.github.ptitjes.lava.ui.screens.keyring.ContactCardItemState
 import io.github.ptitjes.lava.ui.screens.keyring.ContactsStateProducer
 import io.github.ptitjes.lava.ui.screens.keyring.ImportContactFormState
@@ -38,6 +46,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.MutableStateFlow
 
 val PeerKeyringCircuitTest by testSuite {
 
@@ -76,55 +85,87 @@ val PeerKeyringCircuitTest by testSuite {
 
     testSuite("ContactsStateProducer output") {
         test("observes local user identity and formats trusted contacts without presenter duplication") {
-            val graph = getPlatformAppGraph()
-            try {
-                val producer = ContactsStateProducer(graph.identityStore, graph.contactStore)
-                val testPresenter = object : Presenter<ContactsStateProducer.State> {
-                    @Composable
-                    override fun present(): ContactsStateProducer.State = producer.produce()
+            val localIdentity = UserIdentityState(
+                userId = "user-local",
+                masterPublicKeyHex = "11223344556677889900aabbccddeeff",
+                deviceEncryptionPublicKeyHex = "ffeeddccbbaa00998877665544332211",
+            )
+            val contactsFlow = MutableStateFlow<List<ContactCardState>>(emptyList())
+            val identityStore = mock<IdentityStore> {
+                every { identityState } returns MutableStateFlow(localIdentity)
+            }
+            val contactStore = mock<ContactStore> {
+                every { trustedContacts } returns contactsFlow
+                everySuspend { addContact(any<ContactCardState>()) } calls { args ->
+                    val contact = args.arg<ContactCardState>(0)
+                    contactsFlow.value = contactsFlow.value.filterNot { it.userId == contact.userId } + contact
                 }
+            }
 
-                testPresenter.test {
-                    var initial = awaitItem()
-                    while (initial.localUser == null) {
-                        initial = awaitItem()
-                    }
-                    assertNotNull(initial.localUser)
-                    assertTrue(initial.localFingerprint.isNotBlank())
-                    assertTrue(initial.localContactCardUri.startsWith("lava:user?"))
-                    assertTrue(initial.contactItems.isEmpty())
+            val producer = ContactsStateProducer(identityStore, contactStore)
+            val testPresenter = object : Presenter<ContactsStateProducer.State> {
+                @Composable
+                override fun present(): ContactsStateProducer.State = producer.produce()
+            }
 
-                    val validCardUri = generateContactCardUri(
-                        userId = "peer-alice",
-                        displayName = "Alice Wonderland",
-                        masterPublicKeyHex = "0102030405060708090a0b0c0d0e0f10",
-                        encryptionPublicKeyHex = "1122334455667788",
-                    )
-                    val parsed = parseContactCardUri(validCardUri)
-                    assertNotNull(parsed)
-                    graph.contactStore.addContact(parsed)
-
-                    var withAlice = awaitItem()
-                    while (withAlice.contactItems.isEmpty()) {
-                        withAlice = awaitItem()
-                    }
-                    assertEquals(1, withAlice.contactItems.size)
-                    assertEquals("Alice Wonderland", withAlice.contactItems.first().displayName)
-                    assertEquals("0102-0304-0506-0708", withAlice.contactItems.first().formattedFingerprint)
+            testPresenter.test {
+                var initial = awaitItem()
+                while (initial.localUser == null) {
+                    initial = awaitItem()
                 }
-            } finally {
-                graph.close()
+                assertNotNull(initial.localUser)
+                assertTrue(initial.localFingerprint.isNotBlank())
+                assertTrue(initial.localContactCardUri.startsWith("lava:user?"))
+                assertTrue(initial.contactItems.isEmpty())
+
+                val validCardUri = generateContactCardUri(
+                    userId = "peer-alice",
+                    displayName = "Alice Wonderland",
+                    masterPublicKeyHex = "0102030405060708090a0b0c0d0e0f10",
+                    encryptionPublicKeyHex = "1122334455667788",
+                )
+                val parsed = parseContactCardUri(validCardUri)
+                assertNotNull(parsed)
+                contactStore.addContact(parsed)
+
+                var withAlice = awaitItem()
+                while (withAlice.contactItems.isEmpty()) {
+                    withAlice = awaitItem()
+                }
+                assertEquals(1, withAlice.contactItems.size)
+                assertEquals("Alice Wonderland", withAlice.contactItems.first().displayName)
+                assertEquals("0102-0304-0506-0708", withAlice.contactItems.first().formattedFingerprint)
             }
         }
     }
 
     testSuite("Presenter state emissions and intents") {
         test("emits local identity and manages dialogs, memoized search filtering, import, and removal.") {
-            val graph = getPlatformAppGraph()
-            try {
-                val presenter = PeerKeyringPresenter(graph.identityStore, graph.contactStore)
+            val localIdentity = UserIdentityState(
+                userId = "user-local",
+                masterPublicKeyHex = "11223344556677889900aabbccddeeff",
+                deviceEncryptionPublicKeyHex = "ffeeddccbbaa00998877665544332211",
+            )
+            val contactsFlow = MutableStateFlow<List<ContactCardState>>(emptyList())
+            val identityStore = mock<IdentityStore> {
+                every { identityState } returns MutableStateFlow(localIdentity)
+            }
+            val contactStore = mock<ContactStore> {
+                every { trustedContacts } returns contactsFlow
+                everySuspend { addContact(any<ContactCardState>()) } calls { args ->
+                    val contact = args.arg<ContactCardState>(0)
+                    contactsFlow.value = contactsFlow.value.filterNot { it.userId == contact.userId } + contact
+                }
+                everySuspend { removeContact(any()) } calls { args ->
+                    val userId = args.arg<String>(0)
+                    contactsFlow.value = contactsFlow.value.filterNot { it.userId == userId }
+                    true
+                }
+            }
 
-                presenter.test {
+            val presenter = PeerKeyringPresenter(identityStore, contactStore)
+
+            presenter.test {
                     var initial = awaitItem()
                     while (initial.localUser == null) {
                         initial = awaitItem()
@@ -243,9 +284,6 @@ val PeerKeyringCircuitTest by testSuite {
                     assertTrue(contactRemoved.contactItems.isEmpty())
                     assertNull(contactRemoved.selectedContact)
                 }
-            } finally {
-                graph.close()
-            }
         }
     }
 
