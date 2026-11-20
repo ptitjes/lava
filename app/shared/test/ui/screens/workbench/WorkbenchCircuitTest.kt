@@ -6,24 +6,35 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
-import com.slack.circuit.foundation.CircuitCompositionLocals
 import com.slack.circuit.retained.collectAsRetainedState
 import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.TestLavaWorkspace
-import io.github.ptitjes.lava.core.navigation.NavPosition
+import dev.mokkery.answering.calls
+import dev.mokkery.answering.returns
+import dev.mokkery.every
+import dev.mokkery.everySuspend
+import dev.mokkery.matcher.any
+import dev.mokkery.mock
+import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
+import io.github.ptitjes.lava.core.presence.PresenceService
+import io.github.ptitjes.lava.core.projection.SearchQueryService
 import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.PresenceCaret
+import io.github.ptitjes.lava.core.repository.DocTypeId
+import io.github.ptitjes.lava.core.repository.NetworkSyncState
+import io.github.ptitjes.lava.core.repository.PeerMetricsState
 import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.repository.RootItemState
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
-import io.github.ptitjes.lava.core.repository.toDocId
-import io.github.ptitjes.lava.core.repository.toRootId
-import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
+import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
+import io.github.ptitjes.lava.core.sync.PeerPresence
+import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.ui.screens.editor.CollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -35,43 +46,36 @@ import kotlin.test.assertTrue
 val WorkbenchCircuitTest by testSuite {
 
     test("bootstraps default workspace without documents when workspace is empty") {
-        val ws = TestLavaWorkspace()
-        try {
-            val presenter = WorkbenchPresenter(
-                treeStore = ws.treeStore,
-                documentStore = ws.documentStore,
-                searchQueryService = ws.searchQueryService,
-                networkDiagnosticsService = ws.networkDiagnosticsService,
-                screen = WorkbenchScreen(),
-            )
+        val presenter = WorkbenchPresenter(
+            treeStore = mockTreeStore(),
+            documentStore = mockDocumentStore(),
+            searchQueryService = mockSearchQueryService(),
+            networkDiagnosticsService = mockNetworkDiagnosticsService(),
+            screen = WorkbenchScreen(),
+        )
 
-            presenter.test {
-                val state = awaitItem()
-                assertNotNull(state)
-                assertNull(state.activeDocId)
-                cancelAndIgnoreRemainingEvents()
-            }
-        } finally {
-            ws.close()
+        presenter.test {
+            val state = awaitItem()
+            assertNotNull(state)
+            assertNull(state.activeDocId)
+            cancelAndIgnoreRemainingEvents()
         }
     }
 
     test("manages deep-link navigation history stack with back and forward") {
-        val ws = TestLavaWorkspace()
-        try {
-            val treeStore = ws.treeStore
-            treeStore.createRoot("root-1", rootId = RootId("root-1"))
-            treeStore.refreshRoots()
+        val treeStore = mockTreeStore(
+            initialRoots = listOf(RootItemState(RootId("root-1"), "root-1")),
+        )
 
-            val presenter = WorkbenchPresenter(
-                treeStore = treeStore,
-                documentStore = ws.documentStore,
-                searchQueryService = ws.searchQueryService,
-                networkDiagnosticsService = ws.networkDiagnosticsService,
-                screen = WorkbenchScreen(initialRootId = "root-1", initialDocId = "doc-1"),
-            )
+        val presenter = WorkbenchPresenter(
+            treeStore = treeStore,
+            documentStore = mockDocumentStore(),
+            searchQueryService = mockSearchQueryService(),
+            networkDiagnosticsService = mockNetworkDiagnosticsService(),
+            screen = WorkbenchScreen(initialRootId = "root-1", initialDocId = "doc-1"),
+        )
 
-            presenter.test {
+        presenter.test {
                 var state = awaitItem()
                 while (state.activeDocId != "doc-1") {
                     state = awaitItem()
@@ -131,28 +135,23 @@ val WorkbenchCircuitTest by testSuite {
                 assertTrue(state.canGoForward)
 
                 cancelAndIgnoreRemainingEvents()
-            }
-        } finally {
-            ws.close()
         }
     }
 
     test("toggles activity bar items, primary sidebar, and secondary inspector panel") {
-        val ws = TestLavaWorkspace()
-        try {
-            val treeStore = ws.treeStore
-            treeStore.createRoot("root-1", rootId = RootId("root-1"))
-            treeStore.refreshRoots()
+        val treeStore = mockTreeStore(
+            initialRoots = listOf(RootItemState(RootId("root-1"), "root-1")),
+        )
 
-            val presenter = WorkbenchPresenter(
-                treeStore = treeStore,
-                documentStore = ws.documentStore,
-                searchQueryService = ws.searchQueryService,
-                networkDiagnosticsService = ws.networkDiagnosticsService,
-                screen = WorkbenchScreen(),
-            )
+        val presenter = WorkbenchPresenter(
+            treeStore = treeStore,
+            documentStore = mockDocumentStore(),
+            searchQueryService = mockSearchQueryService(),
+            networkDiagnosticsService = mockNetworkDiagnosticsService(),
+            screen = WorkbenchScreen(),
+        )
 
-            presenter.test {
+        presenter.test {
                 var state = awaitItem()
                 while (state.activeActivity != ActivityItem.EXPLORER) {
                     state = awaitItem()
@@ -204,28 +203,23 @@ val WorkbenchCircuitTest by testSuite {
                 assertTrue(state.isInspectorVisible)
 
                 cancelAndIgnoreRemainingEvents()
-            }
-        } finally {
-            ws.close()
         }
     }
 
     test("handles modal Quick Switcher, diagnostics drawer, cursor position and word count") {
-        val ws = TestLavaWorkspace()
-        try {
-            val treeStore = ws.treeStore
-            treeStore.createRoot("root-1", rootId = RootId("root-1"))
-            treeStore.refreshRoots()
+        val treeStore = mockTreeStore(
+            initialRoots = listOf(RootItemState(RootId("root-1"), "root-1")),
+        )
 
-            val presenter = WorkbenchPresenter(
-                treeStore = treeStore,
-                documentStore = ws.documentStore,
-                searchQueryService = ws.searchQueryService,
-                networkDiagnosticsService = ws.networkDiagnosticsService,
-                screen = WorkbenchScreen(),
-            )
+        val presenter = WorkbenchPresenter(
+            treeStore = treeStore,
+            documentStore = mockDocumentStore(),
+            searchQueryService = mockSearchQueryService(),
+            networkDiagnosticsService = mockNetworkDiagnosticsService(),
+            screen = WorkbenchScreen(),
+        )
 
-            presenter.test {
+        presenter.test {
                 var state = awaitItem()
                 assertFalse(state.isQuickSwitcherOpen)
                 assertFalse(state.isDiagnosticsDrawerOpen)
@@ -270,28 +264,23 @@ val WorkbenchCircuitTest by testSuite {
                 assertEquals(450, state.wordCount)
 
                 cancelAndIgnoreRemainingEvents()
-            }
-        } finally {
-            ws.close()
         }
     }
 
     test("supports interactive splitter resizing for sidebar and inspector") {
-        val ws = TestLavaWorkspace()
-        try {
-            val treeStore = ws.treeStore
-            treeStore.createRoot("root-1", rootId = RootId("root-1"))
-            treeStore.refreshRoots()
+        val treeStore = mockTreeStore(
+            initialRoots = listOf(RootItemState(RootId("root-1"), "root-1")),
+        )
 
-            val presenter = WorkbenchPresenter(
-                treeStore = treeStore,
-                documentStore = ws.documentStore,
-                searchQueryService = ws.searchQueryService,
-                networkDiagnosticsService = ws.networkDiagnosticsService,
-                screen = WorkbenchScreen(),
-            )
+        val presenter = WorkbenchPresenter(
+            treeStore = treeStore,
+            documentStore = mockDocumentStore(),
+            searchQueryService = mockSearchQueryService(),
+            networkDiagnosticsService = mockNetworkDiagnosticsService(),
+            screen = WorkbenchScreen(),
+        )
 
-            presenter.test {
+        presenter.test {
                 var state = awaitItem()
 
                 // Resize sidebar
@@ -311,28 +300,23 @@ val WorkbenchCircuitTest by testSuite {
                 assertEquals(360f, state.inspectorWidthDp)
 
                 cancelAndIgnoreRemainingEvents()
-            }
-        } finally {
-            ws.close()
         }
     }
 
     test("opens and dismisses share root dialog overlay") {
-        val ws = TestLavaWorkspace()
-        try {
-            val treeStore = ws.treeStore
-            treeStore.createRoot("vault-1", rootId = RootId("vault-1"))
-            treeStore.refreshRoots()
+        val treeStore = mockTreeStore(
+            initialRoots = listOf(RootItemState(RootId("root-1"), "root-1")),
+        )
 
-            val presenter = WorkbenchPresenter(
-                treeStore = treeStore,
-                documentStore = ws.documentStore,
-                searchQueryService = ws.searchQueryService,
-                networkDiagnosticsService = ws.networkDiagnosticsService,
-                screen = WorkbenchScreen(),
-            )
+        val presenter = WorkbenchPresenter(
+            treeStore = treeStore,
+            documentStore = mockDocumentStore(),
+            searchQueryService = mockSearchQueryService(),
+            networkDiagnosticsService = mockNetworkDiagnosticsService(),
+            screen = WorkbenchScreen(),
+        )
 
-            presenter.test {
+        presenter.test {
                 var state = awaitItem()
                 assertEquals(null, state.activeShareRootId)
 
@@ -353,36 +337,29 @@ val WorkbenchCircuitTest by testSuite {
                 assertEquals(null, state.activeShareRootId)
 
                 cancelAndIgnoreRemainingEvents()
-            }
-        } finally {
-            ws.close()
         }
     }
 
     test("renders full workbench UI shell in Compose") {
-        val graph = getPlatformAppGraph()
-        try {
-            runComposeUiTest {
-                val state = WorkbenchScreen.State(
-                    activeRootId = "root-main",
-                    activeDocId = "Welcome.md",
-                    activeDocumentTitle = "Welcome to Lava",
-                    isSidebarVisible = true,
-                    isInspectorVisible = true,
-                    activeActivity = ActivityItem.EXPLORER,
-                    activeInspectorTab = InspectorTab.METADATA,
-                )
+        runComposeUiTest {
+            val state = WorkbenchScreen.State(
+                activeRootId = "root-main",
+                activeDocId = "Welcome.md",
+                activeDocumentTitle = "Welcome to Lava",
+                isSidebarVisible = true,
+                isInspectorVisible = true,
+                activeActivity = ActivityItem.EXPLORER,
+                activeInspectorTab = InspectorTab.METADATA,
+            )
 
-                setContent {
-                    CircuitCompositionLocals(graph.circuit) {
-                        LavaTheme {
-                            WorkbenchUi(state = state)
-                        }
-                    }
+            setContent {
+                LavaTheme {
+                    WorkbenchUi(
+                        state = state,
+                        childContent = { _, _, _ -> },
+                    )
                 }
             }
-        } finally {
-            graph.close()
         }
     }
 
@@ -434,119 +411,124 @@ val WorkbenchCircuitTest by testSuite {
     }
 
     test("DefaultWorkspaceBootstrapper bootstraps empty workspace without documents.") {
-        val ws = TestLavaWorkspace()
-        try {
-            val bootstrapper = DefaultWorkspaceBootstrapper(ws.treeStore)
+        val treeStore = mockTreeStore()
+        val bootstrapper = DefaultWorkspaceBootstrapper(treeStore)
 
-            // When workspace is empty, it creates MainWorkspace root but returns null coords
-            val initialCoords = bootstrapper.bootstrapIfNeeded(null, null)
-            assertNull(initialCoords)
+        // When workspace is empty, it creates MainWorkspace root but returns null coords
+        val initialCoords = bootstrapper.bootstrapIfNeeded(null, null)
+        assertNull(initialCoords)
 
-            ws.treeStore.refreshRoots()
-            val roots = ws.treeStore.roots.value
-            assertEquals(1, roots.size)
-            assertEquals(RootId("MainWorkspace"), roots[0].rootId)
+        treeStore.refreshRoots()
+        val roots = treeStore.roots.value
+        assertEquals(1, roots.size)
+        assertEquals(RootId("MainWorkspace"), roots[0].rootId)
 
-            val treeNodes = ws.treeStore.observeTree(RootId("MainWorkspace")).value
-            assertTrue(treeNodes.none { it is TreeNodeItemState.DocRef })
+        val treeNodes = treeStore.observeTree(RootId("MainWorkspace")).value
+        assertTrue(treeNodes.none { it is TreeNodeItemState.DocRef })
 
-            // When already bootstrapped and coordinates provided
-            val subsequentCoords = bootstrapper.bootstrapIfNeeded("MainWorkspace", "doc-1")
-            assertNull(subsequentCoords)
+        // When already bootstrapped and coordinates provided
+        val subsequentCoords = bootstrapper.bootstrapIfNeeded("MainWorkspace", "doc-1")
+        assertNull(subsequentCoords)
 
-            // When roots exist with a document and activeDocId is null
-            ws.treeStore.createDocRef(RootId("MainWorkspace"), DocId("doc-1"), "doc-1")
-            val resolvedCoords = bootstrapper.bootstrapIfNeeded("MainWorkspace", null)
-            assertNotNull(resolvedCoords)
-            assertEquals("MainWorkspace", resolvedCoords.rootId)
-            assertEquals("doc-1", resolvedCoords.docId)
-        } finally {
-            ws.close()
-        }
+        // When roots exist with a document and activeDocId is null
+        treeStore.createDocRef(RootId("MainWorkspace"), DocId("doc-1"), "doc-1")
+        val resolvedCoords = bootstrapper.bootstrapIfNeeded("MainWorkspace", null)
+        assertNotNull(resolvedCoords)
+        assertEquals("MainWorkspace", resolvedCoords.rootId)
+        assertEquals("doc-1", resolvedCoords.docId)
     }
 
     test("BreadcrumbStateProducer produces breadcrumb segments with root, document, and heading.") {
-        val ws = TestLavaWorkspace()
-        try {
-            val treeStore = ws.treeStore
-            treeStore.createRoot("workspace-1", rootId = RootId("workspace-1"))
-            treeStore.createDocRef(rootId = RootId("workspace-1"), docId = DocId("doc-alpha"), name = "Document Alpha")
-            treeStore.refreshRoots()
-
-            data class TestBreadcrumbState(val segments: List<BreadcrumbSegment>) : com.slack.circuit.runtime.CircuitUiState
-
-            val producer = BreadcrumbStateProducer(treeStore)
-            val testPresenter = object : Presenter<TestBreadcrumbState> {
-                @Composable
-                override fun present(): TestBreadcrumbState = TestBreadcrumbState(
-                    segments = producer(
-                        activeRootId = "workspace-1",
-                        activeDocId = "doc-alpha",
-                        activeDocumentTitle = "Document Alpha",
-                        activeHeading = "Architecture Overview",
+        val treeStore = mockTreeStore(
+            initialRoots = listOf(RootItemState(RootId("workspace-1"), "workspace-1")),
+            initialTrees = mapOf(
+                RootId("workspace-1") to listOf(
+                    TreeNodeItemState.DocRef(
+                        nodeId = "node-doc-alpha",
+                        rootId = RootId("workspace-1"),
+                        parentId = null,
+                        sortOrder = 0.0,
+                        docId = DocId("doc-alpha"),
+                        name = "Document Alpha",
+                        docTypeId = DocTypeId("markdown"),
                     )
                 )
-            }
+            ),
+        )
 
-            testPresenter.test {
-                var state = awaitItem()
-                while (state.segments.size < 3) {
-                    state = awaitItem()
-                }
-                val segments = state.segments
-                assertEquals(3, segments.size)
-                assertEquals(BreadcrumbKind.ROOT, segments[0].kind)
-                assertEquals("workspace-1", segments[0].title)
-                assertEquals(BreadcrumbKind.DOCUMENT, segments[1].kind)
-                assertEquals("Document Alpha", segments[1].title)
-                assertEquals(BreadcrumbKind.HEADING, segments[2].kind)
-                assertEquals("Architecture Overview", segments[2].title)
+        data class TestBreadcrumbState(val segments: List<BreadcrumbSegment>) : com.slack.circuit.runtime.CircuitUiState
 
-                cancelAndIgnoreRemainingEvents()
+        val producer = BreadcrumbStateProducer(treeStore)
+        val testPresenter = object : Presenter<TestBreadcrumbState> {
+            @Composable
+            override fun present(): TestBreadcrumbState = TestBreadcrumbState(
+                segments = producer(
+                    activeRootId = "workspace-1",
+                    activeDocId = "doc-alpha",
+                    activeDocumentTitle = "Document Alpha",
+                    activeHeading = "Architecture Overview",
+                )
+            )
+        }
+
+        testPresenter.test {
+            var state = awaitItem()
+            while (state.segments.size < 3) {
+                state = awaitItem()
             }
-        } finally {
-            ws.close()
+            val segments = state.segments
+            assertEquals(3, segments.size)
+            assertEquals(BreadcrumbKind.ROOT, segments[0].kind)
+            assertEquals("workspace-1", segments[0].title)
+            assertEquals(BreadcrumbKind.DOCUMENT, segments[1].kind)
+            assertEquals("Document Alpha", segments[1].title)
+            assertEquals(BreadcrumbKind.HEADING, segments[2].kind)
+            assertEquals("Architecture Overview", segments[2].title)
+
+            cancelAndIgnoreRemainingEvents()
         }
     }
 
     test("SecondaryInspectorPresenter lazily observes knowledge-graph flows and populates live collaborator roster.") {
-        val ws = TestLavaWorkspace()
-        try {
-            val treeStore = ws.treeStore
-            treeStore.createRoot("workspace-1", rootId = RootId("workspace-1"))
-            treeStore.createDocRef(rootId = RootId("workspace-1"), docId = DocId("doc-1"), name = "doc-1")
-            treeStore.refreshRoots()
-
-            ws.presenceService.updateRemotePresence(
-                DocId("doc-1"),
-                io.github.ptitjes.lava.core.sync.PeerPresence(
+        val presenceService = mockPresenceService(
+            initialPresence = mapOf(
+                ReplicaId("peer-carol") to PeerPresence(
                     peerId = ReplicaId("peer-carol"),
                     cursor = io.github.ptitjes.lava.core.sync.CursorPosition(10),
                     updatedAt = kotlin.time.Clock.System.now().toEpochMilliseconds(),
-                ),
+                )
             )
+        )
 
-            val inspectorPresenter = SecondaryInspectorPresenter(
-                searchQueryService = ws.searchQueryService,
-                collaboratorPresenceProducer = CollaboratorPresenceStateProducer(ws.presenceService),
-            )
-
-            val isInspectorVisibleFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
-            val testPresenter = object : Presenter<SecondaryInspectorPresenter.State> {
-                @Composable
-                override fun present(): SecondaryInspectorPresenter.State {
-                    val isInspectorVisible by isInspectorVisibleFlow.collectAsRetainedState(initial = false)
-                    return inspectorPresenter(
-                        currentDocId = "doc-1",
-                        currentDocTitle = "Document One",
-                        currentDocText = "Hello [TargetDoc](TargetDoc) reference",
-                        isInspectorVisible = isInspectorVisible,
-                        isBacklinksActive = false,
+        val inspectorPresenter = SecondaryInspectorPresenter(
+            searchQueryService = mockSearchQueryService(
+                outgoingReferences = listOf(
+                    io.github.ptitjes.lava.core.repository.OutgoingReferenceState(
+                        kind = io.github.ptitjes.lava.core.repository.OutgoingReferenceKind.DOCUMENT,
+                        label = "TargetDoc",
+                        target = "TargetDoc",
                     )
-                }
-            }
+                )
+            ),
+            collaboratorPresenceProducer = CollaboratorPresenceStateProducer(presenceService),
+        )
 
-            testPresenter.test {
+        val isInspectorVisibleFlow = MutableStateFlow(false)
+        val testPresenter = object : Presenter<SecondaryInspectorPresenter.State> {
+            @Composable
+            override fun present(): SecondaryInspectorPresenter.State {
+                val isInspectorVisible by isInspectorVisibleFlow.collectAsRetainedState(initial = false)
+                return inspectorPresenter(
+                    currentDocId = "doc-1",
+                    currentDocTitle = "Document One",
+                    currentDocText = "Hello [TargetDoc](TargetDoc) reference",
+                    isInspectorVisible = isInspectorVisible,
+                    isBacklinksActive = false,
+                )
+            }
+        }
+
+        testPresenter.test {
                 var state = awaitItem()
 
                 // Inspector is closed: knowledge-graph query flows and presence observation are empty
@@ -584,29 +566,36 @@ val WorkbenchCircuitTest by testSuite {
                 assertEquals(ReplicaId("peer-carol"), state.collaborators.first().peerId)
 
                 cancelAndIgnoreRemainingEvents()
-            }
-        } finally {
-            ws.close()
         }
     }
 
     test("handles sealed WorkbenchOverlay transitions and breadcrumb navigation.") {
-        val ws = TestLavaWorkspace()
-        try {
-            val treeStore = ws.treeStore
-            treeStore.createRoot("vault-main", rootId = RootId("vault-main"))
-            treeStore.createDocRef(rootId = RootId("vault-main"), docId = DocId("doc-main"), name = "doc-main")
-            treeStore.refreshRoots()
+        val treeStore = mockTreeStore(
+            initialRoots = listOf(RootItemState(RootId("vault-main"), "vault-main")),
+            initialTrees = mapOf(
+                RootId("vault-main") to listOf(
+                    TreeNodeItemState.DocRef(
+                        nodeId = "node-doc-main",
+                        rootId = RootId("vault-main"),
+                        parentId = null,
+                        sortOrder = 0.0,
+                        docId = DocId("doc-main"),
+                        name = "doc-main",
+                        docTypeId = DocTypeId("markdown"),
+                    )
+                )
+            ),
+        )
 
-            val presenter = WorkbenchPresenter(
-                treeStore = treeStore,
-                documentStore = ws.documentStore,
-                searchQueryService = ws.searchQueryService,
-                networkDiagnosticsService = ws.networkDiagnosticsService,
-                screen = WorkbenchScreen(initialRootId = "vault-main", initialDocId = "doc-main"),
-            )
+        val presenter = WorkbenchPresenter(
+            treeStore = treeStore,
+            documentStore = mockDocumentStore(),
+            searchQueryService = mockSearchQueryService(),
+            networkDiagnosticsService = mockNetworkDiagnosticsService(),
+            screen = WorkbenchScreen(initialRootId = "vault-main", initialDocId = "doc-main"),
+        )
 
-            presenter.test {
+        presenter.test {
                 var state = awaitItem()
                 while (state.activeDocId != "doc-main") {
                     state = awaitItem()
@@ -668,9 +657,84 @@ val WorkbenchCircuitTest by testSuite {
                 assertEquals("section-overview", state.activeHeading)
 
                 cancelAndIgnoreRemainingEvents()
-            }
-        } finally {
-            ws.close()
         }
     }
+}
+
+private fun mockTreeStore(
+    initialRoots: List<RootItemState> = emptyList(),
+    initialTrees: Map<RootId, List<TreeNodeItemState>> = emptyMap(),
+): TreeStore {
+    val rootsFlow = MutableStateFlow(initialRoots)
+    val treeFlows = initialTrees.mapValues { MutableStateFlow(it.value) }.toMutableMap()
+    return mock {
+        every { roots } returns rootsFlow
+        every { observeTree(any()) } calls { (rootId: RootId) ->
+            treeFlows.getOrPut(rootId) { MutableStateFlow(emptyList()) }
+        }
+        everySuspend { docIdsForRoot(any()) } calls { (rootId: RootId) ->
+            treeFlows[rootId]?.value?.filterIsInstance<TreeNodeItemState.DocRef>()?.map { it.docId }?.toSet() ?: emptySet()
+        }
+        everySuspend { refreshRoots() } returns Unit
+        everySuspend { setRootShared(any(), any()) } returns Unit
+        everySuspend { createRoot(any(), any()) } calls { (name: String, rootId: RootId) ->
+            val root = RootItemState(rootId, name)
+            rootsFlow.value = rootsFlow.value + root
+            treeFlows.getOrPut(rootId) { MutableStateFlow(emptyList()) }
+            root
+        }
+        everySuspend { createDocRef(any(), any(), any(), any()) } calls { (rootId: RootId, docId: DocId, name: String, _: Any?) ->
+            val flow = treeFlows.getOrPut(rootId) { MutableStateFlow(emptyList()) }
+            val docRef = TreeNodeItemState.DocRef(
+                nodeId = "node-${docId.value}",
+                rootId = rootId,
+                parentId = null,
+                sortOrder = flow.value.size.toDouble(),
+                docId = docId,
+                name = name,
+                docTypeId = DocTypeId("markdown"),
+            )
+            flow.value = flow.value + docRef
+            docRef
+        }
+    }
+}
+
+private fun mockDocumentStore(): DocumentStore = mock {
+    every { observeDocument(any(), any()) } returns emptyFlow()
+}
+
+private fun mockSearchQueryService(
+    outgoingReferences: List<io.github.ptitjes.lava.core.repository.OutgoingReferenceState> = emptyList(),
+): SearchQueryService = mock {
+    every { observeBacklinks(any<String>()) } returns MutableStateFlow(emptyList())
+    every { observeIncomingBacklinkGroups(any()) } returns MutableStateFlow(emptyList())
+    every { observeOutgoingReferences(any(), any()) } returns MutableStateFlow(outgoingReferences)
+    every { observeSemanticAssertionGroups(any(), any()) } returns MutableStateFlow(emptyList())
+    every { observeUnlinkedMentions(any(), any()) } returns MutableStateFlow(emptyList())
+}
+
+private fun mockNetworkDiagnosticsService(): NetworkDiagnosticsService = mock {
+    every { syncState } returns MutableStateFlow(NetworkSyncState())
+    every { peerMetrics } returns MutableStateFlow(emptyMap<ReplicaId, PeerMetricsState>())
+}
+
+private fun mockPresenceService(
+    initialPresence: Map<ReplicaId, PeerPresence> = emptyMap(),
+): PresenceService = mock {
+    every { localPeerId } returns ReplicaId("local")
+    every { observePresence(any()) } returns MutableStateFlow(initialPresence)
+    every { observePresenceState(any()) } returns MutableStateFlow(
+        io.github.ptitjes.lava.core.repository.PresenceState(
+            docId = DocId("doc-1"),
+            localPeerId = ReplicaId("local"),
+            remoteCarets = initialPresence.values.map {
+                io.github.ptitjes.lava.core.repository.PresenceCaret(
+                    peerId = it.peerId,
+                    displayName = it.peerId.value,
+                    offset = 10,
+                )
+            },
+        )
+    )
 }
