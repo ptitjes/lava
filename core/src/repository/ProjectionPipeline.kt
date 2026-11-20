@@ -1,11 +1,12 @@
 package io.github.ptitjes.lava.core.repository
 
 import app.cash.sqldelight.db.SqlDriver
-import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.di.CoreConfig
+import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.document.Document
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.document.DocumentTypeHandler
@@ -53,8 +54,8 @@ import us.tractat.kuilt.crdt.ReplicaId
  * Incremental event projection and [rebuildAll] share the exact same projection code paths.
  */
 @OptIn(ExperimentalAtomicApi::class)
-@SingleIn(AppScope::class)
-@ContributesBinding(AppScope::class, binding = binding<ProjectionService>())
+@SingleIn(CoreScope::class)
+@ContributesBinding(CoreScope::class, binding = binding<ProjectionService>())
 public class ProjectionPipeline(
     public val store: DurableStore,
     public val treeStore: TreeStore,
@@ -78,16 +79,17 @@ public class ProjectionPipeline(
         peerId: ReplicaId,
         typeRegistry: io.github.ptitjes.lava.core.document.DocumentTypeRegistry,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
+        config: CoreConfig = CoreConfig(),
     ) : this(
         store = store,
         treeStore = treeStore,
         documentStore = documentStore,
         projectionDriver = projectionDriver,
         peerId = peerId,
-        userId = peerId.value,
+        userId = config.userId ?: peerId.value,
         typeRegistry = typeRegistry,
         dispatcher = dispatcher,
-        sqliteDispatcher = defaultSqliteDispatcher,
+        sqliteDispatcher = config.sqliteDispatcher,
     )
 
     public constructor(

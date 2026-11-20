@@ -1,11 +1,11 @@
 package io.github.ptitjes.lava.core.projection
 
-import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.coalescing.debounceQuery
+import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.document.text.MdLdRichTextRope
 import io.github.ptitjes.lava.core.format.mdld.FragmentResolution
 import io.github.ptitjes.lava.core.format.mdld.FragmentResolver
@@ -256,8 +256,8 @@ public suspend fun SearchQueryService.getUnlinkedMentions(
 ): List<UnlinkedMentionItemState> =
     getUnlinkedMentions(activeDocId.toDocId(), activeDocTitle, aliases)
 
-@SingleIn(AppScope::class)
-@ContributesBinding(AppScope::class, binding = binding<SearchQueryService>())
+@SingleIn(CoreScope::class)
+@ContributesBinding(CoreScope::class, binding = binding<SearchQueryService>())
 @Inject
 public class LavaSearchQueryService(
     public val projectionPipeline: io.github.ptitjes.lava.core.repository.ProjectionService,

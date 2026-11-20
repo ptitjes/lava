@@ -1,10 +1,11 @@
 package io.github.ptitjes.lava.core.access
 
-import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.di.CoreConfig
+import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.identity.DeviceKeyPair
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.LavaRendezvous
@@ -86,9 +87,8 @@ public interface AccessPolicyStore : AutoCloseable {
 }
 
 @OptIn(ExperimentalAtomicApi::class)
-@SingleIn(AppScope::class)
-@ContributesBinding(AppScope::class, binding = binding<AccessPolicyStore>())
-@Inject
+@SingleIn(CoreScope::class)
+@ContributesBinding(CoreScope::class, binding = binding<AccessPolicyStore>())
 public class LavaAccessPolicyStore(
     private val store: DurableStore,
     private val keyManagementService: KeyManagementService,
@@ -98,6 +98,25 @@ public class LavaAccessPolicyStore(
     private val userId: String = peerId.value,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : AccessPolicyStore {
+
+    @Inject
+    public constructor(
+        store: DurableStore,
+        keyManagementService: KeyManagementService,
+        inviteService: InviteService,
+        identityStore: IdentityStore,
+        peerId: ReplicaId,
+        config: CoreConfig,
+        dispatcher: CoroutineDispatcher,
+    ) : this(
+        store = store,
+        keyManagementService = keyManagementService,
+        inviteService = inviteService,
+        identityStore = identityStore,
+        peerId = peerId,
+        userId = config.userId ?: peerId.value,
+        dispatcher = dispatcher,
+    )
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val mutationMutex = Mutex()

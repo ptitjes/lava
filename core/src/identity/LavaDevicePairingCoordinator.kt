@@ -1,10 +1,10 @@
 package io.github.ptitjes.lava.core.identity
 
-import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.net.PairingMessage
 import io.github.ptitjes.lava.core.repository.DevicePairingSession
@@ -43,8 +43,8 @@ import us.tractat.kuilt.core.Rendezvous
 import us.tractat.kuilt.core.Seam
 
 @OptIn(ExperimentalStdlibApi::class)
-@SingleIn(AppScope::class)
-@ContributesBinding(AppScope::class, binding = binding<DevicePairingCoordinator>())
+@SingleIn(CoreScope::class)
+@ContributesBinding(CoreScope::class, binding = binding<DevicePairingCoordinator>())
 @Inject
 public class LavaDevicePairingCoordinator(
     private val loom: Loom,

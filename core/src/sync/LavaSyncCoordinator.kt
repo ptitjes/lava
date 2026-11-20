@@ -1,6 +1,5 @@
 package io.github.ptitjes.lava.core.sync
 
-import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -9,6 +8,7 @@ import io.github.ptitjes.lava.core.access.AccessPolicyEvent
 import io.github.ptitjes.lava.core.access.AccessPolicyStore
 import io.github.ptitjes.lava.core.access.KeyManagementService
 import io.github.ptitjes.lava.core.access.RootAccessPolicy
+import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.document.Document
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.document.DocumentTypeHandler
@@ -53,8 +53,8 @@ import us.tractat.kuilt.crdt.LWWMap
  * Concrete implementation of [SyncCoordinator] coordinating replication services reactively over
  * the single-responsibility domain store DAG.
  */
-@SingleIn(AppScope::class)
-@ContributesBinding(AppScope::class, binding = binding<SyncCoordinator>())
+@SingleIn(CoreScope::class)
+@ContributesBinding(CoreScope::class, binding = binding<SyncCoordinator>())
 @Inject
 public class LavaSyncCoordinator(
     private val networkRoomManager: NetworkRoomManager,

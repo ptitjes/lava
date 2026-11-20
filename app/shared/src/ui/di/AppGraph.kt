@@ -12,6 +12,7 @@ import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.access.AccessPolicyStore
 import io.github.ptitjes.lava.core.access.InviteService
 import io.github.ptitjes.lava.core.access.KeyManagementService
+import io.github.ptitjes.lava.core.di.CoreGraph
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.document.DocumentTypeHandler
 import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
@@ -27,7 +28,6 @@ import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.core.sync.SyncCoordinator
 import io.github.ptitjes.lava.core.tree.TreeStore
-import io.github.ptitjes.lava.core.util.runSuspendCatching
 import io.github.ptitjes.lava.ui.screens.editor.DocumentStageAdapter
 import io.github.ptitjes.lava.ui.screens.editor.DocumentStageRegistry
 import io.github.ptitjes.lava.ui.screens.tree.TreeViewStateStore
@@ -37,49 +37,83 @@ import kotlinx.coroutines.CoroutineDispatcher
 import us.tractat.kuilt.core.Loom
 
 public interface AppGraph {
+    public val coreGraph: CoreGraph
+
     public val store: DurableStore
+        get() = coreGraph.store
+
     public val projectionDriver: SqlDriver?
+        get() = coreGraph.projectionDriver
+
     public val peerId: String
+        get() = coreGraph.peerId
+
     public val dispatcher: CoroutineDispatcher
+        get() = coreGraph.dispatcher
+
     public val treeStore: TreeStore
+        get() = coreGraph.treeStore
+
     public val treeViewStateStore: TreeViewStateStore
     public val documentStore: DocumentStore
+        get() = coreGraph.documentStore
+
     public val documentTypeRegistry: DocumentTypeRegistry
+        get() = coreGraph.documentTypeRegistry
+
     public val documentTypeHandlers: Map<String, DocumentTypeHandler<*>>
+        get() = coreGraph.documentTypeHandlers
+
     public val documentStageRegistry: DocumentStageRegistry
     public val documentStageAdapters: Map<String, DocumentStageAdapter>
     public val searchQueryService: SearchQueryService
+        get() = coreGraph.searchQueryService
+
     public val identityStore: IdentityStore
+        get() = coreGraph.identityStore
+
     public val contactStore: ContactStore
+        get() = coreGraph.contactStore
+
     public val deviceRegistryStore: DeviceRegistryStore
+        get() = coreGraph.deviceRegistryStore
+
     public val accessPolicyStore: AccessPolicyStore
+        get() = coreGraph.accessPolicyStore
+
     public val keyManagementService: KeyManagementService
+        get() = coreGraph.keyManagementService
+
     public val inviteService: InviteService
+        get() = coreGraph.inviteService
+
     public val presenceService: PresenceService
+        get() = coreGraph.presenceService
+
     public val networkRoomManager: NetworkRoomManager
+        get() = coreGraph.networkRoomManager
+
     public val syncCoordinator: SyncCoordinator
+        get() = coreGraph.syncCoordinator
+
     public val devicePairingCoordinator: DevicePairingCoordinator
+        get() = coreGraph.devicePairingCoordinator
+
     public val networkDiagnosticsService: NetworkDiagnosticsService
+        get() = coreGraph.networkDiagnosticsService
+
     public val projectionPipeline: ProjectionPipeline
+        get() = coreGraph.projectionPipeline
+
     public val loom: Loom
+        get() = coreGraph.loom
 
     public val circuit: Circuit
     public val workbenchGeometryStorage: WorkbenchGeometryStorage
 
     public suspend fun close() {
-        val _ = runCatching { networkDiagnosticsService.close() }
-        val _ = runCatching { devicePairingCoordinator.close() }
-        val _ = runCatching { syncCoordinator.close() }
-        val _ = runCatching { networkRoomManager.close() }
-        val _ = runCatching { projectionPipeline.close() }
-        val _ = runCatching { searchQueryService.close() }
-        val _ = runCatching { presenceService.close() }
-        val _ = runSuspendCatching { documentStore.close() }
-        val _ = runCatching { accessPolicyStore.close() }
-        val _ = runCatching { treeStore.close() }
         val _ = runCatching { treeViewStateStore.close() }
-        val _ = runCatching { (loom as? AutoCloseable)?.close() }
-        val _ = runCatching { store.close() }
+        coreGraph.close()
     }
 }
 
@@ -105,11 +139,6 @@ public interface CircuitGraphModule {
     @Provides
     public fun provideWorkbenchGeometryStorage(): WorkbenchGeometryStorage =
         InMemoryWorkbenchGeometryStorage()
-
-    @SingleIn(AppScope::class)
-    @Provides
-    public fun provideReplicaId(peerId: String): us.tractat.kuilt.crdt.ReplicaId =
-        us.tractat.kuilt.crdt.ReplicaId(peerId)
 }
 
 public expect fun getPlatformAppGraph(): AppGraph
