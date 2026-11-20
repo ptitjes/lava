@@ -8,10 +8,22 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
+import dev.mokkery.answering.calls
+import dev.mokkery.answering.returns
+import dev.mokkery.every
+import dev.mokkery.everySuspend
+import dev.mokkery.matcher.any
+import dev.mokkery.mock
+import io.github.ptitjes.lava.core.access.AccessPolicyStore
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.identity.ContactStore
+import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.repository.ContactCardState
+import io.github.ptitjes.lava.core.repository.KeyRatchetState
+import io.github.ptitjes.lava.core.repository.MemberPolicyState
+import io.github.ptitjes.lava.core.repository.RootAccessPolicyState
 import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
+import io.github.ptitjes.lava.core.repository.UserIdentityState
 import io.github.ptitjes.lava.ui.screens.access.MemberPolicyItemState
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyPresenter
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
@@ -35,42 +47,82 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.flow.MutableStateFlow
 
 val RootAccessPolicyCircuitTest by testSuite {
 
     testSuite("Presenter state emissions and intents") {
         test("resolves local identity reactively and manages member grants, roles, and revocation key rotation.") {
-            val graph = getPlatformAppGraph()
-            try {
-                val accessPolicyStore = graph.accessPolicyStore
-                val keyManagementService = graph.keyManagementService
-                val inviteService = graph.inviteService
-                val identityStore = graph.identityStore
-                val contactStore = graph.contactStore
-                val rootId = "vault-root"
-                val screen = RootAccessPolicyScreen(rootId)
+            val rootId = "vault-root"
+            val screen = RootAccessPolicyScreen(rootId)
+            val localIdentity = UserIdentityState(
+                userId = "user-alice",
+                masterPublicKeyHex = "11223344556677889900aabbccddeeff",
+                deviceEncryptionPublicKeyHex = "ffeeddccbbaa00998877665544332211",
+            )
+            val bobContact = ContactCardState(
+                userId = "user-bob",
+                displayName = "Bob",
+                masterPublicKeyHex = "0123456789ABCDEF",
+            )
 
-                // Bootstrap root in engine and access policy with local identity as owner
-                graph.treeStore.createRoot(rootId, rootId = io.github.ptitjes.lava.core.repository.RootId(rootId))
-                val localIdentity = identityStore.getOrCreateIdentity()
-                accessPolicyStore.grantAccess(RootId(rootId), localIdentity.userId, AccessRole.Owner)
+            val policyFlow = MutableStateFlow(
+                RootAccessPolicyState(
+                    rootId = RootId(rootId),
+                    epoch = 1L,
+                    members = listOf(
+                        MemberPolicyState(
+                            userId = localIdentity.userId,
+                            role = AccessRole.Owner,
+                            addedAt = 0L,
+                        ),
+                    ),
+                ),
+            )
 
-                // Pre-populate keyring with a trusted contact
-                val bobContact = ContactCardState(
-                    userId = "user-bob",
-                    displayName = "Bob",
-                    masterPublicKeyHex = "0123456789ABCDEF",
-                )
-                contactStore.addContact(bobContact)
+            val identityStore = mock<IdentityStore> {
+                every { identityState } returns MutableStateFlow(localIdentity)
+            }
+            val contactStore = mock<ContactStore> {
+                every { trustedContacts } returns MutableStateFlow(listOf(bobContact))
+            }
+            val accessPolicyStore = mock<AccessPolicyStore> {
+                every { observePolicy(RootId(rootId)) } returns policyFlow
+                everySuspend { getRootInviteUri(RootId(rootId)) } calls {
+                    "lava:root?id=$rootId&key=epoch${policyFlow.value.epoch}Key"
+                }
+                everySuspend { grantAccess(RootId(rootId), any(), any()) } calls { args ->
+                    val userId = args.arg<String>(1)
+                    val role = args.arg<AccessRole>(2)
+                    val current = policyFlow.value
+                    val updatedMembers = current.members.filterNot { it.userId == userId } +
+                        MemberPolicyState(userId = userId, role = role, addedAt = 0L)
+                    policyFlow.value = current.copy(members = updatedMembers)
+                }
+                everySuspend { revokeAccess(RootId(rootId), any()) } calls { args ->
+                    val userId = args.arg<String>(1)
+                    val current = policyFlow.value
+                    val newEpoch = current.epoch + 1L
+                    val updatedMembers = current.members.map {
+                        if (it.userId == userId) it.copy(isRevoked = true) else it
+                    }
+                    policyFlow.value = current.copy(epoch = newEpoch, members = updatedMembers)
+                    KeyRatchetState(
+                        newEpoch = newEpoch,
+                        previousEpoch = current.epoch,
+                        revokedUserId = userId,
+                    )
+                }
+            }
 
-                val presenter = RootAccessPolicyPresenter(
-                    accessPolicyStore = accessPolicyStore,
-                    identityStore = identityStore,
-                    contactStore = contactStore,
-                    screen = screen,
-                )
+            val presenter = RootAccessPolicyPresenter(
+                accessPolicyStore = accessPolicyStore,
+                identityStore = identityStore,
+                contactStore = contactStore,
+                screen = screen,
+            )
 
-                presenter.test(timeout = 15.seconds) {
+            presenter.test(timeout = 15.seconds) {
                     // Initial state emission
                     var initial = awaitItem()
                     while (initial.members.isEmpty() || initial.inviteUri.isBlank() || initial.availableContacts.isEmpty()) {
@@ -189,9 +241,6 @@ val RootAccessPolicyCircuitTest by testSuite {
 
                     cancelAndIgnoreRemainingEvents()
                 }
-            } finally {
-                graph.close()
-            }
         }
     }
 
