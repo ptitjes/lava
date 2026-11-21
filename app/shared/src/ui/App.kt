@@ -17,6 +17,7 @@ import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.ui.di.AppGraph
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.reload.DevelopmentEntryPoint
@@ -56,7 +57,12 @@ public fun AppPreview(
                         loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
                         dispatcher = Dispatchers.Default,
                     )
-            val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
+            val appGraph =
+                createGraphFactory<AppGraph.Factory>()
+                    .create(
+                        coreGraph = coreGraph,
+                        workbenchGeometryStorage = InMemoryWorkbenchGeometryStorage(),
+                    )
             coreGraph.start()
             coreGraph to appGraph
         }

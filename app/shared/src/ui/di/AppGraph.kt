@@ -12,8 +12,8 @@ import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.di.CoreGraph
 import io.github.ptitjes.lava.ui.screens.tree.TreeViewStateStore
-import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage
 import io.github.ptitjes.lava.ui.workbench.WorkbenchGeometryStorage
+import io.github.ptitjes.lava.ui.workbench.WorkbenchWindowCoordinator
 
 @SingleIn(AppScope::class)
 @DependencyGraph(AppScope::class)
@@ -21,8 +21,10 @@ public interface AppGraph {
     public val circuit: Circuit
 
     @Suppress("unused") public val treeViewStateStore: TreeViewStateStore
+    public val workbenchWindowCoordinator: WorkbenchWindowCoordinator
 
     public fun close() {
+        val _ = runCatching { workbenchWindowCoordinator.close() }
         val _ = runCatching { treeViewStateStore.close() }
     }
 
@@ -30,6 +32,7 @@ public interface AppGraph {
     public fun interface Factory {
         public fun create(
             @Includes coreGraph: CoreGraph,
+            @Provides workbenchGeometryStorage: WorkbenchGeometryStorage,
         ): AppGraph
     }
 }
@@ -51,9 +54,4 @@ public interface CircuitGraphModule {
             .addUiFactories(uiFactories)
             .build()
     }
-
-    @SingleIn(AppScope::class)
-    @Provides
-    public fun provideWorkbenchGeometryStorage(): WorkbenchGeometryStorage =
-        InMemoryWorkbenchGeometryStorage()
 }

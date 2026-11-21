@@ -36,11 +36,14 @@ import io.github.ptitjes.lava.ui.workbench.DockQuadrant
 import io.github.ptitjes.lava.ui.workbench.EditorTab
 import kotlin.math.roundToInt
 
+internal expect val supportsNativeDetachedWindows: Boolean
+
 /** Top-level host for the multi-pane editor grid and detached floating windows. */
 @Composable
 public fun MultiWindowEditorHost(
     state: EditorGridScreen.State,
     modifier: Modifier = Modifier,
+    showFloatingWindows: Boolean = !supportsNativeDetachedWindows,
     editorContent: (@Composable (tab: EditorTab) -> Unit)? = null,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
@@ -52,14 +55,17 @@ public fun MultiWindowEditorHost(
             editorContent = editorContent,
         )
 
-        // Detached Floating / Desktop Windows Overlay
-        for (window in state.detachedWindows) {
-            DetachedFloatingWindowView(
-                window = window,
-                targetLeafId = state.activeLeafId ?: "leaf-main",
-                eventSink = state.eventSink,
-                editorContent = editorContent,
-            )
+        // Detached Floating / Desktop Windows Overlay (only when native detached windows are
+        // unsupported)
+        if (showFloatingWindows) {
+            for (window in state.detachedWindows) {
+                DetachedFloatingWindowView(
+                    window = window,
+                    targetLeafId = state.activeLeafId ?: "leaf-main",
+                    eventSink = state.eventSink,
+                    editorContent = editorContent,
+                )
+            }
         }
     }
 }

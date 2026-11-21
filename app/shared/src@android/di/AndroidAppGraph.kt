@@ -2,7 +2,7 @@ package io.github.ptitjes.lava.ui.di
 
 import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.createGraphFactory
-import io.github.ptitjes.lava.core.di.CoreGraph
+import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.storage.DurableStore
@@ -59,7 +59,12 @@ public object AndroidAppGraphs {
             loom = activeLoom,
             dispatcher = dispatcher,
         )
-        val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
+        val appGraph =
+            createGraphFactory<AppGraph.Factory>()
+                .create(
+                    coreGraph = coreGraph,
+                    workbenchGeometryStorage = InMemoryWorkbenchGeometryStorage(),
+                )
         return coreGraph to appGraph
     }
 
@@ -79,7 +84,12 @@ public object AndroidAppGraphs {
             loom = loom,
             dispatcher = dispatcher,
         )
-        val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
+        val appGraph =
+            createGraphFactory<AppGraph.Factory>()
+                .create(
+                    coreGraph = coreGraph,
+                    workbenchGeometryStorage = InMemoryWorkbenchGeometryStorage(),
+                )
         return coreGraph to appGraph
     }
 }
