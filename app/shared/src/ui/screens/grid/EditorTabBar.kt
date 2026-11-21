@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +31,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.workbench.CloseIcon
 import io.github.ptitjes.lava.ui.screens.workbench.PinIcon
 import io.github.ptitjes.lava.ui.screens.workbench.TearOffIcon
@@ -206,7 +206,7 @@ public fun EditorTabItem(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Tab Title Text
-        Text(
+        LavaText(
             text = tab.title,
             style =
                 typography.bodySmall.copy(

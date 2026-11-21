@@ -1,19 +1,21 @@
 package io.github.ptitjes.lava.ui.screens.tree
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 object TreeIcons {
     public val add: ImageVector by lazy {
@@ -1047,10 +1049,10 @@ object TreeIcons {
 @Composable
 public fun TreeAddIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 16.dp,
 ) {
-    Icon(
+    TreeVectorIcon(
         imageVector = TreeIcons.add,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1061,10 +1063,10 @@ public fun TreeAddIcon(
 @Composable
 public fun TreePersonalRootIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 16.dp,
 ) {
-    Icon(
+    TreeVectorIcon(
         imageVector = TreeIcons.person,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1075,10 +1077,10 @@ public fun TreePersonalRootIcon(
 @Composable
 public fun TreeSharedRootIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 16.dp,
 ) {
-    Icon(
+    TreeVectorIcon(
         imageVector = TreeIcons.folderShared,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1089,10 +1091,10 @@ public fun TreeSharedRootIcon(
 @Composable
 public fun TreeRootIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 16.dp,
 ) {
-    Icon(
+    TreeVectorIcon(
         imageVector = TreeIcons.folderShared,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1103,10 +1105,10 @@ public fun TreeRootIcon(
 @Composable
 public fun TreeFolderIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 16.dp,
 ) {
-    Icon(
+    TreeVectorIcon(
         imageVector = TreeIcons.folder,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1117,10 +1119,10 @@ public fun TreeFolderIcon(
 @Composable
 public fun TreeFolderOpenIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 16.dp,
 ) {
-    Icon(
+    TreeVectorIcon(
         imageVector = TreeIcons.folderOpen,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1131,10 +1133,10 @@ public fun TreeFolderOpenIcon(
 @Composable
 public fun TreeFolderClosedIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 16.dp,
 ) {
-    Icon(
+    TreeVectorIcon(
         imageVector = TreeIcons.folder,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1145,10 +1147,10 @@ public fun TreeFolderClosedIcon(
 @Composable
 public fun TreeDocumentIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 16.dp,
 ) {
-    Icon(
+    TreeVectorIcon(
         imageVector = TreeIcons.description,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1159,10 +1161,10 @@ public fun TreeDocumentIcon(
 @Composable
 public fun TreeDocumentAliasIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 16.dp,
 ) {
-    Icon(
+    TreeVectorIcon(
         imageVector = TreeIcons.shortcut,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1173,10 +1175,10 @@ public fun TreeDocumentAliasIcon(
 @Composable
 public fun TreeBrokenAliasWarningIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 16.dp,
 ) {
-    Icon(
+    TreeVectorIcon(
         imageVector = TreeIcons.warning,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1187,10 +1189,10 @@ public fun TreeBrokenAliasWarningIcon(
 @Composable
 public fun TreeTextDocumentIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 16.dp,
 ) {
-    Icon(
+    TreeVectorIcon(
         imageVector = TreeIcons.description,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1201,10 +1203,10 @@ public fun TreeTextDocumentIcon(
 @Composable
 public fun TreeMarkdownDocumentIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 16.dp,
 ) {
-    Icon(
+    TreeVectorIcon(
         imageVector = TreeIcons.markdown,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1215,10 +1217,10 @@ public fun TreeMarkdownDocumentIcon(
 @Composable
 public fun TreeMarkdownLdDocumentIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 16.dp,
 ) {
-    Icon(
+    TreeVectorIcon(
         imageVector = TreeIcons.markdownLd,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1229,11 +1231,11 @@ public fun TreeMarkdownLdDocumentIcon(
 @Composable
 public fun TreePinIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     isSolid: Boolean = false,
     size: Dp = 16.dp,
 ) {
-    Icon(
+    TreeVectorIcon(
         imageVector = TreeIcons.pin,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1244,10 +1246,10 @@ public fun TreePinIcon(
 @Composable
 public fun TreeInheritedPinIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 16.dp,
 ) {
-    Icon(
+    TreeVectorIcon(
         imageVector = TreeIcons.pin,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1258,10 +1260,10 @@ public fun TreeInheritedPinIcon(
 @Composable
 public fun TreeNewDocumentIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 16.dp,
 ) {
-    Icon(
+    TreeVectorIcon(
         imageVector = TreeIcons.newDocument,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1272,10 +1274,10 @@ public fun TreeNewDocumentIcon(
 @Composable
 public fun TreeNewFolderIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 16.dp,
 ) {
-    Icon(
+    TreeVectorIcon(
         imageVector = TreeIcons.newFolder,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1286,10 +1288,10 @@ public fun TreeNewFolderIcon(
 @Composable
 public fun TreeShareIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 16.dp,
 ) {
-    Icon(
+    TreeVectorIcon(
         imageVector = TreeIcons.share,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1300,10 +1302,10 @@ public fun TreeShareIcon(
 @Composable
 public fun TreeMoreActionsIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 16.dp,
 ) {
-    Icon(
+    TreeVectorIcon(
         imageVector = TreeIcons.moreActions,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1314,10 +1316,10 @@ public fun TreeMoreActionsIcon(
 @Composable
 public fun ChevronRightIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 12.dp,
 ) {
-    Icon(
+    TreeVectorIcon(
         imageVector = TreeIcons.chevronRight,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1328,13 +1330,28 @@ public fun ChevronRightIcon(
 @Composable
 public fun ChevronDownIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 12.dp,
 ) {
-    Icon(
+    TreeVectorIcon(
         imageVector = TreeIcons.chevronDown,
         contentDescription = null,
         modifier = modifier.size(size),
         tint = tint,
+    )
+}
+
+@Composable
+private fun TreeVectorIcon(
+    imageVector: ImageVector,
+    contentDescription: String?,
+    modifier: Modifier,
+    tint: Color,
+) {
+    Image(
+        painter = rememberVectorPainter(imageVector),
+        contentDescription = contentDescription,
+        modifier = modifier,
+        colorFilter = if (tint != Color.Unspecified) ColorFilter.tint(tint) else null,
     )
 }

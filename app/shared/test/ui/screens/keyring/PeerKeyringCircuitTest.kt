@@ -327,6 +327,7 @@ val PeerKeyringCircuitTest by testSuite {
                 )
 
                 onNodeWithText("Filter contacts by name or fingerprint...").performTextInput("bob")
+                waitForIdle()
                 events.assertEvents(
                     OpenShareDialog,
                     OpenImportDialog,

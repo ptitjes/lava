@@ -13,9 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +27,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.kit.LavaDropdownMenu
+import io.github.ptitjes.lava.ui.kit.LavaDropdownMenuItem
+import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
@@ -91,10 +91,9 @@ public fun IntegratedTitleBar(
                             .padding(horizontal = 2.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
+                    LavaText(
                         text = "‹",
-                        style = typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                        style = typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color =
                             if (state.canGoBack) colors.textPrimary
                             else colors.textMuted.copy(alpha = 0.35f),
@@ -111,10 +110,9 @@ public fun IntegratedTitleBar(
                             .padding(horizontal = 2.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
+                    LavaText(
                         text = "›",
-                        style = typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                        style = typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color =
                             if (state.canGoForward) colors.textPrimary
                             else colors.textMuted.copy(alpha = 0.35f),
@@ -144,7 +142,7 @@ public fun IntegratedTitleBar(
                             },
                         )
                         if (index < state.breadcrumbSegments.lastIndex) {
-                            Text(
+                            LavaText(
                                 text = "/",
                                 style = typography.bodySmall,
                                 color = colors.textMuted.copy(alpha = 0.5f),
@@ -153,7 +151,7 @@ public fun IntegratedTitleBar(
                     }
                 }
             } else if (state.activeDocumentTitle.isNotBlank()) {
-                Text(
+                LavaText(
                     text = state.activeDocumentTitle,
                     style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                     color = colors.textPrimary,
@@ -184,7 +182,7 @@ public fun IntegratedTitleBar(
                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
                     SearchIcon(tint = colors.textMuted, size = 12.dp)
-                    Text(
+                    LavaText(
                         text =
                             if (state.activeDocId != null) "Search or jump..."
                             else "Quick Switcher...",
@@ -200,7 +198,7 @@ public fun IntegratedTitleBar(
                             .background(colors.surface)
                             .padding(horizontal = 4.dp, vertical = 1.dp),
                 ) {
-                    Text(
+                    LavaText(
                         text = "⌘K",
                         style = typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.textMuted,
@@ -274,14 +272,15 @@ private fun BreadcrumbSegmentItem(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(
+            LavaText(
                 text = segment.title,
                 style =
-                    if (isLast) typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
-                    else typography.bodySmall,
-                fontStyle =
-                    if (segment.kind == BreadcrumbKind.HEADING) FontStyle.Italic
-                    else FontStyle.Normal,
+                    typography.bodySmall.copy(
+                        fontWeight = if (isLast) FontWeight.SemiBold else FontWeight.Normal,
+                        fontStyle =
+                            if (segment.kind == BreadcrumbKind.HEADING) FontStyle.Italic
+                            else FontStyle.Normal,
+                    ),
                 color = if (isLast) colors.textPrimary else colors.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -293,19 +292,22 @@ private fun BreadcrumbSegmentItem(
         }
 
         if (segment.siblings.isNotEmpty()) {
-            DropdownMenu(
+            LavaDropdownMenu(
                 expanded = isMenuOpen,
                 onDismissRequest = { isMenuOpen = false },
                 modifier = Modifier.background(colors.surfaceElevated),
             ) {
                 segment.siblings.forEach { sibling ->
-                    DropdownMenuItem(
+                    LavaDropdownMenuItem(
                         text = {
-                            Text(
+                            LavaText(
                                 text = sibling.title,
-                                style = typography.bodySmall,
-                                fontWeight =
-                                    if (sibling.isSelected) FontWeight.Bold else FontWeight.Normal,
+                                style =
+                                    typography.bodySmall.copy(
+                                        fontWeight =
+                                            if (sibling.isSelected) FontWeight.Bold
+                                            else FontWeight.Normal,
+                                    ),
                                 color =
                                     if (sibling.isSelected) colors.accentPrimary
                                     else colors.textPrimary,

@@ -8,14 +8,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.kit.LavaProgressIndicator
+import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
@@ -50,15 +50,13 @@ public fun StatusBanner(
         horizontalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
         if (isBusy) {
-            CircularProgressIndicator(
+            LavaProgressIndicator(
                 modifier = Modifier.size(16.dp),
-                strokeWidth = 2.dp,
-                color = colors.accentPrimary,
             )
         } else {
-            Text(icon, style = typography.bodySmall)
+            LavaText(icon, style = typography.bodySmall)
         }
-        Text(
+        LavaText(
             text = status,
             style = typography.bodySmall,
             color = colors.textPrimary,

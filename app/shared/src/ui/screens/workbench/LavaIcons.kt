@@ -1,19 +1,21 @@
 package io.github.ptitjes.lava.ui.screens.workbench
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 object LavaIcons {
     public val explorer: ImageVector by lazy {
@@ -1564,10 +1566,10 @@ object LavaIcons {
 @Composable
 public fun ExplorerIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 18.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.explorer,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1578,10 +1580,10 @@ public fun ExplorerIcon(
 @Composable
 public fun SearchIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 18.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.search,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1592,10 +1594,10 @@ public fun SearchIcon(
 @Composable
 public fun KeyringIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 18.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.keyring,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1606,10 +1608,10 @@ public fun KeyringIcon(
 @Composable
 public fun BacklinksIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 18.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.backlinks,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1620,10 +1622,10 @@ public fun BacklinksIcon(
 @Composable
 public fun SettingsIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 18.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.settings,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1634,10 +1636,10 @@ public fun SettingsIcon(
 @Composable
 public fun ChevronRightIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 12.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.chevronRight,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1648,10 +1650,10 @@ public fun ChevronRightIcon(
 @Composable
 public fun ChevronDownIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 12.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.chevronDown,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1662,10 +1664,10 @@ public fun ChevronDownIcon(
 @Composable
 public fun SidebarToggleIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 18.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.sidebarToggle,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1676,10 +1678,10 @@ public fun SidebarToggleIcon(
 @Composable
 public fun InspectorToggleIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 18.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.inspectorToggle,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1690,10 +1692,10 @@ public fun InspectorToggleIcon(
 @Composable
 public fun CloseIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.close,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1704,10 +1706,10 @@ public fun CloseIcon(
 @Composable
 public fun PinIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.pin,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1718,10 +1720,10 @@ public fun PinIcon(
 @Composable
 public fun SplitHorizontalIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.splitHorizontal,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1732,10 +1734,10 @@ public fun SplitHorizontalIcon(
 @Composable
 public fun SplitVerticalIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.splitVertical,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1746,10 +1748,10 @@ public fun SplitVerticalIcon(
 @Composable
 public fun TearOffIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.tearOff,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1760,10 +1762,10 @@ public fun TearOffIcon(
 @Composable
 public fun QrCodeIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 18.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.qrCode,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1774,10 +1776,10 @@ public fun QrCodeIcon(
 @Composable
 public fun CameraIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 18.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.camera,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1788,10 +1790,10 @@ public fun CameraIcon(
 @Composable
 public fun TorchIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 18.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.torch,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1802,10 +1804,10 @@ public fun TorchIcon(
 @Composable
 public fun DeviceLaptopIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 18.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.deviceLaptop,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1816,10 +1818,10 @@ public fun DeviceLaptopIcon(
 @Composable
 public fun DevicePhoneIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 18.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.devicePhone,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1830,10 +1832,10 @@ public fun DevicePhoneIcon(
 @Composable
 public fun TrashIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 16.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.trash,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1844,10 +1846,10 @@ public fun TrashIcon(
 @Composable
 public fun ShieldCheckIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 18.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.shieldCheck,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1858,10 +1860,10 @@ public fun ShieldCheckIcon(
 @Composable
 public fun NetworkIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 18.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.network,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -1872,13 +1874,28 @@ public fun NetworkIcon(
 @Composable
 public fun RefreshIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = LavaTheme.colors.textPrimary,
     size: Dp = 18.dp,
 ) {
-    Icon(
+    LavaVectorIcon(
         imageVector = LavaIcons.refresh,
         contentDescription = null,
         modifier = modifier.size(size),
         tint = tint,
+    )
+}
+
+@Composable
+private fun LavaVectorIcon(
+    imageVector: ImageVector,
+    contentDescription: String?,
+    modifier: Modifier,
+    tint: Color,
+) {
+    Image(
+        painter = rememberVectorPainter(imageVector),
+        contentDescription = contentDescription,
+        modifier = modifier,
+        colorFilter = if (tint != Color.Unspecified) ColorFilter.tint(tint) else null,
     )
 }

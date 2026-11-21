@@ -14,13 +14,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
@@ -58,7 +58,7 @@ public fun PrimarySidebar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
+                LavaText(
                     text = title,
                     style = typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     color = colors.textSecondary,
@@ -112,7 +112,7 @@ private fun DefaultSidebarContent(
     ) {
         when (state.activeActivity) {
             ActivityItem.EXPLORER -> {
-                Text(
+                LavaText(
                     text = "WORKSPACE ROOTS",
                     style = typography.labelSmall,
                     color = colors.textMuted,
@@ -127,7 +127,7 @@ private fun DefaultSidebarContent(
                             .padding(horizontal = spacing.sm, vertical = spacing.xs),
                 ) {
                     ExplorerIcon(tint = colors.accentPrimary, size = 14.dp)
-                    Text(
+                    LavaText(
                         text = state.activeRootId ?: "Default Workspace",
                         style = typography.bodySmall,
                         color = colors.textPrimary,
@@ -141,7 +141,7 @@ private fun DefaultSidebarContent(
                             Modifier.fillMaxWidth().padding(start = spacing.lg, top = spacing.xxs),
                     ) {
                         ChevronRightIcon(tint = colors.textMuted, size = 10.dp)
-                        Text(
+                        LavaText(
                             text = docId,
                             style = typography.bodySmall,
                             color = colors.accentPrimary,
@@ -150,28 +150,28 @@ private fun DefaultSidebarContent(
                 }
             }
             ActivityItem.SEARCH -> {
-                Text(
+                LavaText(
                     text = "Find in Workspace",
                     style = typography.bodySmall,
                     color = colors.textSecondary,
                 )
             }
             ActivityItem.KEYRING -> {
-                Text(
+                LavaText(
                     text = "Local Peer & Trusted Keys",
                     style = typography.bodySmall,
                     color = colors.textSecondary,
                 )
             }
             ActivityItem.BACKLINKS -> {
-                Text(
+                LavaText(
                     text = "Linked References",
                     style = typography.bodySmall,
                     color = colors.textSecondary,
                 )
             }
             ActivityItem.SETTINGS -> {
-                Text(
+                LavaText(
                     text = "Workbench Preferences",
                     style = typography.bodySmall,
                     color = colors.textSecondary,

@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -14,6 +13,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /** A compact badge/pill indicating status or mode with customizable colors and typography. */
@@ -37,11 +37,9 @@ public fun StatusBadge(
                 .background(backgroundColor)
                 .padding(horizontal = horizontalPadding, vertical = verticalPadding),
     ) {
-        Text(
+        LavaText(
             text = text,
-            style = style,
-            fontWeight = fontWeight,
-            fontFamily = fontFamily,
+            style = style.copy(fontWeight = fontWeight, fontFamily = fontFamily),
             color = textColor,
         )
     }

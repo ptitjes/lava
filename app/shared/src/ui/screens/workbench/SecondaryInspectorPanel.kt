@@ -18,7 +18,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +30,7 @@ import io.github.ptitjes.lava.core.repository.OutgoingReferenceKind
 import io.github.ptitjes.lava.core.repository.OutgoingReferenceState
 import io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState
 import io.github.ptitjes.lava.core.repository.UnlinkedMentionItemState
+import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
@@ -160,10 +160,12 @@ private fun InspectorTabButton(
                 .padding(horizontal = spacing.xs, vertical = spacing.xxs),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        LavaText(
             text = label,
-            style = typography.labelSmall,
-            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+            style =
+                typography.labelSmall.copy(
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                ),
             color = if (isSelected) colors.textPrimary else colors.textMuted,
         )
     }
@@ -184,7 +186,7 @@ private fun DefaultInspectorContent(
     ) {
         when (state.activeInspectorTab) {
             InspectorTab.METADATA -> {
-                Text(
+                LavaText(
                     text = "DOCUMENT METADATA",
                     style = typography.labelSmall,
                     color = colors.textMuted,
@@ -203,19 +205,19 @@ private fun DefaultInspectorContent(
                 }
             }
             InspectorTab.OUTLINE -> {
-                Text(
+                LavaText(
                     text = "DOCUMENT OUTLINE",
                     style = typography.labelSmall,
                     color = colors.textMuted,
                 )
                 if (state.activeHeading != null) {
-                    Text(
+                    LavaText(
                         text = state.activeHeading,
                         style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.accentPrimary,
                     )
                 } else {
-                    Text(
+                    LavaText(
                         text = "No headings detected in current document.",
                         style = typography.bodySmall,
                         color = colors.textSecondary,
@@ -225,7 +227,7 @@ private fun DefaultInspectorContent(
             InspectorTab.ROSTER -> {
                 val totalCollaborators =
                     maxOf(state.collaboratorCount, state.collaborators.size + 1)
-                Text(
+                LavaText(
                     text = "ACTIVE COLLABORATORS ($totalCollaborators)",
                     style = typography.labelSmall,
                     color = colors.textMuted,
@@ -288,7 +290,7 @@ public fun BacklinksAndLinkedDataContent(
 
         if (isBacklinksExpanded) {
             if (state.incomingBacklinks.isEmpty()) {
-                Text(
+                LavaText(
                     text = "No incoming backlinks discovered.",
                     style = typography.bodySmall,
                     color = colors.textSecondary,
@@ -332,7 +334,7 @@ public fun BacklinksAndLinkedDataContent(
 
         if (isOutgoingExpanded) {
             if (state.outgoingReferences.isEmpty()) {
-                Text(
+                LavaText(
                     text = "No outgoing references detected.",
                     style = typography.bodySmall,
                     color = colors.textSecondary,
@@ -380,7 +382,7 @@ public fun BacklinksAndLinkedDataContent(
 
         if (isQuadsExpanded) {
             if (state.semanticAssertions.isEmpty()) {
-                Text(
+                LavaText(
                     text = "No semantic quad assertions in document.",
                     style = typography.bodySmall,
                     color = colors.textSecondary,
@@ -412,7 +414,7 @@ public fun BacklinksAndLinkedDataContent(
 
         if (isMentionsExpanded) {
             if (state.unlinkedMentions.isEmpty()) {
-                Text(
+                LavaText(
                     text = "No unlinked mentions found.",
                     style = typography.bodySmall,
                     color = colors.textSecondary,
@@ -456,12 +458,12 @@ private fun InspectorSectionHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
-            Text(
+            LavaText(
                 text = if (isCollapsed) "▶" else "▼",
                 style = typography.labelSmall,
                 color = colors.textMuted,
             )
-            Text(
+            LavaText(
                 text = title,
                 style = typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = colors.textMuted,
@@ -473,7 +475,7 @@ private fun InspectorSectionHeader(
                     .background(colors.surfaceContainer)
                     .padding(horizontal = spacing.xs, vertical = 2.dp),
         ) {
-            Text(
+            LavaText(
                 text = count.toString(),
                 style = typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.textSecondary,
@@ -513,18 +515,18 @@ private fun BacklinkGroupView(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
-                Text(
+                LavaText(
                     text = if (isCollapsed) "▶" else "▼",
                     style = typography.labelSmall,
                     color = colors.textMuted,
                 )
-                Text(
+                LavaText(
                     text = group.sourceTitle,
                     style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.textPrimary,
                 )
             }
-            Text(
+            LavaText(
                 text = "${group.items.size} match${if (group.items.size > 1) "es" else ""}",
                 style = typography.labelSmall,
                 color = colors.textMuted,
@@ -545,7 +547,7 @@ private fun BacklinkGroupView(
                                 .clickable(onClick = onSelectDoc)
                                 .padding(horizontal = spacing.sm, vertical = spacing.xs),
                     ) {
-                        Text(
+                        LavaText(
                             text = item.snippet,
                             style = typography.bodySmall,
                             color = colors.textSecondary,
@@ -592,13 +594,13 @@ private fun OutgoingReferenceItemView(
             Box(
                 modifier = Modifier.size(6.dp).clip(CircleShape).background(badgeColor),
             )
-            Text(
+            LavaText(
                 text = ref.label,
                 style = typography.bodySmall,
                 color = colors.textPrimary,
             )
         }
-        Text(
+        LavaText(
             text = ref.kind.name.lowercase().replace('_', ' '),
             style = typography.labelSmall,
             color = colors.textMuted,
@@ -636,13 +638,13 @@ private fun SemanticAssertionGroupView(
                         .border(1.dp, colors.pillPredicateBorder, RoundedCornerShape(4.dp))
                         .padding(horizontal = spacing.xs, vertical = 2.dp),
             ) {
-                Text(
+                LavaText(
                     text = group.predicateLabel,
                     style = typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = colors.pillPredicateForeground,
                 )
             }
-            Text(
+            LavaText(
                 text = "(${group.assertions.size})",
                 style = typography.labelSmall,
                 color = colors.textMuted,
@@ -672,7 +674,7 @@ private fun SemanticAssertionGroupView(
                                 )
                                 .padding(horizontal = 4.dp, vertical = 1.dp),
                     ) {
-                        Text(
+                        LavaText(
                             text = assertion.subjectLabel ?: assertion.subject,
                             style = typography.labelSmall,
                             color =
@@ -680,7 +682,7 @@ private fun SemanticAssertionGroupView(
                                 else colors.textPrimary,
                         )
                     }
-                    Text(
+                    LavaText(
                         text = "→",
                         style = typography.labelSmall,
                         color = colors.textMuted,
@@ -694,7 +696,7 @@ private fun SemanticAssertionGroupView(
                                 )
                                 .padding(horizontal = 4.dp, vertical = 1.dp),
                     ) {
-                        Text(
+                        LavaText(
                             text = assertion.objectLabel ?: assertion.obj,
                             style = typography.labelSmall,
                             color =
@@ -732,12 +734,12 @@ private fun UnlinkedMentionItemView(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
+            LavaText(
                 text = mention.sourceTitle,
                 style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.textPrimary,
             )
-            Text(
+            LavaText(
                 text = "mention: \"${mention.matchedText}\"",
                 style = typography.labelSmall,
                 color = colors.accentPrimary,
@@ -750,7 +752,7 @@ private fun UnlinkedMentionItemView(
                     .background(colors.surfaceElevated)
                     .padding(horizontal = spacing.sm, vertical = spacing.xs),
         ) {
-            Text(
+            LavaText(
                 text = mention.snippet,
                 style = typography.bodySmall,
                 color = colors.textSecondary,
@@ -773,16 +775,15 @@ private fun InspectorItem(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(spacing.xxs),
     ) {
-        Text(
+        LavaText(
             text = label,
             style = typography.labelSmall,
             color = colors.textMuted,
         )
-        Text(
+        LavaText(
             text = value,
-            style = typography.bodySmall,
+            style = typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
             color = colors.textPrimary,
-            fontFamily = FontFamily.Monospace,
         )
     }
 }
@@ -814,13 +815,13 @@ private fun CollaboratorItemRow(
                 Modifier.size(avatarIndicatorSize).clip(CircleShape).background(indicatorColor),
         )
         Column(modifier = Modifier.weight(1f)) {
-            Text(
+            LavaText(
                 text = displayName,
                 style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                 color = colors.textPrimary,
             )
             if (!detail.isNullOrBlank()) {
-                Text(
+                LavaText(
                     text = detail,
                     style = typography.labelSmall,
                     color = colors.textMuted,
