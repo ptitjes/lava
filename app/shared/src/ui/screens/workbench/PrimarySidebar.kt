@@ -86,14 +86,6 @@ public fun PrimarySidebar(
                 }
             }
         }
-
-        // Draggable Splitter Handle on right edge
-        DraggableSplitter(
-            onDelta = { delta ->
-                val newWidth = state.sidebarWidthDp + delta
-                state.eventSink(WorkbenchScreen.Event.SetSidebarWidth(newWidth))
-            },
-        )
     }
 }
 
