@@ -13,11 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +33,10 @@ import io.github.ptitjes.lava.ui.components.SectionCard
 import io.github.ptitjes.lava.ui.components.SectionCardItem
 import io.github.ptitjes.lava.ui.components.StatusBadge
 import io.github.ptitjes.lava.ui.components.StatusBanner
+import io.github.ptitjes.lava.ui.kit.LavaButton
+import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
+import io.github.ptitjes.lava.ui.kit.LavaProgressIndicator
+import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @CircuitInject(NetworkDiagnosticsScreen::class, AppScope::class)
@@ -150,27 +149,24 @@ private fun SelfHealingActionsSection(
             // Force Anti-Entropy Resync Button
             val isResyncing =
                 state.maintenanceStatus is NetworkDiagnosticsScreen.MaintenanceStatus.Resyncing
-            Button(
+            LavaButton(
                 onClick = {
                     state.eventSink(NetworkDiagnosticsScreen.Event.ForceAntiEntropyResync())
                 },
                 enabled = !state.maintenanceStatus.isBusy,
-                colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
                 modifier = Modifier.weight(1f),
             ) {
                 if (isResyncing) {
-                    CircularProgressIndicator(
+                    LavaProgressIndicator(
                         modifier = Modifier.size(14.dp).padding(end = 6.dp),
-                        strokeWidth = 2.dp,
-                        color = colors.textOnAccent,
                     )
-                    Text(
+                    LavaText(
                         "Resyncing Merkle Trees...",
                         style = typography.bodySmall,
                         color = colors.textOnAccent,
                     )
                 } else {
-                    Text(
+                    LavaText(
                         "🔄 Force Anti-Entropy Resync",
                         style = typography.bodySmall,
                         color = colors.textOnAccent,
@@ -182,7 +178,7 @@ private fun SelfHealingActionsSection(
             val isRebuildingProjections =
                 state.maintenanceStatus is
                     NetworkDiagnosticsScreen.MaintenanceStatus.RebuildingProjections
-            OutlinedButton(
+            LavaOutlinedButton(
                 onClick = {
                     state.eventSink(NetworkDiagnosticsScreen.Event.RebuildDerivedProjections)
                 },
@@ -190,18 +186,16 @@ private fun SelfHealingActionsSection(
                 modifier = Modifier.weight(1f),
             ) {
                 if (isRebuildingProjections) {
-                    CircularProgressIndicator(
+                    LavaProgressIndicator(
                         modifier = Modifier.size(14.dp).padding(end = 6.dp),
-                        strokeWidth = 2.dp,
-                        color = colors.accentPrimary,
                     )
-                    Text(
+                    LavaText(
                         "Rebuilding SQLite...",
                         style = typography.bodySmall,
                         color = colors.accentPrimary,
                     )
                 } else {
-                    Text(
+                    LavaText(
                         "Rebuild Derived Projections",
                         style = typography.bodySmall,
                         color = colors.textPrimary,
@@ -227,7 +221,7 @@ private fun PeerMeshTopologySection(
         headerTrailing = {
             if (state.syncState.avgRttMillis > 0L) {
                 val lossPercent = ((state.syncState.avgPacketLossRate * 1000).toInt() / 10.0)
-                Text(
+                LavaText(
                     text = "Avg RTT: ${state.syncState.avgRttMillis} ms • Loss: ${lossPercent}%",
                     style = typography.labelSmall,
                     color = colors.textMuted,
@@ -240,7 +234,7 @@ private fun PeerMeshTopologySection(
                 modifier = Modifier.fillMaxWidth().padding(vertical = spacing.md),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
+                LavaText(
                     text = "No active peers connected in mesh.",
                     style = typography.bodySmall,
                     color = colors.textMuted,
@@ -284,15 +278,14 @@ private fun PeerMetricCard(
                     Box(
                         modifier = Modifier.size(8.dp).clip(CircleShape).background(latencyColor),
                     )
-                    Text(
+                    LavaText(
                         text = "${peer.rttMillis} ms",
-                        style = typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
+                        style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                         color = latencyColor,
                     )
                 }
                 if (peer.packetLossRate > 0.0) {
-                    Text(
+                    LavaText(
                         text = "${(peer.packetLossRate * 100).toInt()}% loss",
                         style = typography.labelSmall.copy(fontSize = 10.sp),
                         color = colors.syncOffline,
@@ -313,10 +306,9 @@ private fun PeerMetricCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
+                LavaText(
                     text = peer.displayName,
-                    style = typography.bodySmall,
-                    fontWeight = FontWeight.Medium,
+                    style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                     color = colors.textPrimary,
                 )
                 StatusBadge(
@@ -332,7 +324,7 @@ private fun PeerMetricCard(
                 )
             }
 
-            Text(
+            LavaText(
                 text =
                     "${peer.peerId.value.take(12)}... • ${peer.activeChannels.size} channels active • Watermark: $watermark",
                 style = typography.labelSmall,
@@ -362,7 +354,7 @@ private fun ChannelTelemetrySection(
                 modifier = Modifier.fillMaxWidth().padding(vertical = spacing.md),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
+                LavaText(
                     text = "No active replication channels.",
                     style = typography.bodySmall,
                     color = colors.textMuted,
@@ -398,15 +390,17 @@ private fun ChannelMetricRow(
                 horizontalArrangement = Arrangement.spacedBy(spacing.md),
             ) {
                 Column(horizontalAlignment = Alignment.End) {
-                    Text(
+                    LavaText(
                         text = "sent ${channel.messagesSent} / recv ${channel.messagesReceived}",
-                        style = typography.labelSmall,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.SemiBold,
+                        style =
+                            typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
                         color = colors.textPrimary,
                     )
                     if (channel.pendingOps > 0) {
-                        Text(
+                        LavaText(
                             text = "${channel.pendingOps} pending ops",
                             style = typography.labelSmall.copy(fontSize = 10.sp),
                             color = colors.syncConnecting,
@@ -430,10 +424,9 @@ private fun ChannelMetricRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
+                LavaText(
                     text = channel.channelType,
-                    style = typography.bodySmall,
-                    fontWeight = FontWeight.Medium,
+                    style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                     color = colors.textPrimary,
                 )
                 StatusBadge(
@@ -447,10 +440,10 @@ private fun ChannelMetricRow(
                     verticalPadding = 1.dp,
                 )
             }
-            Text(
+            LavaText(
                 text = channel.channelId,
-                style = typography.labelSmall.copy(fontSize = 10.sp),
-                fontFamily = FontFamily.Monospace,
+                style =
+                    typography.labelSmall.copy(fontSize = 10.sp, fontFamily = FontFamily.Monospace),
                 color = colors.textMuted,
             )
         }

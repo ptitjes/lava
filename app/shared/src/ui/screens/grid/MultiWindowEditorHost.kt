@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +27,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.workbench.CloseIcon
 import io.github.ptitjes.lava.ui.screens.workbench.TearOffIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -109,7 +109,7 @@ public fun DetachedFloatingWindowView(
                         .padding(horizontal = spacing.md),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                LavaText(
                     text = window.title,
                     style = typography.titleSmall,
                     color = colors.textPrimary,

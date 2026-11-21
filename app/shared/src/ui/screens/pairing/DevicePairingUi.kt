@@ -27,11 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +54,9 @@ import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.core.repository.EnrolledDeviceState
+import io.github.ptitjes.lava.ui.kit.LavaButton
+import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.screens.workbench.DeviceLaptopIcon
 import io.github.ptitjes.lava.ui.screens.workbench.DevicePhoneIcon
 import io.github.ptitjes.lava.ui.screens.workbench.ShieldCheckIcon
@@ -139,12 +137,12 @@ public fun CurrentDeviceNameHeaderCard(
                 DeviceLaptopIcon(tint = colors.accentPrimary, size = 20.dp)
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
-                    Text(
+                    LavaText(
                         text = "This Device Name",
                         style = typography.labelSmall.copy(color = colors.textSecondary),
                     )
                     if (!isEditing) {
-                        Text(
+                        LavaText(
                             text = deviceName.ifBlank { "Lava Device" },
                             style =
                                 typography.titleMedium.copy(
@@ -156,7 +154,7 @@ public fun CurrentDeviceNameHeaderCard(
                 }
             }
 
-            Button(
+            LavaButton(
                 onClick = {
                     if (isEditing) {
                         onUpdateDeviceName(textInput)
@@ -166,13 +164,8 @@ public fun CurrentDeviceNameHeaderCard(
                         isEditing = true
                     }
                 },
-                colors =
-                    ButtonDefaults.buttonColors(
-                        containerColor =
-                            if (isEditing) colors.accentPrimary else colors.surfaceElevated,
-                    ),
             ) {
-                Text(
+                LavaText(
                     text = if (isEditing) "Save" else "Edit Name",
                     style =
                         typography.bodySmall.copy(
@@ -185,17 +178,12 @@ public fun CurrentDeviceNameHeaderCard(
 
         if (isEditing) {
             Spacer(modifier = Modifier.height(spacing.sm))
-            OutlinedTextField(
+            LavaTextField(
                 value = textInput,
                 onValueChange = { textInput = it },
-                placeholder = { Text("Lava Device", style = typography.bodySmall) },
+                placeholder = { LavaText("Lava Device", style = typography.bodySmall) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
-                colors =
-                    OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = colors.accentPrimary,
-                        unfocusedBorderColor = colors.borderDefault,
-                    ),
             )
         }
     }
@@ -267,7 +255,7 @@ private fun ModeTabButton(
                 .padding(vertical = 8.dp, horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        LavaText(
             text = title,
             style =
                 typography.bodySmall.copy(
@@ -387,7 +375,7 @@ private fun PairingQrWithCountdown(
                 modifier = Modifier.size(8.dp).clip(CircleShape).background(ringColor),
             )
             Spacer(modifier = Modifier.width(6.dp))
-            Text(
+            LavaText(
                 text = if (state.isExpired) "Expired" else "${state.remainingSeconds}s remaining",
                 style =
                     typography.bodySmall.copy(color = ringColor, fontWeight = FontWeight.SemiBold),
@@ -396,42 +384,39 @@ private fun PairingQrWithCountdown(
 
         Spacer(modifier = Modifier.height(spacing.xs))
 
-        Text(
+        LavaText(
             text = "Scan this QR code from an authorizing device to enroll.",
-            style = typography.bodySmall.copy(color = colors.textSecondary),
-            textAlign = TextAlign.Center,
+            style =
+                typography.bodySmall.copy(
+                    color = colors.textSecondary,
+                    textAlign = TextAlign.Center,
+                ),
         )
 
         if (state.isExpired) {
             Spacer(modifier = Modifier.height(spacing.xs))
-            Button(
+            LavaButton(
                 onClick = { state.eventSink(DevicePairingScreen.Event.RefreshPairingPayload) },
-                colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
             ) {
-                Text("Generate New Code", style = typography.bodySmall.copy(color = Color.White))
+                LavaText(
+                    "Generate New Code",
+                    style = typography.bodySmall.copy(color = Color.White),
+                )
             }
         } else if (pairingUri.isNotEmpty()) {
             Spacer(modifier = Modifier.height(spacing.md))
 
-            OutlinedTextField(
+            LavaTextField(
                 value = pairingUri,
                 onValueChange = {},
                 readOnly = true,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
-                colors =
-                    OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = colors.borderSubtle,
-                        unfocusedBorderColor = colors.borderSubtle,
-                        focusedTextColor = colors.textSecondary,
-                        unfocusedTextColor = colors.textSecondary,
-                    ),
-                textStyle = typography.codeMono.copy(fontSize = 11.sp),
             )
 
             Spacer(modifier = Modifier.height(spacing.xs))
 
-            Button(
+            LavaButton(
                 onClick = {
                     if (pairingUri.isNotBlank()) {
                         coroutineScope.launch {
@@ -440,14 +425,9 @@ private fun PairingQrWithCountdown(
                     }
                     copied = true
                 },
-                colors =
-                    ButtonDefaults.buttonColors(
-                        containerColor = if (copied) Color(0xFF388E3C) else colors.surfaceContainer,
-                        contentColor = if (copied) Color.White else colors.textPrimary,
-                    ),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
+                LavaText(
                     text = if (copied) "Copied Pairing URI!" else "Copy Pairing URI",
                     style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                 )
@@ -514,7 +494,7 @@ private fun SasCodeFallbackView(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.padding(spacing.md),
     ) {
-        Text(
+        LavaText(
             text = "Short Authentication String (SAS)",
             style =
                 typography.titleMedium.copy(
@@ -525,10 +505,13 @@ private fun SasCodeFallbackView(
 
         Spacer(modifier = Modifier.height(spacing.xs))
 
-        Text(
+        LavaText(
             text = "Compare or enter this 8-character verification code on the authorizing device.",
-            style = typography.bodySmall.copy(color = colors.textSecondary),
-            textAlign = TextAlign.Center,
+            style =
+                typography.bodySmall.copy(
+                    color = colors.textSecondary,
+                    textAlign = TextAlign.Center,
+                ),
         )
 
         Spacer(modifier = Modifier.height(spacing.lg))
@@ -542,7 +525,7 @@ private fun SasCodeFallbackView(
                     .padding(horizontal = 28.dp, vertical = 16.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
+            LavaText(
                 text = sasCode.ifBlank { "---- ----" },
                 style =
                     typography.titleLarge.copy(
@@ -559,7 +542,7 @@ private fun SasCodeFallbackView(
 
         val fingerprint = state.targetDeviceFingerprint
         if (fingerprint != null) {
-            Text(
+            LavaText(
                 text = "Device Fingerprint: $fingerprint",
                 style = typography.codeMono.copy(fontSize = 11.sp, color = colors.textSecondary),
             )
@@ -568,39 +551,26 @@ private fun SasCodeFallbackView(
         if (sasCode.isNotEmpty() && !state.isExpired) {
             Spacer(modifier = Modifier.height(spacing.md))
 
-            OutlinedTextField(
+            LavaTextField(
                 value = sasCode,
                 onValueChange = {},
                 readOnly = true,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
-                colors =
-                    OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = colors.borderSubtle,
-                        unfocusedBorderColor = colors.borderSubtle,
-                        focusedTextColor = colors.textSecondary,
-                        unfocusedTextColor = colors.textSecondary,
-                    ),
-                textStyle = typography.codeMono.copy(fontSize = 11.sp),
             )
 
             Spacer(modifier = Modifier.height(spacing.xs))
 
-            Button(
+            LavaButton(
                 onClick = {
                     coroutineScope.launch {
                         clipboard.setClipEntry(createClipEntry(sasCode))
                     }
                     copied = true
                 },
-                colors =
-                    ButtonDefaults.buttonColors(
-                        containerColor = if (copied) Color(0xFF388E3C) else colors.surfaceContainer,
-                        contentColor = if (copied) Color.White else colors.textPrimary,
-                    ),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
+                LavaText(
                     text = if (copied) "Copied SAS Code!" else "Copy SAS Code",
                     style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                 )
@@ -662,35 +632,29 @@ private fun ScannerAuthorizationPanel(
         Spacer(modifier = Modifier.height(spacing.md))
 
         // Simulated QR scan payload input field
-        OutlinedTextField(
+        LavaTextField(
             value = qrUriInput,
             onValueChange = { qrUriInput = it },
             placeholder = {
-                Text(
+                LavaText(
                     "Paste 'lava:pair?...' QR URI to simulate camera scan",
                     style = typography.bodySmall,
                 )
             },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
-            colors =
-                OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = colors.accentPrimary,
-                    unfocusedBorderColor = colors.borderDefault,
-                ),
         )
 
         Spacer(modifier = Modifier.height(spacing.xs))
 
-        Button(
+        LavaButton(
             onClick = {
                 if (qrUriInput.isNotBlank()) {
                     state.eventSink(DevicePairingScreen.Event.ScanQrPayload(qrUriInput))
                 }
             },
-            colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
         ) {
-            Text("Process QR Code", style = typography.bodySmall.copy(color = Color.White))
+            LavaText("Process QR Code", style = typography.bodySmall.copy(color = Color.White))
         }
 
         Spacer(modifier = Modifier.height(spacing.xl))
@@ -708,7 +672,7 @@ private fun ScannerAuthorizationPanel(
         val err = state.errorMessage
         if (err != null) {
             Spacer(modifier = Modifier.height(spacing.xs))
-            Text(
+            LavaText(
                 text = err,
                 style = typography.bodySmall.copy(color = Color(0xFFD32F2F)),
             )
@@ -851,32 +815,19 @@ private fun ManualSasEntryView(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Text(
+        LavaText(
             text = "Enter 8-Character Short Auth Code",
             style = typography.bodySmall.copy(color = colors.textSecondary),
         )
 
         Spacer(modifier = Modifier.height(spacing.xs))
 
-        OutlinedTextField(
+        LavaTextField(
             value = state.sasInput,
             onValueChange = { state.eventSink(DevicePairingScreen.Event.UpdateSasInput(it)) },
-            placeholder = { Text("e.g. 8A3F-2C9B", style = typography.codeMono) },
+            placeholder = { LavaText("e.g. 8A3F-2C9B", style = typography.codeMono) },
             singleLine = true,
             modifier = Modifier.width(220.dp),
-            textStyle =
-                typography.titleLarge.copy(
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                ),
-            colors =
-                OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor =
-                        if (state.isSasValid) Color(0xFF388E3C) else colors.accentPrimary,
-                    unfocusedBorderColor =
-                        if (state.isSasValid) Color(0xFF388E3C) else colors.borderDefault,
-                ),
         )
     }
 }
@@ -901,7 +852,7 @@ private fun AuthorizationConfirmationSection(
         Row(verticalAlignment = Alignment.CenterVertically) {
             ShieldCheckIcon(tint = Color(0xFF388E3C), size = 20.dp)
             Spacer(modifier = Modifier.width(8.dp))
-            Text(
+            LavaText(
                 text = "Authorize Device Delegation",
                 style =
                     typography.titleMedium.copy(
@@ -915,7 +866,7 @@ private fun AuthorizationConfirmationSection(
 
         val fingerprint = state.targetDeviceFingerprint
         if (fingerprint != null) {
-            Text(
+            LavaText(
                 text = "Target Fingerprint: $fingerprint",
                 style = typography.codeMono.copy(fontSize = 11.sp, color = colors.textSecondary),
             )
@@ -936,11 +887,11 @@ private fun AuthorizationConfirmationSection(
             DeviceLaptopIcon(tint = colors.accentPrimary, size = 16.dp)
             Spacer(modifier = Modifier.width(8.dp))
             Column {
-                Text(
+                LavaText(
                     text = "Enrolling Device",
                     style = typography.labelSmall.copy(color = colors.textSecondary),
                 )
-                Text(
+                LavaText(
                     text = advertisedName,
                     style =
                         typography.titleSmall.copy(
@@ -953,15 +904,14 @@ private fun AuthorizationConfirmationSection(
 
         Spacer(modifier = Modifier.height(spacing.md))
 
-        Button(
+        LavaButton(
             onClick = {
                 state.eventSink(DevicePairingScreen.Event.ConfirmAuthorization(advertisedName))
             },
             enabled = !state.isAuthorizing,
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF388E3C)),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(
+            LavaText(
                 text =
                     if (state.isAuthorizing) "Authorizing & Signing..."
                     else "Authorize & Issue Certificate",
@@ -991,7 +941,7 @@ private fun SuccessDelegationBanner() {
     ) {
         ShieldCheckIcon(tint = Color(0xFF2E7D32), size = 20.dp)
         Spacer(modifier = Modifier.width(8.dp))
-        Text(
+        LavaText(
             text = "Device successfully authorized! Certificate signed and transmitted.",
             style =
                 typography.bodySmall.copy(
@@ -1019,7 +969,7 @@ private fun DeviceManagementPanel(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            LavaText(
                 text = "Enrolled Devices (${state.enrolledDevices.size})",
                 style =
                     typography.titleMedium.copy(
@@ -1028,15 +978,17 @@ private fun DeviceManagementPanel(
                     ),
             )
 
-            Button(
+            LavaButton(
                 onClick = {
                     state.eventSink(
                         DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.HOST_ENROLL),
                     )
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
             ) {
-                Text("Pair Another Device", style = typography.bodySmall.copy(color = Color.White))
+                LavaText(
+                    "Pair Another Device",
+                    style = typography.bodySmall.copy(color = Color.White),
+                )
             }
         }
 
@@ -1088,7 +1040,7 @@ private fun EnrolledDeviceRow(
 
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
+                    LavaText(
                         text = device.deviceName,
                         style =
                             typography.bodySmall.copy(
@@ -1104,7 +1056,7 @@ private fun EnrolledDeviceRow(
                                     .background(colors.accentPrimary.copy(alpha = 0.2f))
                                     .padding(horizontal = 6.dp, vertical = 2.dp),
                         ) {
-                            Text(
+                            LavaText(
                                 text = "This Device",
                                 style =
                                     typography.codeMono.copy(
@@ -1122,7 +1074,7 @@ private fun EnrolledDeviceRow(
                                     .background(Color(0xFFD32F2F).copy(alpha = 0.2f))
                                     .padding(horizontal = 6.dp, vertical = 2.dp),
                         ) {
-                            Text(
+                            LavaText(
                                 text = "Revoked",
                                 style =
                                     typography.codeMono.copy(
@@ -1136,7 +1088,7 @@ private fun EnrolledDeviceRow(
 
                 Spacer(modifier = Modifier.height(2.dp))
 
-                Text(
+                LavaText(
                     text = "ID: ${device.deviceId}",
                     style =
                         typography.codeMono.copy(fontSize = 11.sp, color = colors.textSecondary),
@@ -1156,7 +1108,7 @@ private fun EnrolledDeviceRow(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TrashIcon(tint = Color(0xFFD32F2F), size = 14.dp)
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(
+                    LavaText(
                         text = "Revoke",
                         style =
                             typography.bodySmall.copy(
@@ -1194,7 +1146,7 @@ private fun SubTabButton(
                 .padding(vertical = 6.dp, horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        LavaText(
             text = title,
             style =
                 typography.bodySmall.copy(

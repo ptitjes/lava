@@ -17,11 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,8 +38,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
+import io.github.ptitjes.lava.ui.kit.LavaButton
+import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
+import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.screens.workbench.KeyringIcon
-import io.github.ptitjes.lava.ui.screens.workbench.SearchIcon
 import io.github.ptitjes.lava.ui.screens.workbench.ShieldCheckIcon
 import io.github.ptitjes.lava.ui.screens.workbench.TrashIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -73,7 +71,7 @@ public fun PeerKeyringUi(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 KeyringIcon(tint = colors.accentPrimary, size = 22.dp)
                 Spacer(modifier = Modifier.width(spacing.sm))
-                Text(
+                LavaText(
                     text = "Peer Keyring",
                     style =
                         typography.titleMedium.copy(
@@ -84,23 +82,19 @@ public fun PeerKeyringUi(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                Button(
+                LavaButton(
                     onClick = { state.eventSink(PeerKeyringScreen.Event.OpenShareDialog) },
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
-                    shape = RoundedCornerShape(6.dp),
                 ) {
-                    Text(
+                    LavaText(
                         text = "My Card",
                         style = typography.bodySmall.copy(color = colors.textOnAccent),
                     )
                 }
 
-                Button(
+                LavaOutlinedButton(
                     onClick = { state.eventSink(PeerKeyringScreen.Event.OpenImportDialog) },
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated),
-                    shape = RoundedCornerShape(6.dp),
                 ) {
-                    Text(
+                    LavaText(
                         text = "+ Import",
                         style = typography.bodySmall.copy(color = colors.textPrimary),
                     )
@@ -135,7 +129,7 @@ public fun PeerKeyringUi(
                                         .background(colors.accentSelected),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(
+                                LavaText(
                                     text = localUser.userId.take(2).uppercase(),
                                     style =
                                         typography.bodyMedium.copy(
@@ -146,7 +140,7 @@ public fun PeerKeyringUi(
                             }
                             Spacer(modifier = Modifier.width(spacing.sm))
                             Column {
-                                Text(
+                                LavaText(
                                     text = "This Device (${localUser.userId})",
                                     style =
                                         typography.bodyMedium.copy(
@@ -154,7 +148,7 @@ public fun PeerKeyringUi(
                                             color = colors.textPrimary,
                                         ),
                                 )
-                                Text(
+                                LavaText(
                                     text = state.localFingerprint,
                                     style =
                                         typography.bodySmall.copy(
@@ -172,7 +166,7 @@ public fun PeerKeyringUi(
                                     .background(colors.accentSelected)
                                     .padding(horizontal = 8.dp, vertical = 2.dp),
                         ) {
-                            Text(
+                            LavaText(
                                 text = "Active Profile",
                                 style =
                                     typography.bodySmall.copy(
@@ -189,21 +183,13 @@ public fun PeerKeyringUi(
         Spacer(modifier = Modifier.height(spacing.lg))
 
         // Search & Filter Bar
-        OutlinedTextField(
+        LavaTextField(
             value = state.searchQuery,
             onValueChange = { state.eventSink(PeerKeyringScreen.Event.UpdateSearchQuery(it)) },
             placeholder = {
-                Text("Filter contacts by name or fingerprint...", style = typography.bodyMedium)
+                LavaText("Filter contacts by name or fingerprint...", style = typography.bodyMedium)
             },
-            leadingIcon = { SearchIcon(tint = colors.textSecondary, size = 16.dp) },
             modifier = Modifier.fillMaxWidth(),
-            textStyle = typography.bodyMedium,
-            colors =
-                OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = colors.surfaceContainer,
-                    unfocusedContainerColor = colors.surfaceContainer,
-                ),
-            shape = RoundedCornerShape(8.dp),
             singleLine = true,
         )
 
@@ -215,7 +201,7 @@ public fun PeerKeyringUi(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            LavaText(
                 text = "Trusted Contacts (${state.filteredContacts.size})",
                 style =
                     typography.bodySmall.copy(
@@ -234,18 +220,21 @@ public fun PeerKeyringUi(
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
+                    LavaText(
                         text =
                             if (state.searchQuery.isBlank()) "No contacts in keyring yet."
                             else "No contacts match '${state.searchQuery}'",
                         style = typography.bodyMedium.copy(color = colors.textSecondary),
                     )
                     Spacer(modifier = Modifier.height(spacing.xs))
-                    Text(
+                    LavaText(
                         text =
                             "Import a contact card or pair devices to establish trusted peer keys.",
-                        style = typography.bodySmall.copy(color = colors.textMuted),
-                        textAlign = TextAlign.Center,
+                        style =
+                            typography.bodySmall.copy(
+                                color = colors.textMuted,
+                                textAlign = TextAlign.Center,
+                            ),
                     )
                 }
             }
@@ -329,7 +318,7 @@ private fun ContactRowItem(
                             .background(colors.surfaceElevated),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
+                    LavaText(
                         text = contact.displayName.take(1).uppercase(),
                         style =
                             typography.bodyMedium.copy(
@@ -343,7 +332,7 @@ private fun ContactRowItem(
 
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
+                        LavaText(
                             text = contact.displayName,
                             style =
                                 typography.bodyMedium.copy(
@@ -357,7 +346,7 @@ private fun ContactRowItem(
                         }
                     }
 
-                    Text(
+                    LavaText(
                         text = contact.formattedFingerprint,
                         style =
                             typography.bodySmall.copy(
@@ -368,7 +357,7 @@ private fun ContactRowItem(
                     )
 
                     if (!contact.rendezvousHint.isNullOrBlank()) {
-                        Text(
+                        LavaText(
                             text = "Rendezvous: ${contact.rendezvousHint}",
                             style =
                                 typography.bodySmall.copy(
@@ -425,7 +414,7 @@ private fun ShareContactCardDialog(
                     .clickable(enabled = false) {}
                     .padding(spacing.xl),
         ) {
-            Text(
+            LavaText(
                 text = "Your Contact Card",
                 style =
                     typography.titleMedium.copy(
@@ -434,14 +423,14 @@ private fun ShareContactCardDialog(
                     ),
             )
             Spacer(modifier = Modifier.height(2.dp))
-            Text(
+            LavaText(
                 text = "Share this link with peers to establish end-to-end cryptographic trust.",
                 style = typography.bodySmall.copy(color = colors.textSecondary),
             )
 
             Spacer(modifier = Modifier.height(spacing.md))
 
-            Text(
+            LavaText(
                 text = "Fingerprint",
                 style =
                     typography.bodySmall.copy(
@@ -450,7 +439,7 @@ private fun ShareContactCardDialog(
                     ),
             )
             Spacer(modifier = Modifier.height(2.dp))
-            Text(
+            LavaText(
                 text = fingerprint,
                 style =
                     typography.bodyMedium.copy(
@@ -462,7 +451,7 @@ private fun ShareContactCardDialog(
 
             Spacer(modifier = Modifier.height(spacing.md))
 
-            Text(
+            LavaText(
                 text = "Contact Card Link",
                 style =
                     typography.bodySmall.copy(
@@ -471,19 +460,11 @@ private fun ShareContactCardDialog(
                     ),
             )
             Spacer(modifier = Modifier.height(spacing.xs))
-            OutlinedTextField(
+            LavaTextField(
                 value = uri,
                 onValueChange = {},
                 readOnly = true,
                 modifier = Modifier.fillMaxWidth(),
-                textStyle =
-                    typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
-                colors =
-                    OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.surfaceContainer,
-                        unfocusedContainerColor = colors.surfaceContainer,
-                    ),
-                shape = RoundedCornerShape(6.dp),
             )
 
             Spacer(modifier = Modifier.height(spacing.lg))
@@ -492,12 +473,10 @@ private fun ShareContactCardDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
             ) {
-                Button(
+                LavaOutlinedButton(
                     onClick = onDismiss,
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated),
-                    shape = RoundedCornerShape(6.dp),
                 ) {
-                    Text(
+                    LavaText(
                         text = "Close",
                         style = typography.bodyMedium.copy(color = colors.textPrimary),
                     )
@@ -505,7 +484,7 @@ private fun ShareContactCardDialog(
 
                 Spacer(modifier = Modifier.width(spacing.sm))
 
-                Button(
+                LavaButton(
                     onClick = {
                         if (uri.isNotBlank()) {
                             coroutineScope.launch {
@@ -514,14 +493,8 @@ private fun ShareContactCardDialog(
                         }
                         isCopied = true
                     },
-                    colors =
-                        ButtonDefaults.buttonColors(
-                            containerColor =
-                                if (isCopied) Color(0xFF4CAF50) else colors.accentPrimary,
-                        ),
-                    shape = RoundedCornerShape(6.dp),
                 ) {
-                    Text(
+                    LavaText(
                         text = if (isCopied) "Copied!" else "Copy Link",
                         style = typography.bodyMedium.copy(color = colors.textOnAccent),
                     )
@@ -559,7 +532,7 @@ private fun ImportContactCardDialog(
                     .clickable(enabled = false) {}
                     .padding(spacing.xl),
         ) {
-            Text(
+            LavaText(
                 text = "Import Contact Card",
                 style =
                     typography.titleMedium.copy(
@@ -568,7 +541,7 @@ private fun ImportContactCardDialog(
                     ),
             )
             Spacer(modifier = Modifier.height(2.dp))
-            Text(
+            LavaText(
                 text =
                     "Paste a 'lava:user?...' contact link or JSON payload to verify and add peer keys.",
                 style = typography.bodySmall.copy(color = colors.textSecondary),
@@ -576,31 +549,22 @@ private fun ImportContactCardDialog(
 
             Spacer(modifier = Modifier.height(spacing.md))
 
-            OutlinedTextField(
+            LavaTextField(
                 value = inputText,
                 onValueChange = onInputChange,
                 placeholder = {
-                    Text(
+                    LavaText(
                         "lava:user?id=...&name=...&key=...",
                         style = typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     )
                 },
                 modifier = Modifier.fillMaxWidth(),
-                textStyle =
-                    typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
-                colors =
-                    OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.surfaceContainer,
-                        unfocusedContainerColor = colors.surfaceContainer,
-                    ),
-                shape = RoundedCornerShape(6.dp),
-                minLines = 3,
-                maxLines = 5,
+                singleLine = false,
             )
 
             if (!errorMessage.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(spacing.xs))
-                Text(
+                LavaText(
                     text = errorMessage,
                     style = typography.bodySmall.copy(color = Color(0xFFEF5350), fontSize = 11.sp),
                 )
@@ -612,12 +576,10 @@ private fun ImportContactCardDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
             ) {
-                Button(
+                LavaOutlinedButton(
                     onClick = onDismiss,
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated),
-                    shape = RoundedCornerShape(6.dp),
                 ) {
-                    Text(
+                    LavaText(
                         text = "Cancel",
                         style = typography.bodyMedium.copy(color = colors.textPrimary),
                     )
@@ -625,13 +587,11 @@ private fun ImportContactCardDialog(
 
                 Spacer(modifier = Modifier.width(spacing.sm))
 
-                Button(
+                LavaButton(
                     onClick = { onImport(inputText) },
                     enabled = inputText.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
-                    shape = RoundedCornerShape(6.dp),
                 ) {
-                    Text(
+                    LavaText(
                         text = "Import & Verify",
                         style = typography.bodyMedium.copy(color = colors.textOnAccent),
                     )

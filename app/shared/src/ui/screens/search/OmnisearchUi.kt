@@ -19,8 +19,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.core.repository.SearchResultItemState
+import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.workbench.CloseIcon
 import io.github.ptitjes.lava.ui.screens.workbench.SearchIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -175,7 +176,7 @@ public fun OmnisearchUi(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (state.mode is OmnisearchMode.CommandPalette) {
-                    Text(
+                    LavaText(
                         text = ">",
                         style =
                             typography.titleMedium.copy(
@@ -203,7 +204,7 @@ public fun OmnisearchUi(
                     decorationBox = { innerTextField ->
                         Box(contentAlignment = Alignment.CenterStart) {
                             if (state.query.isEmpty()) {
-                                Text(
+                                LavaText(
                                     text = "Search documents, actions, or type '>' for commands…",
                                     style = typography.bodyMedium.copy(color = colors.textMuted),
                                 )
@@ -236,7 +237,7 @@ public fun OmnisearchUi(
                             modifier = Modifier.fillMaxWidth().padding(vertical = spacing.xl),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
+                            LavaText(
                                 text = "No matching commands found",
                                 style = typography.bodySmall.copy(color = colors.textMuted),
                             )
@@ -269,7 +270,7 @@ public fun OmnisearchUi(
                             modifier = Modifier.fillMaxWidth().padding(vertical = spacing.xl),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
+                            LavaText(
                                 text = "No documents found",
                                 style = typography.bodySmall.copy(color = colors.textMuted),
                             )
@@ -279,7 +280,7 @@ public fun OmnisearchUi(
                             modifier = Modifier.fillMaxWidth().padding(vertical = spacing.xl),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
+                            LavaText(
                                 text = "Type to search workspace documents…",
                                 style = typography.bodySmall.copy(color = colors.textMuted),
                             )
@@ -329,24 +330,24 @@ public fun OmnisearchUi(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(spacing.md)) {
-                    Text(
+                    LavaText(
                         text = "↑↓ Navigate",
                         style =
                             typography.bodySmall.copy(fontSize = 11.sp, color = colors.textMuted),
                     )
-                    Text(
+                    LavaText(
                         text = "↵ Open",
                         style =
                             typography.bodySmall.copy(fontSize = 11.sp, color = colors.textMuted),
                     )
-                    Text(
+                    LavaText(
                         text = "esc Dismiss",
                         style =
                             typography.bodySmall.copy(fontSize = 11.sp, color = colors.textMuted),
                     )
                 }
 
-                Text(
+                LavaText(
                     text =
                         if (state.mode is OmnisearchMode.CommandPalette) "Commands"
                         else "Documents",
@@ -391,7 +392,7 @@ private fun SearchResultItemRow(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                BasicText(
                     text = buildHighlightedAnnotatedString(item.title, colors.highlightBackground),
                     style =
                         typography.bodyMedium.copy(
@@ -411,7 +412,7 @@ private fun SearchResultItemRow(
                             .background(colors.surfaceContainer)
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
-                    Text(
+                    LavaText(
                         text = item.path,
                         style =
                             typography.bodySmall.copy(
@@ -425,7 +426,7 @@ private fun SearchResultItemRow(
 
             if (item.snippet.isNotBlank()) {
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(
+                BasicText(
                     text =
                         buildHighlightedAnnotatedString(item.snippet, colors.highlightBackground),
                     style = typography.bodySmall.copy(color = colors.textSecondary),
@@ -475,7 +476,7 @@ private fun CommandItemRow(
                             .background(colors.surfaceContainer)
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
-                    Text(
+                    LavaText(
                         text = item.category,
                         style =
                             typography.bodySmall.copy(
@@ -488,7 +489,7 @@ private fun CommandItemRow(
 
                 Spacer(modifier = Modifier.width(spacing.sm))
 
-                Text(
+                LavaText(
                     text = item.title,
                     style =
                         typography.bodyMedium.copy(
@@ -508,7 +509,7 @@ private fun CommandItemRow(
                             .background(colors.surfaceContainer)
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
-                    Text(
+                    LavaText(
                         text = shortcut,
                         style =
                             typography.bodySmall.copy(

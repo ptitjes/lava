@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
@@ -257,7 +257,7 @@ public fun TreeItemRowView(
                     if (row is TreeItemRow.DocAliasRow) FontStyle.Italic else FontStyle.Normal
                 val textDecoration = if (isBrokenAlias) TextDecoration.LineThrough else null
 
-                Text(
+                LavaText(
                     text = name,
                     style =
                         typography.bodySmall.copy(
@@ -280,7 +280,7 @@ public fun TreeItemRowView(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (isCycleForbidden) {
-                    Text(
+                    LavaText(
                         text =
                             dropTarget.errorMessage ?: "Cannot move folder into its own subfolder",
                         style = typography.labelSmall.copy(fontSize = 10.sp),
@@ -288,7 +288,7 @@ public fun TreeItemRowView(
                         maxLines = 1,
                     )
                 } else if (isTarget && dropTarget.isAliasCreation) {
-                    Text(
+                    LavaText(
                         text = "alias",
                         style = typography.labelSmall.copy(fontSize = 9.sp),
                         color = colors.accentHover,
@@ -311,7 +311,7 @@ public fun TreeItemRowView(
                                 .background(roleBg)
                                 .padding(horizontal = 4.dp, vertical = 1.dp),
                     ) {
-                        Text(
+                        LavaText(
                             text =
                                 when (row.role) {
                                     AccessRole.Owner -> "Owner"
@@ -344,7 +344,7 @@ public fun TreeItemRowView(
                                 .padding(horizontal = 4.dp, vertical = 1.dp)
                                 .testTag("btn_share_root_${row.rootId}"),
                     ) {
-                        Text(
+                        LavaText(
                             text = "Share",
                             style = typography.labelSmall.copy(fontSize = 9.sp),
                             color = colors.accentPrimary,
@@ -353,7 +353,7 @@ public fun TreeItemRowView(
                 }
 
                 if (row is TreeItemRow.FolderRow && row.childCount > 0) {
-                    Text(
+                    LavaText(
                         text = "${row.childCount}",
                         style = typography.labelSmall.copy(fontSize = 10.sp),
                         color = colors.textMuted,
@@ -368,7 +368,7 @@ public fun TreeItemRowView(
                                 .background(colors.warning.copy(alpha = 0.2f))
                                 .padding(horizontal = 4.dp, vertical = 1.dp),
                     ) {
-                        Text(
+                        LavaText(
                             text = "broken",
                             style =
                                 typography.labelSmall.copy(
@@ -385,7 +385,7 @@ public fun TreeItemRowView(
                                 .clickable { onRelinkAlias("") }
                                 .padding(horizontal = 4.dp, vertical = 1.dp),
                     ) {
-                        Text(
+                        LavaText(
                             text = "Relink",
                             style = typography.labelSmall.copy(fontSize = 9.sp),
                             color = colors.accentPrimary,
@@ -398,7 +398,7 @@ public fun TreeItemRowView(
                                 .clickable { onRemoveAlias() }
                                 .padding(horizontal = 4.dp, vertical = 1.dp),
                     ) {
-                        Text(
+                        LavaText(
                             text = "Remove",
                             style = typography.labelSmall.copy(fontSize = 9.sp),
                             color = colors.error,

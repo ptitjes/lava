@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -19,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
@@ -67,7 +67,7 @@ public fun StatusBar(
                 Box(
                     modifier = Modifier.size(7.dp).clip(CircleShape).background(syncColor),
                 )
-                Text(
+                LavaText(
                     text = state.syncStatus.name.lowercase().replaceFirstChar { it.uppercase() },
                     style = typography.labelSmall,
                     color = colors.textSecondary,
@@ -76,7 +76,7 @@ public fun StatusBar(
 
             // Topology & Collaborators
             val peerSuffix = if (state.collaboratorCount != 1) "s" else ""
-            Text(
+            LavaText(
                 text = "${state.networkTopology} • ${state.collaboratorCount} peer$peerSuffix",
                 style = typography.labelSmall,
                 color = colors.textMuted,
@@ -89,16 +89,15 @@ public fun StatusBar(
             horizontalArrangement = Arrangement.spacedBy(spacing.md),
         ) {
             // Lamport clock
-            Text(
+            LavaText(
                 text = "Epoch: ${state.lamportEpoch}",
-                style = typography.labelSmall,
+                style = typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                 color = colors.textMuted,
-                fontFamily = FontFamily.Monospace,
             )
 
             // Word count
             if (state.wordCount > 0) {
-                Text(
+                LavaText(
                     text = "${state.wordCount} words",
                     style = typography.labelSmall,
                     color = colors.textMuted,
@@ -107,11 +106,10 @@ public fun StatusBar(
 
             // Cursor offset / line-col
             state.cursorPosition?.let { cursor ->
-                Text(
+                LavaText(
                     text = "Ln ${cursor.line}, Col ${cursor.column}",
-                    style = typography.labelSmall,
+                    style = typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                     color = colors.textSecondary,
-                    fontFamily = FontFamily.Monospace,
                 )
             }
 
@@ -139,7 +137,7 @@ public fun StatusBar(
                             else colors.textMuted,
                         size = 12.dp,
                     )
-                    Text(
+                    LavaText(
                         text = "Diagnostics",
                         style = typography.labelSmall,
                         color =

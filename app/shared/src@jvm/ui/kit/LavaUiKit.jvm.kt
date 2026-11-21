@@ -107,11 +107,12 @@ public actual fun LavaTextField(
     }
 
     LaunchedEffect(state) {
-        snapshotFlow { state.text.toString() }.collect { newValue ->
-            if (newValue != value) {
-                currentOnValueChange(newValue)
+        snapshotFlow { state.text.toString() }
+            .collect { newValue ->
+                if (newValue != value) {
+                    currentOnValueChange(newValue)
+                }
             }
-        }
     }
 
     TextField(
@@ -183,10 +184,9 @@ public actual fun LavaSurface(
     content: @Composable () -> Unit,
 ) {
     val surfaceModifier =
-        modifier
-            .clip(shape)
-            .background(color, shape)
-            .let { if (border != null) it.border(border, shape) else it }
+        modifier.clip(shape).background(color, shape).let {
+            if (border != null) it.border(border, shape) else it
+        }
 
     Box(modifier = surfaceModifier) {
         CompositionLocalProvider(LocalContentColor provides contentColor) {

@@ -21,14 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,12 +40,17 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
+import io.github.ptitjes.lava.ui.kit.LavaButton
+import io.github.ptitjes.lava.ui.kit.LavaDropdownMenu
+import io.github.ptitjes.lava.ui.kit.LavaDropdownMenuItem
+import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
+import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @CircuitInject(TreeNavigatorScreen::class, AppScope::class)
@@ -100,7 +97,7 @@ public fun TreeNavigatorUi(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
+                LavaText(
                     text = "WORKSPACE ROOTS",
                     style = typography.labelSmall,
                     color = colors.textMuted,
@@ -143,23 +140,29 @@ public fun TreeNavigatorUi(
                             TreeAddIcon(tint = colors.textMuted, size = 14.dp)
                         }
 
-                        DropdownMenu(
+                        LavaDropdownMenu(
                             expanded = isNewMenuOpen,
                             onDismissRequest = { isNewMenuOpen = false },
                             modifier =
                                 Modifier.background(colors.surfaceElevated)
                                     .testTag("menu_new_items"),
                         ) {
-                            DropdownMenuItem(
+                            LavaDropdownMenuItem(
                                 text = {
-                                    Text(
-                                        "New personal root",
-                                        style = typography.bodySmall,
-                                        color = colors.textPrimary,
-                                    )
-                                },
-                                leadingIcon = {
-                                    TreePersonalRootIcon(tint = colors.accentPrimary, size = 14.dp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                                    ) {
+                                        TreePersonalRootIcon(
+                                            tint = colors.accentPrimary,
+                                            size = 14.dp,
+                                        )
+                                        LavaText(
+                                            "New personal root",
+                                            style = typography.bodySmall,
+                                            color = colors.textPrimary,
+                                        )
+                                    }
                                 },
                                 onClick = {
                                     isNewMenuOpen = false
@@ -172,16 +175,22 @@ public fun TreeNavigatorUi(
                                 },
                                 modifier = Modifier.testTag("menu_item_new_personal_root"),
                             )
-                            DropdownMenuItem(
+                            LavaDropdownMenuItem(
                                 text = {
-                                    Text(
-                                        "New shared root",
-                                        style = typography.bodySmall,
-                                        color = colors.textPrimary,
-                                    )
-                                },
-                                leadingIcon = {
-                                    TreeSharedRootIcon(tint = colors.accentPrimary, size = 14.dp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                                    ) {
+                                        TreeSharedRootIcon(
+                                            tint = colors.accentPrimary,
+                                            size = 14.dp,
+                                        )
+                                        LavaText(
+                                            "New shared root",
+                                            style = typography.bodySmall,
+                                            color = colors.textPrimary,
+                                        )
+                                    }
                                 },
                                 onClick = {
                                     isNewMenuOpen = false
@@ -194,27 +203,33 @@ public fun TreeNavigatorUi(
                                 },
                                 modifier = Modifier.testTag("menu_item_new_shared_root"),
                             )
-                            HorizontalDivider(
-                                color = colors.borderSubtle,
-                                modifier = Modifier.padding(vertical = spacing.xxs),
+                            Box(
+                                modifier =
+                                    Modifier.fillMaxWidth()
+                                        .padding(vertical = spacing.xxs)
+                                        .height(1.dp)
+                                        .background(colors.borderSubtle),
                             )
-                            DropdownMenuItem(
+                            LavaDropdownMenuItem(
                                 text = {
-                                    Text(
-                                        "New folder",
-                                        style = typography.bodySmall,
-                                        color =
-                                            if (activeRootId.isNotBlank()) colors.textPrimary
-                                            else colors.textMuted,
-                                    )
-                                },
-                                leadingIcon = {
-                                    TreeFolderIcon(
-                                        tint =
-                                            if (activeRootId.isNotBlank()) colors.accentPrimary
-                                            else colors.textMuted,
-                                        size = 14.dp,
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                                    ) {
+                                        TreeFolderIcon(
+                                            tint =
+                                                if (activeRootId.isNotBlank()) colors.accentPrimary
+                                                else colors.textMuted,
+                                            size = 14.dp,
+                                        )
+                                        LavaText(
+                                            "New folder",
+                                            style = typography.bodySmall,
+                                            color =
+                                                if (activeRootId.isNotBlank()) colors.textPrimary
+                                                else colors.textMuted,
+                                        )
+                                    }
                                 },
                                 enabled = activeRootId.isNotBlank(),
                                 onClick = {
@@ -229,23 +244,29 @@ public fun TreeNavigatorUi(
                                 modifier = Modifier.testTag("menu_item_new_folder"),
                             )
                             for (adapter in state.stageAdapters) {
-                                DropdownMenuItem(
+                                LavaDropdownMenuItem(
                                     text = {
-                                        Text(
-                                            adapter.displayName,
-                                            style = typography.bodySmall,
-                                            color =
-                                                if (activeRootId.isNotBlank()) colors.textPrimary
-                                                else colors.textMuted,
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        adapter.RenderIcon(
-                                            tint =
-                                                if (activeRootId.isNotBlank()) colors.accentPrimary
-                                                else colors.textMuted,
-                                            modifier = Modifier.size(14.dp),
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement =
+                                                Arrangement.spacedBy(spacing.xs),
+                                        ) {
+                                            adapter.RenderIcon(
+                                                tint =
+                                                    if (activeRootId.isNotBlank())
+                                                        colors.accentPrimary
+                                                    else colors.textMuted,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                            LavaText(
+                                                adapter.displayName,
+                                                style = typography.bodySmall,
+                                                color =
+                                                    if (activeRootId.isNotBlank())
+                                                        colors.textPrimary
+                                                    else colors.textMuted,
+                                            )
+                                        }
                                     },
                                     enabled = activeRootId.isNotBlank(),
                                     onClick = {
@@ -298,13 +319,13 @@ public fun TreeNavigatorUi(
             // Search / Filter Input Field
             if (state.searchQuery.isNotEmpty() || state.linearizedItems.size > 15) {
                 Box(modifier = Modifier.padding(horizontal = spacing.sm, vertical = spacing.xxs)) {
-                    OutlinedTextField(
+                    LavaTextField(
                         value = state.searchQuery,
                         onValueChange = {
                             state.eventSink(TreeNavigatorScreen.Event.UpdateSearchFilter(it))
                         },
                         placeholder = {
-                            Text(
+                            LavaText(
                                 "Filter files...",
                                 style = typography.bodySmall,
                                 color = colors.textMuted,
@@ -312,16 +333,7 @@ public fun TreeNavigatorUi(
                         },
                         modifier =
                             Modifier.fillMaxWidth().height(28.dp).testTag("tree_filter_input"),
-                        textStyle = typography.bodySmall.copy(fontSize = 11.sp),
-                        colors =
-                            OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = colors.surfaceContainer,
-                                unfocusedContainerColor = colors.surfaceContainer,
-                                focusedBorderColor = colors.accentPrimary,
-                                unfocusedBorderColor = colors.borderSubtle,
-                            ),
                         singleLine = true,
-                        shape = RoundedCornerShape(4.dp),
                     )
                 }
             }
@@ -484,7 +496,7 @@ private fun JoinSharedRootDialog(
                     .clickable(enabled = false) {}
                     .padding(spacing.xl),
         ) {
-            Text(
+            LavaText(
                 text = "Join Shared Root",
                 style =
                     typography.titleMedium.copy(
@@ -493,7 +505,7 @@ private fun JoinSharedRootDialog(
                     ),
             )
             Spacer(modifier = Modifier.height(spacing.xs))
-            Text(
+            LavaText(
                 text =
                     "Paste a lava:root?... invite link to mount the shared workspace and connect live sync.",
                 style = typography.bodySmall.copy(color = colors.textSecondary),
@@ -501,28 +513,21 @@ private fun JoinSharedRootDialog(
 
             Spacer(modifier = Modifier.height(spacing.md))
 
-            OutlinedTextField(
+            LavaTextField(
                 value = dialogState.uriInput,
                 onValueChange = { eventSink(TreeNavigatorScreen.Event.UpdateJoinRootUriInput(it)) },
                 placeholder = {
-                    Text("lava:root?id=...&name=...&addr=...&key=...", style = typography.bodySmall)
+                    LavaText(
+                        "lava:root?id=...&name=...&addr=...&key=...",
+                        style = typography.bodySmall,
+                    )
                 },
                 modifier = Modifier.fillMaxWidth().testTag("join_root_input_field"),
-                textStyle =
-                    typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
-                colors =
-                    OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.surfaceContainer,
-                        unfocusedContainerColor = colors.surfaceContainer,
-                        focusedBorderColor = colors.accentPrimary,
-                        unfocusedBorderColor = colors.borderDefault,
-                    ),
-                shape = RoundedCornerShape(6.dp),
             )
 
             dialogState.errorMessage?.let { err ->
                 Spacer(modifier = Modifier.height(spacing.xs))
-                Text(
+                LavaText(
                     text = err,
                     style = typography.bodySmall.copy(color = colors.error, fontSize = 12.sp),
                     modifier = Modifier.testTag("join_root_error_message"),
@@ -536,27 +541,23 @@ private fun JoinSharedRootDialog(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Button(
+                LavaOutlinedButton(
                     onClick = { eventSink(TreeNavigatorScreen.Event.DismissJoinRootDialog) },
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated),
-                    shape = RoundedCornerShape(6.dp),
                     modifier = Modifier.padding(end = spacing.sm),
                 ) {
-                    Text(
+                    LavaText(
                         text = "Cancel",
                         style = typography.bodyMedium.copy(color = colors.textPrimary),
                     )
                 }
 
-                Button(
+                LavaButton(
                     onClick = {
                         eventSink(TreeNavigatorScreen.Event.SubmitJoinRoot(dialogState.uriInput))
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
-                    shape = RoundedCornerShape(6.dp),
                     modifier = Modifier.testTag("btn_submit_join_root"),
                 ) {
-                    Text(
+                    LavaText(
                         text = "Join Root",
                         style = typography.bodyMedium.copy(color = colors.textOnAccent),
                     )

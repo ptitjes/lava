@@ -18,12 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -41,6 +35,11 @@ import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.ui.kit.LavaButton
+import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
+import io.github.ptitjes.lava.ui.kit.LavaProgressIndicator
+import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.screens.keyring.ContactCardItemState
 import io.github.ptitjes.lava.ui.screens.workbench.TrashIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -83,7 +82,7 @@ public fun RootAccessPolicyUi(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column {
-                    Text(
+                    LavaText(
                         text = "Share Root: ${state.rootId}",
                         style =
                             typography.titleMedium.copy(
@@ -92,7 +91,7 @@ public fun RootAccessPolicyUi(
                             ),
                     )
                     Spacer(modifier = Modifier.height(2.dp))
-                    Text(
+                    LavaText(
                         text = "Manage collaborator permissions and root encryption keys",
                         style = typography.bodySmall.copy(color = colors.textSecondary),
                     )
@@ -105,7 +104,7 @@ public fun RootAccessPolicyUi(
                             .background(colors.accentSelected)
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                 ) {
-                    Text(
+                    LavaText(
                         text = "Key Epoch ${state.activeEpoch}",
                         style =
                             typography.bodySmall.copy(
@@ -120,7 +119,7 @@ public fun RootAccessPolicyUi(
             Spacer(modifier = Modifier.height(spacing.md))
 
             // Invite URI section
-            Text(
+            LavaText(
                 text = "Root Invite Link",
                 style =
                     typography.bodySmall.copy(
@@ -134,25 +133,14 @@ public fun RootAccessPolicyUi(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
-                OutlinedTextField(
+                LavaTextField(
                     value = state.inviteUri,
                     onValueChange = {},
                     readOnly = true,
                     modifier = Modifier.weight(1f),
-                    textStyle =
-                        typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                        ),
-                    colors =
-                        OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = colors.surfaceContainer,
-                            unfocusedContainerColor = colors.surfaceContainer,
-                        ),
-                    shape = RoundedCornerShape(6.dp),
                 )
 
-                Button(
+                LavaButton(
                     onClick = {
                         if (state.inviteUri.isNotBlank()) {
                             coroutineScope.launch {
@@ -161,15 +149,8 @@ public fun RootAccessPolicyUi(
                         }
                         state.eventSink(RootAccessPolicyScreen.Event.CopyInviteUri)
                     },
-                    colors =
-                        ButtonDefaults.buttonColors(
-                            containerColor =
-                                if (state.isInviteCopied) Color(0xFF4CAF50)
-                                else colors.accentPrimary,
-                        ),
-                    shape = RoundedCornerShape(6.dp),
                 ) {
-                    Text(
+                    LavaText(
                         text = if (state.isInviteCopied) "Copied!" else "Copy",
                         style = typography.bodyMedium.copy(color = colors.textOnAccent),
                     )
@@ -184,7 +165,7 @@ public fun RootAccessPolicyUi(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
+                LavaText(
                     text = "Collaborators (${state.members.size})",
                     style =
                         typography.bodySmall.copy(
@@ -194,15 +175,12 @@ public fun RootAccessPolicyUi(
                 )
 
                 if (state.isOwner) {
-                    Button(
+                    LavaButton(
                         onClick = {
                             state.eventSink(RootAccessPolicyScreen.Event.OpenAddMemberDialog)
                         },
-                        colors =
-                            ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated),
-                        shape = RoundedCornerShape(6.dp),
                     ) {
-                        Text(
+                        LavaText(
                             text = "+ Add Collaborator",
                             style = typography.bodySmall.copy(color = colors.textPrimary),
                         )
@@ -242,12 +220,10 @@ public fun RootAccessPolicyUi(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
             ) {
-                Button(
+                LavaButton(
                     onClick = { state.eventSink(RootAccessPolicyScreen.Event.Dismiss) },
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
-                    shape = RoundedCornerShape(6.dp),
                 ) {
-                    Text(
+                    LavaText(
                         text = "Done",
                         style = typography.bodyMedium.copy(color = colors.textOnAccent),
                     )
@@ -330,7 +306,7 @@ private fun MemberRowItem(
                         Modifier.size(32.dp).clip(CircleShape).background(colors.surfaceElevated),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
+                    LavaText(
                         text = member.displayName.take(1).uppercase(),
                         style =
                             typography.bodySmall.copy(
@@ -344,7 +320,7 @@ private fun MemberRowItem(
 
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
+                        LavaText(
                             text = member.displayName,
                             style =
                                 typography.bodySmall.copy(
@@ -354,7 +330,7 @@ private fun MemberRowItem(
                         )
                         if (member.isCurrentMember) {
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(
+                            LavaText(
                                 text = "(You)",
                                 style =
                                     typography.bodySmall.copy(
@@ -364,7 +340,7 @@ private fun MemberRowItem(
                             )
                         }
                     }
-                    Text(
+                    LavaText(
                         text = member.formattedFingerprint,
                         style =
                             typography.bodySmall.copy(
@@ -416,7 +392,7 @@ private fun MemberRowItem(
                                 .background(colors.surfaceElevated)
                                 .padding(horizontal = 8.dp, vertical = 2.dp),
                     ) {
-                        Text(
+                        LavaText(
                             text = member.role.name,
                             style =
                                 typography.bodySmall.copy(
@@ -453,7 +429,7 @@ private fun RoleBadgeButton(
                 .clickable { onClick() }
                 .padding(horizontal = 6.dp, vertical = 2.dp),
     ) {
-        Text(
+        LavaText(
             text = role.name,
             style =
                 typography.bodySmall.copy(
@@ -497,7 +473,7 @@ private fun AddCollaboratorDialog(
                     .clickable(enabled = false) {}
                     .padding(spacing.xl),
         ) {
-            Text(
+            LavaText(
                 text = "Add Collaborator",
                 style =
                     typography.titleMedium.copy(
@@ -506,7 +482,7 @@ private fun AddCollaboratorDialog(
                     ),
             )
             Spacer(modifier = Modifier.height(2.dp))
-            Text(
+            LavaText(
                 text =
                     "Select from trusted contacts or enter a user ID to grant root access permissions.",
                 style = typography.bodySmall.copy(color = colors.textSecondary),
@@ -516,7 +492,7 @@ private fun AddCollaboratorDialog(
 
             // Contact Picker List (if available)
             if (contacts.isNotEmpty()) {
-                Text(
+                LavaText(
                     text = "Pick from Keyring",
                     style =
                         typography.bodySmall.copy(
@@ -549,7 +525,7 @@ private fun AddCollaboratorDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
+                                LavaText(
                                     text = "${contact.displayName} (${contact.userId})",
                                     style =
                                         typography.bodySmall.copy(
@@ -561,7 +537,7 @@ private fun AddCollaboratorDialog(
                                                 else FontWeight.Normal,
                                         ),
                                 )
-                                Text(
+                                LavaText(
                                     text = contact.formattedFingerprint,
                                     style =
                                         typography.bodySmall.copy(
@@ -578,7 +554,7 @@ private fun AddCollaboratorDialog(
             }
 
             // User ID Input
-            Text(
+            LavaText(
                 text = "User ID",
                 style =
                     typography.bodySmall.copy(
@@ -587,25 +563,18 @@ private fun AddCollaboratorDialog(
                     ),
             )
             Spacer(modifier = Modifier.height(spacing.xs))
-            OutlinedTextField(
+            LavaTextField(
                 value = userIdInput,
                 onValueChange = onUserIdChange,
-                placeholder = { Text("e.g. user-alice-123", style = typography.bodySmall) },
+                placeholder = { LavaText("e.g. user-alice-123", style = typography.bodySmall) },
                 modifier = Modifier.fillMaxWidth(),
-                textStyle = typography.bodySmall,
-                colors =
-                    OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.surfaceContainer,
-                        unfocusedContainerColor = colors.surfaceContainer,
-                    ),
-                shape = RoundedCornerShape(6.dp),
                 singleLine = true,
             )
 
             Spacer(modifier = Modifier.height(spacing.md))
 
             // Role Picker
-            Text(
+            LavaText(
                 text = "Role",
                 style =
                     typography.bodySmall.copy(
@@ -633,7 +602,7 @@ private fun AddCollaboratorDialog(
                                 .clickable { onRoleChange(candidateRole) }
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
-                        Text(
+                        LavaText(
                             text = candidateRole.name,
                             style =
                                 typography.bodySmall.copy(
@@ -654,12 +623,10 @@ private fun AddCollaboratorDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
             ) {
-                Button(
+                LavaOutlinedButton(
                     onClick = onDismiss,
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated),
-                    shape = RoundedCornerShape(6.dp),
                 ) {
-                    Text(
+                    LavaText(
                         text = "Cancel",
                         style = typography.bodyMedium.copy(color = colors.textPrimary),
                     )
@@ -667,13 +634,11 @@ private fun AddCollaboratorDialog(
 
                 Spacer(modifier = Modifier.width(spacing.sm))
 
-                Button(
+                LavaButton(
                     onClick = { onSubmit(userIdInput.trim(), role) },
                     enabled = userIdInput.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
-                    shape = RoundedCornerShape(6.dp),
                 ) {
-                    Text(
+                    LavaText(
                         text = "Grant Access",
                         style = typography.bodyMedium.copy(color = colors.textOnAccent),
                     )
@@ -713,7 +678,7 @@ private fun RevocationConfirmationDialog(
                     .clickable(enabled = false) {}
                     .padding(spacing.xl),
         ) {
-            Text(
+            LavaText(
                 text = "Revoke Collaborator Access",
                 style =
                     typography.titleMedium.copy(
@@ -722,7 +687,7 @@ private fun RevocationConfirmationDialog(
                     ),
             )
             Spacer(modifier = Modifier.height(2.dp))
-            Text(
+            LavaText(
                 text = "Are you sure you want to remove ${target.displayName} (${target.userId})?",
                 style =
                     typography.bodyMedium.copy(
@@ -747,7 +712,7 @@ private fun RevocationConfirmationDialog(
                         .padding(spacing.md),
             ) {
                 Column {
-                    Text(
+                    LavaText(
                         text = "🔒 Cryptographic Forward Secrecy",
                         style =
                             typography.bodySmall.copy(
@@ -756,7 +721,7 @@ private fun RevocationConfirmationDialog(
                             ),
                     )
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(
+                    LavaText(
                         text = explanation,
                         style =
                             typography.bodySmall.copy(
@@ -774,13 +739,11 @@ private fun RevocationConfirmationDialog(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Button(
+                LavaOutlinedButton(
                     onClick = onDismiss,
                     enabled = !isRevoking,
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated),
-                    shape = RoundedCornerShape(6.dp),
                 ) {
-                    Text(
+                    LavaText(
                         text = "Cancel",
                         style = typography.bodyMedium.copy(color = colors.textPrimary),
                     )
@@ -788,24 +751,20 @@ private fun RevocationConfirmationDialog(
 
                 Spacer(modifier = Modifier.width(spacing.sm))
 
-                Button(
+                LavaButton(
                     onClick = onConfirm,
                     enabled = !isRevoking,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
-                    shape = RoundedCornerShape(6.dp),
                 ) {
                     if (isRevoking) {
-                        CircularProgressIndicator(
+                        LavaProgressIndicator(
                             modifier = Modifier.size(14.dp).padding(end = 6.dp),
-                            strokeWidth = 2.dp,
-                            color = Color.White,
                         )
-                        Text(
+                        LavaText(
                             text = "Rotating Keys...",
                             style = typography.bodyMedium.copy(color = Color.White),
                         )
                     } else {
-                        Text(
+                        LavaText(
                             text = "Revoke & Rotate Keys",
                             style = typography.bodyMedium.copy(color = Color.White),
                         )
