@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorIcons
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.theme.ThemeMode
 import kotlin.test.assertEquals
@@ -185,6 +187,54 @@ val LavaUiKitTest by testSuite {
                 onNodeWithTag("surface").assertIsDisplayed()
                 onNodeWithTag("surface_text").assertTextEquals("Inside Surface")
                 onNodeWithTag("progress").assertIsDisplayed()
+            }
+        }
+
+        test("LavaTextButton, compact LavaOutlinedButton, ProvideLavaContentColor, LavaIcon, and LavaTooltip work.") {
+            var textButtonClicks = 0
+            var slimOutlinedClicks = 0
+            var observedColor = Color.Unspecified
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme(themeMode = ThemeMode.DARK) {
+                        Column {
+                            LavaTextButton(
+                                onClick = { textButtonClicks++ },
+                                modifier = Modifier.testTag("text_button"),
+                            ) {
+                                LavaText("Close")
+                            }
+                            LavaOutlinedButton(
+                                onClick = { slimOutlinedClicks++ },
+                                compact = true,
+                                modifier = Modifier.testTag("compact_outlined_button"),
+                            ) {
+                                LavaText("Jump")
+                            }
+                            ProvideLavaContentColor(Color.Cyan) {
+                                observedColor = lavaContentColor()
+                                LavaTooltip(
+                                    tooltip = { LavaText("Undo Tooltip") },
+                                ) {
+                                    LavaIcon(
+                                        imageVector = EditorIcons.undo,
+                                        contentDescription = "Undo",
+                                        modifier = Modifier.testTag("lava_icon"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                onNodeWithTag("text_button").performClick()
+                onNodeWithTag("compact_outlined_button").performClick()
+                onNodeWithTag("lava_icon").assertIsDisplayed()
+
+                assertEquals(1, textButtonClicks)
+                assertEquals(1, slimOutlinedClicks)
+                assertEquals(Color.Cyan, observedColor)
             }
         }
     }

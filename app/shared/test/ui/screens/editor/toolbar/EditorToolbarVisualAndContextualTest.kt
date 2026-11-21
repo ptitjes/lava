@@ -2,7 +2,6 @@ package io.github.ptitjes.lava.ui.screens.editor.toolbar
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -22,6 +21,7 @@ import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.presence.PresenceDensity
+import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.editor.MdEditorView
 import io.github.ptitjes.lava.ui.screens.editor.MdLdEditorView
 import io.github.ptitjes.lava.ui.screens.editor.PresenceDensityToolbar
@@ -62,7 +62,7 @@ val EditorToolbarVisualAndContextualTest by testSuite {
                                     )
                                 },
                                 trailingActions = {
-                                    Text(text = "Trailing", modifier = Modifier.testTag("trailing_marker"))
+                                    LavaText(text = "Trailing", modifier = Modifier.testTag("trailing_marker"))
                                 },
                             )
                         }

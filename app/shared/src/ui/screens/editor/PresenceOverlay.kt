@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +40,7 @@ import io.github.ptitjes.lava.core.presence.PresenceCaretMotion
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleCalculator
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
 import io.github.ptitjes.lava.core.repository.PresenceCaret
+import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.CollaboratorThemeColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.math.roundToInt
@@ -183,7 +183,7 @@ private fun RemoteCaretItem(
                     .padding(horizontal = (4 * badgeExpansion).dp, vertical = 1.dp),
         ) {
             if (badgeExpansion > 0.1f) {
-                Text(
+                LavaText(
                     text = caret.displayName,
                     style = typography.labelSmall.copy(color = Color.White),
                     modifier = Modifier.alpha(badgeExpansion),

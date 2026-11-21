@@ -1,23 +1,39 @@
 package io.github.ptitjes.lava.ui.kit
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
@@ -40,6 +56,15 @@ public expect fun LavaButton(
 
 @Composable
 public expect fun LavaOutlinedButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    compact: Boolean = false,
+    content: @Composable RowScope.() -> Unit,
+)
+
+@Composable
+public expect fun LavaTextButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
@@ -88,6 +113,29 @@ public expect fun LavaSurface(
     content: @Composable () -> Unit,
 )
 
+@Composable @ReadOnlyComposable public expect fun lavaContentColor(): Color
+
+@Composable
+public expect fun ProvideLavaContentColor(
+    contentColor: Color,
+    content: @Composable () -> Unit,
+)
+
+@Composable
+public expect fun LavaIcon(
+    imageVector: ImageVector,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    tint: Color = lavaContentColor(),
+)
+
+@Composable
+public expect fun LavaTooltip(
+    tooltip: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+)
+
 @Composable
 internal fun MaterialLavaText(
     text: String,
@@ -127,9 +175,35 @@ internal fun MaterialLavaOutlinedButton(
     onClick: () -> Unit,
     modifier: Modifier,
     enabled: Boolean,
+    compact: Boolean,
     content: @Composable RowScope.() -> Unit,
 ) {
-    OutlinedButton(
+    if (compact) {
+        OutlinedButton(
+            onClick = onClick,
+            modifier = modifier.defaultMinSize(minWidth = 1.dp, minHeight = 24.dp),
+            enabled = enabled,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+            content = content,
+        )
+    } else {
+        OutlinedButton(
+            onClick = onClick,
+            modifier = modifier,
+            enabled = enabled,
+            content = content,
+        )
+    }
+}
+
+@Composable
+internal fun MaterialLavaTextButton(
+    onClick: () -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    content: @Composable RowScope.() -> Unit,
+) {
+    TextButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
@@ -208,6 +282,60 @@ internal fun MaterialLavaSurface(
         color = color,
         contentColor = contentColor,
         border = border,
+        content = content,
+    )
+}
+
+@Composable
+@ReadOnlyComposable
+internal fun materialLavaContentColor(): Color = LocalContentColor.current
+
+@Composable
+internal fun MaterialProvideLavaContentColor(
+    contentColor: Color,
+    content: @Composable () -> Unit,
+) {
+    CompositionLocalProvider(LocalContentColor provides contentColor, content = content)
+}
+
+@Composable
+internal fun MaterialLavaIcon(
+    imageVector: ImageVector,
+    contentDescription: String?,
+    modifier: Modifier,
+    tint: Color,
+) {
+    Icon(
+        imageVector = imageVector,
+        contentDescription = contentDescription,
+        modifier = modifier,
+        tint = tint,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MaterialLavaTooltip(
+    tooltip: @Composable () -> Unit,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) {
+    val colors = LavaTheme.colors
+    @Suppress("DEPRECATION")
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
+        tooltip = {
+            PlainTooltip(
+                shape = RoundedCornerShape(4.dp),
+                containerColor = colors.surfaceElevated,
+                contentColor = colors.textPrimary,
+                modifier = Modifier.border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp)),
+            ) {
+                tooltip()
+            }
+        },
+        state = rememberTooltipState(),
+        modifier = modifier,
         content = content,
     )
 }

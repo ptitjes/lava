@@ -1,6 +1,5 @@
 package io.github.ptitjes.lava.grid
 
-import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -26,6 +25,7 @@ import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.TreeChangeEvent
 import io.github.ptitjes.lava.core.tree.TreeStore
+import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.workbench.DetachedWindow
 import io.github.ptitjes.lava.ui.workbench.DockQuadrant
 import io.github.ptitjes.lava.ui.workbench.EditorTab
@@ -646,7 +646,7 @@ val EditorGridCircuitTest by testSuite {
                     LavaTheme {
                         EditorGridUi(
                             state = state,
-                            editorContent = { tab -> Text("Stub: ${tab.title}") },
+                            editorContent = { tab -> LavaText("Stub: ${tab.title}") },
                         )
                     }
                 }
@@ -701,7 +701,7 @@ val EditorGridCircuitTest by testSuite {
                     LavaTheme {
                         EditorGridUi(
                             state = state,
-                            editorContent = { tab -> Text("Stub: ${tab.title}") },
+                            editorContent = { tab -> LavaText("Stub: ${tab.title}") },
                         )
                     }
                 }

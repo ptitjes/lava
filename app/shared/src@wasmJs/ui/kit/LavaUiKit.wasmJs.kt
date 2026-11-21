@@ -4,9 +4,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 
@@ -33,8 +35,17 @@ public actual fun LavaOutlinedButton(
     onClick: () -> Unit,
     modifier: Modifier,
     enabled: Boolean,
+    compact: Boolean,
     content: @Composable RowScope.() -> Unit,
-) = MaterialLavaOutlinedButton(onClick, modifier, enabled, content)
+) = MaterialLavaOutlinedButton(onClick, modifier, enabled, compact, content)
+
+@Composable
+public actual fun LavaTextButton(
+    onClick: () -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    content: @Composable RowScope.() -> Unit,
+) = MaterialLavaTextButton(onClick, modifier, enabled, content)
 
 @Composable
 public actual fun LavaTextField(
@@ -75,3 +86,28 @@ public actual fun LavaSurface(
     border: BorderStroke?,
     content: @Composable () -> Unit,
 ) = MaterialLavaSurface(modifier, color, contentColor, shape, border, content)
+
+@Composable
+@ReadOnlyComposable
+public actual fun lavaContentColor(): Color = materialLavaContentColor()
+
+@Composable
+public actual fun ProvideLavaContentColor(
+    contentColor: Color,
+    content: @Composable () -> Unit,
+) = MaterialProvideLavaContentColor(contentColor, content)
+
+@Composable
+public actual fun LavaIcon(
+    imageVector: ImageVector,
+    contentDescription: String?,
+    modifier: Modifier,
+    tint: Color,
+) = MaterialLavaIcon(imageVector, contentDescription, modifier, tint)
+
+@Composable
+public actual fun LavaTooltip(
+    tooltip: @Composable () -> Unit,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) = MaterialLavaTooltip(tooltip, modifier, content)

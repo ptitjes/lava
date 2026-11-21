@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +44,7 @@ import io.github.ptitjes.lava.core.editor.model.BlockImeOverlay
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.editor.style.BlockStyledRuns
+import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayoutRegistry
 import io.github.ptitjes.lava.ui.screens.editor.popover.CodeBlockHeaderBar
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.CalloutIcon
@@ -225,7 +225,7 @@ public fun RichBlockRow(
                         tint = cColor,
                         size = 14.dp,
                     )
-                    Text(
+                    LavaText(
                         text = cw.kind.name.uppercase(),
                         style = typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = cColor,
@@ -395,7 +395,7 @@ private fun ListMarkerGutter(
                 modifier = Modifier.width(24.dp).height(20.dp),
                 contentAlignment = Alignment.TopEnd,
             ) {
-                Text(
+                LavaText(
                     text = "${orderedNumber ?: listWrapper.ordinal ?: 1}.",
                     style =
                         typography.bodyLarge.copy(
@@ -434,7 +434,7 @@ private fun ListMarkerGutter(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (isChecked) {
-                        Text(
+                        LavaText(
                             text = "✓",
                             style =
                                 typography.labelSmall.copy(
@@ -516,7 +516,7 @@ private fun BlockLdGutterBadge(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
+        LavaText(
             text = summary,
             style = typography.codeMono.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
             color = fg,
@@ -543,17 +543,17 @@ private fun PrefixDeclarationCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
-        Text(
+        LavaText(
             text = "@prefix",
             style = typography.codeMono.copy(fontWeight = FontWeight.Bold),
             color = colors.syntaxAnnotation,
         )
-        Text(
+        LavaText(
             text = "[$prefix]",
             style = typography.codeMono.copy(fontWeight = FontWeight.SemiBold),
             color = colors.pillSubjectForeground,
         )
-        Text(
+        LavaText(
             text = "<$namespaceIri>",
             style = typography.codeMono,
             color = colors.textSecondary,
