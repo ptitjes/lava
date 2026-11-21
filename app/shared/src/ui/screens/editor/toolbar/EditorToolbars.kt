@@ -15,15 +15,7 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.PlainTooltip
-import androidx.compose.material3.Text
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -43,6 +35,9 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.editor.model.EditorSelection
+import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LavaTooltip
+import io.github.ptitjes.lava.ui.kit.ProvideLavaContentColor
 import io.github.ptitjes.lava.ui.screens.editor.layout.EditorOverlayPositionProvider
 import io.github.ptitjes.lava.ui.screens.editor.layout.OverlayPreferredPlacement
 import io.github.ptitjes.lava.ui.screens.editor.layout.SelectionOverlayBounds
@@ -258,7 +253,6 @@ public fun EditorToolbarDivider(modifier: Modifier = Modifier) {
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 public fun EditorToolbarButton(
     modifier: Modifier = Modifier,
@@ -305,11 +299,11 @@ public fun EditorToolbarButton(
                         .focusProperties { canFocus = false },
                 contentAlignment = Alignment.Center,
             ) {
-                CompositionLocalProvider(LocalContentColor provides contentColor) {
+                ProvideLavaContentColor(contentColor) {
                     if (icon != null) {
                         icon()
                     } else if (label != null) {
-                        Text(
+                        LavaText(
                             text = label,
                             style =
                                 typography.labelMedium.copy(
@@ -327,25 +321,14 @@ public fun EditorToolbarButton(
         }
 
     if (!tooltip.isNullOrBlank()) {
-        @Suppress("DEPRECATION")
-        TooltipBox(
-            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
+        LavaTooltip(
             tooltip = {
-                PlainTooltip(
-                    shape = RoundedCornerShape(4.dp),
-                    containerColor = colors.surfaceElevated,
-                    contentColor = colors.textPrimary,
-                    modifier =
-                        Modifier.border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
-                            .testTag("toolbar_button_tooltip"),
-                ) {
-                    Text(
-                        text = tooltip,
-                        style = typography.labelSmall,
-                    )
-                }
+                LavaText(
+                    text = tooltip,
+                    style = typography.labelSmall,
+                    modifier = Modifier.testTag("toolbar_button_tooltip"),
+                )
             },
-            state = rememberTooltipState(),
         ) {
             buttonContent()
         }

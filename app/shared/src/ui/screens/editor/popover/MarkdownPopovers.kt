@@ -17,7 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +43,7 @@ import androidx.compose.ui.window.PopupProperties
 import io.github.ptitjes.lava.core.editor.model.EditorSlashCommandItem
 import io.github.ptitjes.lava.core.editor.model.LinkPopoverState
 import io.github.ptitjes.lava.core.editor.model.SlashCommandState
+import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.editor.layout.EditorOverlayPositionProvider
 import io.github.ptitjes.lava.ui.screens.editor.layout.OverlayPreferredPlacement
 import io.github.ptitjes.lava.ui.screens.editor.layout.toIntRect
@@ -82,7 +82,7 @@ public fun SlashCommandPopup(
                     .verticalScroll(rememberScrollState())
                     .testTag("slash_command_menu"),
         ) {
-            Text(
+            LavaText(
                 text =
                     if (state.query.isEmpty()) "Blocks & Commands" else "Filter: /${state.query}",
                 style =
@@ -92,7 +92,7 @@ public fun SlashCommandPopup(
             )
 
             if (state.items.isEmpty()) {
-                Text(
+                LavaText(
                     text = "No matching commands",
                     style = typography.bodySmall,
                     color = colors.textMuted,
@@ -121,19 +121,19 @@ public fun SlashCommandPopup(
                                 .background(colors.surfaceContainer),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
+                        LavaText(
                             text = item.icon,
                             style = typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = colors.accentPrimary,
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
+                        LavaText(
                             text = item.title,
                             style = typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                             color = colors.textPrimary,
                         )
-                        Text(
+                        LavaText(
                             text = item.description,
                             style = typography.bodySmall,
                             color = colors.textMuted,
@@ -222,7 +222,7 @@ public fun LinkEditorPopover(
                     .testTag("link_editor_popover"),
             verticalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
-            Text(
+            LavaText(
                 text = if (state.spanId != null) "Edit Link" else "Insert Link",
                 style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.textPrimary,
@@ -230,7 +230,7 @@ public fun LinkEditorPopover(
 
             if (state.range.isEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
+                    LavaText(
                         text = "Label",
                         style = typography.labelSmall,
                         color = colors.textSecondary,
@@ -253,7 +253,7 @@ public fun LinkEditorPopover(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
+                LavaText(
                     text = "URL / IRI",
                     style = typography.labelSmall,
                     color = colors.textSecondary,

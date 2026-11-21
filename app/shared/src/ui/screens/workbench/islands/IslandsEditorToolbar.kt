@@ -34,6 +34,7 @@ import io.github.ptitjes.lava.core.document.text.md.MdListKind
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.ProvideLavaContentColor
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.BulletListIcon
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.CalloutIcon
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.CodeBlockIcon
@@ -199,7 +200,9 @@ private fun IslandsToolbarChipButton(
                 .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        icon()
+        ProvideLavaContentColor(tint) {
+            icon()
+        }
     }
 }
 

@@ -15,7 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -45,6 +44,7 @@ import io.github.ptitjes.lava.core.document.text.base.BlockId
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.editor.syntax.CodeSyntaxHighlighter
 import io.github.ptitjes.lava.core.editor.syntax.SyntaxLanguageDescriptor
+import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.editor.layout.EditorOverlayPositionProvider
 import io.github.ptitjes.lava.ui.screens.editor.layout.OverlayPreferredPlacement
 import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayoutRegistry
@@ -97,7 +97,7 @@ public fun CodeBlockHeaderBar(
                         }
                         .testTag("code_language_badge_${blockId.id}"),
             ) {
-                Text(
+                LavaText(
                     text = "$displayLabel ▾",
                     style =
                         typography.labelSmall.copy(
@@ -109,7 +109,7 @@ public fun CodeBlockHeaderBar(
                 )
             }
         } else {
-            Text(
+            LavaText(
                 text = displayLabel,
                 style = typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                 color = colors.textSecondary,
@@ -253,12 +253,12 @@ public fun CodeLanguagePickerPopover(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
+                        LavaText(
                             text = desc.displayName,
                             style = typography.bodyMedium,
                             color = colors.textPrimary,
                         )
-                        Text(
+                        LavaText(
                             text = desc.id,
                             style = typography.labelSmall,
                             color = colors.textMuted,
@@ -281,7 +281,7 @@ public fun CodeLanguagePickerPopover(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
+                    LavaText(
                         text = "Plain Text",
                         style = typography.bodyMedium,
                         color = colors.textSecondary,
@@ -303,7 +303,7 @@ public fun CodeLanguagePickerPopover(
                                 .testTag("code_lang_option_custom"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
+                        LavaText(
                             text = "Use custom tag \"$trimmedQuery\"",
                             style = typography.bodySmall,
                             color = colors.accentPrimary,

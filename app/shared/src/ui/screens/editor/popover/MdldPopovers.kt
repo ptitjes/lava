@@ -16,7 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +52,7 @@ import io.github.ptitjes.lava.core.editor.model.MdLdCompletionState
 import io.github.ptitjes.lava.core.editor.model.MdLdQuadInspectorState
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
+import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.editor.layout.EditorOverlayPositionProvider
 import io.github.ptitjes.lava.ui.screens.editor.layout.OverlayPreferredPlacement
 import io.github.ptitjes.lava.ui.screens.editor.layout.toIntRect
@@ -98,7 +98,7 @@ public fun MdLdCompletionPopup(
                     .verticalScroll(rememberScrollState())
                     .testTag("mdld_completion_popup"),
         ) {
-            Text(
+            LavaText(
                 text = headerTitle,
                 style =
                     typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
@@ -107,7 +107,7 @@ public fun MdLdCompletionPopup(
             )
 
             if (state.candidates.isEmpty()) {
-                Text(
+                LavaText(
                     text = "No matching entities or ontology terms",
                     style = typography.bodySmall,
                     color = colors.textMuted,
@@ -158,7 +158,7 @@ public fun MdLdCompletionPopup(
                                     .border(1.dp, badgeBorder, RoundedCornerShape(4.dp))
                                     .padding(horizontal = 6.dp, vertical = 2.dp),
                         ) {
-                            Text(
+                            LavaText(
                                 text = cand.tokenToInsert,
                                 style =
                                     typography.codeMono.copy(
@@ -170,13 +170,13 @@ public fun MdLdCompletionPopup(
                         }
 
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
+                            LavaText(
                                 text = cand.label,
                                 style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                                 color = colors.textPrimary,
                             )
                             if (cand.description.isNotEmpty()) {
-                                Text(
+                                LavaText(
                                     text = cand.description,
                                     style = typography.labelSmall.copy(fontSize = 10.sp),
                                     color = colors.textMuted,
@@ -389,13 +389,13 @@ public fun QuadInspectorPopover(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                LavaText(
                     text =
                         if (state.readOnly) "Semantic Annotation" else "Edit Semantic Annotation",
                     style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.textPrimary,
                 )
-                Text(
+                LavaText(
                     text = "\"${state.carrierText.take(24)}\"",
                     style = typography.codeMono,
                     color = colors.textSecondary,
@@ -404,14 +404,14 @@ public fun QuadInspectorPopover(
 
             if (state.readOnly) {
                 if (state.payload.iri.isNotEmpty()) {
-                    Text(
+                    LavaText(
                         text = "IRI: ${state.payload.iri}",
                         style = typography.codeMono,
                         color = colors.pillSubjectForeground,
                     )
                 }
                 if (state.payload.classes.isNotEmpty()) {
-                    Text(
+                    LavaText(
                         text = "Types: ${state.payload.classes.joinToString(", ")}",
                         style = typography.codeMono,
                         color = colors.pillClassForeground,
@@ -425,7 +425,7 @@ public fun QuadInspectorPopover(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
+                        LavaText(
                             "Entity IRI / CURIE",
                             style = typography.labelSmall,
                             color = colors.textSecondary,
@@ -465,7 +465,7 @@ public fun QuadInspectorPopover(
 
                 // Editable Classes
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
+                    LavaText(
                         "Classes (.Class, comma-separated)",
                         style = typography.labelSmall,
                         color = colors.textSecondary,
@@ -488,7 +488,7 @@ public fun QuadInspectorPopover(
 
                 // Editable Predicates
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
+                    LavaText(
                         "Predicates (p, ?p, !p)",
                         style = typography.labelSmall,
                         color = colors.textSecondary,
@@ -521,7 +521,7 @@ public fun QuadInspectorPopover(
                         .testTag("inspector_quads_preview"),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(
+                LavaText(
                     text = "Emitted Quads (${liveQuads.size})",
                     style =
                         typography.labelSmall.copy(
@@ -531,7 +531,7 @@ public fun QuadInspectorPopover(
                     color = colors.textMuted,
                 )
                 if (liveQuads.isEmpty()) {
-                    Text(
+                    LavaText(
                         text = "No quads emitted",
                         style = typography.bodySmall,
                         color = colors.textMuted,
@@ -541,7 +541,7 @@ public fun QuadInspectorPopover(
                         val subj = q.subject.substringAfterLast('/').substringAfterLast('#')
                         val pred = q.predicate.substringAfterLast('/').substringAfterLast('#')
                         val obj = q.obj.take(24)
-                        Text(
+                        LavaText(
                             text = "$subj → $pred → $obj",
                             style = typography.codeMono.copy(fontSize = 10.sp),
                             color = colors.textSecondary,

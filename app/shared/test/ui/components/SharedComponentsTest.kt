@@ -1,6 +1,5 @@
 package io.github.ptitjes.lava.ui.components
 
-import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -11,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertTrue
 
@@ -27,7 +27,7 @@ val SharedComponentsTest by testSuite {
                             onDismissRequest = { dismissed = true },
                             modifier = Modifier.testTag("test_drawer_card"),
                         ) {
-                            Text("Drawer Content", modifier = Modifier.testTag("drawer_content_text"))
+                            LavaText("Drawer Content", modifier = Modifier.testTag("drawer_content_text"))
                         }
                     }
                 }
@@ -51,7 +51,7 @@ val SharedComponentsTest by testSuite {
                             icon = "🌐",
                             onCloseClick = { closed = true },
                             badge = {
-                                Text("Online")
+                                LavaText("Online")
                             },
                             modifier = Modifier.testTag("drawer_header"),
                         )
@@ -97,10 +97,10 @@ val SharedComponentsTest by testSuite {
                         SectionCardItem(
                             modifier = Modifier.testTag("section_item"),
                             trailing = {
-                                Text("12 ms", modifier = Modifier.testTag("item_trailing"))
+                                LavaText("12 ms", modifier = Modifier.testTag("item_trailing"))
                             },
                         ) {
-                            Text("Item Label", modifier = Modifier.testTag("item_label"))
+                            LavaText("Item Label", modifier = Modifier.testTag("item_label"))
                         }
                     }
                 }
@@ -122,11 +122,11 @@ val SharedComponentsTest by testSuite {
                             title = "Telemetry Section",
                             subtitle = "Real-time metrics overview",
                             headerTrailing = {
-                                Text("Trailing Info", modifier = Modifier.testTag("trailing_info"))
+                                LavaText("Trailing Info", modifier = Modifier.testTag("trailing_info"))
                             },
                             modifier = Modifier.testTag("section_card"),
                         ) {
-                            Text("Section Body", modifier = Modifier.testTag("section_body"))
+                            LavaText("Section Body", modifier = Modifier.testTag("section_body"))
                         }
                     }
                 }

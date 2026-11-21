@@ -3,8 +3,6 @@
 package io.github.ptitjes.lava.ui.screens.editor.toolbar
 
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -18,6 +16,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.core.document.text.md.MdCalloutKind
 import io.github.ptitjes.lava.core.presence.PresenceDensity
+import io.github.ptitjes.lava.ui.kit.LavaIcon
+import io.github.ptitjes.lava.ui.kit.lavaContentColor
 
 object EditorIcons {
     public val undo: ImageVector by lazy {
@@ -2196,10 +2196,10 @@ object EditorIcons {
 @Composable
 public fun UndoIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaIcon(
         imageVector = EditorIcons.undo,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2210,10 +2210,10 @@ public fun UndoIcon(
 @Composable
 public fun RedoIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaIcon(
         imageVector = EditorIcons.redo,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2224,10 +2224,10 @@ public fun RedoIcon(
 @Composable
 public fun LinkIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaIcon(
         imageVector = EditorIcons.link,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2238,10 +2238,10 @@ public fun LinkIcon(
 @Composable
 public fun ClearFormattingIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaIcon(
         imageVector = EditorIcons.formatClear,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2252,10 +2252,10 @@ public fun ClearFormattingIcon(
 @Composable
 public fun BulletListIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaIcon(
         imageVector = EditorIcons.formatListBulleted,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2266,10 +2266,10 @@ public fun BulletListIcon(
 @Composable
 public fun OrderedListIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaIcon(
         imageVector = EditorIcons.formatListNumbered,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2280,10 +2280,10 @@ public fun OrderedListIcon(
 @Composable
 public fun TaskListIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaIcon(
         imageVector = EditorIcons.checklist,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2294,10 +2294,10 @@ public fun TaskListIcon(
 @Composable
 public fun QuoteIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaIcon(
         imageVector = EditorIcons.formatQuote,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2309,7 +2309,7 @@ public fun QuoteIcon(
 public fun CalloutIcon(
     kind: MdCalloutKind = MdCalloutKind.Note,
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
     val imageVector =
@@ -2320,7 +2320,7 @@ public fun CalloutIcon(
             MdCalloutKind.Warning -> EditorIcons.calloutWarning
             MdCalloutKind.Danger -> EditorIcons.calloutDanger
         }
-    Icon(
+    LavaIcon(
         imageVector = imageVector,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2331,10 +2331,10 @@ public fun CalloutIcon(
 @Composable
 public fun CodeBlockIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaIcon(
         imageVector = EditorIcons.code,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2345,10 +2345,10 @@ public fun CodeBlockIcon(
 @Composable
 public fun CutIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaIcon(
         imageVector = EditorIcons.contentCut,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2359,10 +2359,10 @@ public fun CutIcon(
 @Composable
 public fun CopyIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaIcon(
         imageVector = EditorIcons.contentCopy,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2373,10 +2373,10 @@ public fun CopyIcon(
 @Composable
 public fun PasteIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaIcon(
         imageVector = EditorIcons.contentPaste,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2387,10 +2387,10 @@ public fun PasteIcon(
 @Composable
 public fun SelectAllIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaIcon(
         imageVector = EditorIcons.selectAll,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2401,10 +2401,10 @@ public fun SelectAllIcon(
 @Composable
 public fun EditModeIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaIcon(
         imageVector = EditorIcons.edit,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2415,10 +2415,10 @@ public fun EditModeIcon(
 @Composable
 public fun ViewModeIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaIcon(
         imageVector = EditorIcons.visibility,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2430,7 +2430,7 @@ public fun ViewModeIcon(
 public fun PresenceDensityIcon(
     density: PresenceDensity,
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
     val imageVector =
@@ -2439,7 +2439,7 @@ public fun PresenceDensityIcon(
             PresenceDensity.SubtleGutter -> EditorIcons.viewSidebar
             PresenceDensity.DistractionFree -> EditorIcons.filterCenterFocus
         }
-    Icon(
+    LavaIcon(
         imageVector = imageVector,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2451,7 +2451,7 @@ public fun PresenceDensityIcon(
 public fun IncognitoIcon(
     isIncognito: Boolean,
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
     val imageVector =
@@ -2460,7 +2460,7 @@ public fun IncognitoIcon(
         } else {
             EditorIcons.visibility
         }
-    Icon(
+    LavaIcon(
         imageVector = imageVector,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2471,10 +2471,10 @@ public fun IncognitoIcon(
 @Composable
 public fun BoldIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaIcon(
         imageVector = EditorIcons.formatBold,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2485,10 +2485,10 @@ public fun BoldIcon(
 @Composable
 public fun ItalicIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaIcon(
         imageVector = EditorIcons.formatItalic,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2499,10 +2499,10 @@ public fun ItalicIcon(
 @Composable
 public fun UnderlineIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaIcon(
         imageVector = EditorIcons.formatUnderlined,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2513,10 +2513,10 @@ public fun UnderlineIcon(
 @Composable
 public fun StrikethroughIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaIcon(
         imageVector = EditorIcons.formatStrikethrough,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2527,10 +2527,10 @@ public fun StrikethroughIcon(
 @Composable
 public fun InlineCodeIcon(
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
-    Icon(
+    LavaIcon(
         imageVector = EditorIcons.code,
         contentDescription = null,
         modifier = modifier.size(size),
@@ -2542,7 +2542,7 @@ public fun InlineCodeIcon(
 public fun HeadingIcon(
     level: Int,
     modifier: Modifier = Modifier,
-    tint: Color = LocalContentColor.current,
+    tint: Color = lavaContentColor(),
     size: Dp = 14.dp,
 ) {
     val imageVector =
@@ -2555,7 +2555,7 @@ public fun HeadingIcon(
             6 -> EditorIcons.formatH6
             else -> EditorIcons.formatH1
         }
-    Icon(
+    LavaIcon(
         imageVector = imageVector,
         contentDescription = null,
         modifier = modifier.size(size),
