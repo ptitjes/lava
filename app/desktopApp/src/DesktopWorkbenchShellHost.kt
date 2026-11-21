@@ -1,0 +1,117 @@
+package io.github.ptitjes.lava
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.rememberDialogState
+import dev.nucleusframework.window.jewel.JewelDecoratedDialog
+import dev.nucleusframework.window.jewel.JewelDialogTitleBar
+import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchOverlay
+import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchShellHost
+import io.github.ptitjes.lava.ui.theme.LavaTheme
+import org.jetbrains.jewel.ui.component.Text
+
+public object DesktopWorkbenchShellHost : WorkbenchShellHost {
+    override val embedsTopBarInWindowContent: Boolean = false
+    override val supportsNativeDetachedWindows: Boolean = true
+
+    @Composable
+    override fun OverlayHost(
+        overlay: WorkbenchOverlay?,
+        onDismiss: () -> Unit,
+        content: @Composable (WorkbenchOverlay) -> Unit,
+    ) {
+        if (overlay == null) return
+
+        val colors = LavaTheme.colors
+
+        when (overlay) {
+            is WorkbenchOverlay.QuickSwitcher -> {
+                Box(
+                    modifier =
+                        Modifier.fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.5f))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onDismiss,
+                            ),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Box(
+                        modifier =
+                            Modifier.padding(top = 80.dp)
+                                .width(560.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .shadow(16.dp, RoundedCornerShape(8.dp))
+                                .background(colors.surfaceElevated)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {},
+                                ),
+                    ) {
+                        content(overlay)
+                    }
+                }
+            }
+
+            is WorkbenchOverlay.ShareRoot -> {
+                val dialogState = rememberDialogState(size = DpSize(560.dp, 520.dp))
+                JewelDecoratedDialog(
+                    onCloseRequest = onDismiss,
+                    state = dialogState,
+                    title = "Share Root",
+                ) {
+                    JewelDialogTitleBar {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Share Root")
+                        }
+                    }
+                    Box(modifier = Modifier.fillMaxSize().background(colors.surface)) {
+                        content(overlay)
+                    }
+                }
+            }
+
+            is WorkbenchOverlay.DiagnosticsDrawer -> {
+                val dialogState = rememberDialogState(size = DpSize(640.dp, 560.dp))
+                JewelDecoratedDialog(
+                    onCloseRequest = onDismiss,
+                    state = dialogState,
+                    title = "Network Diagnostics",
+                ) {
+                    JewelDialogTitleBar {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Network Diagnostics")
+                        }
+                    }
+                    Box(modifier = Modifier.fillMaxSize().background(colors.surface)) {
+                        content(overlay)
+                    }
+                }
+            }
+        }
+    }
+}
