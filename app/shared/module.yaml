@@ -29,6 +29,9 @@ dependencies:
   - $libs.kotlinx.serialization.json
 
 dependencies@jvm:
+  - $libs.jewel.foundation
+  - $libs.jewel.ui
+  - $libs.jewel.int.ui.standalone
   - $libs.sqldelight.sqlite.driver
   - $libs.sqlite.jdbc
   - $compose.uiTooling

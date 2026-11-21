@@ -9,6 +9,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 
+public enum class ThemeMode {
+    SYSTEM,
+    DARK,
+    LIGHT,
+}
+
 public object LavaTheme {
     public val colors: LavaColors
         @Composable @ReadOnlyComposable get() = LocalLavaColors.current
@@ -22,6 +28,28 @@ public object LavaTheme {
 
 @Composable
 public fun LavaTheme(
+    themeMode: ThemeMode,
+    spacing: LavaSpacing = LavaSpacing(),
+    typography: LavaTypography = defaultLavaTypography(),
+    content: @Composable () -> Unit,
+) {
+    val systemDark = isSystemInDarkTheme()
+    val isDark =
+        when (themeMode) {
+            ThemeMode.SYSTEM -> systemDark
+            ThemeMode.DARK -> true
+            ThemeMode.LIGHT -> false
+        }
+    LavaTheme(
+        isDark = isDark,
+        spacing = spacing,
+        typography = typography,
+        content = content,
+    )
+}
+
+@Composable
+public fun LavaTheme(
     isDark: Boolean = isSystemInDarkTheme(),
     spacing: LavaSpacing = LavaSpacing(),
     typography: LavaTypography = defaultLavaTypography(),
@@ -29,6 +57,32 @@ public fun LavaTheme(
 ) {
     val colors = if (isDark) LavaColors.Dark else LavaColors.Light
 
+    CompositionLocalProvider(
+        LocalLavaColors provides colors,
+        LocalLavaTypography provides typography,
+        LocalLavaSpacing provides spacing,
+    ) {
+        PlatformTheme(
+            isDark = isDark,
+            colors = colors,
+            content = content,
+        )
+    }
+}
+
+@Composable
+internal expect fun PlatformTheme(
+    isDark: Boolean,
+    colors: LavaColors,
+    content: @Composable () -> Unit,
+)
+
+@Composable
+internal fun MaterialPlatformTheme(
+    isDark: Boolean,
+    colors: LavaColors,
+    content: @Composable () -> Unit,
+) {
     val materialColors: ColorScheme =
         if (isDark) {
             darkColorScheme(
@@ -52,14 +106,8 @@ public fun LavaTheme(
             )
         }
 
-    CompositionLocalProvider(
-        LocalLavaColors provides colors,
-        LocalLavaTypography provides typography,
-        LocalLavaSpacing provides spacing,
-    ) {
-        MaterialTheme(
-            colorScheme = materialColors,
-            content = content,
-        )
-    }
+    MaterialTheme(
+        colorScheme = materialColors,
+        content = content,
+    )
 }
