@@ -205,9 +205,20 @@ Box(
 
 To maintain a cohesive design system and minimize duplication across screens:
 
-1. **Shared Primitives (`io.github.ptitjes.lava.ui.components`)**: Extract recurring UI elements—such as buttons, pill badges, action banners, collapsible drawers, splitters, status indicators, and modal dialogs—into the `io.github.ptitjes.lava.ui.components` package.
-2. **Modifier Propagation**: Every composable component must accept an optional `modifier: Modifier = Modifier` parameter and apply it to its root layout element. This allows parent containers and test harnesses to position, pad, or decorate the component without altering its internal logic.
-3. **Stateless Visual Primitives**: Separate stateful screen presenters from stateless rendering components. Render purely from input state data classes and route user actions through event sink lambdas.
+1. **Mandate `LavaUiKit` (`Lava*` Primitives)**: In `app/shared` screens and components, always use `Lava*` primitives from `io.github.ptitjes.lava.ui.kit` (`LavaText`, `LavaButton`, `LavaOutlinedButton`, `LavaTextButton`, `LavaTextField`, `LavaDropdownMenu`, `LavaSurface`, `LavaIcon`, `LavaTooltip`, etc.) instead of importing `androidx.compose.material3` directly. Platform `actual` implementations map `Lava*` primitives to JetBrains Jewel in `src@jvm` and Material 3 / Foundation on other targets.
+2. **Shared Primitives (`io.github.ptitjes.lava.ui.components`)**: Extract recurring composite UI elements—such as pill badges, action banners, collapsible drawers, splitters, status indicators, and modal dialogs—into the `io.github.ptitjes.lava.ui.components` package.
+3. **Modifier Propagation**: Every composable component must accept an optional `modifier: Modifier = Modifier` parameter and apply it to its root layout element. This allows parent containers and test harnesses to position, pad, or decorate the component without altering its internal logic.
+4. **Stateless Visual Primitives**: Separate stateful screen presenters from stateless rendering components. Render purely from input state data classes and route user actions through event sink lambdas.
+
+---
+
+## `WorkbenchShellHost` Slot Conventions
+
+`WorkbenchUi` adapts to desktop and non-desktop hosts through `WorkbenchShellHost` (`io.github.ptitjes.lava.ui.screens.workbench.WorkbenchShellHost`):
+
+- **`embedsTopBarInWindowContent`**: Set to `false` when the host renders the top bar inside native window chrome (e.g., `DesktopWorkbenchShellHost` on Nucleus Desktop); set to `true` when `WorkbenchUi` must render the top bar inside its own content (`DefaultWorkbenchShellHost`).
+- **`supportsNativeDetachedWindows`**: Set to `true` on hosts that spawn native detached editor windows via `WorkbenchWindowCoordinator` (Desktop JVM); `false` on single-window targets.
+- **`OverlayHost(overlay, onDismiss, content)`**: Hosts `WorkbenchOverlay` modals (`QuickSwitcher`, `ShareRoot`, `DiagnosticsDrawer`). `DesktopWorkbenchShellHost` renders `ShareRoot` and `DiagnosticsDrawer` in Nucleus `JewelDecoratedDialog` windows and `QuickSwitcher` as an in-window modal, whereas `DefaultWorkbenchShellHost` renders all overlays in-window.
 
 ---
 
@@ -245,6 +256,7 @@ runComposeUiTest {
 
 ## Authoritative References
 
-- **Design System & Shell Anatomy**: [`docs/adr/0009-shell-layout-workbench-and-design-system.md`](../adr/0009-shell-layout-workbench-and-design-system.md)
+- **Nucleus Desktop Shell, `LavaUiKit`, & `WorkbenchShellHost`**: [`docs/adr/0021-nucleus-desktop-shell-and-lava-uikit.md`](../adr/0021-nucleus-desktop-shell-and-lava-uikit.md) (supersedes conflicting parts of ADR 0009)
+- **Design System & Shell Anatomy (Historical)**: [`docs/adr/0009-shell-layout-workbench-and-design-system.md`](../adr/0009-shell-layout-workbench-and-design-system.md)
 - **UI Architecture & Circuit**: [`docs/adr/0008-ui-architecture-circuit-and-crdt-state-binding.md`](../adr/0008-ui-architecture-circuit-and-crdt-state-binding.md)
 - **Theme Definitions**: `app/shared/src/ui/theme/` (`LavaTheme.kt`, `LavaColors.kt`, `LavaSpacing.kt`, `LavaTypography.kt`)

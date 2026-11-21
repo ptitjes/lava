@@ -245,8 +245,20 @@ A conflated state flow for volatile collaborator presence updates aligned with d
 _Avoid_: Raw cursor stream, presence polling, unthrottled presence
 
 **Workbench Shell**:
-The coordinated desktop user interface layout (Window Header, Activity Bar, Primary Sidebar, Central Editor Grid, Secondary Inspector, Status Bar) providing high information density and keyboard-driven navigation.
+The coordinated, slot-based responsive user interface layout (Window Header, Activity Bar, Primary Sidebar, Central Editor Grid, Secondary Inspector, Status Bar) hosted via `WorkbenchShellHost` and coordinated by `WorkbenchWindowCoordinator`, providing high information density and keyboard-driven navigation.
 _Avoid_: Application window, dashboard, main frame
+
+**WorkbenchShellHost**:
+The host-abstraction interface (`embedsTopBarInWindowContent`, `supportsNativeDetachedWindows`, `OverlayHost`) decoupling `WorkbenchUi` from platform window chrome and overlay presentation (`DesktopWorkbenchShellHost` with Nucleus `JewelDecoratedDialog` on Desktop JVM; `DefaultWorkbenchShellHost` elsewhere).
+_Avoid_: Window wrapper, platform shell adapter
+
+**WorkbenchWindowCoordinator**:
+The `@SingleIn(AppScope::class)` coordinator owning `WorkbenchGeometry`, debounced `WorkbenchGeometryStorage` persistence, `ThemeMode`, `pendingDeepLinks` queuing, detached window lifecycle, and multi-window `DocumentLease` retention.
+_Avoid_: Window manager, layout controller
+
+**LavaUiKit**:
+The multiplatform `expect`/`actual` UI primitive library (`LavaText`, `LavaButton`, `LavaTextField`, `LavaSurface`, etc.) in `io.github.ptitjes.lava.ui.kit`, backed by JetBrains Jewel in `src@jvm` and Material 3 / Foundation on other targets.
+_Avoid_: Widget library, Material wrappers
 
 **Editor Grid**:
 A dynamic binary space partitioning (BSP) pane container managing arbitrary horizontal and vertical splits, tab stacks, and docking zones for active document editors.
@@ -257,7 +269,7 @@ The serializable UI layout snapshot capturing the Editor Grid's pane split tree,
 _Avoid_: Workspace geometry, window layout config
 
 **LavaTheme**:
-A platform-agnostic design token system mapping semantic typography, spacing, and color palettes to JetBrains Jewel on Desktop JVM and Compose Foundation across other platforms.
+A platform-agnostic design token system mapping semantic typography, spacing, and color palettes to `LavaUiKit` and JetBrains Jewel on Desktop JVM and Compose Foundation / Material 3 across other targets.
 _Avoid_: UI styles, app skin, theme config
 
 **Tree Item Row**:
