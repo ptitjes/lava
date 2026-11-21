@@ -50,14 +50,6 @@ public fun SecondaryInspectorPanel(
                 .width(state.inspectorWidthDp.dp)
                 .background(colors.surfaceSidebar),
     ) {
-        // Draggable Splitter Handle on left edge
-        DraggableSplitter(
-            onDelta = { delta ->
-                val newWidth = state.inspectorWidthDp - delta
-                state.eventSink(WorkbenchScreen.Event.SetInspectorWidth(newWidth))
-            },
-        )
-
         Column(
             modifier = Modifier.weight(1f).fillMaxHeight(),
         ) {

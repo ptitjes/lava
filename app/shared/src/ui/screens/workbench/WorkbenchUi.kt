@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -185,9 +187,10 @@ private fun ExpandedWorkbenchShell(
                             top = IslandsTokens.IslandBodyTopPadding,
                             bottom = IslandsTokens.IslandBodyBottomPadding,
                         ),
-                horizontalArrangement = Arrangement.spacedBy(IslandsTokens.IslandGap),
             ) {
                 ActivityBar(state = state)
+
+                Spacer(modifier = Modifier.width(IslandsTokens.IslandGap))
 
                 if (state.isSidebarVisible) {
                     PrimarySidebar(
@@ -204,6 +207,14 @@ private fun ExpandedWorkbenchShell(
                             childContent = childContent,
                         )
                     }
+
+                    DraggableSplitter(
+                        hitWidth = IslandsTokens.IslandGap,
+                        onDelta = { delta ->
+                            val newWidth = state.sidebarWidthDp + delta
+                            state.eventSink(WorkbenchScreen.Event.SetSidebarWidth(newWidth))
+                        },
+                    )
                 }
 
                 // Central Editor Grid (BSP Tab Management)
@@ -219,6 +230,14 @@ private fun ExpandedWorkbenchShell(
                 }
 
                 if (state.isInspectorVisible) {
+                    DraggableSplitter(
+                        hitWidth = IslandsTokens.IslandGap,
+                        onDelta = { delta ->
+                            val newWidth = state.inspectorWidthDp - delta
+                            state.eventSink(WorkbenchScreen.Event.SetInspectorWidth(newWidth))
+                        },
+                    )
+
                     SecondaryInspectorPanel(
                         state = state,
                         modifier =

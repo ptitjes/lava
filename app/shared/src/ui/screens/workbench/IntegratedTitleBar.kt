@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,25 +48,24 @@ public fun IntegratedTitleBar(
 public fun WorkbenchTopBarContent(
     state: WorkbenchScreen.State,
     modifier: Modifier = Modifier,
-    height: Dp = LavaTheme.spacing.titleBarHeightDesktop,
+    height: Dp = Dp.Unspecified,
+    backgroundColor: Color = LavaTheme.colors.surfaceTitleBar,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
-    Row(
+    Box(
         modifier =
             modifier
                 .fillMaxWidth()
-                .height(height)
-                .background(colors.surfaceTitleBar)
+                .then(if (height != Dp.Unspecified) Modifier.height(height) else Modifier)
+                .background(backgroundColor)
                 .padding(horizontal = spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         // Leading section: Back/Forward & Breadcrumb navigation
         Row(
-            modifier = Modifier.weight(1f, fill = false),
+            modifier = Modifier.align(Alignment.CenterStart),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
@@ -158,10 +158,11 @@ public fun WorkbenchTopBarContent(
         // Center section: Omnibar / Quick Switcher trigger
         Box(
             modifier =
-                Modifier.width(280.dp)
+                Modifier.align(Alignment.Center)
+                    .width(280.dp)
                     .height(24.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(colors.surfaceElevated)
+                    .background(colors.surfaceSidebar)
                     .clickable { state.eventSink(WorkbenchScreen.Event.TriggerQuickSwitcher) }
                     .padding(horizontal = spacing.sm),
             contentAlignment = Alignment.CenterStart,
@@ -198,40 +199,6 @@ public fun WorkbenchTopBarContent(
                         color = colors.textMuted,
                     )
                 }
-            }
-        }
-
-        // Trailing section: Secondary Panel Toggle & Sync Status indicator
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-        ) {
-            // Sidebar Toggle
-            Box(
-                modifier =
-                    Modifier.size(24.dp).clip(RoundedCornerShape(4.dp)).clickable {
-                        state.eventSink(WorkbenchScreen.Event.ToggleSidebar)
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                SidebarToggleIcon(
-                    tint = if (state.isSidebarVisible) colors.accentPrimary else colors.textMuted,
-                    size = 14.dp,
-                )
-            }
-
-            // Secondary Inspector Toggle
-            Box(
-                modifier =
-                    Modifier.size(24.dp).clip(RoundedCornerShape(4.dp)).clickable {
-                        state.eventSink(WorkbenchScreen.Event.ToggleInspector)
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                InspectorToggleIcon(
-                    tint = if (state.isInspectorVisible) colors.accentPrimary else colors.textMuted,
-                    size = 14.dp,
-                )
             }
         }
     }

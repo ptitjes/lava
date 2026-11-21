@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.slack.circuit.foundation.CircuitCompositionLocals
 import com.slack.circuit.foundation.CircuitContent
@@ -115,6 +116,7 @@ private fun NucleusApplicationScope.MainWorkbenchWindow(
                     WorkbenchTopBarContent(
                         state = workbenchState,
                         modifier = Modifier.fillMaxWidth(),
+                        backgroundColor = Color.Transparent,
                     )
                 }
             }
