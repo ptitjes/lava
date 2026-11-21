@@ -1,0 +1,191 @@
+package io.github.ptitjes.lava.ui.kit
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
+import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.ui.theme.ThemeMode
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalTestApi::class)
+val LavaUiKitTest by testSuite {
+    testSuite("LavaTheme ThemeMode resolution") {
+        test("resolves DARK, LIGHT, and SYSTEM modes without NucleusApplicationScope.") {
+            var darkIsDark = false
+            var lightIsDark = true
+
+            runComposeUiTest {
+                setContent {
+                    Column {
+                        LavaTheme(themeMode = ThemeMode.DARK) {
+                            darkIsDark = LavaTheme.colors.isDark
+                            LavaText("Dark Theme", modifier = Modifier.testTag("dark_text"))
+                        }
+                        LavaTheme(themeMode = ThemeMode.LIGHT) {
+                            lightIsDark = LavaTheme.colors.isDark
+                            LavaText("Light Theme", modifier = Modifier.testTag("light_text"))
+                        }
+                        LavaTheme(themeMode = ThemeMode.SYSTEM) {
+                            LavaText("System Theme", modifier = Modifier.testTag("system_text"))
+                        }
+                    }
+                }
+
+                onNodeWithTag("dark_text").assertIsDisplayed()
+                onNodeWithTag("light_text").assertIsDisplayed()
+                onNodeWithTag("system_text").assertIsDisplayed()
+                assertTrue(darkIsDark)
+                assertFalse(lightIsDark)
+            }
+        }
+    }
+
+    testSuite("LavaUiKit primitives") {
+        test("LavaButton and LavaOutlinedButton handle clicks.") {
+            var primaryClicks = 0
+            var outlinedClicks = 0
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme(themeMode = ThemeMode.DARK) {
+                        Column {
+                            LavaButton(
+                                onClick = { primaryClicks++ },
+                                modifier = Modifier.testTag("primary_button"),
+                            ) {
+                                LavaText("Primary")
+                            }
+                            LavaOutlinedButton(
+                                onClick = { outlinedClicks++ },
+                                modifier = Modifier.testTag("outlined_button"),
+                            ) {
+                                LavaText("Outlined")
+                            }
+                        }
+                    }
+                }
+
+                onNodeWithTag("primary_button").performClick()
+                onNodeWithTag("outlined_button").performClick()
+
+                assertEquals(1, primaryClicks)
+                assertEquals(1, outlinedClicks)
+            }
+        }
+
+        test("LavaTextField accepts and updates text input.") {
+            var latestValue = ""
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme(themeMode = ThemeMode.LIGHT) {
+                        var text by remember { mutableStateOf("") }
+                        LavaTextField(
+                            value = text,
+                            onValueChange = {
+                                text = it
+                                latestValue = it
+                            },
+                            modifier = Modifier.testTag("text_field"),
+                            placeholder = { LavaText("Enter name") },
+                        )
+                    }
+                }
+
+                onNodeWithTag("text_field").performTextInput("Hello Lava")
+                waitForIdle()
+                assertEquals("Hello Lava", latestValue)
+            }
+        }
+
+        test("LavaDropdownMenu opens and handles item selection.") {
+            var selected = ""
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme(themeMode = ThemeMode.DARK) {
+                        var expanded by remember { mutableStateOf(false) }
+                        Box {
+                            LavaButton(
+                                onClick = { expanded = true },
+                                modifier = Modifier.testTag("dropdown_trigger"),
+                            ) {
+                                LavaText("Open Menu")
+                            }
+                            LavaDropdownMenu(
+                                expanded = expanded,
+                                onDismissRequest = { expanded = false },
+                            ) {
+                                LavaDropdownMenuItem(
+                                    text = { LavaText("Option A") },
+                                    onClick = {
+                                        selected = "Option A"
+                                        expanded = false
+                                    },
+                                    modifier = Modifier.testTag("item_a"),
+                                )
+                                LavaDropdownMenuItem(
+                                    text = { LavaText("Option B") },
+                                    onClick = {
+                                        selected = "Option B"
+                                        expanded = false
+                                    },
+                                    modifier = Modifier.testTag("item_b"),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                onNodeWithTag("dropdown_trigger").performClick()
+                onNodeWithTag("item_a").assertIsDisplayed()
+                onNodeWithTag("item_b").assertIsDisplayed()
+                onNodeWithTag("item_b").performClick()
+
+                assertEquals("Option B", selected)
+            }
+        }
+
+        test("LavaProgressIndicator and LavaSurface render.") {
+            runComposeUiTest {
+                setContent {
+                    LavaTheme(themeMode = ThemeMode.DARK) {
+                        LavaSurface(
+                            modifier = Modifier.testTag("surface"),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, LavaTheme.colors.borderDefault),
+                        ) {
+                            Column {
+                                LavaText("Inside Surface", modifier = Modifier.testTag("surface_text"))
+                                LavaProgressIndicator(modifier = Modifier.testTag("progress"))
+                            }
+                        }
+                    }
+                }
+
+                onNodeWithTag("surface").assertIsDisplayed()
+                onNodeWithTag("surface_text").assertTextEquals("Inside Surface")
+                onNodeWithTag("progress").assertIsDisplayed()
+            }
+        }
+    }
+}
