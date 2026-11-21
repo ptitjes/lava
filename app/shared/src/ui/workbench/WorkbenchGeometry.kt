@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.ui.workbench
 
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.ui.theme.ThemeMode
 import kotlin.random.Random
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -105,6 +106,8 @@ public data class WorkbenchGeometry(
     val inspectorWidth: Float = 280f,
     val isSidebarVisible: Boolean = true,
     val isInspectorVisible: Boolean = false,
+    val mainWindowBounds: WindowBounds = WindowBounds(),
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
 )
 
 /** Persistence interface for saving and loading [WorkbenchGeometry]. */

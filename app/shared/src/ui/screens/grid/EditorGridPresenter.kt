@@ -3,7 +3,11 @@ package io.github.ptitjes.lava.ui.screens.grid
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.slack.circuit.codegen.annotations.CircuitInject
 import com.slack.circuit.runtime.Navigator
 import com.slack.circuit.runtime.presenter.Presenter
@@ -40,7 +44,10 @@ import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
 import io.github.ptitjes.lava.ui.workbench.EditorTab
 import io.github.ptitjes.lava.ui.workbench.WorkbenchGeometryStorage
+import io.github.ptitjes.lava.ui.workbench.WorkbenchWindowCoordinator
+import io.github.ptitjes.lava.ui.workbench.allLeaves
 import io.github.ptitjes.lava.ui.workbench.allTabs
+import io.github.ptitjes.lava.ui.workbench.findLeaf
 
 @AssistedInject
 public class EditorGridPresenter(
@@ -48,6 +55,7 @@ public class EditorGridPresenter(
     private val storage: WorkbenchGeometryStorage,
     private val treeStore: TreeStore,
     private val treeProducer: WorkbenchTreeStateProducer,
+    private val coordinator: WorkbenchWindowCoordinator,
     @Assisted private val screen: EditorGridScreen,
     @Assisted private val navigator: Navigator? = null,
 ) : Presenter<EditorGridScreen.State> {
@@ -58,11 +66,14 @@ public class EditorGridPresenter(
         treeStore: TreeStore,
         screen: EditorGridScreen,
         navigator: Navigator? = null,
+        coordinator: WorkbenchWindowCoordinator =
+            WorkbenchWindowCoordinator(documentStore, storage),
     ) : this(
         documentStore = documentStore,
         storage = storage,
         treeStore = treeStore,
         treeProducer = WorkbenchTreeStateProducer(treeStore),
+        coordinator = coordinator,
         screen = screen,
         navigator = navigator,
     )
@@ -120,8 +131,30 @@ public class EditorGridPresenter(
             }
         val treeState = treeProducer(extraRootIds)
 
-        HydrateGeometryEffect(stateHolder, initialTab, treeState::resolveTitle)
-        SyncScreenSelectionEffect(stateHolder, treeState::resolveTitle)
+        LaunchedEffect(Unit) {
+            coordinator.restoreGeometry()
+            if (initialTab != null && coordinator.geometry.value.rootPane.allTabs().isEmpty()) {
+                coordinator.openTab(
+                    rootId = initialTab.rootId,
+                    docId = initialTab.docId,
+                    title = initialTab.title,
+                    isPreview = initialTab.isPreview,
+                )
+            }
+        }
+        LaunchedEffect(screen.initialRootId, screen.initialDocId) {
+            val targetRootId = screen.initialRootId
+            val targetDocId = screen.initialDocId
+            if (!targetRootId.isNullOrBlank() && !targetDocId.isNullOrBlank()) {
+                val title = treeState.resolveTitle(targetRootId, targetDocId, targetDocId)
+                coordinator.openTab(
+                    rootId = targetRootId.toRootId(),
+                    docId = targetDocId.toDocId(),
+                    title = title,
+                    isPreview = false,
+                )
+            }
+        }
         SyncLiveDocumentTitlesEffect(
             stateHolder,
             treeState.treeNodesByRoot,
@@ -130,12 +163,22 @@ public class EditorGridPresenter(
         ListenTreeEventsEffect(stateHolder)
         DisposeSessionHandlesEffect(stateHolder)
 
+        val coordinatorGeometry by coordinator.geometry.collectAsState()
+        var tabDrag by remember { mutableStateOf<EditorGridScreen.TabDragState?>(null) }
+
+        val activeTab =
+            remember(coordinatorGeometry) {
+                coordinatorGeometry.activeLeafId?.let {
+                    coordinatorGeometry.rootPane.findLeaf(it)?.activeTab
+                } ?: coordinatorGeometry.rootPane.allLeaves().firstOrNull()?.activeTab
+            }
+
         return EditorGridScreen.State(
-            rootPane = stateHolder.rootPane,
-            activeLeafId = stateHolder.activeLeafId,
-            activeTab = stateHolder.activeTab,
-            tabDrag = stateHolder.tabDrag,
-            detachedWindows = stateHolder.detachedWindows,
+            rootPane = coordinatorGeometry.rootPane,
+            activeLeafId = coordinatorGeometry.activeLeafId,
+            activeTab = activeTab,
+            detachedWindows = coordinatorGeometry.detachedWindows,
+            tabDrag = tabDrag,
             eventSink = { event ->
                 when (event) {
                     is OpenTab -> {
@@ -149,18 +192,26 @@ public class EditorGridPresenter(
                             } else {
                                 event.title
                             }
-                        stateHolder.openTab(
-                            rootId = event.rootId,
-                            docId = event.docId,
+                        coordinator.openTab(
+                            rootId = event.rootId.toRootId(),
+                            docId = event.docId.toDocId(),
                             title = resolvedTitle,
-                            leafId = event.leafId,
                             isPreview = event.isPreview,
                             isPinned = event.isPinned,
+                            targetLeafId = event.leafId,
                         )
                     }
                     is CloseTab -> {
-                        val currentActiveTab = stateHolder.activeTab
-                        val nextActiveTab = stateHolder.closeTab(event.tabId)
+                        val currentActiveTab = activeTab
+                        coordinator.closeTab(event.tabId)
+                        val nextActiveTab =
+                            coordinator.geometry.value.activeLeafId?.let {
+                                coordinator.geometry.value.rootPane.findLeaf(it)?.activeTab
+                            }
+                                ?: coordinator.geometry.value.rootPane
+                                    .allLeaves()
+                                    .firstOrNull()
+                                    ?.activeTab
                         if (nextActiveTab == null) {
                             navigator?.goTo(
                                 DocumentEditorScreen(
@@ -178,7 +229,9 @@ public class EditorGridPresenter(
                         }
                     }
                     is SelectTab -> {
-                        val nextActiveTab = stateHolder.selectTab(event.leafId, event.tabId)
+                        coordinator.selectTab(event.tabId, event.leafId)
+                        val nextActiveTab =
+                            coordinator.geometry.value.rootPane.findLeaf(event.leafId)?.activeTab
                         if (nextActiveTab != null) {
                             navigator?.goTo(
                                 DocumentEditorScreen(
@@ -189,7 +242,9 @@ public class EditorGridPresenter(
                         }
                     }
                     is FocusPane -> {
-                        val nextActiveTab = stateHolder.focusPane(event.leafId)
+                        coordinator.focusPane(event.leafId)
+                        val nextActiveTab =
+                            coordinator.geometry.value.rootPane.findLeaf(event.leafId)?.activeTab
                         if (nextActiveTab != null) {
                             navigator?.goTo(
                                 DocumentEditorScreen(
@@ -199,33 +254,48 @@ public class EditorGridPresenter(
                             )
                         }
                     }
-                    is PinTab -> stateHolder.pinTab(event.tabId)
-                    is UnpinTab -> stateHolder.unpinTab(event.tabId)
-                    is SplitPane -> stateHolder.splitPane(event.leafId, event.orientation)
-                    is SetSplitRatio -> stateHolder.setSplitRatio(event.splitId, event.ratio)
-                    is StartTabDrag -> stateHolder.startTabDrag(event.tab)
+                    is PinTab -> coordinator.pinTab(event.tabId)
+                    is UnpinTab -> coordinator.unpinTab(event.tabId)
+                    is SplitPane -> coordinator.splitPane(event.leafId, event.orientation)
+                    is SetSplitRatio -> coordinator.setSplitRatio(event.splitId, event.ratio)
+                    is StartTabDrag -> tabDrag = EditorGridScreen.TabDragState(tab = event.tab)
                     is UpdateTabDrag ->
-                        stateHolder.updateTabDrag(event.targetLeafId, event.quadrant)
+                        tabDrag =
+                            tabDrag?.copy(
+                                hoveredLeafId = event.targetLeafId,
+                                quadrant = event.quadrant,
+                            )
                     is EndTabDrag -> {
-                        val nextActiveTab =
-                            stateHolder.endTabDrag(event.targetLeafId, event.quadrant)
+                        val currentDrag = tabDrag
+                        tabDrag = null
                         if (
-                            nextActiveTab != null &&
+                            currentDrag != null &&
                                 event.targetLeafId != null &&
                                 event.quadrant != null
                         ) {
-                            navigator?.goTo(
-                                DocumentEditorScreen(
-                                    rootId = nextActiveTab.rootId,
-                                    docId = nextActiveTab.docId,
-                                ),
+                            coordinator.dockTab(
+                                tabId = currentDrag.tab.id,
+                                targetLeafId = event.targetLeafId,
+                                quadrant = event.quadrant,
                             )
+                            val nextActiveTab =
+                                coordinator.geometry.value.rootPane
+                                    .findLeaf(event.targetLeafId)
+                                    ?.activeTab
+                            if (nextActiveTab != null) {
+                                navigator?.goTo(
+                                    DocumentEditorScreen(
+                                        rootId = nextActiveTab.rootId,
+                                        docId = nextActiveTab.docId,
+                                    ),
+                                )
+                            }
                         }
                     }
-                    is TearOffTab -> stateHolder.tearOffTab(event.tabId, event.bounds)
-                    is CloseDetachedWindow -> stateHolder.closeDetachedWindow(event.windowId)
+                    is TearOffTab -> coordinator.tearOffTab(event.tabId, event.bounds)
+                    is CloseDetachedWindow -> coordinator.closeDetachedWindow(event.windowId)
                     is DockDetachedWindow ->
-                        stateHolder.dockDetachedWindow(
+                        coordinator.dockDetachedWindow(
                             event.windowId,
                             event.targetLeafId,
                             event.quadrant,

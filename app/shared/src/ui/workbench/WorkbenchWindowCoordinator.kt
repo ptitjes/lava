@@ -1,0 +1,353 @@
+package io.github.ptitjes.lava.ui.workbench
+
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import io.github.ptitjes.lava.core.document.DocumentLease
+import io.github.ptitjes.lava.core.document.DocumentStore
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.ui.theme.ThemeMode
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * App-scoped coordinator owning [WorkbenchGeometry], debounced persistence to
+ * [WorkbenchGeometryStorage], detached window lifecycle, [ThemeMode], deep-link queuing, and
+ * multi-window [DocumentLease] retention.
+ */
+@SingleIn(AppScope::class)
+public class WorkbenchWindowCoordinator
+@Inject
+constructor(
+    private val documentStore: DocumentStore,
+    private val storage: WorkbenchGeometryStorage,
+    coroutineContext: CoroutineContext = Dispatchers.Default,
+) : AutoCloseable {
+
+    private val scope = CoroutineScope(coroutineContext + SupervisorJob())
+    private val leaseMutex = Mutex()
+    private val activeLeases = mutableMapOf<DocId, DocumentLease>()
+    private var saveJob: Job? = null
+    private var isRestored = false
+
+    private val initialLeaf = PaneNode.Leaf(id = "leaf-main")
+
+    private val _geometry =
+        MutableStateFlow(
+            WorkbenchGeometry(
+                rootPane = initialLeaf,
+                activeLeafId = initialLeaf.id,
+            ),
+        )
+    public val geometry: StateFlow<WorkbenchGeometry> = _geometry.asStateFlow()
+
+    private val _pendingDeepLinks = MutableStateFlow<List<String>>(emptyList())
+    public val pendingDeepLinks: StateFlow<List<String>> = _pendingDeepLinks.asStateFlow()
+
+    public suspend fun restoreGeometry() {
+        if (isRestored) return
+        isRestored = true
+        val loaded = storage.loadGeometry() ?: return
+        _geometry.value = loaded
+        syncLeases(loaded)
+    }
+
+    public fun setThemeMode(themeMode: ThemeMode) {
+        updateGeometry { it.copy(themeMode = themeMode) }
+    }
+
+    public fun updateMainWindowBounds(bounds: WindowBounds) {
+        updateGeometry { it.copy(mainWindowBounds = bounds) }
+    }
+
+    public fun updateDetachedWindowBounds(windowId: String, bounds: WindowBounds) {
+        updateGeometry { current ->
+            current.copy(
+                detachedWindows =
+                    current.detachedWindows.map { window ->
+                        if (window.id == windowId) window.copy(bounds = bounds) else window
+                    },
+            )
+        }
+    }
+
+    public fun enqueueDeepLink(uri: String) {
+        if (uri.isBlank()) return
+        _pendingDeepLinks.update { it + uri }
+    }
+
+    public fun consumeDeepLink(uri: String) {
+        _pendingDeepLinks.update { list -> list.filterNot { it == uri } }
+    }
+
+    public fun openTab(
+        rootId: RootId,
+        docId: DocId,
+        title: String,
+        isPreview: Boolean = false,
+        isPinned: Boolean = false,
+        targetLeafId: String? = null,
+        windowId: String? = null,
+    ) {
+        val tab =
+            EditorTab(
+                id = "tab-${docId.value}-${kotlin.random.Random.nextInt(10000)}",
+                rootId = rootId,
+                docId = docId,
+                title = title,
+                isPinned = isPinned,
+                isPreview = isPreview,
+            )
+        updatePaneTree(windowId) { pane, activeLeafId ->
+            val leafId = targetLeafId ?: activeLeafId ?: pane.allLeaves().firstOrNull()?.id
+            val nextPane = pane.openTab(tab, leafId)
+            val resolvedLeaf = leafId ?: nextPane.allLeaves().firstOrNull()?.id
+            nextPane to resolvedLeaf
+        }
+    }
+
+    public fun closeTab(tabId: String, windowId: String? = null) {
+        updatePaneTree(windowId) { pane, activeLeafId ->
+            val nextPane = pane.closeTab(tabId).pruneEmptyLeaves()
+            val nextLeafId =
+                if (activeLeafId != null && nextPane.findLeaf(activeLeafId) != null) {
+                    activeLeafId
+                } else {
+                    nextPane.allLeaves().firstOrNull()?.id
+                }
+            nextPane to nextLeafId
+        }
+    }
+
+    public fun selectTab(tabId: String, leafId: String, windowId: String? = null) {
+        updatePaneTree(windowId) { pane, _ ->
+            pane.selectTab(tabId, leafId) to leafId
+        }
+    }
+
+    public fun pinTab(tabId: String, windowId: String? = null) {
+        updatePaneTree(windowId) { pane, activeLeafId ->
+            pane.pinTab(tabId) to activeLeafId
+        }
+    }
+
+    public fun unpinTab(tabId: String, windowId: String? = null) {
+        updatePaneTree(windowId) { pane, activeLeafId ->
+            pane.unpinTab(tabId) to activeLeafId
+        }
+    }
+
+    public fun splitPane(
+        leafId: String,
+        orientation: SplitOrientation,
+        windowId: String? = null,
+    ) {
+        updatePaneTree(windowId) { pane, _ ->
+            pane.splitLeaf(leafId, orientation, newLeaf = PaneNode.Leaf()) to leafId
+        }
+    }
+
+    public fun setSplitRatio(splitId: String, ratio: Float, windowId: String? = null) {
+        updatePaneTree(windowId) { pane, activeLeafId ->
+            pane.setSplitRatio(splitId, ratio) to activeLeafId
+        }
+    }
+
+    public fun focusPane(leafId: String, windowId: String? = null) {
+        updatePaneTree(windowId) { pane, _ ->
+            pane to leafId
+        }
+    }
+
+    public fun dockTab(
+        tabId: String,
+        targetLeafId: String,
+        quadrant: DockQuadrant,
+        windowId: String? = null,
+    ) {
+        updatePaneTree(windowId) { pane, _ ->
+            val tab =
+                pane.allTabs().firstOrNull { it.id == tabId }
+                    ?: return@updatePaneTree pane to targetLeafId
+            val nextPane = pane.dockTab(tab, targetLeafId, quadrant).pruneEmptyLeaves()
+            val resolvedLeaf =
+                nextPane.findLeafContainingTab(tab.id)?.id ?: nextPane.allLeaves().firstOrNull()?.id
+            nextPane to resolvedLeaf
+        }
+    }
+
+    public fun tearOffTab(
+        tabId: String,
+        bounds: WindowBounds = WindowBounds(x = 160, y = 160, width = 640, height = 480),
+    ): DetachedWindow? {
+        var createdWindow: DetachedWindow? = null
+        updateGeometry { current ->
+            val tab =
+                current.rootPane.allTabs().firstOrNull { it.id == tabId }
+                    ?: return@updateGeometry current
+            val nextRoot = current.rootPane.closeTab(tabId).pruneEmptyLeaves()
+            val detached =
+                DetachedWindow(
+                    bounds = bounds,
+                    rootPane = PaneNode.Leaf(tabs = listOf(tab), activeTabId = tab.id),
+                    title = tab.title,
+                )
+            createdWindow = detached
+            val nextActiveLeaf =
+                if (
+                    current.activeLeafId != null && nextRoot.findLeaf(current.activeLeafId) != null
+                ) {
+                    current.activeLeafId
+                } else {
+                    nextRoot.allLeaves().firstOrNull()?.id
+                }
+            val nextActiveTab =
+                nextActiveLeaf?.let { nextRoot.findLeaf(it)?.activeTab?.id }
+                    ?: nextRoot.allLeaves().firstOrNull()?.activeTab?.id
+            current.copy(
+                rootPane = nextRoot,
+                activeLeafId = nextActiveLeaf,
+                activeTabId = nextActiveTab,
+                detachedWindows = current.detachedWindows + detached,
+            )
+        }
+        return createdWindow
+    }
+
+    public fun closeDetachedWindow(windowId: String) {
+        updateGeometry { current ->
+            current.copy(
+                detachedWindows = current.detachedWindows.filterNot { it.id == windowId },
+            )
+        }
+    }
+
+    public fun dockDetachedWindow(
+        windowId: String,
+        targetLeafId: String,
+        quadrant: DockQuadrant = DockQuadrant.CENTER,
+    ) {
+        updateGeometry { current ->
+            val window =
+                current.detachedWindows.firstOrNull { it.id == windowId }
+                    ?: return@updateGeometry current
+            var nextRoot = current.rootPane
+            val tabs = window.rootPane.allTabs()
+            for (tab in tabs) {
+                nextRoot = nextRoot.dockTab(tab, targetLeafId, quadrant)
+            }
+            nextRoot = nextRoot.pruneEmptyLeaves()
+            val resolvedLeaf =
+                tabs.lastOrNull()?.let { nextRoot.findLeafContainingTab(it.id)?.id }
+                    ?: nextRoot.allLeaves().firstOrNull()?.id
+            val resolvedTab = resolvedLeaf?.let { nextRoot.findLeaf(it)?.activeTab?.id }
+            current.copy(
+                rootPane = nextRoot,
+                activeLeafId = resolvedLeaf,
+                activeTabId = resolvedTab,
+                detachedWindows = current.detachedWindows.filterNot { it.id == windowId },
+            )
+        }
+    }
+
+    private inline fun updatePaneTree(
+        windowId: String?,
+        crossinline transform: (PaneNode, String?) -> Pair<PaneNode, String?>,
+    ) {
+        updateGeometry { current ->
+            if (windowId == null) {
+                val (nextRoot, nextLeaf) = transform(current.rootPane, current.activeLeafId)
+                val nextActiveTab = nextLeaf?.let { nextRoot.findLeaf(it)?.activeTab?.id }
+                current.copy(
+                    rootPane = nextRoot,
+                    activeLeafId = nextLeaf,
+                    activeTabId = nextActiveTab,
+                )
+            } else {
+                val updatedWindows =
+                    current.detachedWindows.map { window ->
+                        if (window.id == windowId) {
+                            val (nextRoot, _) = transform(window.rootPane, null)
+                            val nextTitle = nextRoot.allTabs().firstOrNull()?.title ?: window.title
+                            window.copy(rootPane = nextRoot, title = nextTitle)
+                        } else {
+                            window
+                        }
+                    }
+                current.copy(detachedWindows = updatedWindows)
+            }
+        }
+    }
+
+    private fun updateGeometry(transform: (WorkbenchGeometry) -> WorkbenchGeometry) {
+        val updated = _geometry.updateAndGet(transform)
+        scheduleSave(updated)
+        scope.launch { syncLeases(updated) }
+    }
+
+    private fun MutableStateFlow<WorkbenchGeometry>.updateAndGet(
+        transform: (WorkbenchGeometry) -> WorkbenchGeometry,
+    ): WorkbenchGeometry {
+        while (true) {
+            val prev = value
+            val next = transform(prev)
+            if (compareAndSet(prev, next)) return next
+        }
+    }
+
+    private fun scheduleSave(geometry: WorkbenchGeometry) {
+        saveJob?.cancel()
+        saveJob = scope.launch {
+            delay(SAVE_DEBOUNCE_MS)
+            storage.saveGeometry(geometry)
+        }
+    }
+
+    private suspend fun syncLeases(geometry: WorkbenchGeometry) {
+        val requiredDocIds = buildSet {
+            addAll(geometry.rootPane.allDocIds())
+            for (window in geometry.detachedWindows) {
+                addAll(window.rootPane.allDocIds())
+            }
+        }
+        leaseMutex.withLock {
+            val toRelease = activeLeases.keys.filter { it !in requiredDocIds }
+            for (docId in toRelease) {
+                activeLeases.remove(docId)?.release()
+            }
+            for (docId in requiredDocIds) {
+                if (docId !in activeLeases) {
+                    activeLeases[docId] = documentStore.acquireLease(docId)
+                }
+            }
+        }
+    }
+
+    public fun activeLeaseDocIds(): Set<DocId> = activeLeases.keys.toSet()
+
+    override fun close() {
+        saveJob?.cancel()
+        scope.cancel()
+        for (lease in activeLeases.values) {
+            val _ = runCatching { lease.release() }
+        }
+        activeLeases.clear()
+    }
+
+    private companion object {
+        const val SAVE_DEBOUNCE_MS: Long = 300L
+    }
+}

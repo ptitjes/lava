@@ -12,6 +12,8 @@ import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.storage.ProfileDirectoryResolver
 import io.github.ptitjes.lava.net.MdnsWebSocketMeshLoom
 import io.github.ptitjes.lava.net.NwPlatformLoom
+import io.github.ptitjes.lava.ui.workbench.FileSystemWorkbenchGeometryStorage
+import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.WebSockets
 import kotlinx.coroutines.CoroutineDispatcher
@@ -91,7 +93,15 @@ public object JvmAppGraphs {
                     loom = activeLoom,
                     dispatcher = dispatcher,
                 )
-        val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
+        val geometryStorage =
+            FileSystemWorkbenchGeometryStorage(
+                filePath = Path(dirPath, "workbench-geometry.json"),
+                fileSystem = SystemFileSystem,
+                ioDispatcher = Dispatchers.IO,
+            )
+        val appGraph =
+            createGraphFactory<AppGraph.Factory>()
+                .create(coreGraph = coreGraph, workbenchGeometryStorage = geometryStorage)
         return coreGraph to appGraph
     }
 
@@ -111,7 +121,12 @@ public object JvmAppGraphs {
                     loom = loom,
                     dispatcher = dispatcher,
                 )
-        val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
+        val appGraph =
+            createGraphFactory<AppGraph.Factory>()
+                .create(
+                    coreGraph = coreGraph,
+                    workbenchGeometryStorage = InMemoryWorkbenchGeometryStorage(),
+                )
         return coreGraph to appGraph
     }
 }

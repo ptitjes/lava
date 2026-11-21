@@ -27,6 +27,7 @@ import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.ui.di.AppGraph
+import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsPresenter
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsScreen
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsUi
@@ -55,7 +56,12 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                 loom = InMemoryMeshLoom(selfPeerId = PeerId("peer-test-1")),
                 dispatcher = Dispatchers.Default,
             )
-            val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
+            val appGraph =
+                createGraphFactory<AppGraph.Factory>()
+                    .create(
+                        coreGraph = coreGraph,
+                        workbenchGeometryStorage = InMemoryWorkbenchGeometryStorage(),
+                    )
             coreGraph.start()
             try {
                 val circuit = appGraph.circuit
