@@ -338,6 +338,12 @@ constructor(
 
     public fun activeLeaseDocIds(): Set<DocId> = activeLeases.keys.toSet()
 
+    public suspend fun flush() {
+        saveJob?.cancel()
+        saveJob = null
+        storage.saveGeometry(_geometry.value)
+    }
+
     override fun close() {
         saveJob?.cancel()
         scope.cancel()
