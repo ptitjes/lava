@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -21,7 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,6 +32,19 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
 public fun IntegratedTitleBar(
+    state: WorkbenchScreen.State,
+    modifier: Modifier = Modifier,
+    height: Dp = LavaTheme.spacing.titleBarHeightDesktop,
+) {
+    WorkbenchTopBarContent(
+        state = state,
+        modifier = modifier,
+        height = height,
+    )
+}
+
+@Composable
+public fun WorkbenchTopBarContent(
     state: WorkbenchScreen.State,
     modifier: Modifier = Modifier,
     height: Dp = LavaTheme.spacing.titleBarHeightDesktop,
@@ -52,29 +63,12 @@ public fun IntegratedTitleBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Leading section: Window decoration, Back/Forward & Breadcrumb navigation
+        // Leading section: Back/Forward & Breadcrumb navigation
         Row(
             modifier = Modifier.weight(1f, fill = false),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
-            // Window Traffic Lights / Logo placeholder
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFFF5F56)),
-                )
-                Box(
-                    modifier = Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFFFBD2E)),
-                )
-                Box(
-                    modifier = Modifier.size(10.dp).clip(CircleShape).background(Color(0xFF27C93F)),
-                )
-            }
-
-            Spacer(modifier = Modifier.width(spacing.xs))
 
             // Back and Forward Navigation buttons
             Row(

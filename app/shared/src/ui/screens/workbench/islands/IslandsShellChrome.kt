@@ -10,7 +10,6 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -116,8 +115,6 @@ private fun ToolbarLeadingGroup(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
-        ToolbarTrafficLights()
-        Spacer(modifier = Modifier.width(spacing.xs))
         IslandsToolbarPill(
             leading = { WorkspaceMonogramBadge() },
             label = "MainWorkspace",
@@ -132,31 +129,6 @@ private fun ToolbarLeadingGroup(
             onClick = onNavigateSearch,
         )
         ToolbarHistoryArrows()
-    }
-}
-
-@Composable
-private fun ToolbarTrafficLights() {
-    val spacing = LavaTheme.spacing
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(TrafficLightSize)
-                .clip(CircleShape)
-                .background(IslandsTokens.TrafficLightClose),
-        )
-        Box(
-            Modifier.size(TrafficLightSize)
-                .clip(CircleShape)
-                .background(IslandsTokens.TrafficLightMinimize),
-        )
-        Box(
-            Modifier.size(TrafficLightSize)
-                .clip(CircleShape)
-                .background(IslandsTokens.TrafficLightZoom),
-        )
     }
 }
 

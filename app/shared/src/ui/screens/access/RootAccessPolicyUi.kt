@@ -53,6 +53,22 @@ public fun RootAccessPolicyUi(
     state: RootAccessPolicyScreen.State,
     modifier: Modifier = Modifier,
 ) {
+    Box(
+        modifier =
+            modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable {
+                state.eventSink(RootAccessPolicyScreen.Event.Dismiss)
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        RootAccessPolicyContent(state = state)
+    }
+}
+
+@Composable
+public fun RootAccessPolicyContent(
+    state: RootAccessPolicyScreen.State,
+    modifier: Modifier = Modifier,
+) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
@@ -60,10 +76,7 @@ public fun RootAccessPolicyUi(
     val coroutineScope = rememberCoroutineScope()
 
     Box(
-        modifier =
-            modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable {
-                state.eventSink(RootAccessPolicyScreen.Event.Dismiss)
-            },
+        modifier = modifier,
         contentAlignment = Alignment.Center,
     ) {
         Column(
