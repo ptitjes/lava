@@ -2,23 +2,31 @@ package io.github.ptitjes.lava.ui.screens.workbench
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import com.slack.circuit.foundation.CircuitContent
@@ -26,6 +34,7 @@ import com.slack.circuit.foundation.NavEvent
 import com.slack.circuit.runtime.screen.Screen
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.ui.components.DrawerCard
+import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsScreen
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
@@ -45,6 +54,7 @@ public fun WorkbenchUi(
     WorkbenchUi(
         state = state,
         modifier = modifier,
+        shellHost = DefaultWorkbenchShellHost,
         childContent = { screen, key, onNavEvent ->
             CircuitContent(
                 screen = screen,
@@ -59,158 +69,39 @@ public fun WorkbenchUi(
 public fun WorkbenchUi(
     state: WorkbenchScreen.State,
     modifier: Modifier = Modifier,
+    shellHost: WorkbenchShellHost = DefaultWorkbenchShellHost,
     childContent:
         @Composable
         (screen: Screen, key: String?, onNavEvent: (NavEvent) -> Unit) -> Unit,
 ) {
     val colors = LavaTheme.colors
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier.fillMaxSize().background(colors.surface),
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Integrated Title Bar (traffic lights, breadcrumbs, search pill, inspector toggle)
-            IntegratedTitleBar(state = state)
+        val isCompact = maxWidth < 600.dp
 
-            // Main Workspace Row (Activity Bar + Primary Sidebar + Editor Grid + Secondary
-            // Inspector)
-            Row(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            ) {
-                // Activity Bar on extreme left
-                ActivityBar(state = state)
-
-                // Primary Sidebar (mounted dynamically by active activity)
-                if (state.isSidebarVisible) {
-                    PrimarySidebar(state = state) {
-                        when (state.activeActivity) {
-                            ActivityItem.EXPLORER -> {
-                                childContent(
-                                    TreeNavigatorScreen(),
-                                    null,
-                                ) { navEvent ->
-                                    val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
-                                    if (targetScreen is DocumentEditorScreen) {
-                                        state.eventSink(
-                                            WorkbenchScreen.Event.SelectDocument(
-                                                rootId = targetScreen.rootId.value,
-                                                docId = targetScreen.docId.value,
-                                                initialFragment = targetScreen.initialFragment,
-                                            ),
-                                        )
-                                    } else if (targetScreen is RootAccessPolicyScreen) {
-                                        state.eventSink(
-                                            WorkbenchScreen.Event.OpenShareRoot(
-                                                targetScreen.rootId,
-                                            ),
-                                        )
-                                    }
-                                }
-                            }
-
-                            ActivityItem.SEARCH -> {
-                                childContent(
-                                    OmnisearchScreen(),
-                                    null,
-                                ) { navEvent ->
-                                    val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
-                                    if (targetScreen is DocumentEditorScreen) {
-                                        state.eventSink(
-                                            WorkbenchScreen.Event.SelectDocument(
-                                                rootId = targetScreen.rootId.value,
-                                                docId = targetScreen.docId.value,
-                                                initialFragment = targetScreen.initialFragment,
-                                            ),
-                                        )
-                                    }
-                                }
-                            }
-
-                            ActivityItem.KEYRING -> {
-                                childContent(
-                                    PeerKeyringScreen,
-                                    null,
-                                ) { navEvent ->
-                                    val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
-                                    if (targetScreen is DevicePairingScreen) {
-                                        // Handle pairing navigation
-                                    }
-                                }
-                            }
-
-                            ActivityItem.BACKLINKS -> {
-                                SecondaryInspectorPanel(state = state)
-                            }
-
-                            ActivityItem.SETTINGS -> {
-                                childContent(DevicePairingScreen(), null, {})
-                            }
-                        }
-                    }
-                }
-
-                // Central Editor Grid (BSP Tab Management)
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                ) {
-                    childContent(
-                        EditorGridScreen(
-                            initialRootId = state.activeRootId,
-                            initialDocId = state.activeDocId,
-                        ),
-                        "editor-grid",
-                    ) { navEvent ->
-                        val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
-                        if (targetScreen is DocumentEditorScreen) {
-                            state.eventSink(
-                                WorkbenchScreen.Event.SelectDocument(
-                                    rootId = targetScreen.rootId.value.ifEmpty { null },
-                                    docId = targetScreen.docId.value.ifEmpty { null },
-                                    initialFragment = targetScreen.initialFragment,
-                                ),
-                            )
-                        }
-                    }
-                }
-
-                // Secondary Inspector Panel on right edge
-                if (state.isInspectorVisible) {
-                    SecondaryInspectorPanel(state = state)
-                }
-            }
-
-            // Status Bar on bottom
-            StatusBar(state = state)
+        if (isCompact) {
+            CompactWorkbenchShell(
+                state = state,
+                shellHost = shellHost,
+                childContent = childContent,
+            )
+        } else {
+            ExpandedWorkbenchShell(
+                state = state,
+                shellHost = shellHost,
+                childContent = childContent,
+            )
         }
 
-        // Quick Switcher / Omnisearch Modal Overlay
-        if (state.isQuickSwitcherOpen) {
-            Box(
-                modifier =
-                    Modifier.fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.5f))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {
-                                state.eventSink(WorkbenchScreen.Event.DismissQuickSwitcher)
-                            },
-                        ),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                Box(
-                    modifier =
-                        Modifier.padding(top = 80.dp)
-                            .width(560.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .shadow(16.dp, RoundedCornerShape(8.dp))
-                            .background(colors.surfaceElevated)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {}, // Consume clicks inside modal
-                            ),
-                ) {
+        // Unified Overlay Host (Desktop native dialogs vs Web/Mobile in-window scrims & sheets)
+        shellHost.OverlayHost(
+            overlay = state.overlay,
+            onDismiss = { state.eventSink(WorkbenchScreen.Event.DismissOverlay) },
+        ) { overlay ->
+            when (overlay) {
+                is WorkbenchOverlay.QuickSwitcher -> {
                     childContent(
                         OmnisearchScreen(),
                         null,
@@ -224,43 +115,306 @@ public fun WorkbenchUi(
                                     initialFragment = targetScreen.initialFragment,
                                 ),
                             )
-                            state.eventSink(WorkbenchScreen.Event.DismissQuickSwitcher)
+                            state.eventSink(WorkbenchScreen.Event.DismissOverlay)
                         } else if (navEvent is NavEvent.Pop) {
-                            state.eventSink(WorkbenchScreen.Event.DismissQuickSwitcher)
+                            state.eventSink(WorkbenchScreen.Event.DismissOverlay)
+                        }
+                    }
+                }
+
+                is WorkbenchOverlay.DiagnosticsDrawer -> {
+                    childContent(
+                        NetworkDiagnosticsScreen(),
+                        null,
+                    ) { navEvent ->
+                        if (navEvent is NavEvent.Pop) {
+                            state.eventSink(WorkbenchScreen.Event.DismissOverlay)
+                        }
+                    }
+                }
+
+                is WorkbenchOverlay.ShareRoot -> {
+                    childContent(
+                        RootAccessPolicyScreen(overlay.rootId),
+                        null,
+                    ) { navEvent ->
+                        if (navEvent is NavEvent.Pop) {
+                            state.eventSink(WorkbenchScreen.Event.DismissOverlay)
                         }
                     }
                 }
             }
         }
+    }
+}
 
-        // Diagnostics Drawer Overlay
-        if (state.isDiagnosticsDrawerOpen) {
-            DrawerCard(
-                onDismissRequest = {
-                    state.eventSink(WorkbenchScreen.Event.SetDiagnosticsDrawerOpen(false))
-                },
+@Composable
+private fun ExpandedWorkbenchShell(
+    state: WorkbenchScreen.State,
+    shellHost: WorkbenchShellHost,
+    childContent:
+        @Composable
+        (screen: Screen, key: String?, onNavEvent: (NavEvent) -> Unit) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (shellHost.embedsTopBarInWindowContent) {
+            WorkbenchTopBarContent(state = state)
+        }
+
+        // Main Workspace Row (Activity Bar + Primary Sidebar + Editor Grid + Secondary Inspector)
+        Row(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+        ) {
+            ActivityBar(state = state)
+
+            if (state.isSidebarVisible) {
+                PrimarySidebar(state = state) {
+                    ActivitySidebarContent(
+                        activity = state.activeActivity,
+                        state = state,
+                        childContent = childContent,
+                    )
+                }
+            }
+
+            // Central Editor Grid (BSP Tab Management)
+            Box(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
             ) {
-                childContent(
-                    NetworkDiagnosticsScreen(),
-                    null,
-                ) { navEvent ->
-                    if (navEvent is NavEvent.Pop) {
-                        state.eventSink(WorkbenchScreen.Event.ToggleDiagnosticsDrawer)
-                    }
+                EditorGridContent(state = state, childContent = childContent)
+            }
+
+            if (state.isInspectorVisible) {
+                SecondaryInspectorPanel(state = state)
+            }
+        }
+
+        StatusBar(state = state)
+    }
+}
+
+@Composable
+private fun CompactWorkbenchShell(
+    state: WorkbenchScreen.State,
+    shellHost: WorkbenchShellHost,
+    childContent:
+        @Composable
+        (screen: Screen, key: String?, onNavEvent: (NavEvent) -> Unit) -> Unit,
+) {
+    var activeSheetActivity by remember { mutableStateOf<ActivityItem?>(null) }
+
+    Box(
+        modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (shellHost.embedsTopBarInWindowContent) {
+                WorkbenchTopBarContent(state = state)
+            }
+
+            // Single-column Document editing
+            Box(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            ) {
+                EditorGridContent(state = state, childContent = childContent)
+            }
+
+            // Bottom Navigation Bar (EXPLORER, EDITOR, SEARCH, KEYRING, SETTINGS)
+            CompactBottomNavigationBar(
+                activeSheetActivity = activeSheetActivity,
+                onSelectEditor = { activeSheetActivity = null },
+                onSelectActivity = { activity ->
+                    activeSheetActivity = if (activeSheetActivity == activity) null else activity
+                },
+            )
+        }
+
+        // DrawerCard sheet for Explorer, Search, Peer Keyring, Settings
+        activeSheetActivity?.let { activity ->
+            DrawerCard(
+                onDismissRequest = { activeSheetActivity = null },
+            ) {
+                ActivitySidebarContent(
+                    activity = activity,
+                    state = state,
+                    childContent = childContent,
+                    onDocumentSelected = { activeSheetActivity = null },
+                )
+            }
+        }
+
+        // DrawerCard sheet for Inspector when toggled in Compact mode
+        if (state.isInspectorVisible) {
+            DrawerCard(
+                onDismissRequest = { state.eventSink(WorkbenchScreen.Event.ToggleInspector) },
+            ) {
+                SecondaryInspectorPanel(
+                    state = state,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactBottomNavigationBar(
+    activeSheetActivity: ActivityItem?,
+    onSelectEditor: () -> Unit,
+    onSelectActivity: (ActivityItem) -> Unit,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    val spacing = LavaTheme.spacing
+
+    val items =
+        listOf(
+            "EXPLORER" to ActivityItem.EXPLORER,
+            "EDITOR" to null,
+            "SEARCH" to ActivityItem.SEARCH,
+            "KEYRING" to ActivityItem.KEYRING,
+            "SETTINGS" to ActivityItem.SETTINGS,
+        )
+
+    Row(
+        modifier =
+            Modifier.fillMaxWidth()
+                .height(52.dp)
+                .background(colors.surfaceTitleBar)
+                .padding(horizontal = spacing.sm),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items.forEach { (label, activity) ->
+            val isSelected =
+                if (activity == null) activeSheetActivity == null
+                else activeSheetActivity == activity
+            Box(
+                modifier =
+                    Modifier.clip(RoundedCornerShape(6.dp))
+                        .background(if (isSelected) colors.accentMuted else colors.surfaceTitleBar)
+                        .clickable {
+                            if (activity == null) {
+                                onSelectEditor()
+                            } else {
+                                onSelectActivity(activity)
+                            }
+                        }
+                        .padding(horizontal = spacing.sm, vertical = spacing.xs)
+                        .semantics { contentDescription = label },
+                contentAlignment = Alignment.Center,
+            ) {
+                LavaText(
+                    text = label,
+                    style =
+                        typography.labelSmall.copy(
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                    color = if (isSelected) colors.accentPrimary else colors.textSecondary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorGridContent(
+    state: WorkbenchScreen.State,
+    childContent:
+        @Composable
+        (screen: Screen, key: String?, onNavEvent: (NavEvent) -> Unit) -> Unit,
+) {
+    childContent(
+        EditorGridScreen(
+            initialRootId = state.activeRootId,
+            initialDocId = state.activeDocId,
+        ),
+        "editor-grid",
+    ) { navEvent ->
+        val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
+        if (targetScreen is DocumentEditorScreen) {
+            state.eventSink(
+                WorkbenchScreen.Event.SelectDocument(
+                    rootId = targetScreen.rootId.value.ifEmpty { null },
+                    docId = targetScreen.docId.value.ifEmpty { null },
+                    initialFragment = targetScreen.initialFragment,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActivitySidebarContent(
+    activity: ActivityItem,
+    state: WorkbenchScreen.State,
+    childContent:
+        @Composable
+        (screen: Screen, key: String?, onNavEvent: (NavEvent) -> Unit) -> Unit,
+    onDocumentSelected: () -> Unit = {},
+) {
+    when (activity) {
+        ActivityItem.EXPLORER -> {
+            childContent(
+                TreeNavigatorScreen(),
+                null,
+            ) { navEvent ->
+                val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
+                if (targetScreen is DocumentEditorScreen) {
+                    state.eventSink(
+                        WorkbenchScreen.Event.SelectDocument(
+                            rootId = targetScreen.rootId.value,
+                            docId = targetScreen.docId.value,
+                            initialFragment = targetScreen.initialFragment,
+                        ),
+                    )
+                    onDocumentSelected()
+                } else if (targetScreen is RootAccessPolicyScreen) {
+                    state.eventSink(
+                        WorkbenchScreen.Event.OpenShareRoot(
+                            targetScreen.rootId,
+                        ),
+                    )
                 }
             }
         }
 
-        // Share Root Modal Overlay
-        state.activeShareRootId?.let { rootId ->
+        ActivityItem.SEARCH -> {
             childContent(
-                RootAccessPolicyScreen(rootId),
+                OmnisearchScreen(),
                 null,
             ) { navEvent ->
-                if (navEvent is NavEvent.Pop) {
-                    state.eventSink(WorkbenchScreen.Event.DismissShareRoot)
+                val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
+                if (targetScreen is DocumentEditorScreen) {
+                    state.eventSink(
+                        WorkbenchScreen.Event.SelectDocument(
+                            rootId = targetScreen.rootId.value,
+                            docId = targetScreen.docId.value,
+                            initialFragment = targetScreen.initialFragment,
+                        ),
+                    )
+                    onDocumentSelected()
                 }
             }
+        }
+
+        ActivityItem.KEYRING -> {
+            childContent(
+                PeerKeyringScreen,
+                null,
+            ) { navEvent ->
+                val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
+                if (targetScreen is DevicePairingScreen) {
+                    // Handle pairing navigation
+                }
+            }
+        }
+
+        ActivityItem.BACKLINKS -> {
+            SecondaryInspectorPanel(state = state)
+        }
+
+        ActivityItem.SETTINGS -> {
+            childContent(DevicePairingScreen(), null, {})
         }
     }
 }

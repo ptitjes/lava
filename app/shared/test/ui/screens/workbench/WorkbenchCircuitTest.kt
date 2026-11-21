@@ -1,6 +1,10 @@
 package io.github.ptitjes.lava.ui.screens.workbench
 
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -657,6 +661,84 @@ val WorkbenchCircuitTest by testSuite {
                 assertEquals("section-overview", state.activeHeading)
 
                 cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    test("renders without embedded top bar when embedsTopBarInWindowContent is false") {
+        runComposeUiTest {
+            val desktopSlotHost =
+                object : WorkbenchShellHost {
+                    override val embedsTopBarInWindowContent: Boolean = false
+                    override val supportsNativeDetachedWindows: Boolean = true
+
+                    @Composable
+                    override fun OverlayHost(
+                        overlay: WorkbenchOverlay?,
+                        onDismiss: () -> Unit,
+                        content: @Composable (WorkbenchOverlay) -> Unit,
+                    ) {
+                        if (overlay != null) {
+                            content(overlay)
+                        }
+                    }
+                }
+
+            setContent {
+                LavaTheme {
+                    WorkbenchUi(
+                        state =
+                            WorkbenchScreen.State(
+                                activeRootId = "vault-1",
+                                activeDocId = "doc-1",
+                                activeDocumentTitle = "Desktop Slot Doc",
+                            ),
+                        shellHost = desktopSlotHost,
+                        childContent = { _, _, _ -> },
+                    )
+                }
+            }
+
+            // Embedded top bar search trigger should not be rendered in Desktop-slot mode
+            onNode(androidx.compose.ui.test.hasText("Quick Switcher (⌘K)")).assertDoesNotExist()
+        }
+    }
+
+    test("renders compact mobile shell with bottom navigation bar and DrawerCard sheets below 600dp") {
+        runComposeUiTest {
+            setContent {
+                LavaTheme {
+                    androidx.compose.foundation.layout.Box(
+                        modifier =
+                            androidx.compose.ui.Modifier.size(
+                                width = 420.dp,
+                                height = 800.dp,
+                            ),
+                    ) {
+                        WorkbenchUi(
+                            state =
+                                WorkbenchScreen.State(
+                                    activeRootId = "vault-1",
+                                    activeDocId = "doc-1",
+                                    activeDocumentTitle = "Mobile Doc",
+                                ),
+                            childContent = { screen, _, _ ->
+                                androidx.compose.foundation.layout.Box(
+                                    modifier =
+                                        androidx.compose.ui.Modifier.semantics {
+                                            contentDescription = "screen:${screen::class.simpleName}"
+                                        },
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+
+            onNode(androidx.compose.ui.test.hasContentDescription("EXPLORER")).assertExists()
+            onNode(androidx.compose.ui.test.hasContentDescription("EDITOR")).assertExists()
+            onNode(androidx.compose.ui.test.hasContentDescription("SEARCH")).assertExists()
+            onNode(androidx.compose.ui.test.hasContentDescription("KEYRING")).assertExists()
+            onNode(androidx.compose.ui.test.hasContentDescription("SETTINGS")).assertExists()
         }
     }
 }

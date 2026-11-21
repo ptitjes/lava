@@ -47,7 +47,17 @@ public fun NetworkDiagnosticsUi(
     modifier: Modifier = Modifier,
 ) {
     if (!state.isOpen) return
+    NetworkDiagnosticsContent(
+        state = state,
+        modifier = modifier,
+    )
+}
 
+@Composable
+public fun NetworkDiagnosticsContent(
+    state: NetworkDiagnosticsScreen.State,
+    modifier: Modifier = Modifier,
+) {
     val spacing = LavaTheme.spacing
 
     Column(

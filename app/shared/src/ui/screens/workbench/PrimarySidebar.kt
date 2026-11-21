@@ -113,7 +113,7 @@ private fun DefaultSidebarContent(
         when (state.activeActivity) {
             ActivityItem.EXPLORER -> {
                 LavaText(
-                    text = "WORKSPACE ROOTS",
+                    text = "ROOTS",
                     style = typography.labelSmall,
                     color = colors.textMuted,
                 )
@@ -128,7 +128,7 @@ private fun DefaultSidebarContent(
                 ) {
                     ExplorerIcon(tint = colors.accentPrimary, size = 14.dp)
                     LavaText(
-                        text = state.activeRootId ?: "Default Workspace",
+                        text = state.activeRootId ?: "Default Root",
                         style = typography.bodySmall,
                         color = colors.textPrimary,
                     )
@@ -151,7 +151,7 @@ private fun DefaultSidebarContent(
             }
             ActivityItem.SEARCH -> {
                 LavaText(
-                    text = "Find in Workspace",
+                    text = "Find in Root",
                     style = typography.bodySmall,
                     color = colors.textSecondary,
                 )
