@@ -126,8 +126,28 @@ public class WorkbenchPresenter(
 
         val syncState by networkDiagnosticsService.syncState.collectAsRetainedState(initial = null)
 
+        val activeTreeNodes by
+            remember(navHistory.activeRootId) {
+                    val root = navHistory.activeRootId
+                    if (root != null) {
+                        treeStore.observeTree(root.toRootId())
+                    } else {
+                        flowOf(emptyList())
+                    }
+                }
+                .collectAsRetainedState(initial = emptyList())
+
+        val activeTreeDocName =
+            remember(activeTreeNodes, navHistory.activeDocId) {
+                activeTreeNodes
+                    .filterIsInstance<io.github.ptitjes.lava.core.repository.TreeNodeItemState.DocRef>()
+                    .firstOrNull { it.docId.value == navHistory.activeDocId }
+                    ?.name
+            }
+
         val activeDocumentTitle =
-            activeDocState?.title?.ifBlank { navHistory.activeDocId ?: "" }
+            activeDocState?.title?.ifBlank { activeTreeDocName ?: navHistory.activeDocId ?: "" }
+                ?: activeTreeDocName
                 ?: (navHistory.activeDocId ?: "")
 
         // Breadcrumbs calculation

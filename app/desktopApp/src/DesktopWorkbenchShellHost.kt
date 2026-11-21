@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.rememberDialogState
+import dev.nucleusframework.application.NucleusApplicationScope
 import dev.nucleusframework.window.jewel.JewelDecoratedDialog
 import dev.nucleusframework.window.jewel.JewelDialogTitleBar
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchOverlay
@@ -26,7 +27,9 @@ import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchShellHost
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import org.jetbrains.jewel.ui.component.Text
 
-public object DesktopWorkbenchShellHost : WorkbenchShellHost {
+public class DesktopWorkbenchShellHost(
+    private val applicationScope: NucleusApplicationScope,
+) : WorkbenchShellHost {
     override val embedsTopBarInWindowContent: Boolean = false
     override val supportsNativeDetachedWindows: Boolean = true
 
@@ -73,42 +76,46 @@ public object DesktopWorkbenchShellHost : WorkbenchShellHost {
 
             is WorkbenchOverlay.ShareRoot -> {
                 val dialogState = rememberDialogState(size = DpSize(560.dp, 520.dp))
-                JewelDecoratedDialog(
-                    onCloseRequest = onDismiss,
-                    state = dialogState,
-                    title = "Share Root",
-                ) {
-                    JewelDialogTitleBar {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Share Root")
+                with(applicationScope) {
+                    JewelDecoratedDialog(
+                        onCloseRequest = onDismiss,
+                        state = dialogState,
+                        title = "Share Root",
+                    ) {
+                        JewelDialogTitleBar {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Share Root")
+                            }
                         }
-                    }
-                    Box(modifier = Modifier.fillMaxSize().background(colors.surface)) {
-                        content(overlay)
+                        Box(modifier = Modifier.fillMaxSize().background(colors.surface)) {
+                            content(overlay)
+                        }
                     }
                 }
             }
 
             is WorkbenchOverlay.DiagnosticsDrawer -> {
                 val dialogState = rememberDialogState(size = DpSize(640.dp, 560.dp))
-                JewelDecoratedDialog(
-                    onCloseRequest = onDismiss,
-                    state = dialogState,
-                    title = "Network Diagnostics",
-                ) {
-                    JewelDialogTitleBar {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Network Diagnostics")
+                with(applicationScope) {
+                    JewelDecoratedDialog(
+                        onCloseRequest = onDismiss,
+                        state = dialogState,
+                        title = "Network Diagnostics",
+                    ) {
+                        JewelDialogTitleBar {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Network Diagnostics")
+                            }
                         }
-                    }
-                    Box(modifier = Modifier.fillMaxSize().background(colors.surface)) {
-                        content(overlay)
+                        Box(modifier = Modifier.fillMaxSize().background(colors.surface)) {
+                            content(overlay)
+                        }
                     }
                 }
             }

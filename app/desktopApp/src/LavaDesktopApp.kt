@@ -65,23 +65,21 @@ public fun NucleusApplicationScope.LavaDesktopApp(
         }
 
     IntUiTheme(isDark = isDark) {
-        LavaTheme {
-            CircuitCompositionLocals(circuit = appGraph.circuit) {
-                MainWorkbenchWindow(
-                    appGraph = appGraph,
-                    coordinator = coordinator,
-                    focusTrigger = focusTrigger,
-                    onExit = onExit,
-                )
+        LavaTheme(isDark = isDark) {
+            MainWorkbenchWindow(
+                appGraph = appGraph,
+                coordinator = coordinator,
+                focusTrigger = focusTrigger,
+                onExit = onExit,
+            )
 
-                for (detachedWindow in geometry.detachedWindows) {
-                    key(detachedWindow.id) {
-                        DetachedEditorWindowHost(
-                            detachedWindow = detachedWindow,
-                            coordinator = coordinator,
-                            activeMainLeafId = geometry.activeLeafId ?: "leaf-main",
-                        )
-                    }
+            for (detachedWindow in geometry.detachedWindows) {
+                key(detachedWindow.id) {
+                    DetachedEditorWindowHost(
+                        detachedWindow = detachedWindow,
+                        coordinator = coordinator,
+                        activeMainLeafId = geometry.activeLeafId ?: "leaf-main",
+                    )
                 }
             }
         }
@@ -97,56 +95,62 @@ private fun NucleusApplicationScope.MainWorkbenchWindow(
 ) {
     val geometry by coordinator.geometry.collectAsState()
     val windowState = rememberRestoredWindowState(initialBounds = geometry.mainWindowBounds)
-    val presenter =
-        remember(appGraph.circuit) {
-            appGraph.circuit.presenter(WorkbenchScreen(), Navigator.NoOp)
-        }
-    val workbenchState = presenter?.present() as? WorkbenchScreen.State
 
     JewelDecoratedWindow(
         onCloseRequest = onExit,
         state = windowState,
         title = "Lava",
     ) {
-        JewelTitleBar(
-            style = rememberJewelTitleBarStyle(),
-        ) {
-            if (workbenchState != null) {
-                WorkbenchTopBarContent(
-                    state = workbenchState,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
+        CircuitCompositionLocals(circuit = appGraph.circuit) {
+            val presenter =
+                remember(appGraph.circuit) {
+                    appGraph.circuit.presenter(WorkbenchScreen(), Navigator.NoOp)
+                }
+            val workbenchState = presenter?.present() as? WorkbenchScreen.State
 
-        SyncWindowBounds(
-            windowState = windowState,
-            onBoundsChanged = { bounds -> coordinator.updateMainWindowBounds(bounds) },
-        )
-
-        LaunchedEffect(focusTrigger) {
-            if (focusTrigger > 0) {
-                runCatching {
-                    nucleusWindow.toFront()
-                    nucleusWindow.requestFocus()
+            JewelTitleBar(
+                style = rememberJewelTitleBarStyle(),
+            ) {
+                if (workbenchState != null) {
+                    WorkbenchTopBarContent(
+                        state = workbenchState,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
-        }
 
-        if (workbenchState != null) {
-            WorkbenchUi(
-                state = workbenchState,
-                shellHost = DesktopWorkbenchShellHost,
-                childContent = { screen, key, onNavEvent ->
-                    CircuitContent(
-                        screen = screen,
-                        key = key,
-                        onNavEvent = onNavEvent,
-                    )
-                },
+            SyncWindowBounds(
+                windowState = windowState,
+                onBoundsChanged = { bounds -> coordinator.updateMainWindowBounds(bounds) },
             )
-        } else {
-            CircuitContent(screen = WorkbenchScreen())
+
+            LaunchedEffect(focusTrigger) {
+                if (focusTrigger > 0) {
+                    runCatching {
+                        nucleusWindow.toFront()
+                        nucleusWindow.requestFocus()
+                    }
+                }
+            }
+
+            if (workbenchState != null) {
+                val shellHost = remember(this@MainWorkbenchWindow) {
+                    DesktopWorkbenchShellHost(this@MainWorkbenchWindow)
+                }
+                WorkbenchUi(
+                    state = workbenchState,
+                    shellHost = shellHost,
+                    childContent = { screen, key, onNavEvent ->
+                        CircuitContent(
+                            screen = screen,
+                            key = key,
+                            onNavEvent = onNavEvent,
+                        )
+                    },
+                )
+            } else {
+                CircuitContent(screen = WorkbenchScreen())
+            }
         }
     }
 }

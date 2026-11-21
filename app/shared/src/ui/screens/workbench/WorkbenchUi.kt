@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.ui.screens.workbench
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,7 +45,10 @@ import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen
 import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen
 import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen
 import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen
+import io.github.ptitjes.lava.ui.screens.workbench.islands.IslandsDarkLavaColors
+import io.github.ptitjes.lava.ui.screens.workbench.islands.IslandsTokens
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.ui.theme.LocalLavaColors
 
 @CircuitInject(WorkbenchScreen::class, AppScope::class)
 @Composable
@@ -156,40 +161,77 @@ private fun ExpandedWorkbenchShell(
         @Composable
         (screen: Screen, key: String?, onNavEvent: (NavEvent) -> Unit) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        if (shellHost.embedsTopBarInWindowContent) {
-            WorkbenchTopBarContent(state = state)
-        }
+    val baseColors = LavaTheme.colors
+    val effectiveColors = if (baseColors.isDark) IslandsDarkLavaColors else baseColors
+    val islandShape = RoundedCornerShape(IslandsTokens.IslandCornerRadius)
+    val islandBorderColor =
+        if (effectiveColors.isDark) IslandsTokens.IslandBezelBorder
+        else effectiveColors.borderSubtle
 
-        // Main Workspace Row (Activity Bar + Primary Sidebar + Editor Grid + Secondary Inspector)
-        Row(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-        ) {
-            ActivityBar(state = state)
+    CompositionLocalProvider(LocalLavaColors provides effectiveColors) {
+        Column(modifier = Modifier.fillMaxSize().background(effectiveColors.surfaceActivityBar)) {
+            if (shellHost.embedsTopBarInWindowContent) {
+                WorkbenchTopBarContent(state = state)
+            }
 
-            if (state.isSidebarVisible) {
-                PrimarySidebar(state = state) {
-                    ActivitySidebarContent(
-                        activity = state.activeActivity,
+            // Main Workspace Row (Activity Bar + Floating Islands)
+            Row(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .weight(1f)
+                        .padding(
+                            start = IslandsTokens.IslandGap,
+                            end = IslandsTokens.IslandGap,
+                            top = IslandsTokens.IslandBodyTopPadding,
+                            bottom = IslandsTokens.IslandBodyBottomPadding,
+                        ),
+                horizontalArrangement = Arrangement.spacedBy(IslandsTokens.IslandGap),
+            ) {
+                ActivityBar(state = state)
+
+                if (state.isSidebarVisible) {
+                    PrimarySidebar(
                         state = state,
-                        childContent = childContent,
+                        modifier =
+                            Modifier.fillMaxHeight()
+                                .clip(islandShape)
+                                .background(effectiveColors.surfaceSidebar)
+                                .border(1.dp, islandBorderColor, islandShape),
+                    ) {
+                        ActivitySidebarContent(
+                            activity = state.activeActivity,
+                            state = state,
+                            childContent = childContent,
+                        )
+                    }
+                }
+
+                // Central Editor Grid (BSP Tab Management)
+                Box(
+                    modifier =
+                        Modifier.weight(1f)
+                            .fillMaxHeight()
+                            .clip(islandShape)
+                            .background(effectiveColors.surface)
+                            .border(1.dp, islandBorderColor, islandShape),
+                ) {
+                    EditorGridContent(state = state, childContent = childContent)
+                }
+
+                if (state.isInspectorVisible) {
+                    SecondaryInspectorPanel(
+                        state = state,
+                        modifier =
+                            Modifier.fillMaxHeight()
+                                .clip(islandShape)
+                                .background(effectiveColors.surfaceSidebar)
+                                .border(1.dp, islandBorderColor, islandShape),
                     )
                 }
             }
 
-            // Central Editor Grid (BSP Tab Management)
-            Box(
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-            ) {
-                EditorGridContent(state = state, childContent = childContent)
-            }
-
-            if (state.isInspectorVisible) {
-                SecondaryInspectorPanel(state = state)
-            }
+            StatusBar(state = state)
         }
-
-        StatusBar(state = state)
     }
 }
 
