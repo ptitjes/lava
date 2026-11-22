@@ -181,10 +181,7 @@ private fun ExpandedWorkbenchShell(
                 modifier =
                     Modifier.fillMaxWidth()
                         .weight(1f)
-                        .padding(
-                            top = IslandsTokens.IslandBodyTopPadding,
-                            bottom = IslandsTokens.IslandBodyBottomPadding,
-                        ),
+                        .padding(top = IslandsTokens.IslandBodyTopPadding),
             ) {
                 ActivityBar(state = state)
 
