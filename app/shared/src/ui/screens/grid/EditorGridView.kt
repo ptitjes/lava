@@ -10,7 +10,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.ptitjes.lava.ui.screens.workbench.DraggableSplitter
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -91,15 +95,22 @@ public fun EditorGridView(
                         }
 
                         // Horizontal Divider Splitter
+                        var dragRatio by remember(node.id) { mutableStateOf(node.ratio) }
                         DraggableSplitter(
                             orientation = Orientation.Horizontal,
                             layoutWidth = LavaTheme.spacing.splitterHandleVisualWidth,
+                            onDragStarted = {
+                                dragRatio = node.ratio
+                            },
                             onDelta = { delta ->
                                 if (totalWidth > 0f) {
-                                    val currentWidth = totalWidth * node.ratio
-                                    val newRatio = (currentWidth + delta) / totalWidth
+                                    val currentWidth = totalWidth * dragRatio
+                                    dragRatio = (currentWidth + delta) / totalWidth
                                     eventSink(
-                                        EditorGridScreen.Event.SetSplitRatio(node.id, newRatio),
+                                        EditorGridScreen.Event.SetSplitRatio(
+                                            node.id,
+                                            dragRatio.coerceIn(0.1f, 0.9f),
+                                        ),
                                     )
                                 }
                             },
@@ -141,15 +152,22 @@ public fun EditorGridView(
                         }
 
                         // Vertical Divider Splitter
+                        var dragRatio by remember(node.id) { mutableStateOf(node.ratio) }
                         DraggableSplitter(
                             orientation = Orientation.Vertical,
                             layoutWidth = LavaTheme.spacing.splitterHandleVisualWidth,
+                            onDragStarted = {
+                                dragRatio = node.ratio
+                            },
                             onDelta = { delta ->
                                 if (totalHeight > 0f) {
-                                    val currentHeight = totalHeight * node.ratio
-                                    val newRatio = (currentHeight + delta) / totalHeight
+                                    val currentHeight = totalHeight * dragRatio
+                                    dragRatio = (currentHeight + delta) / totalHeight
                                     eventSink(
-                                        EditorGridScreen.Event.SetSplitRatio(node.id, newRatio),
+                                        EditorGridScreen.Event.SetSplitRatio(
+                                            node.id,
+                                            dragRatio.coerceIn(0.1f, 0.9f),
+                                        ),
                                     )
                                 }
                             },
