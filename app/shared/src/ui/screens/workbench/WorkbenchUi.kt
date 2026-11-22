@@ -47,6 +47,7 @@ import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen
 import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen
 import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen
 import io.github.ptitjes.lava.ui.screens.workbench.islands.IslandsDarkLavaColors
+import io.github.ptitjes.lava.ui.screens.workbench.islands.IslandsRightRail
 import io.github.ptitjes.lava.ui.screens.workbench.islands.IslandsTokens
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.theme.LocalLavaColors
@@ -181,7 +182,6 @@ private fun ExpandedWorkbenchShell(
                     Modifier.fillMaxWidth()
                         .weight(1f)
                         .padding(
-                            end = IslandsTokens.IslandGap,
                             top = IslandsTokens.IslandBodyTopPadding,
                             bottom = IslandsTokens.IslandBodyBottomPadding,
                         ),
@@ -261,6 +261,18 @@ private fun ExpandedWorkbenchShell(
                                 .border(1.dp, islandBorderColor, islandShape),
                     )
                 }
+
+                IslandsRightRail(
+                    activeTab = state.activeInspectorTab,
+                    isRightIslandVisible = state.isInspectorVisible,
+                    onSelectTab = { tab ->
+                        if (state.isInspectorVisible && state.activeInspectorTab == tab) {
+                            state.eventSink(WorkbenchScreen.Event.ToggleInspector)
+                        } else {
+                            state.eventSink(WorkbenchScreen.Event.SelectInspectorTab(tab))
+                        }
+                    },
+                )
             }
 
             StatusBar(state = state)
