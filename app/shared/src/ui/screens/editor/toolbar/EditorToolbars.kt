@@ -20,8 +20,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -29,6 +31,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
@@ -68,7 +71,19 @@ public fun EditorActionToolbar(
             modifier
                 .fillMaxWidth()
                 .background(colors.surfaceContainer)
-                .border(width = 0.5.dp, color = colors.borderSubtle)
+                .drawWithContent {
+                    drawContent()
+                    drawLine(
+                        color = colors.borderSubtle,
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width, 0f),
+                    )
+                    drawLine(
+                        color = colors.borderSubtle,
+                        start = Offset(0f, size.height),
+                        end = Offset(size.width, size.height),
+                    )
+                }
                 .padding(horizontal = spacing.md, vertical = spacing.xs)
                 .testTag("editor_action_toolbar"),
         verticalAlignment = Alignment.CenterVertically,
