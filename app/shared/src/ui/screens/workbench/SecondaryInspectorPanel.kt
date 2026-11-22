@@ -3,6 +3,9 @@ package io.github.ptitjes.lava.ui.screens.workbench
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,9 +22,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,19 +51,26 @@ public fun SecondaryInspectorPanel(
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
+    val hoverInteractionSource = remember { MutableInteractionSource() }
+    val isHovered by hoverInteractionSource.collectIsHoveredAsState()
+    var isFocused by remember { mutableStateOf(false) }
+    val showActions = isHovered || isFocused
+
     Row(
         modifier =
             modifier
                 .fillMaxHeight()
                 .width(state.inspectorWidthDp.dp)
-                .background(colors.surfaceSidebar),
+                .background(colors.surfaceSidebar)
+                .hoverable(hoverInteractionSource)
+                .onFocusChanged { isFocused = it.hasFocus },
     ) {
         Column(
             modifier = Modifier.weight(1f).fillMaxHeight(),
         ) {
             // Header with tabs and close button
             Row(
-                modifier = Modifier.fillMaxWidth().height(36.dp).padding(horizontal = spacing.sm),
+                modifier = Modifier.fillMaxWidth().height(38.dp).padding(horizontal = spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -103,17 +118,18 @@ public fun SecondaryInspectorPanel(
                 }
 
                 // Close Button
-                Box(
-                    modifier =
-                        Modifier.size(22.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable { state.eventSink(WorkbenchScreen.Event.ToggleInspector) }
-                            .padding(2.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CloseIcon(tint = colors.textMuted, size = 12.dp)
+                if (showActions) {
+                    ToolWindowActionButton(
+                        onClick = { state.eventSink(WorkbenchScreen.Event.ToggleInspector) },
+                    ) { tint ->
+                        CloseIcon(tint = tint, size = 12.dp)
+                    }
                 }
             }
+
+            Box(
+                modifier = Modifier.fillMaxWidth().height(1.dp).background(colors.borderSubtle),
+            )
 
             // Body
             Box(

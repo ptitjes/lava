@@ -989,8 +989,8 @@ val TreeNavigatorCircuitTest by testSuite {
                     }
                 }
 
-                // Verify header text
-                onNodeWithText("WORKSPACE ROOTS").assertExists()
+                // Verify header text is removed and tree rows render
+                onNodeWithText("WORKSPACE ROOTS").assertDoesNotExist()
                 onNodeWithText("Test Root").assertExists()
                 onNodeWithText("Note.md").assertExists()
 
