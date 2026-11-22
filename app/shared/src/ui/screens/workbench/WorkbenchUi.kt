@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -203,11 +204,20 @@ private fun ExpandedWorkbenchShell(
                         )
                     }
 
+                    var dragSidebarWidth by remember { mutableStateOf(state.sidebarWidthDp) }
+
                     DraggableSplitter(
                         hitWidth = IslandsTokens.IslandGap,
+                        onDragStarted = {
+                            dragSidebarWidth = state.sidebarWidthDp
+                        },
                         onDelta = { delta ->
-                            val newWidth = state.sidebarWidthDp + delta
-                            state.eventSink(WorkbenchScreen.Event.SetSidebarWidth(newWidth))
+                            dragSidebarWidth += delta
+                            state.eventSink(
+                                WorkbenchScreen.Event.SetSidebarWidth(
+                                    dragSidebarWidth.coerceIn(160f, 600f),
+                                ),
+                            )
                         },
                     )
                 }
@@ -225,11 +235,20 @@ private fun ExpandedWorkbenchShell(
                 }
 
                 if (state.isInspectorVisible) {
+                    var dragInspectorWidth by remember { mutableStateOf(state.inspectorWidthDp) }
+
                     DraggableSplitter(
                         hitWidth = IslandsTokens.IslandGap,
+                        onDragStarted = {
+                            dragInspectorWidth = state.inspectorWidthDp
+                        },
                         onDelta = { delta ->
-                            val newWidth = state.inspectorWidthDp - delta
-                            state.eventSink(WorkbenchScreen.Event.SetInspectorWidth(newWidth))
+                            dragInspectorWidth -= delta
+                            state.eventSink(
+                                WorkbenchScreen.Event.SetInspectorWidth(
+                                    dragInspectorWidth.coerceIn(200f, 600f),
+                                ),
+                            )
                         },
                     )
 

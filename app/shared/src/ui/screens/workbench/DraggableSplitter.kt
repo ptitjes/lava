@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.zIndex
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -23,6 +24,8 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 public fun DraggableSplitter(
     modifier: Modifier = Modifier,
     onDelta: (Float) -> Unit,
+    onDragStarted: () -> Unit = {},
+    onDragStopped: () -> Unit = {},
     orientation: Orientation = Orientation.Horizontal,
     hitWidth: Dp = LavaTheme.spacing.splitterHandleHitWidth,
     visualWidth: Dp = LavaTheme.spacing.splitterHandleVisualWidth,
@@ -30,6 +33,7 @@ public fun DraggableSplitter(
 ) {
     val colors = LavaTheme.colors
     val dividerColor = colors.splitterDefault
+    val density = LocalDensity.current
 
     if (orientation == Orientation.Horizontal) {
         Box(
@@ -46,8 +50,13 @@ public fun DraggableSplitter(
                         .requiredWidth(hitWidth)
                         .pointerHoverIcon(HorizontalResizePointerIcon)
                         .draggable(
-                            state = rememberDraggableState { delta -> onDelta(delta) },
+                            state =
+                                rememberDraggableState { delta ->
+                                    onDelta(with(density) { delta.toDp().value })
+                                },
                             orientation = Orientation.Horizontal,
+                            onDragStarted = { onDragStarted() },
+                            onDragStopped = { onDragStopped() },
                         ),
                 contentAlignment = Alignment.Center,
             ) {
@@ -74,8 +83,13 @@ public fun DraggableSplitter(
                         .requiredHeight(hitWidth)
                         .pointerHoverIcon(VerticalResizePointerIcon)
                         .draggable(
-                            state = rememberDraggableState { delta -> onDelta(delta) },
+                            state =
+                                rememberDraggableState { delta ->
+                                    onDelta(with(density) { delta.toDp().value })
+                                },
                             orientation = Orientation.Vertical,
+                            onDragStarted = { onDragStarted() },
+                            onDragStopped = { onDragStopped() },
                         ),
                 contentAlignment = Alignment.Center,
             ) {
