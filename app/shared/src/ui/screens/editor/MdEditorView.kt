@@ -8,6 +8,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -415,8 +416,8 @@ public fun MdEditorView(
 
             LazyColumn(
                 state = listState,
-                modifier =
-                    Modifier.fillMaxSize().padding(horizontal = spacing.xl, vertical = spacing.lg),
+                contentPadding = PaddingValues(horizontal = spacing.xl, vertical = spacing.lg),
+                modifier = Modifier.fillMaxSize(),
             ) {
                 items(
                     items = rope.blocks,
