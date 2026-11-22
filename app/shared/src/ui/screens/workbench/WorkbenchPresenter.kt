@@ -18,6 +18,7 @@ import io.github.ptitjes.lava.core.navigation.NavigationHistoryManager
 import io.github.ptitjes.lava.core.presence.LavaPresenceService
 import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.projection.SearchQueryService
+import io.github.ptitjes.lava.core.repository.TreeNodeItemState
 import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
@@ -140,7 +141,7 @@ public class WorkbenchPresenter(
         val activeTreeDocName =
             remember(activeTreeNodes, navHistory.activeDocId) {
                 activeTreeNodes
-                    .filterIsInstance<io.github.ptitjes.lava.core.repository.TreeNodeItemState.DocRef>()
+                    .filterIsInstance<TreeNodeItemState.DocRef>()
                     .firstOrNull { it.docId.value == navHistory.activeDocId }
                     ?.name
             }

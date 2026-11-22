@@ -2,12 +2,8 @@ package io.github.ptitjes.lava
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -32,7 +28,8 @@ import dev.nucleusframework.window.jewel.rememberJewelTitleBarStyle
 import io.github.ptitjes.lava.ui.di.AppGraph
 import io.github.ptitjes.lava.ui.screens.grid.DetachedEditorWindowScreen
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
-import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchTopBarContent
+import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchTopBarLeading
+import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchTopBarOmnibar
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchUi
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.theme.ThemeMode
@@ -109,14 +106,31 @@ private fun NucleusApplicationScope.MainWorkbenchWindow(
                 }
             val workbenchState = presenter?.present() as? WorkbenchScreen.State
 
+            val baseTitleBarStyle = rememberJewelTitleBarStyle()
+            val titleBarBg =
+                if (LavaTheme.colors.isDark) Color(0xFF26282C) else LavaTheme.colors.surfaceTitleBar
+            val titleBarStyle =
+                remember(baseTitleBarStyle, titleBarBg) {
+                    baseTitleBarStyle.copy(
+                        colors =
+                            baseTitleBarStyle.colors.copy(
+                                background = titleBarBg,
+                                inactiveBackground = titleBarBg,
+                            ),
+                    )
+                }
+
             JewelTitleBar(
-                style = rememberJewelTitleBarStyle(),
+                style = titleBarStyle,
             ) {
                 if (workbenchState != null) {
-                    WorkbenchTopBarContent(
+                    WorkbenchTopBarLeading(
                         state = workbenchState,
-                        modifier = Modifier.fillMaxWidth(),
-                        backgroundColor = Color.Transparent,
+                        modifier = Modifier.align(Alignment.Start).padding(start = 8.dp),
+                    )
+                    WorkbenchTopBarOmnibar(
+                        state = workbenchState,
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
                     )
                 }
             }
@@ -136,9 +150,10 @@ private fun NucleusApplicationScope.MainWorkbenchWindow(
             }
 
             if (workbenchState != null) {
-                val shellHost = remember(this@MainWorkbenchWindow) {
-                    DesktopWorkbenchShellHost(this@MainWorkbenchWindow)
-                }
+                val shellHost =
+                    remember(this@MainWorkbenchWindow) {
+                        DesktopWorkbenchShellHost(this@MainWorkbenchWindow)
+                    }
                 WorkbenchUi(
                     state = workbenchState,
                     shellHost = shellHost,
@@ -185,27 +200,25 @@ private fun NucleusApplicationScope.DetachedEditorWindowHost(
         JewelTitleBar(
             style = rememberJewelTitleBarStyle(),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Text(
+                text = windowTitle,
+                modifier = Modifier.align(Alignment.Start).padding(start = 12.dp),
+            )
+            Box(
+                modifier =
+                    Modifier.align(Alignment.End)
+                        .padding(end = 8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(LavaTheme.colors.surfaceElevated)
+                        .clickable {
+                            coordinator.dockDetachedWindow(
+                                windowId = detachedWindow.id,
+                                targetLeafId = activeMainLeafId,
+                            )
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
-                Text(windowTitle)
-                Spacer(modifier = Modifier.weight(1f))
-                Box(
-                    modifier =
-                        Modifier.clip(RoundedCornerShape(4.dp))
-                            .background(LavaTheme.colors.surfaceElevated)
-                            .clickable {
-                                coordinator.dockDetachedWindow(
-                                    windowId = detachedWindow.id,
-                                    targetLeafId = activeMainLeafId,
-                                )
-                            }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                ) {
-                    Text("Re-dock")
-                }
+                Text("Re-dock")
             }
         }
 
