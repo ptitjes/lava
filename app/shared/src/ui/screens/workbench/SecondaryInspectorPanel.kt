@@ -47,100 +47,61 @@ public fun SecondaryInspectorPanel(
     modifier: Modifier = Modifier,
     content: (@Composable () -> Unit)? = null,
 ) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
-    val hoverInteractionSource = remember { MutableInteractionSource() }
-    val isHovered by hoverInteractionSource.collectIsHoveredAsState()
-    var isFocused by remember { mutableStateOf(false) }
-    val showActions = isHovered || isFocused
-
-    Row(
-        modifier =
-            modifier
-                .fillMaxHeight()
-                .width(state.inspectorWidthDp.dp)
-                .background(colors.surfaceSidebar)
-                .hoverable(hoverInteractionSource)
-                .onFocusChanged { isFocused = it.hasFocus },
-    ) {
-        Column(
-            modifier = Modifier.weight(1f).fillMaxHeight(),
-        ) {
-            // Header with tabs and close button
+    ToolWindow(
+        width = state.inspectorWidthDp.dp,
+        onClose = { state.eventSink(WorkbenchScreen.Event.ToggleInspector) },
+        headerContent = {
             Row(
-                modifier = Modifier.fillMaxWidth().height(38.dp).padding(horizontal = spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
             ) {
-                // Tab selectors
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
-                ) {
-                    InspectorTabButton(
-                        label = "Info",
-                        isSelected = state.activeInspectorTab == InspectorTab.METADATA,
-                        onClick = {
-                            state.eventSink(
-                                WorkbenchScreen.Event.SelectInspectorTab(InspectorTab.METADATA),
-                            )
-                        },
-                    )
-                    InspectorTabButton(
-                        label = "Outline",
-                        isSelected = state.activeInspectorTab == InspectorTab.OUTLINE,
-                        onClick = {
-                            state.eventSink(
-                                WorkbenchScreen.Event.SelectInspectorTab(InspectorTab.OUTLINE),
-                            )
-                        },
-                    )
-                    InspectorTabButton(
-                        label = "Peers",
-                        isSelected = state.activeInspectorTab == InspectorTab.ROSTER,
-                        onClick = {
-                            state.eventSink(
-                                WorkbenchScreen.Event.SelectInspectorTab(InspectorTab.ROSTER),
-                            )
-                        },
-                    )
-                    InspectorTabButton(
-                        label = "Links",
-                        isSelected = state.activeInspectorTab == InspectorTab.BACKLINKS,
-                        onClick = {
-                            state.eventSink(
-                                WorkbenchScreen.Event.SelectInspectorTab(InspectorTab.BACKLINKS),
-                            )
-                        },
-                    )
-                }
-
-                // Close Button
-                if (showActions) {
-                    ToolWindowActionButton(
-                        onClick = { state.eventSink(WorkbenchScreen.Event.ToggleInspector) },
-                    ) { tint ->
-                        CloseIcon(tint = tint, size = 12.dp)
-                    }
-                }
+                InspectorTabButton(
+                    label = "Info",
+                    isSelected = state.activeInspectorTab == InspectorTab.METADATA,
+                    onClick = {
+                        state.eventSink(
+                            WorkbenchScreen.Event.SelectInspectorTab(InspectorTab.METADATA),
+                        )
+                    },
+                )
+                InspectorTabButton(
+                    label = "Outline",
+                    isSelected = state.activeInspectorTab == InspectorTab.OUTLINE,
+                    onClick = {
+                        state.eventSink(
+                            WorkbenchScreen.Event.SelectInspectorTab(InspectorTab.OUTLINE),
+                        )
+                    },
+                )
+                InspectorTabButton(
+                    label = "Peers",
+                    isSelected = state.activeInspectorTab == InspectorTab.ROSTER,
+                    onClick = {
+                        state.eventSink(
+                            WorkbenchScreen.Event.SelectInspectorTab(InspectorTab.ROSTER),
+                        )
+                    },
+                )
+                InspectorTabButton(
+                    label = "Links",
+                    isSelected = state.activeInspectorTab == InspectorTab.BACKLINKS,
+                    onClick = {
+                        state.eventSink(
+                            WorkbenchScreen.Event.SelectInspectorTab(InspectorTab.BACKLINKS),
+                        )
+                    },
+                )
             }
-
-            Box(
-                modifier = Modifier.fillMaxWidth().height(1.dp).background(colors.borderSubtle),
-            )
-
-            // Body
-            Box(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            ) {
-                if (content != null) {
-                    content()
-                } else {
-                    DefaultInspectorContent(state = state)
-                }
-            }
+        },
+        modifier = modifier,
+        headerHorizontalPadding = spacing.sm,
+    ) {
+        if (content != null) {
+            content()
+        } else {
+            DefaultInspectorContent(state = state)
         }
     }
 }
