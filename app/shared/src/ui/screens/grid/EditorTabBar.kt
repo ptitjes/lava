@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.ui.screens.grid
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.hoverable
@@ -25,13 +26,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.screens.tree.TreeDocumentIcon
+import io.github.ptitjes.lava.ui.screens.tree.TreeMarkdownDocumentIcon
+import io.github.ptitjes.lava.ui.screens.tree.TreeMarkdownLdDocumentIcon
+import io.github.ptitjes.lava.ui.screens.tree.TreeTextDocumentIcon
 import io.github.ptitjes.lava.ui.screens.workbench.CloseIcon
 import io.github.ptitjes.lava.ui.screens.workbench.PinIcon
 import io.github.ptitjes.lava.ui.screens.workbench.TearOffIcon
@@ -55,8 +62,9 @@ public fun EditorTabBar(
         modifier =
             modifier
                 .fillMaxWidth()
-                .height(spacing.titleBarHeightDesktop)
-                .background(colors.surfaceTitleBar),
+                .background(colors.surfaceTitleBar)
+                .padding(spacing.xxs)
+                .height(spacing.titleBarHeightDesktop),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Tab items strip
@@ -124,18 +132,27 @@ public fun EditorTabItem(
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
 
+    val tabShape = RoundedCornerShape(6.dp)
     val background =
         when {
-            isActive -> colors.surface
+            isActive -> colors.accentSelected
             isHovered -> colors.surfaceElevated
-            else -> colors.surfaceTitleBar
+            else -> Color.Transparent
+        }
+    val borderColor =
+        when {
+            isActive -> colors.accentPrimary.copy(alpha = 0.6f)
+            else -> Color.Transparent
         }
 
     Row(
         modifier =
             modifier
+                .padding(spacing.xs)
                 .fillMaxHeight()
-                .background(background)
+                .clip(tabShape)
+                .background(background, tabShape)
+                .border(1.dp, borderColor, tabShape)
                 .hoverable(interactionSource)
                 .onGloballyPositioned { itemCoordinates = it }
                 .pointerInput(tab.id) {
@@ -204,40 +221,50 @@ public fun EditorTabItem(
                 .clickable { onSelect() }
                 .padding(start = spacing.sm, end = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
+        // File Type Icon
+        val iconTint = if (isActive) colors.textPrimary else colors.textSecondary
+        when {
+            tab.title.endsWith(".mdld", ignoreCase = true) ->
+                TreeMarkdownLdDocumentIcon(tint = iconTint, size = 16.dp)
+            tab.title.endsWith(".md", ignoreCase = true) ->
+                TreeMarkdownDocumentIcon(tint = iconTint, size = 16.dp)
+            tab.title.endsWith(".txt", ignoreCase = true) ->
+                TreeTextDocumentIcon(tint = iconTint, size = 16.dp)
+            else -> TreeDocumentIcon(tint = iconTint, size = 16.dp)
+        }
+
         // Tab Title Text
         LavaText(
             text = tab.title,
             style =
-                typography.bodySmall.copy(
+                typography.bodyMedium.copy(
+                    lineHeight = typography.bodyMedium.fontSize,
                     fontStyle = if (tab.isPreview) FontStyle.Italic else FontStyle.Normal,
-                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
                 ),
             color = if (isActive) colors.textPrimary else colors.textSecondary,
             maxLines = 1,
-            modifier = Modifier.padding(end = spacing.xs),
         )
 
-        // Pin Indicator
+        // Pin Indicator (overrides Close Button when pinned) or Close Button (when hovered or active)
         if (tab.isPinned) {
             Box(
                 modifier =
-                    Modifier.size(16.dp).clip(RoundedCornerShape(2.dp)).clickable { onUnpin() },
+                    Modifier.size(18.dp).clip(RoundedCornerShape(3.dp)).clickable { onUnpin() },
                 contentAlignment = Alignment.Center,
             ) {
-                PinIcon(tint = colors.accentPrimary, size = 11.dp)
+                PinIcon(tint = colors.textSecondary, size = 16.dp)
             }
-            Spacer(modifier = Modifier.width(2.dp))
-        }
-
-        // Close Button (visible when hovered or active)
-        if (isHovered || isActive) {
+        } else if (isHovered || isActive) {
             Box(
-                modifier =
-                    Modifier.size(18.dp).clip(RoundedCornerShape(3.dp)).clickable { onClose() },
+                modifier =                    Modifier
+                    .size(18.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .clickable { onClose() },
                 contentAlignment = Alignment.Center,
             ) {
-                CloseIcon(tint = colors.textSecondary, size = 10.dp)
+                CloseIcon(tint = colors.textSecondary, size = 14.dp)
             }
         } else {
             Spacer(modifier = Modifier.width(18.dp))

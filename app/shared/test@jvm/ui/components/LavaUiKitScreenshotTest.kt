@@ -1,0 +1,114 @@
+package io.github.ptitjes.lava.ui.components
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.unit.dp
+import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.ui.kit.LavaButton
+import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
+import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LavaTextField
+import io.github.ptitjes.lava.ui.runDesktopScreenshotTest
+import io.github.ptitjes.lava.ui.theme.ThemeMode
+
+val LavaUiKitScreenshotTest by testSuite {
+    test("renders buttons in dark theme.") {
+        runDesktopScreenshotTest(
+            name = "kit/buttons_dark",
+            width = 420,
+            height = 120,
+            themeMode = ThemeMode.DARK,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LavaButton(onClick = {}) { LavaText("Primary") }
+                LavaOutlinedButton(onClick = {}) { LavaText("Outlined") }
+                LavaButton(onClick = {}, enabled = false) { LavaText("Disabled") }
+            }
+        }
+    }
+
+    test("renders buttons in light theme.") {
+        runDesktopScreenshotTest(
+            name = "kit/buttons_light",
+            width = 420,
+            height = 120,
+            themeMode = ThemeMode.LIGHT,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LavaButton(onClick = {}) { LavaText("Primary") }
+                LavaOutlinedButton(onClick = {}) { LavaText("Outlined") }
+                LavaButton(onClick = {}, enabled = false) { LavaText("Disabled") }
+            }
+        }
+    }
+
+    test("renders text fields in dark theme.") {
+        runDesktopScreenshotTest(
+            name = "kit/text_fields_dark",
+            width = 420,
+            height = 180,
+            themeMode = ThemeMode.DARK,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                LavaTextField(
+                    value = "",
+                    onValueChange = {},
+                    placeholder = { LavaText("Enter workspace name") },
+                )
+                LavaTextField(
+                    value = "Lava Workspace",
+                    onValueChange = {},
+                )
+            }
+        }
+    }
+
+    test("renders primary button hovered in dark theme.") {
+        runDesktopScreenshotTest(
+            name = "kit/buttons_primary_hovered_dark",
+            width = 420,
+            height = 120,
+            themeMode = ThemeMode.DARK,
+            beforeCapture = { hoverText("Primary") },
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LavaButton(onClick = {}) { LavaText("Primary") }
+                LavaOutlinedButton(onClick = {}) { LavaText("Outlined") }
+                LavaButton(onClick = {}, enabled = false) { LavaText("Disabled") }
+            }
+        }
+    }
+
+    test("renders outlined button hovered in dark theme.") {
+        runDesktopScreenshotTest(
+            name = "kit/buttons_outlined_hovered_dark",
+            width = 420,
+            height = 120,
+            themeMode = ThemeMode.DARK,
+            beforeCapture = { hoverText("Outlined") },
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LavaButton(onClick = {}) { LavaText("Primary") }
+                LavaOutlinedButton(onClick = {}) { LavaText("Outlined") }
+                LavaButton(onClick = {}, enabled = false) { LavaText("Disabled") }
+            }
+        }
+    }
+
+    test("renders primary button hovered in light theme.") {
+        runDesktopScreenshotTest(
+            name = "kit/buttons_primary_hovered_light",
+            width = 420,
+            height = 120,
+            themeMode = ThemeMode.LIGHT,
+            beforeCapture = { hoverText("Primary") },
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LavaButton(onClick = {}) { LavaText("Primary") }
+                LavaOutlinedButton(onClick = {}) { LavaText("Outlined") }
+                LavaButton(onClick = {}, enabled = false) { LavaText("Disabled") }
+            }
+        }
+    }
+}
