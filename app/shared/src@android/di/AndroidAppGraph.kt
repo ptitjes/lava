@@ -2,12 +2,13 @@ package io.github.ptitjes.lava.ui.di
 
 import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.createGraphFactory
-import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage
+import io.github.ptitjes.lava.core.di.CoreGraph
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.FileSystemDurableStore
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage
 import io.ktor.client.*
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,7 +30,9 @@ import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.ui.kit.LavaDropdownMenu
 import io.github.ptitjes.lava.ui.kit.LavaDropdownMenuItem
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.screens.workbench.islands.IslandsDarkLavaColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.ui.theme.LocalLavaColors
 
 @Composable
 public fun IntegratedTitleBar(
@@ -51,25 +54,49 @@ public fun WorkbenchTopBarContent(
     height: Dp = Dp.Unspecified,
     backgroundColor: Color = LavaTheme.colors.surfaceTitleBar,
 ) {
-    val colors = LavaTheme.colors
+    val baseColors = LavaTheme.colors
+    val colors = if (baseColors.isDark) IslandsDarkLavaColors else baseColors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
-    Box(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .then(if (height != Dp.Unspecified) Modifier.height(height) else Modifier)
-                .background(backgroundColor)
-                .padding(horizontal = spacing.md),
-    ) {
+    CompositionLocalProvider(LocalLavaColors provides colors) {
+        Box(
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .then(if (height != Dp.Unspecified) Modifier.height(height) else Modifier)
+                    .background(backgroundColor)
+                    .padding(horizontal = spacing.md),
+        ) {
+            WorkbenchTopBarLeading(
+                state = state,
+                modifier = Modifier.align(Alignment.CenterStart),
+            )
+            WorkbenchTopBarOmnibar(
+                state = state,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+    }
+}
+
+@Composable
+public fun WorkbenchTopBarLeading(
+    state: WorkbenchScreen.State,
+    modifier: Modifier = Modifier,
+) {
+    val baseColors = LavaTheme.colors
+    val colors = if (baseColors.isDark) IslandsDarkLavaColors else baseColors
+    val typography = LavaTheme.typography
+    val spacing = LavaTheme.spacing
+
+    CompositionLocalProvider(LocalLavaColors provides colors) {
         // Leading section: Back/Forward & Breadcrumb navigation
         Row(
-            modifier = Modifier.align(Alignment.CenterStart),
+            modifier = modifier,
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
-
             // Back and Forward Navigation buttons
             Row(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -154,11 +181,24 @@ public fun WorkbenchTopBarContent(
                 )
             }
         }
+    }
+}
 
+@Composable
+public fun WorkbenchTopBarOmnibar(
+    state: WorkbenchScreen.State,
+    modifier: Modifier = Modifier,
+) {
+    val baseColors = LavaTheme.colors
+    val colors = if (baseColors.isDark) IslandsDarkLavaColors else baseColors
+    val typography = LavaTheme.typography
+    val spacing = LavaTheme.spacing
+
+    CompositionLocalProvider(LocalLavaColors provides colors) {
         // Center section: Omnibar / Quick Switcher trigger
         Box(
             modifier =
-                Modifier.align(Alignment.Center)
+                modifier
                     .width(280.dp)
                     .height(24.dp)
                     .clip(RoundedCornerShape(6.dp))

@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.ui.di
 
 import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.createGraphFactory
+import io.github.ptitjes.lava.core.di.CoreGraph
 import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.storage.DurableStore

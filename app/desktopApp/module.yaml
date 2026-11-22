@@ -3,6 +3,10 @@ product: jvm/app
 apply:
   - //config/common.module-template.yaml
 
+repositories:
+  - https://www.jetbrains.com/intellij-repository/releases
+  - https://www.jetbrains.com/intellij-repository/snapshots
+
 dependencies:
   - //core
   - //app/shared
@@ -12,6 +16,14 @@ dependencies:
   - $libs.logback.classic
   - $libs.sqldelight.sqlite.driver
   - $libs.sqlite.jdbc
+  - $libs.nucleus.application
+  - $libs.nucleus.decorated.window.core
+  - $libs.nucleus.decorated.window.tao
+  - $libs.nucleus.decorated.window.jewel
+  - $libs.nucleus.darkmode.detector
+  - $libs.jewel.foundation
+  - $libs.jewel.ui
+  - $libs.jewel.int.ui.standalone
 
 settings:
   compose: enabled

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,13 +17,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.screens.workbench.islands.IslandsTokens
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
 public fun ActivityBar(
     state: WorkbenchScreen.State,
     modifier: Modifier = Modifier,
-    width: Dp = LavaTheme.spacing.activityBarWidthDesktop,
+    width: Dp = IslandsTokens.ToolRailWidth,
 ) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
@@ -35,14 +35,14 @@ public fun ActivityBar(
                 .fillMaxHeight()
                 .width(width)
                 .background(colors.surfaceActivityBar)
-                .padding(vertical = spacing.md),
+                .padding(vertical = spacing.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         // Top section: Explorer, Search, Keyring, Backlinks
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
             ActivityBarItem(
                 isSelected =
@@ -55,7 +55,7 @@ public fun ActivityBar(
                     }
                 },
             ) { tint ->
-                ExplorerIcon(tint = tint, size = 20.dp)
+                ExplorerIcon(tint = tint, size = 18.dp)
             }
 
             ActivityBarItem(
@@ -68,7 +68,7 @@ public fun ActivityBar(
                     }
                 },
             ) { tint ->
-                SearchIcon(tint = tint, size = 20.dp)
+                SearchIcon(tint = tint, size = 18.dp)
             }
 
             ActivityBarItem(
@@ -81,7 +81,7 @@ public fun ActivityBar(
                     }
                 },
             ) { tint ->
-                KeyringIcon(tint = tint, size = 20.dp)
+                KeyringIcon(tint = tint, size = 18.dp)
             }
 
             ActivityBarItem(
@@ -97,14 +97,14 @@ public fun ActivityBar(
                     }
                 },
             ) { tint ->
-                BacklinksIcon(tint = tint, size = 20.dp)
+                BacklinksIcon(tint = tint, size = 18.dp)
             }
         }
 
         // Bottom section: Settings
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
             ActivityBarItem(
                 isSelected =
@@ -117,7 +117,7 @@ public fun ActivityBar(
                     }
                 },
             ) { tint ->
-                SettingsIcon(tint = tint, size = 20.dp)
+                SettingsIcon(tint = tint, size = 18.dp)
             }
         }
     }
@@ -135,23 +135,12 @@ private fun ActivityBarItem(
     Box(
         modifier =
             modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(6.dp))
+                .size(IslandsTokens.RailButtonSize)
+                .clip(RoundedCornerShape(IslandsTokens.SmallCornerRadius))
                 .background(if (isSelected) colors.surfaceElevated else Color.Transparent)
                 .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (isSelected) {
-            // Active indicator pill on left edge
-            Box(
-                modifier =
-                    Modifier.align(Alignment.CenterStart)
-                        .width(3.dp)
-                        .height(20.dp)
-                        .clip(RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp))
-                        .background(colors.accentPrimary),
-            )
-        }
         icon(if (isSelected) colors.textPrimary else colors.textSecondary)
     }
 }

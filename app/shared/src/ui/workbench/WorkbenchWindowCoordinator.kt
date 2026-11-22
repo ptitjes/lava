@@ -29,9 +29,8 @@ import kotlinx.coroutines.sync.withLock
  * multi-window [DocumentLease] retention.
  */
 @SingleIn(AppScope::class)
-public class WorkbenchWindowCoordinator
 @Inject
-constructor(
+public class WorkbenchWindowCoordinator(
     private val documentStore: DocumentStore,
     private val storage: WorkbenchGeometryStorage,
     coroutineContext: CoroutineContext = Dispatchers.Default,
