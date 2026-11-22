@@ -13,6 +13,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import io.github.ptitjes.lava.ui.screens.workbench.DraggableSplitter
+import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.workbench.DockQuadrant
 import io.github.ptitjes.lava.ui.workbench.EditorTab
 import io.github.ptitjes.lava.ui.workbench.PaneNode
@@ -65,6 +66,7 @@ public fun EditorGridView(
                 editorContent = editorContent,
             )
         }
+
         is PaneNode.Split -> {
             BoxWithConstraints(modifier = modifier.fillMaxSize()) {
                 val totalWidth = maxWidth.value
@@ -74,7 +76,9 @@ public fun EditorGridView(
                     Row(modifier = Modifier.fillMaxSize()) {
                         // First / Left Subtree
                         Box(
-                            modifier = Modifier.weight(node.ratio).fillMaxHeight(),
+                            modifier = Modifier
+                                .weight(node.ratio)
+                                .fillMaxHeight(),
                         ) {
                             EditorGridView(
                                 node = node.first,
@@ -89,6 +93,7 @@ public fun EditorGridView(
                         // Horizontal Divider Splitter
                         DraggableSplitter(
                             orientation = Orientation.Horizontal,
+                            layoutWidth = LavaTheme.spacing.splitterHandleVisualWidth,
                             onDelta = { delta ->
                                 if (totalWidth > 0f) {
                                     val currentWidth = totalWidth * node.ratio
@@ -103,7 +108,8 @@ public fun EditorGridView(
                         // Second / Right Subtree
                         Box(
                             modifier =
-                                Modifier.weight((1f - node.ratio).coerceAtLeast(0.01f))
+                                Modifier
+                                    .weight((1f - node.ratio).coerceAtLeast(0.01f))
                                     .fillMaxHeight(),
                         ) {
                             EditorGridView(
@@ -120,7 +126,9 @@ public fun EditorGridView(
                     Column(modifier = Modifier.fillMaxSize()) {
                         // First / Top Subtree
                         Box(
-                            modifier = Modifier.weight(node.ratio).fillMaxWidth(),
+                            modifier = Modifier
+                                .weight(node.ratio)
+                                .fillMaxWidth(),
                         ) {
                             EditorGridView(
                                 node = node.first,
@@ -135,6 +143,7 @@ public fun EditorGridView(
                         // Vertical Divider Splitter
                         DraggableSplitter(
                             orientation = Orientation.Vertical,
+                            layoutWidth = LavaTheme.spacing.splitterHandleVisualWidth,
                             onDelta = { delta ->
                                 if (totalHeight > 0f) {
                                     val currentHeight = totalHeight * node.ratio
@@ -149,7 +158,8 @@ public fun EditorGridView(
                         // Second / Bottom Subtree
                         Box(
                             modifier =
-                                Modifier.weight((1f - node.ratio).coerceAtLeast(0.01f))
+                                Modifier
+                                    .weight((1f - node.ratio).coerceAtLeast(0.01f))
                                     .fillMaxWidth(),
                         ) {
                             EditorGridView(
