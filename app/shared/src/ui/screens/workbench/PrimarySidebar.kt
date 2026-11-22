@@ -39,77 +39,32 @@ public fun PrimarySidebar(
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
-    val spacing = LavaTheme.spacing
 
-    val hoverInteractionSource = remember { MutableInteractionSource() }
-    val isHovered by hoverInteractionSource.collectIsHoveredAsState()
-    var isFocused by remember { mutableStateOf(false) }
-    val showActions = isHovered || isFocused
-    val headerActionsState = remember { ToolWindowHeaderActionsState() }
+    val title =
+        when (state.activeActivity) {
+            ActivityItem.EXPLORER -> "EXPLORER"
+            ActivityItem.SEARCH -> "SEARCH"
+            ActivityItem.KEYRING -> "KEYRING & PEERS"
+            ActivityItem.BACKLINKS -> "BACKLINKS"
+            ActivityItem.SETTINGS -> "SETTINGS"
+        }
 
-    Row(
-        modifier =
-            modifier
-                .fillMaxHeight()
-                .width(state.sidebarWidthDp.dp)
-                .background(colors.surfaceSidebar)
-                .hoverable(hoverInteractionSource)
-                .onFocusChanged { isFocused = it.hasFocus },
-    ) {
-        Column(
-            modifier = Modifier.weight(1f).fillMaxHeight(),
-        ) {
-            // Header
-            val title =
-                when (state.activeActivity) {
-                    ActivityItem.EXPLORER -> "EXPLORER"
-                    ActivityItem.SEARCH -> "SEARCH"
-                    ActivityItem.KEYRING -> "KEYRING & PEERS"
-                    ActivityItem.BACKLINKS -> "BACKLINKS"
-                    ActivityItem.SETTINGS -> "SETTINGS"
-                }
-
-            Row(
-                modifier = Modifier.fillMaxWidth().height(38.dp).padding(horizontal = spacing.md),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                LavaText(
-                    text = title,
-                    style = typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = colors.textSecondary,
-                )
-                if (showActions) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    ) {
-                        headerActionsState.actions?.invoke(this)
-                        ToolWindowActionButton(
-                            onClick = { state.eventSink(WorkbenchScreen.Event.ToggleSidebar) },
-                        ) { tint ->
-                            CloseIcon(tint = tint, size = 12.dp)
-                        }
-                    }
-                }
-            }
-
-            Box(
-                modifier = Modifier.fillMaxWidth().height(1.dp).background(colors.borderSubtle),
+    ToolWindow(
+        width = state.sidebarWidthDp.dp,
+        onClose = { state.eventSink(WorkbenchScreen.Event.ToggleSidebar) },
+        headerContent = {
+            LavaText(
+                text = title,
+                style = typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = colors.textSecondary,
             )
-
-            // Body
-            Box(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            ) {
-                CompositionLocalProvider(LocalToolWindowHeaderActions provides headerActionsState) {
-                    if (content != null) {
-                        content()
-                    } else {
-                        DefaultSidebarContent(state = state)
-                    }
-                }
-            }
+        },
+        modifier = modifier,
+    ) {
+        if (content != null) {
+            content()
+        } else {
+            DefaultSidebarContent(state = state)
         }
     }
 }
