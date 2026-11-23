@@ -30,7 +30,7 @@ Use the affected module as the scope to maintain clear architectural boundaries:
 
 | Scope | Target Component |
 |---|---|
-| **`core`** | `core/` module: CRDT data structures, domain repositories, session coordination, engine facade, projections |
+| **`core`** | `core/` module: CRDT data structures, Domain Stores, session coordination, replication services, projections |
 | **`app`** | `app/` modules (`shared`, `desktopApp`, `androidApp`, `iosApp`, `webApp`): Circuit UI, Compose components, platform shells |
 | **`build`** | Build setup, `project.yaml`, module templates, `libs.versions.toml`, toolchain scripts |
 
@@ -70,9 +70,9 @@ All Kotlin sources are formatted with [ktfmt](https://github.com/facebook/ktfmt)
 
 ---
 
-## Linking Tickets & Footers
+## Linking Issues & Footers
 
-Always tie commits back to the active ticket in `.scratch/<feature-slug>/issues/`:
+Always tie commits back to the active GitHub issue:
 
 ### Subject Reference
 Include the ticket number directly in the subject line:

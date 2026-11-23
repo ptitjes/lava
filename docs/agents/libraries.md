@@ -93,8 +93,9 @@ Prefer targeted metadata queries over full file reads to conserve context window
 
 ### Step 4: Search & Inspect Source Code
 When internal algorithms, CRDT invariants, or implementation mechanics must be inspected:
-- **Targeted Symbol Search**: Use `mcp_KotlinLib_search_source(coordinate = "...", query = "...")` to locate specific symbol occurrences across the library.
-- **Extract Declarations**: Use `mcp_KotlinLib_get_source(coordinate = "...", fqName = "...")` to slice out a specific declaration body.
+- **Inspecting Multiple Symbols**: When inspecting multiple symbols or declarations, search and read directly inside the local `extractedDir` returned by `mcp_KotlinLib_fetch_library` (using `grep_search` / `open` or local file tools) rather than looping over repeated single-declaration `mcp_KotlinLib_get_api_signature` or `mcp_KotlinLib_get_source` calls.
+- **Targeted Single-Symbol Search**: Use `mcp_KotlinLib_search_source(coordinate = "...", query = "...")` to locate a single symbol occurrence across the library.
+- **Extract Single Declaration**: Use `mcp_KotlinLib_get_source(coordinate = "...", fqName = "...")` to slice out a specific declaration body.
 - **Direct File Reading**: Use editor file tools (`open`) directly on paths inside the returned `extractedDir` (e.g., `<extractedDir>/common/commonMain/us/tractat/kuilt/crdt/Fugue.kt`). Reading extracted source files directly avoids pagination overhead for long files.
 - **Completion Criterion**: Concrete source implementation or algorithm detail understood for the target task.
 

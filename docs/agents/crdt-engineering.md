@@ -4,9 +4,9 @@ Invariants for implementing `core` CRDT types, `Quilted` / `OpLogCrdt` state mod
 
 ## Package Architecture & Domain Isolation
 
-1. **CRDT Primitives (`core/src/{richtext,tree,identity,access}/`)**: Pure, domain-agnostic CRDT data structures, delta mutators, and sequence primitives live in dedicated subpackages under `io.github.ptitjes.lava.core.*`. Keep them free of Lava domain vocabulary, canonical URIs (`lava:doc:...`), and UI dependencies.
-2. **Headless Domain & Engine Layers (`core/src/{repository,session,persistence,editor,net,presence,navigation,workspace}/`)**: Place all Lava session routing, `Room` channel naming, Markdown-LD translation, SQLite/FTS5 projections, and domain repositories in their respective subpackages under `core/src/`.
-3. **Mirrored Test Packaging (`core/test/`)**: Test suites in `core/test/` must mirror the package hierarchy of `core/src/` (e.g. `core/test/richtext/`, `core/test/tree/`, `core/test/identity/`, `core/test/access/`, `core/test/repository/`, `core/test/session/`) rather than flatly accumulating in `core/test/`.
+1. **CRDT Primitives (`core/src/{document,tree,identity,access}/`)**: Pure, domain-agnostic CRDT data structures, delta mutators, and sequence primitives (including `text` and `richtext` under `core/src/document/`) live in dedicated subpackages under `io.github.ptitjes.lava.core.*`. Keep them free of Lava domain vocabulary, canonical URIs (`lava:doc:...`), and UI dependencies.
+2. **Headless Domain & Engine Layers (`core/src/{repository,sync,session,storage,editor,net,presence,projection,navigation}/`)**: Place all Domain Stores (`*Store`), replication services (`sync/`), session coordinators (`session/`), `Room` channel naming, Markdown-LD translation, and SQLite/FTS5 projections in their respective subpackages under `core/src/`.
+3. **Mirrored Test Packaging (`core/test/`)**: Test suites in `core/test/` must mirror the package hierarchy of `core/src/` (e.g. `core/test/document/`, `core/test/tree/`, `core/test/identity/`, `core/test/access/`, `core/test/repository/`, `core/test/sync/`, `core/test/session/`) rather than flatly accumulating in `core/test/`.
 
 ---
 
@@ -41,34 +41,9 @@ Invariants for implementing `core` CRDT types, `Quilted` / `OpLogCrdt` state mod
 
 ---
 
-## Package & Key File Map
-
-- **`core/src/richtext/`**: `Document.kt`, `EditResult.kt`, `UndoManager.kt`, `Text.kt`, `TextCrdt.kt`, `TextGcCoordinator.kt`, `RichText.kt`, `RichTextCrdt.kt`, `RichTextGcCoordinator.kt`, `UndoableFugue.kt`, `ReversibleDeletions.kt`, `SpanAttributeMap.kt`, `SpanId.kt`, `SpanRange.kt`, `LWWRegister.kt`
-- **`core/src/tree/`**: `ReplicatedTree.kt`, `TreeState.kt`, `TreeEditResult.kt`, `DurableStore.kt`, `FileSystemDurableStore.kt`
-- **`core/src/access/`**: `Access.kt`
-- **`core/src/identity/`**: `Identity.kt`, `KuiltCryptoProvider.kt`
-- **`core/src/repository/`**: `TreeRepository.kt`, `DocumentRepository.kt`, `SyncRepository.kt`, `AccessRepository.kt`, `IdentityRepository.kt`, `SearchRepository.kt`, `ProjectionPipeline.kt`, `DomainModels.kt`, `TreeExpansionStorage.kt`, `DevicePairingHoster.kt`, `DevicePairingJoiner.kt`, `DevicePairingSession.kt`
-- **`core/src/session/`**: `DocumentSession.kt`, `DocumentSessionManager.kt`
-- **`core/src/persistence/`**: `TextPersistence.kt`
-- **`core/src/editor/`**: `BlockDecomposer.kt`, `DualCoordinateTranslator.kt`, `EditorBlockModels.kt`, `IncrementalTextLayoutCache.kt`, `MarkdownAutoTransforms.kt`, `SlashCommandModels.kt`
-- **`core/src/net/` & `presence/` & `sync/`**: `InMemoryMeshLoom.kt`, `LavaRendezvous.kt`, `NonClosingSeamView.kt`, `PairingMessages.kt`, `KeyedQuilter.kt`, `RoomPresenceReplicator.kt`, `PresenceModels.kt` (using `MuxSeam` `0x00` for `KeyedQuilter<K>` with `CausalWatermark` slicing + cold `sync-summary.cbor` index, and `0x01` for `RoomPresenceReplicator`)
-- **`core/src/navigation/` & `workspace/`**: `DocumentUrlHelper.kt`, `NavigationHistory.kt`, `WorkspaceGeometry.kt`
-- **`core/src/` (Engine Facade, Projections & Formats)**: `LavaRoot.kt`, `LavaTreeNode.kt`, `DocumentReplicator.kt`, `TreeReplicator.kt`, `ProjectionManager.kt`, `TreeProjection.kt`, `FTS5SearchProjection.kt`, `QuadStoreProjection.kt`, `MDLDParser.kt`, `MDLDSerializer.kt`, `FragmentResolver.kt`, `TestLavaWorkspace.kt`
-- **`core/test/` (Mirrored Test Hierarchy)**:
-  - `richtext/`: `DocumentTest.kt`, `RichTextTest.kt`, `TextCrdtTest.kt`, `TextDocumentTest.kt`, `UndoManagerTest.kt`, `CausalTombstoneCompactionGcTest.kt`
-  - `tree/`: `ReplicatedTreeTest.kt`, `ConcurrentTreeConflictResolutionTest.kt`, `TreeWorkspaceHierarchyTest.kt`, `P2PTreeReplicationTest.kt`
-  - `access/`: `RootAccessPolicyTest.kt`, `AccessRepositoryTest.kt`, `SharedRootPolicyEpochRotationTest.kt`
-  - `identity/`: `IdentityTest.kt`, `DevicePairingTest.kt`, `DualTierPersistenceAndIdentityBootstrappingTest.kt`
-  - `repository/`: `DocumentRepositoryTest.kt`, `TreeRepositoryTest.kt`, `SharedRootSyncRepositoryTest.kt`
-  - `session/`: `DocumentSessionManagerAndCoalescingTest.kt`
-  - `projection/` & `format/`: `TreeProjectionTest.kt`, `QuadStoreProjectionTest.kt`, `MDLDParserTest.kt`
-  - `replication/` & `concurrency/`: `MultiPeerQuiltedConvergenceTest.kt`, `P2PDocumentReplicationTest.kt`, `RichTextReplicatorTest.kt`, `TieredReplicationWithPinnedNodesTest.kt`, `CooperativeCancellationTest.kt`, `DispatcherConfinementAndMainSafetyTest.kt`, `CrashSimulationPersistenceTest.kt`, `EphemeralPresenceChannelsTest.kt`, `RemotePresenceLifecycleAndMotionTest.kt`, `LavaRendezvousTest.kt`
-
----
-
 ## Authoritative References
 
 - **Domain Vocabulary**: [`CONTEXT.md`](../../CONTEXT.md)
+- **Services & Domain Stores**: [`services-and-stores.md`](../architecture/services-and-stores.md)
 - **Kuilt Library Sources**: [`libraries.md`](libraries.md)
-- **ADRs**: [`0001`](../adr/0001-document-tree-crdt-and-addressing.md), [`0006`](../adr/0006-collaborative-rich-text-undo-redo-model.md), [`0007`](../adr/0007-kuilt-extension-modules-and-rich-text-extensibility.md), [`0018`](../adr/0018-deep-domain-modules-and-lava-engine-dissolution.md), [`0019`](../adr/0019-rope-backed-document-and-transactional-editor-architecture.md)
-- **Active Feature Specs**: `.scratch/<feature-slug>/spec.md` (see [`issue-tracker.md`](issue-tracker.md))
+- **ADRs**: [`0001`](../adr/0001-document-tree-crdt-and-addressing.md), [`0006`](../adr/0006-collaborative-rich-text-undo-redo-model.md), [`0007`](../adr/0007-kuilt-extension-modules-and-rich-text-extensibility.md), [`0018`](../adr/0018-deep-domain-modules-and-lava-engine-dissolution.md), [`0019`](../adr/0019-rope-backed-document-and-transactional-editor-architecture.md), [`0020`](../adr/0020-single-responsibility-stores-and-mux-seam-replication.md)

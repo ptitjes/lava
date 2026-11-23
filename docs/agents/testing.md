@@ -48,7 +48,7 @@ val ReplicatedTreeTest by testSuite {
 ```
 
 ### 4. Package Mirroring in Tests
-Test files in `core/test/` must mirror the package hierarchy of `core/src/` (e.g. `core/test/richtext/`, `core/test/tree/`, `core/test/identity/`, `core/test/access/`, `core/test/repository/`, `core/test/session/`, `core/test/projection/`). This maintains clear structural co-location between production logic and verification suites, preventing test directory sprawl.
+Test files in `core/test/` must mirror the package hierarchy of `core/src/` (e.g. `core/test/document/`, `core/test/tree/`, `core/test/identity/`, `core/test/access/`, `core/test/repository/`, `core/test/sync/`, `core/test/session/`). This maintains clear structural co-location between production logic and verification suites, preventing test directory sprawl.
 
 ---
 
