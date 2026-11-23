@@ -47,7 +47,7 @@ Lava uses Metro's compile-time Circuit code generation plugin (`enableCircuitCod
 
 ### 1. Standard Constructor Injection
 
-When the presenter only requires graph-injected dependencies (repositories, session managers):
+When the presenter only requires graph-injected dependencies (Domain Stores, replication services, session managers):
 - Annotate the presenter class with `@CircuitInject(Screen::class, AppScope::class)` and `@Inject`.
 - Omit manual `Presenter.Factory` declarations; Metro generates and binds the factory automatically.
 
@@ -55,12 +55,12 @@ When the presenter only requires graph-injected dependencies (repositories, sess
 @CircuitInject(PeerKeyringScreen::class, AppScope::class)
 @Inject
 public class PeerKeyringPresenter(
-    private val identityRepository: IdentityRepository,
+    private val identityStore: IdentityStore,
 ) : Presenter<PeerKeyringScreen.State> {
 
     @Composable
     override fun present(): PeerKeyringScreen.State {
-        // Collect state from repositories, retain UI state, handle eventSink lambdas
+        // Collect state from Domain Stores, retain UI state, handle eventSink lambdas
         return PeerKeyringScreen.State(
             eventSink = { event -> /* ... */ },
         )
@@ -100,7 +100,7 @@ When the presenter needs arguments from the routed `Screen` (e.g. `rootId`) or n
 public class PeerKeyringPresenter @AssistedInject constructor(
     @Assisted private val screen: PeerKeyringScreen,
     @Assisted private val navigator: Navigator,
-    private val identityRepository: IdentityRepository,
+    private val identityStore: IdentityStore,
 ) : Presenter<PeerKeyringScreen.State> {
 
     @CircuitInject(PeerKeyringScreen::class, AppScope::class)

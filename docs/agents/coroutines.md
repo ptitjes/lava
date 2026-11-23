@@ -1,11 +1,11 @@
 # Coroutines & Structured Concurrency
 
-Invariants for `CoroutineScope` and `CoroutineDispatcher` injection, main-safe `suspend` boundaries, non-cancellable repository mutations, cooperative cancellation, and resource teardown across `core` and `app`.
+Invariants for `CoroutineScope` and `CoroutineDispatcher` injection, main-safe `suspend` boundaries, non-cancellable Domain Store mutations, cooperative cancellation, and resource teardown across `core` and `app`.
 
 ## 1. Injected Dispatchers & Structured Scopes
 
 - **Constructor-Injected Dispatchers**: Inject `CoroutineDispatcher` via `@Inject` constructors (`AppScope`) so tests can supply `StandardTestDispatcher`.
-- **Repository-Owned Scope**: `@SingleIn(AppScope::class)` repositories that implement `AutoCloseable` own a local `private val scope = CoroutineScope(SupervisorJob() + dispatcher)` constructed from their injected dispatcher, cancelling `scope.cancel()` in `close()`.
+- **Store-Owned Scope**: `@SingleIn(AppScope::class)` Domain Stores (`*Store`) that implement `AutoCloseable` own a local `private val scope = CoroutineScope(SupervisorJob() + dispatcher)` constructed from their injected dispatcher, cancelling `scope.cancel()` in `close()`.
 - **Undispatched Collection on Scope Dispatcher**: Subscribe to `SharedFlow`s before the first suspension point with `scope.launch(start = CoroutineStart.UNDISPATCHED)` so continuations resume on the scope's configured dispatcher rather than `Dispatchers.Unconfined`.
 
 ---
@@ -21,23 +21,23 @@ Every `suspend` function must be **main-safe**:
 
 ---
 
-## 3. Repository Scope for Durable Mutations
+## 3. Domain Store Scope for Durable Mutations
 
-Circuit presenters run user actions on `rememberStableCoroutineScope()`, which cancels as soon as the screen leaves composition. Multi-step repository mutations must outlive UI navigation without leaving half-persisted state:
+Circuit presenters run user actions on `rememberStableCoroutineScope()`, which cancels as soon as the screen leaves composition. Multi-step Domain Store mutations must outlive UI navigation without leaving half-persisted state:
 
-- **Cohesive Repository Operations**: Expose single atomic repository methods for logical edits (e.g., `replaceRange` rather than sequential `deleteText` + `insertText` calls from a presenter).
-- **Mutate on Repository `scope`**: Execute multi-step durable mutations (`createRoot`, `moveNodeAcrossRoots`, `revokeAccess`, `hostSharedRoot`, `joinSharedRoot`, `importDelegatedIdentity`) on the repository's own `scope` (`scope.async { ... }.await()`, `scope.launch { ... }.join()`, or `withContext(scope.coroutineContext)`). The caller awaits completion while active, and the mutation finishes atomically on the repository's `scope` if the UI scope cancels:
+- **Cohesive Store Operations**: Expose single atomic store methods for logical edits (e.g., `replaceRange` rather than sequential `deleteText` + `insertText` calls from a presenter).
+- **Mutate on Store `scope`**: Execute multi-step durable mutations (`createRoot`, `moveNodeAcrossRoots`, `revokeAccess`, `hostSharedRoot`, `joinSharedRoot`, `importDelegatedIdentity`) on the store's own `scope` (`scope.async { ... }.await()`, `scope.launch { ... }.join()`, or `withContext(scope.coroutineContext)`). The caller awaits completion while active, and the mutation finishes atomically on the store's `scope` if the UI scope cancels:
 
 ```kotlin
 override suspend fun revokeAccess(rootId: String, targetPeerId: String): Unit =
     scope.async {
         // 1. Persist ratcheted content key
         // 2. Persist updated AccessPolicyCrdt
-        // 3. Rotate shared root epoch in SyncRepository
+        // 3. Rotate shared root epoch in SharedRootReplicationService
     }.await()
 ```
 
-- **Delineate Business Mutations vs. Atomic Bootstrapping**: Ongoing repository business operations (such as editing documents, moving nodes, or changing permissions) should run on the repository's `scope` rather than `NonCancellable`, so that component teardown or `close()` can cancel work. Conversely, atomic startup and workspace bootstrapping procedures—such as initializing an unseeded default `Root`, welcome `DocRef`, or database tables during app/screen launch (e.g., `DefaultWorkspaceBootstrapper`)—must run under `withContext(NonCancellable)` so that early UI unmounts or navigation cannot cancel the sequence midway and leave partial or corrupted state. Reserve `withContext(NonCancellable)` outside of startup strictly for suspending `finally` cleanup (see Section 5).
+- **Delineate Business Mutations vs. Atomic Bootstrapping**: Ongoing Domain Store business operations (such as editing documents, moving nodes, or changing permissions) should run on the store's `scope` rather than `NonCancellable`, so that component teardown or `close()` can cancel work. Conversely, atomic startup and workspace bootstrapping procedures—such as initializing an unseeded default `Root`, welcome `DocRef`, or database tables during app/screen launch (e.g., `DefaultWorkspaceBootstrapper`)—must run under `withContext(NonCancellable)` so that early UI unmounts or navigation cannot cancel the sequence midway and leave partial or corrupted state. Reserve `withContext(NonCancellable)` outside of startup strictly for suspending `finally` cleanup (see Section 5).
 
 ---
 
@@ -49,7 +49,7 @@ override suspend fun revokeAccess(rootId: String, targetPeerId: String): Unit =
 
 ```kotlin
 try {
-    syncRepository.joinSharedRoot(inviteTicket)
+    sharedRootReplicationService.joinSharedRoot(inviteTicket)
 } catch (c: CancellationException) {
     throw c
 } catch (e: Exception) {
