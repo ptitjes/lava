@@ -7,6 +7,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -103,6 +104,66 @@ val SettingsStoreTest by testSuite {
 
             storeA.close()
             storeB.close()
+        }
+
+        test("concurrent edits to different fields of the same entity merge without clobbering.") {
+            val storeA = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
+            val storeB = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
+
+            val colA = storeA.entityCollection("mcp", McpServerConfig.serializer())
+            val colB = storeB.entityCollection("mcp", McpServerConfig.serializer())
+
+            colA.put("srv1", McpServerConfig(command = "npx mcp", enabled = true))
+            storeB.applyRemoteState(storeA.encodeState())
+
+            // Concurrent: A updates command, B updates enabled
+            colA.update("srv1") { it.copy(command = "uvx mcp") }
+            colB.update("srv1") { it.copy(enabled = false) }
+
+            storeA.applyRemoteState(storeB.encodeState())
+            storeB.applyRemoteState(storeA.encodeState())
+
+            assertEquals(McpServerConfig(command = "uvx mcp", enabled = false), colA.items.value["srv1"])
+            assertEquals(McpServerConfig(command = "uvx mcp", enabled = false), colB.items.value["srv1"])
+
+            storeA.close()
+            storeB.close()
+        }
+
+        test("put diffs against existing item state and only emits deltas for changed fields.") {
+            val store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
+            val col = store.entityCollection("mcp", McpServerConfig.serializer())
+
+            col.put("srv1", McpServerConfig(command = "npx mcp", enabled = true))
+
+            val emitted = mutableListOf<Any>()
+            val job =
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+                    store.patches.collect { emitted.add(it) }
+                }
+
+            // Putting identical item emits 0 patches
+            col.put("srv1", McpServerConfig(command = "npx mcp", enabled = true))
+            assertEquals(0, emitted.size)
+
+            // Putting with only one changed field emits 1 patch (not 2 + activeIds)
+            col.put("srv1", McpServerConfig(command = "npx mcp", enabled = false))
+            assertEquals(1, emitted.size)
+
+            job.cancel()
+            store.close()
+        }
+
+        test("orders items deterministically by id.") {
+            val store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
+            val col = store.entityCollection("mcp", McpServerConfig.serializer())
+
+            col.put("z-srv", McpServerConfig(command = "z", enabled = true))
+            col.put("a-srv", McpServerConfig(command = "a", enabled = true))
+            col.put("m-srv", McpServerConfig(command = "m", enabled = true))
+
+            assertEquals(listOf("a-srv", "m-srv", "z-srv"), col.items.value.keys.toList())
+            store.close()
         }
     }
 

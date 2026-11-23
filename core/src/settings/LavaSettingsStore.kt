@@ -254,8 +254,10 @@ public class LavaSettingsStore(
 
         fun decodeItems(): Map<String, T> {
             val activeIds =
-                tree.getSet(activeIdsPath)?.mapNotNull { (it as? SettingValue.Str)?.value }
-                    ?: emptyList()
+                tree
+                    .getSet(activeIdsPath)
+                    ?.mapNotNull { (it as? SettingValue.Str)?.value }
+                    ?.sorted() ?: emptyList()
             val result = LinkedHashMap<String, T>()
             for (id in activeIds) {
                 result[id] = SettingsCodec.decode(serializer, reader, itemsPath + id, forceLocal)
@@ -273,25 +275,51 @@ public class LavaSettingsStore(
                 mutex.withLock {
                     ensureLoadedLocked()
                     val replicaId = resolveReplicaId()
-                    val addPatch = tree.addToSet(replicaId, activeIdsPath, SettingValue.Str(id))
-                    tree = tree.piece(addPatch)
-                    emitPatch(addPatch)
+                    val activeIds =
+                        tree
+                            .getSet(activeIdsPath)
+                            ?.mapNotNull { (it as? SettingValue.Str)?.value }
+                            ?.toSet() ?: emptySet()
+                    val itemPath = itemsPath + id
+                    val oldEncoded =
+                        if (id in activeIds) {
+                            val old = SettingsCodec.decode(serializer, reader, itemPath, forceLocal)
+                            SettingsCodec.encode(serializer, old, itemPath, forceLocal)
+                        } else {
+                            null
+                        }
 
-                    val encoded =
-                        SettingsCodec.encode(serializer, value, itemsPath + id, forceLocal)
+                    var treeChanged = false
+                    if (id !in activeIds) {
+                        val addPatch = tree.addToSet(replicaId, activeIdsPath, SettingValue.Str(id))
+                        tree = tree.piece(addPatch)
+                        emitPatch(addPatch)
+                        treeChanged = true
+                    }
+
+                    val newEncoded = SettingsCodec.encode(serializer, value, itemPath, forceLocal)
                     val hlc = tree.nextHlc(clock.now().toEpochMilliseconds())
-                    for ((path, v) in encoded.replicated) {
-                        val patch = tree.setLeaf(replicaId, path, v, hlc)
-                        tree = tree.piece(patch)
-                        emitPatch(patch)
+                    for ((path, newVal) in newEncoded.replicated) {
+                        if (
+                            oldEncoded?.replicated?.get(path) != newVal ||
+                                tree.getLeaf(path) == null
+                        ) {
+                            val patch = tree.setLeaf(replicaId, path, newVal, hlc)
+                            tree = tree.piece(patch)
+                            emitPatch(patch)
+                            treeChanged = true
+                        }
                     }
                     var localChanged = false
-                    for ((path, v) in encoded.localOnly) {
-                        localMap[path.joinToString("/")] = v
-                        localChanged = true
+                    for ((path, newVal) in newEncoded.localOnly) {
+                        val key = path.joinToString("/")
+                        if (localMap[key] != newVal) {
+                            localMap[key] = newVal
+                            localChanged = true
+                        }
                     }
 
-                    persistTree()
+                    if (treeChanged) persistTree()
                     if (localChanged) persistLocal()
                     itemsFlow.value = decodeItems()
                 }
@@ -353,6 +381,15 @@ public class LavaSettingsStore(
                     val removeItemPatch = tree.removeKey(replicaId, itemsPath + id)
                     tree = tree.piece(removeItemPatch)
                     emitPatch(removeItemPatch)
+
+                    val localPrefix = (itemsPath + id).joinToString("/") + "/"
+                    val localKeysToRemove = localMap.keys.filter { it.startsWith(localPrefix) }
+                    if (localKeysToRemove.isNotEmpty()) {
+                        for (key in localKeysToRemove) {
+                            localMap.remove(key)
+                        }
+                        persistLocal()
+                    }
 
                     persistTree()
                     itemsFlow.value = decodeItems()
