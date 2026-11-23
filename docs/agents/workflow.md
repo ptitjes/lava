@@ -53,13 +53,9 @@ Every issue progresses through a deterministic pipeline on GitHub:
 
 ### 4. Verify
 
-1. Verify code formatting across all modules:
+1. Run the full project check suite (formatting, static analysis, and tests) per [`testing.md`](testing.md):
    ```bash
-   ./kotlin do ktfmtCheck
-   ```
-3. Run the module and multiplatform test suites per [`testing.md`](testing.md):
-   ```bash
-   TESTBALLOON_INCLUDE_PATTERNS='*' ./kotlin test
+   ./kotlin check
    ```
 4. Validate multi-peer convergence and persistence recovery per [`testing.md`](testing.md).
 5. Execute `/code-review` by spawning both the **Standards Reviewer** and **Spec Reviewer** subagents in parallel against the committed diff, and fix all hard violations and spec divergences before resolving the issue.

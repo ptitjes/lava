@@ -139,9 +139,8 @@ runKeyInputTest(
     - **Note on inner `testSuite("...")` names**: TestBalloon replaces ASCII spaces in inner `testSuite("...")` display names with non-breaking spaces (`\u00a0`). When matching an inner suite name, either use `*` instead of spaces (`*Canonical*URL*resolution*`) or match directly from the root suite name to the leaf `test("...")` name (`*TreeProjectionTest*resolves lava:doc:<docId>*`).
 
 ### 2. Pre-Resolution Gate
-Before marking any ticket `Status: verifying` or `Status: resolved`, the agent must verify formatting and execute the full project test suite:
+Before marking any ticket `Status: verifying` or `Status: resolved`, the agent must execute the full project check command (formatting, static analysis, and tests):
 ```bash
-./kotlin do ktfmtCheck
-./kotlin test
+./kotlin check
 ```
-Ticket resolution is strictly blocked if formatting check or any module test fails.
+Ticket resolution is strictly blocked if any formatting, static analysis, or module test check fails.
