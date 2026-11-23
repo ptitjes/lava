@@ -18,6 +18,14 @@ private enum class ThemeMode {
 }
 
 @Serializable
+private enum class ThemeModeV2 {
+    System,
+    Light,
+    Dark,
+    HighContrast,
+}
+
+@Serializable
 private data class AppearanceSettings(
     val theme: ThemeMode = ThemeMode.System,
     val fontSize: Int = 14,
@@ -26,14 +34,19 @@ private data class AppearanceSettings(
 
 @Serializable
 private data class AppearanceSettingsV2(
-    val theme: ThemeMode = ThemeMode.System,
+    val theme: ThemeModeV2 = ThemeModeV2.System,
     val fontSize: Int = 14,
     val accentColor: String = "blue",
 )
 
 @Serializable
 private data class LegacySettings(
-    @FallbackKeys("old_name") val newName: String = "default",
+    @FallbackKeys("older_name", "oldest_name") val newName: String = "default",
+)
+
+@Serializable
+private data class ReshapedSettings(
+    val fullName: String = "",
 )
 
 @Serializable
@@ -168,40 +181,123 @@ val SettingsStoreTest by testSuite {
     }
 
     testSuite("Schema evolution") {
-        test("preserves unknown vN+1 keys on vN and falls back on unknown enum.") {
+        test("preserves unknown vN+1 keys on vN across edits, restarts, and re-syncs, and falls back on unknown enum.") {
             val v2Store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
             val v2Slice = v2Store.slice("appearance", AppearanceSettingsV2.serializer())
-            v2Slice.update { it.copy(theme = ThemeMode.Light, fontSize = 16, accentColor = "purple") }
+            v2Slice.update {
+                it.copy(theme = ThemeModeV2.HighContrast, fontSize = 16, accentColor = "purple")
+            }
 
-            val v1Store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
+            val v1Durable = InMemoryDurableStore()
+            val v1Store = LavaSettingsStore(v1Durable, LavaIdentityStore(InMemoryDurableStore()))
             v1Store.applyRemoteState(v2Store.encodeState())
             val v1Slice = v1Store.slice("appearance", AppearanceSettings.serializer())
-            assertEquals(ThemeMode.Light, v1Slice.state.value.theme)
+            // Unknown enum ThemeModeV2.HighContrast falls back to Kotlin default ThemeMode.System
+            assertEquals(ThemeMode.System, v1Slice.state.value.theme)
             assertEquals(16, v1Slice.state.value.fontSize)
 
-            // v1 updates fontSize; accentColor must be preserved when synced back to v2
+            // v1 updates fontSize; accentColor and HighContrast must be preserved across restart & re-sync
             v1Slice.update { it.copy(fontSize = 20) }
-            v2Store.applyRemoteState(v1Store.encodeState())
+            v1Store.close()
+
+            val v1Restarted = LavaSettingsStore(v1Durable, LavaIdentityStore(InMemoryDurableStore()))
+            val v1RestartedSlice = v1Restarted.slice("appearance", AppearanceSettings.serializer())
+            v1RestartedSlice.state.first { it.fontSize == 20 }
+
+            v2Store.applyRemoteState(v1Restarted.encodeState())
             assertEquals(20, v2Slice.state.value.fontSize)
             assertEquals("purple", v2Slice.state.value.accentColor)
+            assertEquals(ThemeModeV2.HighContrast, v2Slice.state.value.theme)
 
-            v1Store.close()
+            v1Restarted.close()
             v2Store.close()
         }
 
-        test("resolves @FallbackKeys on read.") {
+        test("resolves @FallbackKeys in order on read without mutating SettingsTree.") {
             val store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
-            val legacyKey =
+            val oldestKey =
                 store.key(
-                    path = listOf("legacy", "old_name"),
+                    path = listOf("legacy", "oldest_name"),
                     defaultValue = "",
                     toSettingValue = { SettingValue.Str(it) },
                     fromSettingValue = { (it as? SettingValue.Str)?.value },
                 )
-            legacyKey.set("migrated-value")
+            oldestKey.set("from-oldest")
+
+            val emittedPatches = mutableListOf<Any>()
+            val job = launch { store.patches.collect { emittedPatches.add(it) } }
 
             val slice = store.slice("legacy", LegacySettings.serializer())
-            assertEquals("migrated-value", slice.state.value.newName)
+            assertEquals("from-oldest", slice.state.value.newName)
+            assertTrue(emittedPatches.isEmpty())
+
+            // Higher-priority fallback key wins over lower-priority one
+            val olderKey =
+                store.key(
+                    path = listOf("legacy", "older_name"),
+                    defaultValue = "",
+                    toSettingValue = { SettingValue.Str(it) },
+                    fromSettingValue = { (it as? SettingValue.Str)?.value },
+                )
+            olderKey.set("from-older")
+            assertEquals("from-older", slice.state.value.newName)
+
+            job.cancel()
+            store.close()
+        }
+
+        test("migrate hook on SettingsSlice and EntityCollectionSlice transforms legacy keys in memory with zero eager CRDT writes.") {
+            val store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
+            val firstKey =
+                store.key(
+                    path = listOf("profile", "first"),
+                    defaultValue = "",
+                    toSettingValue = { SettingValue.Str(it) },
+                    fromSettingValue = { (it as? SettingValue.Str)?.value },
+                )
+            val lastKey =
+                store.key(
+                    path = listOf("profile", "last"),
+                    defaultValue = "",
+                    toSettingValue = { SettingValue.Str(it) },
+                    fromSettingValue = { (it as? SettingValue.Str)?.value },
+                )
+            firstKey.set("Ada")
+            lastKey.set("Lovelace")
+
+            val col = store.entityCollection("mcp", McpServerConfig.serializer())
+            col.put("srv1", McpServerConfig(command = "legacy-cmd", enabled = true))
+
+            val emittedPatches = mutableListOf<Any>()
+            val job = launch { store.patches.collect { emittedPatches.add(it) } }
+
+            val migratedSlice =
+                store.slice(
+                    name = "profile",
+                    serializer = ReshapedSettings.serializer(),
+                    migrate = { reader ->
+                        val first = (reader.getLeaf(listOf("user", "profile", "first"), false) as? SettingValue.Str)?.value ?: ""
+                        val last = (reader.getLeaf(listOf("user", "profile", "last"), false) as? SettingValue.Str)?.value ?: ""
+                        ReshapedSettings(fullName = "$first $last".trim())
+                    },
+                )
+            val migratedCol =
+                store.entityCollection(
+                    name = "mcp",
+                    serializer = McpServerConfig.serializer(),
+                    migrate = { id, reader ->
+                        val cmd =
+                            (reader.getLeaf(listOf("user", "mcp", "items", id, "command"), false) as? SettingValue.Str)
+                                ?.value ?: ""
+                        McpServerConfig(command = "migrated:$cmd", enabled = true)
+                    },
+                )
+
+            assertEquals("Ada Lovelace", migratedSlice.state.value.fullName)
+            assertEquals("migrated:legacy-cmd", migratedCol.items.value["srv1"]?.command)
+            assertTrue(emittedPatches.isEmpty())
+
+            job.cancel()
             store.close()
         }
     }
