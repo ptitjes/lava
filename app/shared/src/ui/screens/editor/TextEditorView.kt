@@ -181,9 +181,9 @@ public fun TextEditorView(
             modifier =
                 Modifier.weight(1f)
                     .fillMaxWidth()
+                    .editorTextInput(controller = controller, enabled = mode == EditorMode.Edit)
                     .focusRequester(focusRequester)
                     .focusable()
-                    .editorTextInput(controller = controller, enabled = mode == EditorMode.Edit)
                     .onPreviewKeyEvent { event ->
                         handleEditorHardwareKeyEvent(
                             event = event,
@@ -326,6 +326,67 @@ public fun TextEditorView(
     }
 }
 
+/**
+ * Resolves the effective shortcut [Key] from [KeyEvent.utf16CodePoint] when a layout-resolved ASCII
+ * character is available (so `Ctrl`/`Cmd` shortcuts follow non-QWERTY layouts such as Dvorak,
+ * AZERTY, or BÉPO on native backends that report physical scancodes in [KeyEvent.key]), falling
+ * back to [KeyEvent.key] when the event carries no printable shortcut character.
+ */
+internal fun KeyEvent.shortcutKey(): Key =
+    when (utf16CodePoint.toChar().lowercaseChar()) {
+        'a' -> Key.A
+        'b' -> Key.B
+        'c' -> Key.C
+        'd' -> Key.D
+        'e' -> Key.E
+        'f' -> Key.F
+        'g' -> Key.G
+        'h' -> Key.H
+        'i' -> Key.I
+        'j' -> Key.J
+        'k' -> Key.K
+        'l' -> Key.L
+        'm' -> Key.M
+        'n' -> Key.N
+        'o' -> Key.O
+        'p' -> Key.P
+        'q' -> Key.Q
+        'r' -> Key.R
+        's' -> Key.S
+        't' -> Key.T
+        'u' -> Key.U
+        'v' -> Key.V
+        'w' -> Key.W
+        'x' -> Key.X
+        'y' -> Key.Y
+        'z' -> Key.Z
+        '\\' -> Key.Backslash
+        else -> key
+    }
+
+private fun printableCodePointToString(codePoint: Int): String? {
+    if (codePoint < 32 || codePoint == 127 || codePoint == 0xFFFE || codePoint == 0xFFFF) {
+        return null
+    }
+    if (codePoint in 0xD800..0xDFFF || codePoint in 0xF700..0xF8FF) {
+        return null
+    }
+    if (codePoint <= 0xFFFF) {
+        val ch = codePoint.toChar()
+        if (ch.isISOControl() || ch.category == CharCategory.UNASSIGNED) {
+            return null
+        }
+        return ch.toString()
+    }
+    if (codePoint <= 0x10FFFF) {
+        val offset = codePoint - 0x10000
+        val high = ((offset ushr 10) + 0xD800).toChar()
+        val low = ((offset and 0x3FF) + 0xDC00).toChar()
+        return charArrayOf(high, low).concatToString()
+    }
+    return null
+}
+
 /** Shared hardware keyboard handler for Stage 1, Stage 2, and Stage 3 editor viewports. */
 public fun handleEditorHardwareKeyEvent(
     event: KeyEvent,
@@ -334,10 +395,9 @@ public fun handleEditorHardwareKeyEvent(
     onReadFromClipboard: () -> String?,
     onCustomShortcut: ((KeyEvent) -> Boolean)? = null,
 ): Boolean {
-    if (event.type != KeyEventType.KeyDown) return false
-
-    if (onCustomShortcut != null && onCustomShortcut(event)) {
-        return true
+    if (event.type == KeyEventType.KeyUp) {
+        controller.clearPendingKeyDownTypedCodePoint()
+        return false
     }
 
     val isCtrl = event.isCtrlPressed
@@ -345,6 +405,30 @@ public fun handleEditorHardwareKeyEvent(
     val isCommand = isCtrl || isMeta
     val isShift = event.isShiftPressed
     val isAlt = event.isAltPressed
+
+    // Desktop backends (e.g., Nucleus Tao on Linux/macOS and AWT KEY_TYPED) deliver committed
+    // character input as KeyEventType.Unknown with a populated utf16CodePoint.
+    if (event.type == KeyEventType.Unknown) {
+        if (!isCommand) {
+            val codePoint = event.utf16CodePoint
+            val text = printableCodePointToString(codePoint)
+            if (text != null) {
+                if (!controller.consumePendingKeyDownTypedCodePoint(codePoint)) {
+                    controller.typeText(text)
+                }
+                return true
+            }
+        }
+        controller.clearPendingKeyDownTypedCodePoint()
+        return false
+    }
+
+    if (event.type != KeyEventType.KeyDown) return false
+    controller.clearPendingKeyDownTypedCodePoint()
+
+    if (onCustomShortcut != null && onCustomShortcut(event)) {
+        return true
+    }
 
     if (event.key == Key.Escape) {
         if (controller.activeOverlay.value !is ActiveEditorOverlay.None) {
@@ -360,7 +444,7 @@ public fun handleEditorHardwareKeyEvent(
 
     // Command shortcuts (Mod+A, Mod+C, Mod+X, Mod+V, Mod+Z, Mod+Shift+Z, Mod+Y)
     if (isCommand && !isAlt) {
-        when (event.key) {
+        when (event.shortcutKey()) {
             Key.A -> {
                 controller.selectAll()
                 return true
@@ -471,12 +555,11 @@ public fun handleEditorHardwareKeyEvent(
     // Printable character typing when no Ctrl/Meta modifier is held
     if (!isCommand) {
         val codePoint = event.utf16CodePoint
-        if (codePoint >= 32 && codePoint != 127 && codePoint != 0xFFFF && codePoint != 0xFFFE) {
-            val ch = codePoint.toChar()
-            if (!ch.isISOControl() && ch.category != CharCategory.UNASSIGNED) {
-                controller.typeText(ch.toString())
-                return true
-            }
+        val text = printableCodePointToString(codePoint)
+        if (text != null) {
+            controller.recordKeyDownTypedCodePoint(codePoint)
+            controller.typeText(text)
+            return true
         }
     }
 

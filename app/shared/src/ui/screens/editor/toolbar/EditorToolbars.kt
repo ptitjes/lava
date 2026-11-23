@@ -31,7 +31,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
@@ -309,9 +308,9 @@ public fun EditorToolbarButton(
                             if (isActive) colors.accentSelected else colors.surfaceContainer,
                         )
                         .alpha(if (enabled) 1f else 0.45f)
+                        .focusProperties { canFocus = false }
                         .clickable(enabled = enabled, onClick = onClick)
-                        .padding(horizontal = hPadding)
-                        .focusProperties { canFocus = false },
+                        .padding(horizontal = hPadding),
                 contentAlignment = Alignment.Center,
             ) {
                 ProvideLavaContentColor(contentColor) {

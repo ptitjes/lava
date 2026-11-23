@@ -54,8 +54,7 @@ public fun ToolWindowActionButton(
     val colors = LavaTheme.colors
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
-    val hoverBackground =
-        if (colors.isDark) colors.surfaceElevated else colors.borderSubtle
+    val hoverBackground = if (colors.isDark) colors.surfaceElevated else colors.borderSubtle
     val background = if (isHovered) hoverBackground else Color.Transparent
     val tint = if (isHovered) colors.textPrimary else colors.textMuted
 

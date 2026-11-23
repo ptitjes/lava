@@ -31,9 +31,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.tree.TreeDocumentIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreeMarkdownDocumentIcon
@@ -247,7 +245,8 @@ public fun EditorTabItem(
             maxLines = 1,
         )
 
-        // Pin Indicator (overrides Close Button when pinned) or Close Button (when hovered or active)
+        // Pin Indicator (overrides Close Button when pinned) or Close Button (when hovered or
+        // active)
         if (tab.isPinned) {
             Box(
                 modifier =
@@ -258,10 +257,8 @@ public fun EditorTabItem(
             }
         } else if (isHovered || isActive) {
             Box(
-                modifier =                    Modifier
-                    .size(18.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .clickable { onClose() },
+                modifier =
+                    Modifier.size(18.dp).clip(RoundedCornerShape(3.dp)).clickable { onClose() },
                 contentAlignment = Alignment.Center,
             ) {
                 CloseIcon(tint = colors.textSecondary, size = 14.dp)

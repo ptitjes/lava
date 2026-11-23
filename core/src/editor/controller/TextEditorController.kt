@@ -125,9 +125,33 @@ public open class BaseEditorController<
     private var inlineBarSettleJob: Job? = null
     private val activeLocalEdits: AtomicInt = AtomicInt(0)
     private val localMutationEpoch: AtomicLong = AtomicLong(0L)
+    private val pendingKeyDownTypedCodePoint: AtomicInt = AtomicInt(-1)
 
     protected val isPerformingLocalEdit: Boolean
         get() = activeLocalEdits.load() > 0
+
+    /**
+     * Records a printable Unicode [codePoint] inserted during a `KeyEventType.KeyDown` event so a
+     * subsequent `KEY_TYPED` (`KeyEventType.Unknown`) event for the same key press does not insert
+     * a duplicate character.
+     */
+    public fun recordKeyDownTypedCodePoint(codePoint: Int) {
+        pendingKeyDownTypedCodePoint.store(codePoint)
+    }
+
+    /**
+     * Clears any recorded `KeyDown` code point, returning `true` if [codePoint] matched the
+     * previously recorded `KeyDown` insertion and should be skipped on `KEY_TYPED`.
+     */
+    public fun consumePendingKeyDownTypedCodePoint(codePoint: Int): Boolean =
+        pendingKeyDownTypedCodePoint.exchange(-1) == codePoint
+
+    /**
+     * Clears any recorded `KeyDown` code point when a key press ends or a non-typed key arrives.
+     */
+    public fun clearPendingKeyDownTypedCodePoint() {
+        pendingKeyDownTypedCodePoint.store(-1)
+    }
 
     init {
         scope.launch {

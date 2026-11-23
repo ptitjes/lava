@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -431,9 +430,9 @@ public fun MdLdEditorView(
             modifier =
                 Modifier.weight(1f)
                     .fillMaxWidth()
+                    .editorTextInput(controller = controller, enabled = mode == EditorMode.Edit)
                     .focusRequester(focusRequester)
                     .focusable()
-                    .editorTextInput(controller = controller, enabled = mode == EditorMode.Edit)
                     .onPreviewKeyEvent { event ->
                         handleMdLdHardwareKeyEvent(
                             event = event,
@@ -876,7 +875,14 @@ private fun handleMdLdHardwareKeyEvent(
     onCopyToClipboard: (String) -> Unit,
     onReadFromClipboard: () -> String?,
 ): Boolean {
-    if (event.type != KeyEventType.KeyDown) return false
+    if (event.type != KeyEventType.KeyDown) {
+        return handleEditorHardwareKeyEvent(
+            event = event,
+            controller = controller,
+            onCopyToClipboard = { controller.copySelectionMdLd()?.let(onCopyToClipboard) },
+            onReadFromClipboard = onReadFromClipboard,
+        )
+    }
 
     val isCommand = event.isCtrlPressed || event.isMetaPressed
     val isShift = event.isShiftPressed
@@ -944,7 +950,7 @@ private fun handleMdLdHardwareKeyEvent(
     }
 
     if (isCommand && !isAlt) {
-        when (event.key) {
+        when (event.shortcutKey()) {
             Key.B -> {
                 controller.toggleStyle(MdSpanStyle.Bold)
                 return true

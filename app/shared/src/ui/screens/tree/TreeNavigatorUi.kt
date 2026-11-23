@@ -115,7 +115,8 @@ public fun TreeNavigatorUi(
         ) {
             if (headerActionsState == null) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().height(30.dp).padding(horizontal = spacing.md),
+                    modifier =
+                        Modifier.fillMaxWidth().height(30.dp).padding(horizontal = spacing.md),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.End,
                 ) {
