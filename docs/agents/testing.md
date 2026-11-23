@@ -124,21 +124,24 @@ runKeyInputTest(
   ./kotlin do ktfmtFormat -m <module>
   ./kotlin do ktfmtCheck -m <module>
   ```
-- **Targeted Test Execution**: Run tests scoped to the module and suite/test currently being modified:
+- **Targeted Test Execution**: Run tests scoped to the module and suite/test currently being modified, or omit `TESTBALLOON_INCLUDE_PATTERNS` to run all tests in the target module and platform:
   ```bash
+  ./kotlin test -m <module> -p jvm
   TESTBALLOON_INCLUDE_PATTERNS='<filter>' ./kotlin test -m <module> -p jvm
   ```
-  - **Always set `TESTBALLOON_INCLUDE_PATTERNS`**: Omitting `TESTBALLOON_INCLUDE_PATTERNS` causes TestBalloon to skip discovery and fail with exit code 2 (`no tests were discovered`). Do not use `--include-classes` or `--include-test` (TestBalloon suites are top-level properties, not JUnit classes).
+  - **Default Behavior**: The `./kotlin` test wrapper defaults `TESTBALLOON_INCLUDE_PATTERNS` to `*` when unset, so `./kotlin test -m <module> -p jvm` discovers and runs all tests in that module without extra environment variables. Do not use `--include-classes` or `--include-test` (TestBalloon suites are top-level properties, not JUnit classes).
   - **Filter Syntax**:
     - Whole suite: `TESTBALLOON_INCLUDE_PATTERNS='*TreeProjectionTest*' ./kotlin test -m core -p jvm`
+    - Multiple related suites in a single process (comma-separated globs): `TESTBALLOON_INCLUDE_PATTERNS='*TreeProjectionTest*,*ReplicatedTreeTest*' ./kotlin test -m core -p jvm`
     - Single leaf test: `TESTBALLOON_INCLUDE_PATTERNS='*TreeProjectionTest*resolves lava:doc:<docId>*' ./kotlin test -m core -p jvm`
-    - All tests in a module: `TESTBALLOON_INCLUDE_PATTERNS='*' ./kotlin test -m <module> -p jvm`
+    - All tests in a module: `./kotlin test -m <module> -p jvm` (or `TESTBALLOON_INCLUDE_PATTERNS='*' ./kotlin test -m <module> -p jvm`)
+    - **Unsupported regex alternation**: `TESTBALLOON_INCLUDE_PATTERNS` uses glob patterns, not regular expressions. Pipe (`|`) regex alternation (e.g., `'*SuiteA*|*SuiteB*'`) is **unsupported** and will match nothing; use comma-separated patterns or a shared wildcard instead.
     - **Note on inner `testSuite("...")` names**: TestBalloon replaces ASCII spaces in inner `testSuite("...")` display names with non-breaking spaces (`\u00a0`). When matching an inner suite name, either use `*` instead of spaces (`*Canonical*URL*resolution*`) or match directly from the root suite name to the leaf `test("...")` name (`*TreeProjectionTest*resolves lava:doc:<docId>*`).
 
 ### 2. Pre-Resolution Gate
 Before marking any ticket `Status: verifying` or `Status: resolved`, the agent must verify formatting and execute the full project test suite:
 ```bash
 ./kotlin do ktfmtCheck
-TESTBALLOON_INCLUDE_PATTERNS='*' ./kotlin test
+./kotlin test
 ```
 Ticket resolution is strictly blocked if formatting check or any module test fails.
