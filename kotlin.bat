@@ -271,6 +271,7 @@ if "%PROCESSOR_ARCHITECTURE%"=="ARM64" (
 rem We use busybox here because it doesn't reinterpret the user-passed command-line arguments (that we pass via %*).
 rem Also this way we can use the unified launcher script (.sh)
 set KOTLIN_CLI_WRAPPER_PATH=%~f0
+if not defined TESTBALLOON_INCLUDE_PATTERNS set TESTBALLOON_INCLUDE_PATTERNS=*
 
 rem The '& call' after the app run is to avoid the "Terminate batch job (Y/N)?" prompt
 "%busybox_exe%" sh "%kotlin_cli_target_dir%\bin\launcher.sh" %* & call :exitWithErrorLevel

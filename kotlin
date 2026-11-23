@@ -298,5 +298,6 @@ download_and_extract "Kotlin Toolchain distribution v$kotlin_cli_version" "$kotl
 
 launcher_script="$kotlin_cli_target_dir/bin/launcher.sh"
 
+TESTBALLOON_INCLUDE_PATTERNS="${TESTBALLOON_INCLUDE_PATTERNS:-*}" \
 KOTLIN_CLI_WRAPPER_PATH="$(realpath "$0")" \
 exec /bin/sh "$launcher_script" "$@"
