@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.core.settings
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.sync.DefaultKeyedQuiltCbor
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import us.tractat.kuilt.crdt.ReplicaId
@@ -104,6 +105,43 @@ val SettingsTreeTest by testSuite {
 
             val merged = a.piece(b)
             assertEquals(SettingValue.DoubleVal(2.0), merged.getLeaf(listOf("device", "dev1", "scale")))
+        }
+    }
+
+    testSuite("Serialization") {
+        test("round-trips all SettingsNode variants and SettingValue types via DefaultKeyedQuiltCbor.") {
+            var tree = SettingsTree()
+            tree = tree.piece(tree.setLeaf(repA, listOf("bool"), SettingValue.Bool(true), 1L))
+            tree = tree.piece(tree.setLeaf(repA, listOf("int"), SettingValue.IntVal(42), 2L))
+            tree = tree.piece(tree.setLeaf(repA, listOf("long"), SettingValue.LongVal(123456789L), 3L))
+            tree = tree.piece(tree.setLeaf(repA, listOf("double"), SettingValue.DoubleVal(3.14), 4L))
+            tree = tree.piece(tree.setLeaf(repA, listOf("str"), SettingValue.Str("hello"), 5L))
+            tree =
+                tree.piece(
+                    tree.setLeaf(
+                        repA,
+                        listOf("list"),
+                        SettingValue.StrList(listOf("a", "b")),
+                        6L,
+                    )
+                )
+            tree = tree.piece(tree.setLeaf(repA, listOf("null"), SettingValue.Null, 7L))
+            tree = tree.piece(tree.addToSet(repA, listOf("set"), SettingValue.Str("item1")))
+            tree = tree.piece(tree.setLeaf(repA, listOf("nested", "key"), SettingValue.Str("v"), 8L))
+
+            val bytes = DefaultKeyedQuiltCbor.encodeToByteArray(SettingsTree.serializer(), tree)
+            val decoded = DefaultKeyedQuiltCbor.decodeFromByteArray(SettingsTree.serializer(), bytes)
+
+            assertEquals(tree, decoded)
+            assertEquals(SettingValue.Bool(true), decoded.getLeaf(listOf("bool")))
+            assertEquals(SettingValue.IntVal(42), decoded.getLeaf(listOf("int")))
+            assertEquals(SettingValue.LongVal(123456789L), decoded.getLeaf(listOf("long")))
+            assertEquals(SettingValue.DoubleVal(3.14), decoded.getLeaf(listOf("double")))
+            assertEquals(SettingValue.Str("hello"), decoded.getLeaf(listOf("str")))
+            assertEquals(SettingValue.StrList(listOf("a", "b")), decoded.getLeaf(listOf("list")))
+            assertEquals(SettingValue.Null, decoded.getLeaf(listOf("null")))
+            assertEquals(setOf(SettingValue.Str("item1")), decoded.getSet(listOf("set")))
+            assertEquals(SettingValue.Str("v"), decoded.getLeaf(listOf("nested", "key")))
         }
     }
 }
