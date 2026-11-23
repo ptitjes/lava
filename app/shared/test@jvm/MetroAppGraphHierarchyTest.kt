@@ -139,6 +139,7 @@ val MetroAppGraphHierarchyTest by testSuite {
             // User edits the document
             val lease = initialGraph.documentStore.acquireLease(DocId("Custom.md"))
             try {
+                @Suppress("UNCHECKED_CAST")
                 val doc = lease.document as MdLdRichText
                 doc.edit(coalesce = false) {
                     delete(0..<doc.currentView.length)

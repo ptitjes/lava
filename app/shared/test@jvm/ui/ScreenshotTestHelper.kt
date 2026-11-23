@@ -52,6 +52,7 @@ internal constructor(
 }
 
 @OptIn(ExperimentalTestApi::class)
+@Suppress("DEPRECATION")
 public fun runDesktopScreenshotTest(
     name: String,
     width: Int = 480,

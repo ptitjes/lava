@@ -39,6 +39,7 @@ public class MdLdDocumentStageAdapter : DocumentStageAdapter {
         document: Document<*, *, *>?,
         fallbackText: String,
     ): StageEditorController {
+        @Suppress("UNCHECKED_CAST")
         val mdldDoc =
             (document as? MdLdRichText)
                 ?: if (fallbackText.isNotBlank()) {

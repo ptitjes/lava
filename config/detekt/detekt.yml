@@ -20,6 +20,26 @@ naming:
     privateVariablePattern: '(_)?[a-z][A-Za-z0-9]*'
 
 style:
+  ForbiddenImport:
+    active: true
+    forbiddenImports:
+      - value: 'androidx.compose.material3.*'
+        reason: 'Use LavaUiKit / LavaTheme instead of importing Material 3 primitives directly.'
+      - value: 'androidx.compose.ui.platform.testTag'
+        reason: 'Accept Modifier from callers instead of applying testTag directly in production UI.'
+    excludes:
+      - '**/ui/kit/**'
+      - '**/ui/theme/**'
+      - '**/test/**'
+      - '**/test@*/**'
+  ForbiddenMethodCall:
+    active: true
+    methods:
+      - value: 'androidx.compose.ui.platform.testTag'
+        reason: 'Accept Modifier from callers instead of applying testTag directly in production UI.'
+    excludes:
+      - '**/test/**'
+      - '**/test@*/**'
   LoopWithTooManyJumpStatements:
     active: false
   MagicNumber:
