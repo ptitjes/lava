@@ -62,6 +62,7 @@ public class LavaSettingsStore(
     private var tree: SettingsTree = SettingsTree()
     private var localMap: MutableMap<String, SettingValue> = LinkedHashMap()
     private val refreshCallbacks = mutableListOf<() -> Unit>()
+    private var loaded = false
 
     private var cachedReplicaId: ReplicaId? = null
 
@@ -78,7 +79,7 @@ public class LavaSettingsStore(
     init {
         scope.launch {
             mutex.withLock {
-                loadFromStore()
+                ensureLoadedLocked()
                 notifyListeners()
             }
         }
@@ -97,6 +98,12 @@ public class LavaSettingsStore(
 
     override fun close() {
         scope.cancel()
+    }
+
+    private suspend fun ensureLoadedLocked() {
+        if (loaded) return
+        loaded = true
+        loadFromStore()
     }
 
     private suspend fun loadFromStore() {
@@ -180,6 +187,7 @@ public class LavaSettingsStore(
 
             override suspend fun update(transform: (T) -> T) {
                 mutex.withLock {
+                    ensureLoadedLocked()
                     val old = decodeCurrent()
                     val new = transform(old)
                     if (old == new) return
@@ -194,7 +202,7 @@ public class LavaSettingsStore(
                     val hlc = tree.nextHlc(clock.now().toEpochMilliseconds())
                     for ((path, newVal) in newEncoded.replicated) {
                         val oldVal = oldEncoded.replicated[path]
-                        if (oldVal != newVal || tree.getLeaf(path) == null) {
+                        if (oldVal != newVal) {
                             val patch = tree.setLeaf(replicaId, path, newVal, hlc)
                             tree = tree.piece(patch)
                             emitPatch(patch)
@@ -227,7 +235,7 @@ public class LavaSettingsStore(
 
                     if (treeChanged) persistTree()
                     if (localChanged) persistLocal()
-                    stateFlow.value = new
+                    notifyListeners()
                 }
             }
         }
@@ -263,6 +271,7 @@ public class LavaSettingsStore(
 
             override suspend fun put(id: String, value: T) {
                 mutex.withLock {
+                    ensureLoadedLocked()
                     val replicaId = resolveReplicaId()
                     val addPatch = tree.addToSet(replicaId, activeIdsPath, SettingValue.Str(id))
                     tree = tree.piece(addPatch)
@@ -290,6 +299,7 @@ public class LavaSettingsStore(
 
             override suspend fun update(id: String, transform: (T) -> T) {
                 mutex.withLock {
+                    ensureLoadedLocked()
                     val activeIds =
                         tree
                             .getSet(activeIdsPath)
@@ -333,6 +343,7 @@ public class LavaSettingsStore(
 
             override suspend fun remove(id: String) {
                 mutex.withLock {
+                    ensureLoadedLocked()
                     val replicaId = resolveReplicaId()
                     val removeSetPatch =
                         tree.removeFromSet(replicaId, activeIdsPath, SettingValue.Str(id))
@@ -374,6 +385,7 @@ public class LavaSettingsStore(
 
             override suspend fun set(value: T) {
                 mutex.withLock {
+                    ensureLoadedLocked()
                     val encoded = toSettingValue(value)
                     if (isLocal) {
                         localMap[fullPath.joinToString("/")] = encoded
@@ -387,17 +399,20 @@ public class LavaSettingsStore(
                         persistTree()
                     }
                     stateFlow.value = value
+                    notifyListeners()
                 }
             }
         }
     }
 
     override suspend fun encodeState(): ByteArray = mutex.withLock {
+        ensureLoadedLocked()
         json.encodeToString(SettingsTree.serializer(), tree).encodeToByteArray()
     }
 
     override suspend fun applyRemoteState(bytes: ByteArray) {
         mutex.withLock {
+            ensureLoadedLocked()
             val remote = json.decodeFromString(SettingsTree.serializer(), bytes.decodeToString())
             val merged = tree.piece(remote)
             if (merged != tree) {
@@ -410,6 +425,7 @@ public class LavaSettingsStore(
 
     override suspend fun applyPatch(patch: Patch<SettingsTree>) {
         mutex.withLock {
+            ensureLoadedLocked()
             val merged = tree.piece(patch)
             if (merged != tree) {
                 tree = merged
@@ -421,6 +437,7 @@ public class LavaSettingsStore(
 
     override suspend fun pruneDevice(deviceId: String) {
         mutex.withLock {
+            ensureLoadedLocked()
             val path = listOf("device", deviceId)
             if (tree.getNode(path) != null) {
                 val replicaId = resolveReplicaId()

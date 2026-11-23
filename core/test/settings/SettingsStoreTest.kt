@@ -6,6 +6,7 @@ import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -155,12 +156,56 @@ val SettingsStoreTest by testSuite {
 
             val store2 = LavaSettingsStore(durable, LavaIdentityStore(InMemoryDurableStore()))
             val devSlice2 = store2.slice("appearance", AppearanceSettings.serializer(), SettingsScope.Device(devId))
+            devSlice2.state.first { it.fontSize == 24 }
             assertEquals(24, devSlice2.state.value.fontSize)
 
             store2.pruneDevice(devId)
             assertEquals(14, devSlice2.state.value.fontSize)
             assertTrue(store2.encodeState().isNotEmpty())
             store2.close()
+        }
+    }
+
+    testSuite("SettingKey and sibling-field convergence") {
+        test("SettingKey reads/writes scalar leaf and updates observing SettingsSlice.") {
+            val store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
+            val slice = store.slice("appearance", AppearanceSettings.serializer(), SettingsScope.User)
+            val fontSizeKey =
+                store.key(
+                    path = listOf("appearance", "fontSize"),
+                    defaultValue = 14,
+                    toSettingValue = { SettingValue.IntVal(it) },
+                    fromSettingValue = { (it as? SettingValue.IntVal)?.value },
+                    scope = SettingsScope.User,
+                )
+
+            assertEquals(14, fontSizeKey.state.value)
+            fontSizeKey.set(22)
+            assertEquals(22, fontSizeKey.state.value)
+            assertEquals(22, slice.state.value.fontSize)
+            store.close()
+        }
+
+        test("concurrent sibling-field edits on separate replicas merge without clobbering.") {
+            val storeA = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
+            val storeB = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
+
+            val sliceA = storeA.slice("appearance", AppearanceSettings.serializer(), SettingsScope.User)
+            val sliceB = storeB.slice("appearance", AppearanceSettings.serializer(), SettingsScope.User)
+
+            sliceA.update { it.copy(theme = ThemeMode.Dark) }
+            sliceB.update { it.copy(fontSize = 20) }
+
+            storeA.applyRemoteState(storeB.encodeState())
+            storeB.applyRemoteState(storeA.encodeState())
+
+            assertEquals(ThemeMode.Dark, sliceA.state.value.theme)
+            assertEquals(20, sliceA.state.value.fontSize)
+            assertEquals(ThemeMode.Dark, sliceB.state.value.theme)
+            assertEquals(20, sliceB.state.value.fontSize)
+
+            storeA.close()
+            storeB.close()
         }
     }
 }
