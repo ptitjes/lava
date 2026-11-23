@@ -245,12 +245,17 @@ public class LavaSettingsStore(
         name: String,
         serializer: KSerializer<T>,
         scope: SettingsScope,
+        migrate: ((id: String, RawSettingsReader) -> T)?,
     ): EntityCollectionSlice<T> {
         val basePath = scopePrefix(scope) + name
         val activeIdsPath = basePath + "activeIds"
         val itemsPath = basePath + "items"
         val forceLocal = scope is SettingsScope.LocalOnly
         val reader = readerFor(scope)
+
+        fun decodeItem(id: String): T =
+            migrate?.invoke(id, reader)
+                ?: SettingsCodec.decode(serializer, reader, itemsPath + id, forceLocal)
 
         fun decodeItems(): Map<String, T> {
             val activeIds =
@@ -260,7 +265,7 @@ public class LavaSettingsStore(
                     ?.sorted() ?: emptyList()
             val result = LinkedHashMap<String, T>()
             for (id in activeIds) {
-                result[id] = SettingsCodec.decode(serializer, reader, itemsPath + id, forceLocal)
+                result[id] = decodeItem(id)
             }
             return result
         }
@@ -283,7 +288,7 @@ public class LavaSettingsStore(
                     val itemPath = itemsPath + id
                     val oldEncoded =
                         if (id in activeIds) {
-                            val old = SettingsCodec.decode(serializer, reader, itemPath, forceLocal)
+                            val old = decodeItem(id)
                             SettingsCodec.encode(serializer, old, itemPath, forceLocal)
                         } else {
                             null
@@ -336,7 +341,7 @@ public class LavaSettingsStore(
                     if (id !in activeIds) return
 
                     val itemPath = itemsPath + id
-                    val old = SettingsCodec.decode(serializer, reader, itemPath, forceLocal)
+                    val old = decodeItem(id)
                     val new = transform(old)
                     if (old == new) return
 

@@ -65,6 +65,7 @@ public interface SettingsStore : AutoCloseable {
         name: String,
         serializer: KSerializer<T>,
         scope: SettingsScope = SettingsScope.User,
+        migrate: ((id: String, RawSettingsReader) -> T)? = null,
     ): EntityCollectionSlice<T>
 
     public fun <T> key(
