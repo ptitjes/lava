@@ -762,7 +762,9 @@ private fun mockTreeStore(
         everySuspend { createRoot(any(), any()) } calls { (name: String, rootId: RootId) ->
             val root = RootItemState(rootId, name)
             rootsFlow.value = rootsFlow.value + root
-            treeFlows.getOrPut(rootId) { MutableStateFlow(emptyList()) }
+            if (!treeFlows.containsKey(rootId)) {
+                treeFlows[rootId] = MutableStateFlow(emptyList())
+            }
             root
         }
         everySuspend { createDocRef(any(), any(), any(), any()) } calls { (rootId: RootId, docId: DocId, name: String, _: Any?) ->

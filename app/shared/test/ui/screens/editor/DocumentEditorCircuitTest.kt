@@ -109,6 +109,7 @@ val DocumentEditorCircuitTest by testSuite {
                     assertEquals(DocTypeIds.MarkdownLd, hMdLd.docTypeId)
 
                     // Edit Stage 3 MD-LD document directly via MdLdRichText.edit with insertMdLd
+                    @Suppress("UNCHECKED_CAST")
                     val mdldDoc = hMdLd.document as MdLdRichText
                     mdldDoc.edit(coalesce = false) {
                         insertMdLd(
@@ -139,7 +140,6 @@ val DocumentEditorCircuitTest by testSuite {
                         while (s.stageController !is StageEditorController.TextStage) {
                             s = awaitItem()
                         }
-                        assertTrue(s.stageController is StageEditorController.TextStage)
                         s.stageController.baseController.close()
                         cancelAndIgnoreRemainingEvents()
                     }
@@ -150,7 +150,6 @@ val DocumentEditorCircuitTest by testSuite {
                         while (s.stageController !is StageEditorController.MarkdownStage) {
                             s = awaitItem()
                         }
-                        assertTrue(s.stageController is StageEditorController.MarkdownStage)
                         s.stageController.baseController.close()
                         cancelAndIgnoreRemainingEvents()
                     }
@@ -161,7 +160,6 @@ val DocumentEditorCircuitTest by testSuite {
                         while (s.stageController !is StageEditorController.MdLdStage) {
                             s = awaitItem()
                         }
-                        assertTrue(s.stageController is StageEditorController.MdLdStage)
                         s.stageController.baseController.close()
                         cancelAndIgnoreRemainingEvents()
                     }

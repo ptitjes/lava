@@ -1,3 +1,5 @@
+@file:Suppress("UNCHECKED_CAST", "UNNECESSARY_NOT_NULL_ASSERTION")
+
 package io.github.ptitjes.lava
 
 import com.slack.circuit.test.test
