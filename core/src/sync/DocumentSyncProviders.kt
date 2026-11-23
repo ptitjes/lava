@@ -16,6 +16,7 @@ import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.settings.SettingsStore
 import io.github.ptitjes.lava.core.tree.LavaNodeKind
 import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
 import io.github.ptitjes.lava.core.tree.RootManifest
@@ -330,6 +331,7 @@ public class UserSyncEntityProvider(
     private val treeStore: TreeStore,
     private val deviceRegistryStore: DeviceRegistryStore? = null,
     private val contactStore: ContactStore? = null,
+    private val settingsStore: SettingsStore? = null,
     private val typeRegistry: DocumentTypeRegistry = DocumentTypeRegistry.INSTANCE,
 ) : KeyedEntityProvider<UserSyncKey> {
 
@@ -368,37 +370,51 @@ public class UserSyncEntityProvider(
                     )
             }
 
-            val docSummaries = documentStore.listSyncSummaries()
-            val roots = treeStore.roots.value
-            for (root in roots) {
-                if (root.isShared) continue
-
-                val treeBytes = treeStore.encodeTreeState(root.rootId)
-                map[UserSyncKey.Root.Tree(root.rootId)] =
+            if (settingsStore != null) {
+                val settingsBytes = settingsStore.encodeState()
+                map[UserSyncKey.Settings] =
                     EntitySyncSummary(
-                        priority = 1,
+                        priority = 0,
                         watermark = CausalWatermark(),
-                        stateRoot = treeBytes?.contentHashCode()?.toLong() ?: 0L,
+                        stateRoot = settingsBytes.contentHashCode().toLong(),
                     )
-
-                val docIds = treeStore.docIdsForRoot(root.rootId)
-                for (docId in docIds) {
-                    val docSummary = docSummaries[docId] ?: continue
-                    val key =
-                        UserSyncKey.Root.Doc(
-                            rootId = root.rootId,
-                            docId = docId,
-                            docTypeId = docSummary.docTypeId,
-                        )
-                    map[key] =
-                        EntitySyncSummary(
-                            priority = 2,
-                            watermark = docSummary.watermark,
-                            stateRoot = docSummary.stateRoot,
-                        )
-                }
             }
+
+            refreshRootSummaries(map)
             summaryCache.store(map)
+        }
+    }
+
+    private suspend fun refreshRootSummaries(map: MutableMap<UserSyncKey, EntitySyncSummary>) {
+        val docSummaries = documentStore.listSyncSummaries()
+        val roots = treeStore.roots.value
+        for (root in roots) {
+            if (root.isShared) continue
+
+            val treeBytes = treeStore.encodeTreeState(root.rootId)
+            map[UserSyncKey.Root.Tree(root.rootId)] =
+                EntitySyncSummary(
+                    priority = 1,
+                    watermark = CausalWatermark(),
+                    stateRoot = treeBytes?.contentHashCode()?.toLong() ?: 0L,
+                )
+
+            val docIds = treeStore.docIdsForRoot(root.rootId)
+            for (docId in docIds) {
+                val docSummary = docSummaries[docId] ?: continue
+                val key =
+                    UserSyncKey.Root.Doc(
+                        rootId = root.rootId,
+                        docId = docId,
+                        docTypeId = docSummary.docTypeId,
+                    )
+                map[key] =
+                    EntitySyncSummary(
+                        priority = 2,
+                        watermark = docSummary.watermark,
+                        stateRoot = docSummary.stateRoot,
+                    )
+            }
         }
     }
 
@@ -433,6 +449,15 @@ public class UserSyncEntityProvider(
                         valueSerializer = ContactCard.serializer(),
                         getMap = { store.contacts.value },
                         mergeMap = { store.merge(it) },
+                        summaryCache = summaryCache,
+                        priority = 0,
+                    )
+                }
+            is UserSyncKey.Settings ->
+                settingsStore?.let { store ->
+                    SettingsEntityBinding(
+                        key = key,
+                        settingsStore = store,
                         summaryCache = summaryCache,
                         priority = 0,
                     )
@@ -564,4 +589,60 @@ public class RootSyncEntityProvider(
                     priority = 2,
                 )
         }
+}
+
+@OptIn(ExperimentalAtomicApi::class)
+internal class SettingsEntityBinding(
+    private val key: UserSyncKey,
+    private val settingsStore: SettingsStore,
+    private val summaryCache: AtomicReference<Map<UserSyncKey, EntitySyncSummary>>,
+    private val priority: Int = 0,
+) : EntityBinding {
+    override fun summary(): EntitySyncSummary =
+        summaryCache.load()[key]
+            ?: EntitySyncSummary(
+                priority = priority,
+                watermark = CausalWatermark(),
+                stateRoot = 0L,
+            )
+
+    override suspend fun encodeFullState(): ByteArray {
+        val bytes = settingsStore.encodeState()
+        val s =
+            EntitySyncSummary(
+                priority = priority,
+                watermark = CausalWatermark(),
+                stateRoot = bytes.contentHashCode().toLong(),
+            )
+        updateCache(s)
+        return bytes
+    }
+
+    override suspend fun encodeSliceSince(watermark: CausalWatermark): ByteArray? = null
+
+    override suspend fun decodeAndMerge(bytes: ByteArray): MergeOutcome {
+        val prevHash = settingsStore.encodeState().contentHashCode().toLong()
+        settingsStore.applyRemoteState(bytes)
+        val newHash = settingsStore.encodeState().contentHashCode().toLong()
+        val s =
+            EntitySyncSummary(
+                priority = priority,
+                watermark = CausalWatermark(),
+                stateRoot = newHash,
+            )
+        updateCache(s)
+        return MergeOutcome(changed = newHash != prevHash, summary = s)
+    }
+
+    override suspend fun compact(cut: CutFrontier): ByteArray? = null
+
+    override fun close() = Unit
+
+    private fun updateCache(summary: EntitySyncSummary) {
+        while (true) {
+            val current = summaryCache.load()
+            val updated = current + (key to summary)
+            if (summaryCache.compareAndSet(current, updated)) break
+        }
+    }
 }

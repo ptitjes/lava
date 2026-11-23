@@ -66,6 +66,7 @@ public class LavaSyncCoordinator(
     private val documentStore: DocumentStore,
     private val keyManagementService: KeyManagementService,
     private val presenceService: PresenceService,
+    private val settingsStore: io.github.ptitjes.lava.core.settings.SettingsStore? = null,
     private val typeRegistry: io.github.ptitjes.lava.core.document.DocumentTypeRegistry =
         DocumentTypeRegistry.INSTANCE,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -148,6 +149,7 @@ public class LavaSyncCoordinator(
                                     treeStore = treeStore,
                                     deviceRegistryStore = deviceRegistryStore,
                                     contactStore = contactStore,
+                                    settingsStore = settingsStore,
                                     typeRegistry = typeRegistry,
                                 )
                             provider.refreshSummaries()
