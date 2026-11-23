@@ -13,6 +13,8 @@ public sealed interface UserSyncKey {
 
     @Serializable public data object Contacts : UserSyncKey
 
+    @Serializable public data object Settings : UserSyncKey
+
     @Serializable
     public sealed interface Root : UserSyncKey {
         public val rootId: RootId

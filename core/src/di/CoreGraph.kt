@@ -53,6 +53,7 @@ public interface CoreGraph {
     public val identityStore: IdentityStore
     public val contactStore: ContactStore
     public val deviceRegistryStore: DeviceRegistryStore
+    public val settingsStore: io.github.ptitjes.lava.core.settings.SettingsStore
     public val accessPolicyStore: AccessPolicyStore
     public val keyManagementService: KeyManagementService
     public val inviteService: InviteService
