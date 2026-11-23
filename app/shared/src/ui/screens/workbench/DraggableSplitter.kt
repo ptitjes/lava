@@ -37,16 +37,12 @@ public fun DraggableSplitter(
 
     if (orientation == Orientation.Horizontal) {
         Box(
-            modifier = modifier
-                .fillMaxHeight()
-                .width(layoutWidth)
-                .zIndex(1f),
+            modifier = modifier.fillMaxHeight().width(layoutWidth).zIndex(1f),
             contentAlignment = Alignment.Center,
         ) {
             Box(
                 modifier =
-                    Modifier
-                        .fillMaxHeight()
+                    Modifier.fillMaxHeight()
                         .requiredWidth(hitWidth)
                         .pointerHoverIcon(HorizontalResizePointerIcon)
                         .draggable(
@@ -61,25 +57,18 @@ public fun DraggableSplitter(
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .width(visualWidth)
-                        .background(dividerColor),
+                    modifier = Modifier.fillMaxHeight().width(visualWidth).background(dividerColor),
                 )
             }
         }
     } else {
         Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .height(layoutWidth)
-                .zIndex(1f),
+            modifier = modifier.fillMaxWidth().height(layoutWidth).zIndex(1f),
             contentAlignment = Alignment.Center,
         ) {
             Box(
                 modifier =
-                    Modifier
-                        .fillMaxWidth()
+                    Modifier.fillMaxWidth()
                         .requiredHeight(hitWidth)
                         .pointerHoverIcon(VerticalResizePointerIcon)
                         .draggable(
@@ -94,10 +83,7 @@ public fun DraggableSplitter(
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(visualWidth)
-                        .background(dividerColor),
+                    modifier = Modifier.fillMaxWidth().height(visualWidth).background(dividerColor),
                 )
             }
         }

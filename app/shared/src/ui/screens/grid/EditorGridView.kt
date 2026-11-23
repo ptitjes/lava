@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,9 +79,7 @@ public fun EditorGridView(
                     Row(modifier = Modifier.fillMaxSize()) {
                         // First / Left Subtree
                         Box(
-                            modifier = Modifier
-                                .weight(node.ratio)
-                                .fillMaxHeight(),
+                            modifier = Modifier.weight(node.ratio).fillMaxHeight(),
                         ) {
                             EditorGridView(
                                 node = node.first,
@@ -119,8 +116,7 @@ public fun EditorGridView(
                         // Second / Right Subtree
                         Box(
                             modifier =
-                                Modifier
-                                    .weight((1f - node.ratio).coerceAtLeast(0.01f))
+                                Modifier.weight((1f - node.ratio).coerceAtLeast(0.01f))
                                     .fillMaxHeight(),
                         ) {
                             EditorGridView(
@@ -137,9 +133,7 @@ public fun EditorGridView(
                     Column(modifier = Modifier.fillMaxSize()) {
                         // First / Top Subtree
                         Box(
-                            modifier = Modifier
-                                .weight(node.ratio)
-                                .fillMaxWidth(),
+                            modifier = Modifier.weight(node.ratio).fillMaxWidth(),
                         ) {
                             EditorGridView(
                                 node = node.first,
@@ -176,8 +170,7 @@ public fun EditorGridView(
                         // Second / Bottom Subtree
                         Box(
                             modifier =
-                                Modifier
-                                    .weight((1f - node.ratio).coerceAtLeast(0.01f))
+                                Modifier.weight((1f - node.ratio).coerceAtLeast(0.01f))
                                     .fillMaxWidth(),
                         ) {
                             EditorGridView(
