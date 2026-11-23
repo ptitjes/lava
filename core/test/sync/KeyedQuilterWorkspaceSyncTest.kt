@@ -11,6 +11,7 @@ import io.github.ptitjes.lava.core.access.AccessPolicyStore
 import io.github.ptitjes.lava.core.access.KeyManagementService
 import io.github.ptitjes.lava.core.document.DocSyncSummary
 import io.github.ptitjes.lava.core.document.DocumentStore
+import io.github.ptitjes.lava.core.document.text.MdRichText
 import io.github.ptitjes.lava.core.document.util.crdt.CausalWatermark
 import io.github.ptitjes.lava.core.identity.ContactCard
 import io.github.ptitjes.lava.core.identity.ContactStore
@@ -190,7 +191,7 @@ val KeyedQuilterWorkspaceSyncTest by testSuite {
                 rootId = root.rootId,
                 docId = docId,
                 name = "Untitled.md",
-                docTypeId = io.github.ptitjes.lava.core.repository.DocTypeIds.Markdown,
+                docTypeId = DocTypeIds.Markdown,
             )
 
             withClue("Peer B receives root and docRef") {
@@ -202,8 +203,8 @@ val KeyedQuilterWorkspaceSyncTest by testSuite {
             // Open on both (without passing docTypeId, just like DocumentEditorPresenter -> observeDocument)
             val leaseA = wsA.documentStore.acquireLease(docId)
             val leaseB = wsB.documentStore.acquireLease(docId)
-            val mdDocA = leaseA.document as io.github.ptitjes.lava.core.document.text.MdRichText
-            val mdDocB = leaseB.document as io.github.ptitjes.lava.core.document.text.MdRichText
+            @Suppress("UNCHECKED_CAST") val mdDocA = leaseA.document as MdRichText
+            @Suppress("UNCHECKED_CAST") val mdDocB = leaseB.document as MdRichText
 
             val controllerA = io.github.ptitjes.lava.core.editor.controller.MdEditorController(mdDocA)
             controllerA.pasteMarkdown("# Hello\n\nSome **bold** text").join()

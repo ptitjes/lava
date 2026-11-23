@@ -41,11 +41,11 @@ val DocumentSyncSummaryTest by testSuite {
 
             store1.insertText(textDocId, 0, "Plain text content")
             store1.withDocument(mdDocId, DocTypeIds.Markdown) { lease ->
-                val md = lease.document as MdRichText
+                @Suppress("UNCHECKED_CAST") val md = lease.document as MdRichText
                 md.edit { insert(0, "# Heading\n\nBody text") }
             }
             store1.withDocument(mdldDocId, DocTypeIds.MarkdownLd) { lease ->
-                val mdld = lease.document as MdLdRichText
+                @Suppress("UNCHECKED_CAST") val mdld = lease.document as MdLdRichText
                 mdld.edit { insertMdLd(0, "# Title\n\n[=ex:Alice]{.ex:Person}") }
             }
 
@@ -127,7 +127,7 @@ val DocumentSyncSummaryTest by testSuite {
             }
 
             store.withDocument(docId, DocTypeIds.MarkdownLd) { lease ->
-                val localDoc = lease.document as MdLdRichText
+                @Suppress("UNCHECKED_CAST") val localDoc = lease.document as MdLdRichText
                 localDoc.piece(remoteDoc.currentState)
                 store.scheduleRemotePersistence(docId)
             }
