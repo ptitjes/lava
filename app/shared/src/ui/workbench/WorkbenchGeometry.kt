@@ -2,7 +2,7 @@ package io.github.ptitjes.lava.ui.workbench
 
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.ui.theme.ThemeMode
+import io.github.ptitjes.lava.core.settings.ThemeMode
 import kotlin.random.Random
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable

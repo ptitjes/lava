@@ -44,6 +44,7 @@ import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen
 import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen
 import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen
+import io.github.ptitjes.lava.ui.screens.settings.AppearanceSettingsScreen
 import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen
 import io.github.ptitjes.lava.ui.screens.workbench.islands.IslandsDarkLavaColors
 import io.github.ptitjes.lava.ui.screens.workbench.islands.IslandsRightRail
@@ -497,7 +498,7 @@ private fun ActivitySidebarContent(
         }
 
         ActivityItem.SETTINGS -> {
-            childContent(DevicePairingScreen(), null, {})
+            childContent(AppearanceSettingsScreen, null, {})
         }
     }
 }
