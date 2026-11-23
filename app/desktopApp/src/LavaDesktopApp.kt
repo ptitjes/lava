@@ -154,17 +154,22 @@ private fun NucleusApplicationScope.MainWorkbenchWindow(
                     remember(this@MainWorkbenchWindow) {
                         DesktopWorkbenchShellHost(this@MainWorkbenchWindow)
                     }
-                WorkbenchUi(
-                    state = workbenchState,
-                    shellHost = shellHost,
-                    childContent = { screen, key, onNavEvent ->
-                        CircuitContent(
-                            screen = screen,
-                            key = key,
-                            onNavEvent = onNavEvent,
-                        )
-                    },
-                )
+                Box(
+                    modifier =
+                        Modifier.fillMaxSize().desktopInputDiagnostics("MainWorkbenchWindow"),
+                ) {
+                    WorkbenchUi(
+                        state = workbenchState,
+                        shellHost = shellHost,
+                        childContent = { screen, key, onNavEvent ->
+                            CircuitContent(
+                                screen = screen,
+                                key = key,
+                                onNavEvent = onNavEvent,
+                            )
+                        },
+                    )
+                }
             } else {
                 CircuitContent(screen = WorkbenchScreen())
             }

@@ -96,6 +96,22 @@ Any ticket introducing durable state changes (backed by `DurableStore` / `kuilt-
 
 ---
 
+## Desktop Key-Input UI Testing
+
+Use the shared JVM helper in `app/shared/test@jvm/ui/KeyInputTestHelper.kt` (`runKeyInputTest`, `KeyInputTestScope`, and `FocusManager.dispatchKeyEvent`) to test `KeyEventType.Unknown` (`KEY_TYPED`) character commits, paired `KeyDown`/`KEY_TYPED` deduplication, and non-QWERTY layout-aware shortcuts:
+
+```kotlin
+runKeyInputTest(
+    content = { LavaTheme { MdEditorView(controller = ctrl) } },
+) {
+    assertTrue(dispatchTypedChar('h'))
+    assertTrue(dispatchKey(key = Key.N, type = KeyEventType.KeyDown, codePoint = 'b'.code, isCtrlPressed = true))
+    waitForIdle()
+}
+```
+
+---
+
 ## Test Command Hierarchy
 
 ### 1. Fast Typechecking & Development Iteration Loop

@@ -254,6 +254,23 @@ runComposeUiTest {
 
 ---
 
+## Desktop Keyboard Input & Focus Invariants
+
+Desktop Compose (`app/desktopApp` and `app/shared` editor/navigation views) must follow three input invariants:
+
+1. **Committed Text via `KeyEventType.Unknown` (`KEY_TYPED`)**:
+   - On Linux Nucleus Tao, GTK input methods may filter `KeyDown` and emit only `KEY_TYPED` (`key = Key.Unknown`, `type = KeyEventType.Unknown`, `utf16CodePoint = <char>`).
+   - Text-accepting views must handle `KeyEventType.Unknown` with a printable `utf16CodePoint`, and deduplicate paired `KeyDown` + `KEY_TYPED` events so characters are not inserted twice.
+2. **Layout-Aware Shortcut Resolution**:
+   - On non-QWERTY layouts (e.g., Dvorak, AZERTY), `event.key` reflects the physical key position while `event.utf16CodePoint` carries the layout-resolved character.
+   - Shortcut matchers must inspect `event.utf16CodePoint` (normalized to lowercase) when non-zero, falling back to `event.key` only when `utf16CodePoint == 0`.
+3. **Modifier Ordering Relative to Focus Targets**:
+   - Place `.focusRequester(focusRequester)` and `.focusable()` **before** `.onPreviewKeyEvent { ... }` / `.onKeyEvent { ... }` on the focusable element (or ensure the key handler is an ancestor/target of the focused node). Putting `.focusable()` after `.onPreviewKeyEvent` can prevent key events from reaching the handler.
+4. **Opt-In Desktop Input Diagnostics**:
+   - `app/desktopApp/src/DesktopInputDiagnostics.kt` logs focus changes (`DEBUG`), preview key events (`TRACE`), and unhandled key events (`DEBUG`) under logger `io.github.ptitjes.lava.DesktopInputDiagnostics`. Enable it via `logback.xml` or `-Dlogback.configurationFile=...` without modifying source code.
+
+---
+
 ## Authoritative References
 
 - **Nucleus Desktop Shell, `LavaUiKit`, & `WorkbenchShellHost`**: [`docs/adr/0021-nucleus-desktop-shell-and-lava-uikit.md`](../adr/0021-nucleus-desktop-shell-and-lava-uikit.md) (supersedes conflicting parts of ADR 0009)
