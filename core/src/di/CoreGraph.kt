@@ -22,6 +22,10 @@ import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.projection.SearchQueryService
 import io.github.ptitjes.lava.core.repository.ProjectionPipeline
 import io.github.ptitjes.lava.core.repository.ProjectionService
+import io.github.ptitjes.lava.core.settings.AppearanceSettings
+import io.github.ptitjes.lava.core.settings.SettingsScope
+import io.github.ptitjes.lava.core.settings.SettingsSlice
+import io.github.ptitjes.lava.core.settings.SettingsStore
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.core.sync.SyncCoordinator
@@ -53,7 +57,8 @@ public interface CoreGraph {
     public val identityStore: IdentityStore
     public val contactStore: ContactStore
     public val deviceRegistryStore: DeviceRegistryStore
-    public val settingsStore: io.github.ptitjes.lava.core.settings.SettingsStore
+    public val settingsStore: SettingsStore
+    public val appearanceSettings: SettingsSlice<AppearanceSettings>
     public val accessPolicyStore: AccessPolicyStore
     public val keyManagementService: KeyManagementService
     public val inviteService: InviteService
@@ -122,4 +127,15 @@ public object CoreGraphModule {
     @SingleIn(CoreScope::class)
     @Provides
     public fun provideReplicaId(peerId: String): ReplicaId = ReplicaId(peerId)
+
+    @SingleIn(CoreScope::class)
+    @Provides
+    public fun provideAppearanceSettings(
+        settingsStore: SettingsStore,
+    ): SettingsSlice<AppearanceSettings> =
+        settingsStore.slice(
+            name = "appearance",
+            serializer = AppearanceSettings.serializer(),
+            scope = SettingsScope.User,
+        )
 }

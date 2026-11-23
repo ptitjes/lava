@@ -8,14 +8,9 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
-import kotlinx.serialization.Serializable
+import io.github.ptitjes.lava.core.settings.ThemeMode
 
-@Serializable
-public enum class ThemeMode {
-    SYSTEM,
-    DARK,
-    LIGHT,
-}
+public typealias ThemeMode = io.github.ptitjes.lava.core.settings.ThemeMode
 
 public object LavaTheme {
     public val colors: LavaColors
