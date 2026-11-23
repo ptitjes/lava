@@ -371,3 +371,15 @@ _Avoid_: FileCache, DiskDatabase, LocalFileStore
 **Root Invite URI**:
 A shareable, transport-agnostic capability URI (`lava:root?id=<rootId>&name=<name>&key=<roomKey>`) encoding a Shared Root's identity and epoch-bound room bearer secret required to discover and weave into its Shared Root Sync Room over `CompositeLoom`.
 _Avoid_: Share URL, join token, invite string
+
+**Settings Store**:
+The `Domain Store` owning `User Settings`, replicated `Device Settings` (keyed by `DeviceId` and pruned on device revocation), and `Local-Only Settings` (persisted in local `DurableStore`), exposing typed reactive slices while hiding `SettingsTree` CRDT mechanics.
+_Avoid_: SettingsRepository, PreferencesManager, ConfigDatabase
+
+**SettingsTree**:
+The recursive `Quilted` CRDT (`ORMap<String, SettingsNode>` with `Leaf(LWWRegister<SettingValue>)`, `Object`, and `Set(ORSet<SettingValue>)` nodes) backing replicated settings over `UserSyncKey.Settings` with HLC timestamps and `Object > Set > Leaf` conflict precedence.
+_Avoid_: JsonCrdt, SettingsBlob, ConfigMap
+
+**SettingsSlice / EntityCollectionSlice**:
+The typed `@Serializable` schema handles exposed by `SettingsStore`—`SettingsSlice<T>` for diff-based scalar/group updates and `EntityCollectionSlice<T>` for named collections backed by `ORSet<String>` `activeIds` + `ORMap` item fields—supporting `@LocalOnly`, `@FallbackKeys`, and lazy read-time migration.
+_Avoid_: SettingsDto, ConfigPojo, RawCrdtSettings
