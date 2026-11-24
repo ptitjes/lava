@@ -544,7 +544,15 @@ public object MDLDAttributeGrammar {
                             predicates.add(
                                 last.copy(
                                     explicitObject = rawIri,
-                                    direction = MdLdPredicateDirection.SubjectToObject,
+                                    direction =
+                                        if (
+                                            last.direction ==
+                                                MdLdPredicateDirection.SubjectToLiteral
+                                        ) {
+                                            MdLdPredicateDirection.SubjectToObject
+                                        } else {
+                                            last.direction
+                                        },
                                 ),
                             )
                             recognizedAny = true
@@ -605,6 +613,9 @@ public object MDLDAttributeGrammar {
                     MdLdPredicateDirection.ObjectToSubject -> "!"
                 }
             parts.add("$pol$dir${pred.predicate}")
+            if (pred.explicitObject.isNotEmpty()) {
+                parts.add("<${pred.explicitObject}>")
+            }
         }
         for (cls in payload.typeSpecs) {
             val pol = if (cls.polarity == MdLdStatementPolarity.Retract) "-." else "."

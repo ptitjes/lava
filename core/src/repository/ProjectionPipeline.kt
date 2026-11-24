@@ -35,6 +35,7 @@ import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
 import kotlin.jvm.JvmName
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -42,6 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -185,27 +187,65 @@ public class ProjectionPipeline(
         return results
     }
 
+    private sealed interface PipelineCommand {
+        data class Tree(val event: TreeChangeEvent) : PipelineCommand
+
+        data class Doc(val event: DocumentChangeEvent) : PipelineCommand
+
+        data class CatchUp(val ack: CompletableDeferred<Unit>) : PipelineCommand
+
+        data class Flush(val ack: CompletableDeferred<Unit>) : PipelineCommand
+    }
+
+    private val commandChannel = Channel<PipelineCommand>(Channel.UNLIMITED)
+    private var processorJob: Job? = null
     private var treeEventsJob: Job? = null
     private var docEventsJob: Job? = null
     @kotlin.concurrent.Volatile private var isClosed: Boolean = false
 
     init {
+        processorJob =
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                for (cmd in commandChannel) {
+                    when (cmd) {
+                        is PipelineCommand.Tree ->
+                            if (!isClosed) {
+                                runSuspendCatching { handleTreeEvent(cmd.event) }
+                            }
+                        is PipelineCommand.Doc ->
+                            if (!isClosed) {
+                                runSuspendCatching { handleDocumentEvent(cmd.event) }
+                            }
+                        is PipelineCommand.CatchUp -> {
+                            try {
+                                if (!isClosed) {
+                                    runSuspendCatching { catchUpInternal() }
+                                }
+                            } finally {
+                                cmd.ack.complete(Unit)
+                            }
+                        }
+                        is PipelineCommand.Flush -> cmd.ack.complete(Unit)
+                    }
+                }
+            }
+
         // Subscribe reactively to TreeStore.treeEvents with CoroutineStart.UNDISPATCHED
         treeEventsJob =
-            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
                 treeStore.treeEvents.collect { event ->
                     if (!isClosed) {
-                        runSuspendCatching { handleTreeEvent(event) }
+                        commandChannel.trySend(PipelineCommand.Tree(event))
                     }
                 }
             }
 
         // Subscribe reactively to DocumentStore.documentEvents with CoroutineStart.UNDISPATCHED
         docEventsJob =
-            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
                 documentStore.documentEvents.collect { event ->
                     if (!isClosed) {
-                        runSuspendCatching { handleDocumentEvent(event) }
+                        commandChannel.trySend(PipelineCommand.Doc(event))
                     }
                 }
             }
@@ -757,11 +797,19 @@ public class ProjectionPipeline(
             if (liveDoc != null) {
                 handler.extractProjection(docId, liveDoc)
             } else {
-                val rawText =
-                    runSuspendCatching { documentStore.readDocumentText(docId) }
-                        .getOrNull()
-                        ?.ifEmpty { null } ?: text
-                handler.extractProjectionFromText(docId, rawText, emptyList(), peerId)
+                val loadedDoc = runSuspendCatching {
+                    loadDocumentByType(store, docId, docTypeId, peerId)
+                }
+                    .getOrNull()
+                if (loadedDoc != null) {
+                    handler.extractProjection(docId, loadedDoc)
+                } else {
+                    val rawText =
+                        runSuspendCatching { documentStore.readDocumentText(docId) }
+                            .getOrNull()
+                            ?.ifEmpty { null } ?: text
+                    handler.extractProjectionFromText(docId, rawText, emptyList(), peerId)
+                }
             }
         val ftsContent = projData.ftsContent
         val quads = projData.quads
@@ -857,8 +905,22 @@ public class ProjectionPipeline(
      */
     public suspend fun flush() {
         documentStore.flush()
+        if (!isClosed) {
+            val ack = CompletableDeferred<Unit>()
+            val handle = processorJob?.invokeOnCompletion { ack.complete(Unit) }
+            try {
+                if (commandChannel.trySend(PipelineCommand.Flush(ack)).isSuccess) {
+                    ack.await()
+                }
+            } finally {
+                handle?.dispose()
+            }
+        }
         ftsProjection?.flush()
         quadStore?.flush()
+        if (projectionDriver != null && !isClosed) {
+            withContext(sqliteDispatcher) {}
+        }
     }
 
     /** Full index reconstruction sharing the exact same projection paths. */
@@ -1028,98 +1090,118 @@ public class ProjectionPipeline(
      */
     public suspend fun catchUp(): Unit =
         withContext(dispatcher) {
-            val driver = projectionDriver
-            if (driver != null) {
-                TreeProjection.createTables(driver, sqliteDispatcher)
-            }
-
-            val docMetaMap = mutableMapOf<DocId, ProjectedDocMeta>()
-            val roots =
-                treeStore.roots.value
-                    .map { RootInfo(it.rootId, it.name) }
-                    .ifEmpty {
-                        listRootsFromStore()
+            if (!isClosed) {
+                val ack = CompletableDeferred<Unit>()
+                val handle = processorJob?.invokeOnCompletion { ack.complete(Unit) }
+                try {
+                    if (commandChannel.trySend(PipelineCommand.CatchUp(ack)).isSuccess) {
+                        ack.await()
                     }
-
-            for (root in roots) {
-                val rootId = root.rootId
-                val tree =
-                    (treeStore as? LavaTreeStore)?.getInternalRootForTesting(rootId.value)?.tree
-                        ?: ReplicatedTree.load(
-                            store = store,
-                            keyPrefix = "roots/${rootId.value}",
-                            replicaId = peerId,
-                            kindSerializer = LavaNodeKind.serializer(),
-                            metadataSerializer = LavaNodeMetadata.serializer(),
-                        )
-                        ?: ReplicatedTree.load(
-                            store = store,
-                            keyPrefix = "roots/${rootId.value}/tree",
-                            replicaId = peerId,
-                            kindSerializer = LavaNodeKind.serializer(),
-                            metadataSerializer = LavaNodeMetadata.serializer(),
-                        )
-                        ?: continue
-
-                if (driver != null) {
-                    val treeProj =
-                        TreeProjection(
-                            driver = driver,
-                            rootId = rootId,
-                            userId = userId,
-                            sqliteDispatcher = sqliteDispatcher,
-                        )
-                    treeProj.rebuildFromTree(tree)
+                } finally {
+                    handle?.dispose()
                 }
-                collectDocMetaFromTree(rootId, tree, docMetaMap)
-            }
-
-            val allDocIds = scanAllDocIds(docMetaMap.keys)
-            for (docId in allDocIds) {
-                val meta = docMetaMap[docId]
-                val rootId = meta?.rootId ?: RootId("")
-                val title = meta?.title ?: docId.value
-                val docTypeId = meta?.docTypeId ?: DocTypeIds.MarkdownLd
-                val doc = loadDocumentByType(store, docId, docTypeId, peerId) ?: continue
-
-                if (driver != null) {
-                    val treeProj =
-                        TreeProjection(
-                            driver = driver,
-                            rootId = rootId,
-                            userId = userId,
-                            sqliteDispatcher = sqliteDispatcher,
-                        )
-                    val alreadyProjected =
-                        treeProj.isAlreadyProjected(docId.value, doc.lamportClock)
-                    if (alreadyProjected) {
-                        continue
-                    }
-                }
-
-                @Suppress("UNCHECKED_CAST")
-                val handler =
-                    typeRegistry.handlerFor(docTypeId)
-                        as
-                        DocumentTypeHandler<
-                            Document<
-                                *,
-                                *,
-                                *,
-                            >,
-                        >
-                val text = handler.serializeToText(doc)
-                projectDocument(
-                    docId = docId,
-                    rootId = rootId,
-                    title = title,
-                    text = text,
-                    lamport = doc.lamportClock,
-                    docTypeId = docTypeId,
-                )
             }
             flush()
         }
+
+    private suspend fun catchUpInternal() {
+        val driver = projectionDriver
+        if (driver != null) {
+            TreeProjection.createTables(driver, sqliteDispatcher)
+        }
+        val docMetaMap = catchUpRootTrees(driver)
+        for (docId in scanAllDocIds(docMetaMap.keys)) {
+            catchUpDocument(driver, docId, docMetaMap[docId])
+        }
+    }
+
+    private suspend fun catchUpRootTrees(driver: SqlDriver?): Map<DocId, ProjectedDocMeta> {
+        val docMetaMap = mutableMapOf<DocId, ProjectedDocMeta>()
+        val roots =
+            treeStore.roots.value
+                .map { RootInfo(it.rootId, it.name) }
+                .ifEmpty { listRootsFromStore() }
+
+        for (root in roots) {
+            val rootId = root.rootId
+            val tree = loadTreeForCatchUp(rootId) ?: continue
+            if (driver != null) {
+                TreeProjection(
+                        driver = driver,
+                        rootId = rootId,
+                        userId = userId,
+                        sqliteDispatcher = sqliteDispatcher,
+                    )
+                    .rebuildFromTree(tree)
+            }
+            collectDocMetaFromTree(rootId, tree, docMetaMap)
+        }
+        return docMetaMap
+    }
+
+    private suspend fun loadTreeForCatchUp(
+        rootId: RootId,
+    ): ReplicatedTree<LavaNodeKind, LavaNodeMetadata>? =
+        (treeStore as? LavaTreeStore)?.getInternalRootForTesting(rootId.value)?.tree
+            ?: ReplicatedTree.load(
+                store = store,
+                keyPrefix = "roots/${rootId.value}",
+                replicaId = peerId,
+                kindSerializer = LavaNodeKind.serializer(),
+                metadataSerializer = LavaNodeMetadata.serializer(),
+            )
+            ?: ReplicatedTree.load(
+                store = store,
+                keyPrefix = "roots/${rootId.value}/tree",
+                replicaId = peerId,
+                kindSerializer = LavaNodeKind.serializer(),
+                metadataSerializer = LavaNodeMetadata.serializer(),
+            )
+
+    private suspend fun catchUpDocument(
+        driver: SqlDriver?,
+        docId: DocId,
+        meta: ProjectedDocMeta?,
+    ) {
+        val rootId = meta?.rootId ?: RootId("")
+        val title = meta?.title ?: docId.value
+        val docTypeId = meta?.docTypeId ?: DocTypeIds.MarkdownLd
+        val doc = loadDocumentByType(store, docId, docTypeId, peerId) ?: return
+
+        if (driver != null) {
+            val treeProj =
+                TreeProjection(
+                    driver = driver,
+                    rootId = rootId,
+                    userId = userId,
+                    sqliteDispatcher = sqliteDispatcher,
+                )
+            if (treeProj.isAlreadyProjected(docId.value, doc.lamportClock)) {
+                return
+            }
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        val handler =
+            typeRegistry.handlerFor(docTypeId)
+                as
+                DocumentTypeHandler<
+                    Document<
+                        *,
+                        *,
+                        *,
+                    >,
+                >
+        val text = handler.serializeToText(doc)
+        projectDocument(
+            docId = docId,
+            rootId = rootId,
+            title = title,
+            text = text,
+            lamport = doc.lamportClock,
+            docTypeId = docTypeId,
+        )
+    }
 
     /** Clear all projection tables in SQLite. */
     public suspend fun clearAllTables(driver: SqlDriver): Unit =
@@ -1222,6 +1304,17 @@ public class ProjectionPipeline(
         treeEventsJob = null
         docEventsJob?.cancel()
         docEventsJob = null
+        commandChannel.close()
+        while (true) {
+            val cmd = commandChannel.tryReceive().getOrNull() ?: break
+            when (cmd) {
+                is PipelineCommand.CatchUp -> cmd.ack.complete(Unit)
+                is PipelineCommand.Flush -> cmd.ack.complete(Unit)
+                else -> {}
+            }
+        }
+        processorJob?.cancel()
+        processorJob = null
         ftsProjection?.close()
         quadStore?.close()
         scope.cancel()

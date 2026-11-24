@@ -118,6 +118,23 @@ val MDLDCodecAndQuadExtractorTest by testSuite {
             assertEquals("ex:snippet", codeLd.iri)
             assertTrue("ex:CodeSnippet" in codeLd.classes)
         }
+
+        test("round-trips inline predicates with explicit object IRIs and preserves extracted quads.") {
+            val mdld =
+                "# Introduction\n\nConflict-free replicated data types provide strong eventual consistency [Concept]{?schema:about <http://example.org/Concept>} for distributed systems."
+
+            val doc = MDLDCodec.parse("peer-a", mdld)
+            val quadsBefore = QuadExtractor.extractQuads(doc.currentView, "doc-crdt")
+            assertEquals(1, quadsBefore.size)
+            assertEquals("http://example.org/Concept", quadsBefore[0].obj)
+
+            val serialized = MDLDCodec.serialize(doc.currentView)
+            assertTrue(serialized.contains("{?schema:about <http://example.org/Concept>}"))
+
+            val reparsed = MDLDCodec.parse("peer-b", serialized)
+            val quadsAfter = QuadExtractor.extractQuads(reparsed.currentView, "doc-crdt")
+            assertEquals(quadsBefore, quadsAfter)
+        }
     }
 
     testSuite("QuadExtractor document-order CURIE expansion, subject scoping, and polarity retraction") {
