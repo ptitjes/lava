@@ -63,8 +63,8 @@ public class LavaKeyManagementService(
         withContext(dispatcher) {
             mutex.withLock {
                 val key = RootAccessPolicy.generateRootContentKey()
-                store.writeAtomically(contentKeyStoreKey(rootId), key)
-                store.writeAtomically(epochKeyStoreKey(rootId, epoch), key)
+                store.write(contentKeyStoreKey(rootId), key)
+                store.write(epochKeyStoreKey(rootId, epoch), key)
                 key
             }
         }
@@ -77,8 +77,8 @@ public class LavaKeyManagementService(
                     return@withLock existing
                 }
                 val key = RootAccessPolicy.generateRootContentKey()
-                store.writeAtomically(contentKeyStoreKey(rootId), key)
-                store.writeAtomically(epochKeyStoreKey(rootId, epoch), key)
+                store.write(contentKeyStoreKey(rootId), key)
+                store.write(epochKeyStoreKey(rootId, epoch), key)
                 key
             }
         }
@@ -98,8 +98,8 @@ public class LavaKeyManagementService(
     override suspend fun storeRootContentKey(rootId: RootId, epoch: Long, key: ByteArray): Unit =
         withContext(dispatcher) {
             mutex.withLock {
-                store.writeAtomically(contentKeyStoreKey(rootId), key)
-                store.writeAtomically(epochKeyStoreKey(rootId, epoch), key)
+                store.write(contentKeyStoreKey(rootId), key)
+                store.write(epochKeyStoreKey(rootId, epoch), key)
             }
         }
 

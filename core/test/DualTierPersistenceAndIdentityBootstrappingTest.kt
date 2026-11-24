@@ -125,9 +125,9 @@ val DualTierPersistenceAndIdentityBootstrappingTest by testSuite {
                 val key2 = StoreKey("roots/root-a/tree.crdt")
                 val key3 = StoreKey("docs/doc-1/content.txt")
 
-                store.writeAtomically(key1, "{\"name\":\"Root A\"}".encodeToByteArray())
-                store.writeAtomically(key2, byteArrayOf(1, 2, 3, 4))
-                store.writeAtomically(key3, "Hello World".encodeToByteArray())
+                store.write(key1, "{\"name\":\"Root A\"}".encodeToByteArray())
+                store.write(key2, byteArrayOf(1, 2, 3, 4))
+                store.write(key3, "Hello World".encodeToByteArray())
 
                 assertEquals("{\"name\":\"Root A\"}", store.read(key1)?.decodeToString())
                 assertEquals("Hello World", store.read(key3)?.decodeToString())
@@ -253,16 +253,17 @@ val DualTierPersistenceAndIdentityBootstrappingTest by testSuite {
             }
         }
 
-        test("bootstrapSync on fresh directory creates identity and returns valid peerId") {
+        test("bootstrap on fresh store creates identity and returns valid peerId") {
             val tempDir = createTestTempDirectory("lava_bootstrap_sync_")
             try {
-                val stored = LavaIdentityStore.bootstrapSync(tempDir, SystemFileSystem)
+                val store = io.github.ptitjes.lava.core.storage.FileSystemDurableStore(tempDir, SystemFileSystem)
+                val stored = LavaIdentityStore.bootstrap(store)
                 assertTrue(stored.peerId.value.startsWith("peer-"))
                 assertTrue(stored.masterPrivateKeyHex.isNotBlank())
                 assertTrue(stored.masterPublicKeyHex.isNotBlank())
 
-                // Re-running bootstrapSync returns the exact same identity
-                val stored2 = LavaIdentityStore.bootstrapSync(tempDir, SystemFileSystem)
+                // Re-running bootstrap returns the exact same identity
+                val stored2 = LavaIdentityStore.bootstrap(store)
                 assertEquals(stored.peerId, stored2.peerId)
                 assertEquals(stored.masterPublicKeyHex, stored2.masterPublicKeyHex)
             } finally {

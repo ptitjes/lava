@@ -397,7 +397,7 @@ public class LavaDocumentStore(
                 val loaded = handler.loadDocument(store, docId, peerId) ?: continue
                 val summary = handler.computeSyncSummary(loaded)
                 val encoded = Cbor.encodeToByteArray(DocSyncSummary.serializer(), summary)
-                store.writeAtomically(DurableStoreKeys.docSyncSummary(docId), encoded)
+                store.write(DurableStoreKeys.docSyncSummary(docId), encoded)
                 index[docId] = summary
             }
             coldSummaryIndex.store(index)

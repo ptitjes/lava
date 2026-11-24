@@ -49,7 +49,7 @@ public object AndroidAppGraphs {
     ): Pair<CoreGraph, AppGraph> {
         val storePath = Path(filesDir, "store")
         val store = FileSystemDurableStore(storePath, SystemFileSystem, ioDispatcher = Dispatchers.IO)
-        val storedIdentity = runBlocking { IdentityStore.bootstrapSync(storePath, SystemFileSystem) }
+        val storedIdentity = runBlocking { IdentityStore.bootstrap(store) }
         val peerId = storedIdentity.peerId.value
         val activeLoom = loom ?: createDefaultLoom(peerId)
 

@@ -159,7 +159,7 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                 val payload = """{"rootId":"root-1","name":"Test"}""".encodeToByteArray()
 
                 val writeJob = launch(ioDispatcher) {
-                    store.writeAtomically(key, payload)
+                    store.write(key, payload)
                 }
                 assertFalse(writeJob.isCompleted, "writeAtomically must dispatch onto ioDispatcher")
                 scheduler.runCurrent()
@@ -204,11 +204,11 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
             var docContentWrites = 0
             val delegateStore = InMemoryDurableStore()
             val store = object : io.github.ptitjes.lava.core.storage.DurableStore by delegateStore {
-                override suspend fun writeAtomically(key: StoreKey, bytes: ByteArray) {
+                override suspend fun write(key: StoreKey, bytes: ByteArray) {
                     if (key == DurableStoreKeys.docContent(DocId("doc-move-1"))) {
                         docContentWrites++
                     }
-                    delegateStore.writeAtomically(key, bytes)
+                    delegateStore.write(key, bytes)
                 }
             }
             val identityStore = LavaIdentityStore(store = store, dispatcher = testDispatcher)

@@ -213,7 +213,7 @@ public class LavaAccessPolicyStore(
 
     private suspend fun saveMemberMappings(rootId: RootId) {
         val bytes = json.encodeToString(mapSerializer, userKeyToId.load()).encodeToByteArray()
-        store.writeAtomically(StoreKey("roots/${rootId.value}/members.json"), bytes)
+        store.write(StoreKey("roots/${rootId.value}/members.json"), bytes)
     }
 
     private suspend fun loadPolicy(rootId: RootId): RootAccessPolicy? {
@@ -233,7 +233,7 @@ public class LavaAccessPolicyStore(
     private suspend fun savePolicy(rootId: RootId, policy: RootAccessPolicy) {
         loadedPolicies.update { it + (rootId to policy) }
         val bytes = RootAccessPolicy.serialize(policy)
-        store.writeAtomically(DurableStoreKeys.rootPolicy(rootId), bytes)
+        store.write(DurableStoreKeys.rootPolicy(rootId), bytes)
         saveMemberMappings(rootId)
     }
 

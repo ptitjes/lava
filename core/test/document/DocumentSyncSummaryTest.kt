@@ -85,7 +85,7 @@ val DocumentSyncSummaryTest by testSuite {
             val legacyText = Text(replicaId = peerId)
             legacyText.edit { insert(0, "Legacy content") }
             val savedSnapshot = legacyText.save(backingStore, docId)
-            backingStore.writeAtomically(
+            backingStore.write(
                 DurableStoreKeys.docMeta(docId),
                 """{"docTypeId":"${DocTypeIds.TEXT}"}""".encodeToByteArray(),
             )

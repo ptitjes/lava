@@ -257,7 +257,7 @@ internal class DocumentPersister(
                 @OptIn(ExperimentalSerializationApi::class)
                 val summaryBytes =
                     Cbor.encodeToByteArray(DocSyncSummary.serializer(), snap.syncSummary)
-                store.writeAtomically(DurableStoreKeys.docSyncSummary(docId), summaryBytes)
+                store.write(DurableStoreKeys.docSyncSummary(docId), summaryBytes)
                 snap
             }
 

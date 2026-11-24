@@ -41,7 +41,7 @@ public object IosAppGraphs {
     ): Pair<CoreGraph, AppGraph> {
         val storePath = Path(dataDir, "store")
         val store = FileSystemDurableStore(storePath, SystemFileSystem, ioDispatcher = Dispatchers.IO)
-        val storedIdentity = runBlocking { IdentityStore.bootstrapSync(storePath, SystemFileSystem) }
+        val storedIdentity = runBlocking { IdentityStore.bootstrap(store) }
         val peerId = storedIdentity.peerId
         val activeLoom = loom ?: createDefaultLoom(peerId)
 

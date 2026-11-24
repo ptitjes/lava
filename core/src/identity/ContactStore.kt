@@ -174,7 +174,7 @@ public class LavaContactStore(
                     map,
                 )
                 .encodeToByteArray()
-        store.writeAtomically(StoreKey("identity/contacts.json"), bytes)
+        store.write(StoreKey("identity/contacts.json"), bytes)
     }
 
     override suspend fun addContact(contact: ContactCard): Unit = mutex.withLock {

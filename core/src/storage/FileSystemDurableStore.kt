@@ -61,11 +61,7 @@ public class FileSystemDurableStore(
             }
         }
 
-    override suspend fun write(key: StoreKey, bytes: ByteArray) {
-        writeAtomically(key, bytes)
-    }
-
-    override suspend fun writeAtomically(key: StoreKey, bytes: ByteArray): Unit =
+    override suspend fun write(key: StoreKey, bytes: ByteArray): Unit =
         withContext(ioDispatcher) {
             val targetPath = resolveKey(key)
             val parent = targetPath.parent

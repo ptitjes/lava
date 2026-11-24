@@ -230,20 +230,20 @@ public class ReplicatedTree<K, M>(
 
     public suspend fun save(store: DurableStore, keyPrefix: String) {
         val treeJson = json.encodeToString(MovableTree.serializer(kindSerializer), state.tree)
-        store.writeAtomically(StoreKey("$keyPrefix/tree.crdt"), treeJson.encodeToByteArray())
+        store.write(StoreKey("$keyPrefix/tree.crdt"), treeJson.encodeToByteArray())
 
         val metaJson =
             json.encodeToString(
                 LWWMap.serializer(String.serializer(), metadataSerializer),
                 state.metadata,
             )
-        store.writeAtomically(StoreKey("$keyPrefix/node-meta.crdt"), metaJson.encodeToByteArray())
+        store.write(StoreKey("$keyPrefix/node-meta.crdt"), metaJson.encodeToByteArray())
 
         val kindsJson =
             json.encodeToString(LWWMap.serializer(String.serializer(), kindSerializer), state.kinds)
-        store.writeAtomically(StoreKey("$keyPrefix/kinds.json"), kindsJson.encodeToByteArray())
+        store.write(StoreKey("$keyPrefix/kinds.json"), kindsJson.encodeToByteArray())
 
-        store.writeAtomically(
+        store.write(
             StoreKey("$keyPrefix/clock.meta"),
             lamportClock.toString().encodeToByteArray(),
         )

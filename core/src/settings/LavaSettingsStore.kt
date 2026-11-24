@@ -124,7 +124,7 @@ public class LavaSettingsStore(
 
     private suspend fun persistTree() {
         val encoded = json.encodeToString(SettingsTree.serializer(), tree).encodeToByteArray()
-        store.writeAtomically(TREE_STORAGE_KEY, encoded)
+        store.write(TREE_STORAGE_KEY, encoded)
     }
 
     private suspend fun persistLocal() {
@@ -135,7 +135,7 @@ public class LavaSettingsStore(
                     localMap,
                 )
                 .encodeToByteArray()
-        store.writeAtomically(LOCAL_STORAGE_KEY, encoded)
+        store.write(LOCAL_STORAGE_KEY, encoded)
     }
 
     private fun scopePrefix(scope: SettingsScope): List<String> =
