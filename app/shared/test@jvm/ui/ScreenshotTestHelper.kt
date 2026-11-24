@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toAwtImage
@@ -25,6 +26,11 @@ import java.io.File
 import javax.imageio.ImageIO
 import kotlin.math.abs
 import kotlin.test.fail
+import kotlin.time.Duration
+import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.component.styling.CircularProgressStyle
+import org.jetbrains.jewel.ui.component.styling.LocalCircularProgressStyle
+import org.jetbrains.jewel.ui.theme.circularProgressStyle
 
 private const val RESOURCE_PREFIX = "screenshots"
 private const val UPDATE_ENV_VAR = "UPDATE_SCREENSHOTS"
@@ -49,6 +55,11 @@ internal constructor(
     public fun hoverClickable(index: Int) {
         uiTest.onAllNodes(hasClickAction())[index].performMouseInput { moveTo(center) }
     }
+
+    @OptIn(ExperimentalTestApi::class)
+    public fun advanceTimeBy(milliseconds: Long) {
+        uiTest.mainClock.advanceTimeBy(milliseconds)
+    }
 }
 
 @OptIn(ExperimentalTestApi::class)
@@ -67,9 +78,17 @@ public fun runDesktopScreenshotTest(
     runDesktopComposeUiTest(width = width, height = height) {
         setContent {
             LavaTheme(themeMode = themeMode) {
-                LavaSurface {
-                    Box(modifier = Modifier.padding(paddingDp.dp)) {
-                        content()
+                val baseProgressStyle = JewelTheme.circularProgressStyle
+                val staticProgressStyle =
+                    CircularProgressStyle(
+                        frameTime = Duration.INFINITE,
+                        color = baseProgressStyle.color,
+                    )
+                CompositionLocalProvider(LocalCircularProgressStyle provides staticProgressStyle) {
+                    LavaSurface {
+                        Box(modifier = Modifier.padding(paddingDp.dp)) {
+                            content()
+                        }
                     }
                 }
             }

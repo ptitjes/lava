@@ -33,6 +33,7 @@ val StatusBannerScreenshotTest by testSuite {
             width = 420,
             height = 100,
             themeMode = ThemeMode.DARK,
+            beforeCapture = { advanceTimeBy(250L) },
         ) {
             StatusBanner(
                 status = "Synchronizing peers...",
