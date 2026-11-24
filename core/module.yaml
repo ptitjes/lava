@@ -18,6 +18,7 @@ dependencies:
   - $libs.cryptography.provider.optimal
   - $libs.sqldelight.runtime
   - $libs.kotlinx.coroutines.core
+  - $libs.kotlinx.collections.immutable
   - $libs.kotlinx.serialization.core
   - $libs.kotlinx.serialization.json
   - $libs.kotlinx.serialization.cbor

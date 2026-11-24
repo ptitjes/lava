@@ -4,6 +4,7 @@ slf4j = "2.0.18"
 androidx-activity-compose = "1.13.0"
 androidx-lifecycle = "2.11.0"
 kotlinx-coroutines = "1.11.0"
+kotlinx-collections-immutable = "0.5.2"
 kotlinx-serialization = "1.11.0"
 kotlinx-io = "0.9.1"
 kuilt = "0.7.3"
@@ -41,6 +42,7 @@ kotlinx-serialization-core = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
 kotlinx-serialization-cbor = { module = "org.jetbrains.kotlinx:kotlinx-serialization-cbor", version.ref = "kotlinx-serialization" }
 kotlinx-io-core = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version.ref = "kotlinx-io" }
+kotlinx-collections-immutable = { module = "org.jetbrains.kotlinx:kotlinx-collections-immutable", version.ref = "kotlinx-collections-immutable" }
 kuilt-core = { module = "us.tractat.kuilt:kuilt-core", version.ref = "kuilt" }
 kuilt-crdt = { module = "us.tractat.kuilt:kuilt-crdt", version.ref = "kuilt" }
 kuilt-liveness = { module = "us.tractat.kuilt:kuilt-liveness", version.ref = "kuilt" }

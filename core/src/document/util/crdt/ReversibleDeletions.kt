@@ -1,6 +1,12 @@
 package io.github.ptitjes.lava.core.document.util.crdt
 
 import kotlin.collections.iterator
+import kotlinx.collections.immutable.PersistentMap
+import kotlinx.collections.immutable.PersistentSet
+import kotlinx.collections.immutable.persistentHashMapOf
+import kotlinx.collections.immutable.persistentHashSetOf
+import kotlinx.collections.immutable.toPersistentHashMap
+import kotlinx.collections.immutable.toPersistentHashSet
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.Dot
 import us.tractat.kuilt.crdt.Patch
@@ -22,16 +28,16 @@ import us.tractat.kuilt.crdt.VersionVector
 @Serializable(with = ReversibleDeletionsSerializer::class)
 public class ReversibleDeletions<Id : Comparable<Id>>
 internal constructor(
-    public val records: Map<Id, Map<ReplicaId, DeletionRecord>>,
-    private val activeDeleted: Set<Id>,
-    private val deletingPeersMap: Map<Id, Set<ReplicaId>>,
+    public val records: PersistentMap<Id, Map<ReplicaId, DeletionRecord>>,
+    private val activeDeleted: PersistentSet<Id>,
+    private val deletingPeersMap: PersistentMap<Id, Set<ReplicaId>>,
     public val maxLamport: Long,
 ) : Quilted<ReversibleDeletions<Id>> {
 
     public constructor(
         records: Map<Id, Map<ReplicaId, DeletionRecord>> = emptyMap(),
     ) : this(
-        records = records,
+        records = records.toPersistentHashMap(),
         activeDeleted = computeActiveDeleted(records),
         deletingPeersMap = computeDeletingPeersMap(records),
         maxLamport = computeMaxLamport(records),
@@ -152,21 +158,22 @@ internal constructor(
     /** Purge deletion records for all element IDs in [ids] (used during compaction). */
     public fun purge(ids: Set<Id>): ReversibleDeletions<Id> {
         if (ids.isEmpty() || records.isEmpty()) return this
-        val newRecords = HashMap<Id, Map<ReplicaId, DeletionRecord>>(records.size)
-        for ((k, v) in records) {
-            if (k !in ids) newRecords[k] = v
+        val newRecords = records.builder()
+        val newActiveDeleted = activeDeleted.builder()
+        val newDeletingPeersMap = deletingPeersMap.builder()
+        var changed = false
+        for (id in ids) {
+            if (newRecords.remove(id) != null) {
+                changed = true
+                newActiveDeleted.remove(id)
+                newDeletingPeersMap.remove(id)
+            }
         }
-        if (newRecords.size == records.size) return this
-
-        val newActiveDeleted = activeDeleted.filterTo(HashSet()) { it !in ids }
-        val newDeletingPeersMap = HashMap<Id, Set<ReplicaId>>(deletingPeersMap.size)
-        for ((k, v) in deletingPeersMap) {
-            if (k !in ids) newDeletingPeersMap[k] = v
-        }
+        if (!changed) return this
         return ReversibleDeletions(
-            records = newRecords,
-            activeDeleted = newActiveDeleted,
-            deletingPeersMap = newDeletingPeersMap,
+            records = newRecords.build(),
+            activeDeleted = newActiveDeleted.build(),
+            deletingPeersMap = newDeletingPeersMap.build(),
             maxLamport = maxLamport,
         )
     }
@@ -183,11 +190,9 @@ internal constructor(
                 this to other
             }
 
-        val updatedRecords =
-            HashMap<Id, Map<ReplicaId, DeletionRecord>>(larger.records.size + smaller.records.size)
-        updatedRecords.putAll(larger.records)
-        val updatedActiveDeleted = HashSet<Id>(larger.activeDeleted)
-        val updatedDeletingPeersMap = HashMap<Id, Set<ReplicaId>>(larger.deletingPeersMap)
+        val updatedRecords = larger.records.builder()
+        val updatedActiveDeleted = larger.activeDeleted.builder()
+        val updatedDeletingPeersMap = larger.deletingPeersMap.builder()
         val newMaxLamport = maxOf(maxLamport, other.maxLamport)
 
         for ((id, smallerPeerMap) in smaller.records) {
@@ -225,9 +230,9 @@ internal constructor(
         }
 
         return ReversibleDeletions(
-            records = updatedRecords,
-            activeDeleted = updatedActiveDeleted,
-            deletingPeersMap = updatedDeletingPeersMap,
+            records = updatedRecords.build(),
+            activeDeleted = updatedActiveDeleted.build(),
+            deletingPeersMap = updatedDeletingPeersMap.build(),
             maxLamport = newMaxLamport,
         )
     }
@@ -314,9 +319,15 @@ internal constructor(
             replicaId: ReplicaId,
             record: DeletionRecord,
         ): ReversibleDeletions<Id> {
-            val records = mapOf(id to mapOf(replicaId to record))
-            val activeDeleted = if (record.deleted) setOf(id) else emptySet()
-            val deletingPeersMap = if (record.deleted) mapOf(id to setOf(replicaId)) else emptyMap()
+            val records =
+                persistentHashMapOf<Id, Map<ReplicaId, DeletionRecord>>(
+                    id to mapOf(replicaId to record),
+                )
+            val activeDeleted =
+                if (record.deleted) persistentHashSetOf(id) else persistentHashSetOf()
+            val deletingPeersMap =
+                if (record.deleted) persistentHashMapOf(id to setOf(replicaId))
+                else persistentHashMapOf()
             return ReversibleDeletions(
                 records = records,
                 activeDeleted = activeDeleted,
@@ -340,7 +351,7 @@ internal constructor(
             val activeDeleted = computeActiveDeleted(records)
             val deletingPeersMap = computeDeletingPeersMap(records)
             return ReversibleDeletions(
-                records = records,
+                records = records.toPersistentHashMap(),
                 activeDeleted = activeDeleted,
                 deletingPeersMap = deletingPeersMap,
                 maxLamport = maxLamport,
@@ -362,19 +373,19 @@ internal constructor(
 
         private fun <Id : Comparable<Id>> computeActiveDeleted(
             records: Map<Id, Map<ReplicaId, DeletionRecord>>,
-        ): Set<Id> {
+        ): PersistentSet<Id> {
             val result = HashSet<Id>()
             for ((id, peerMap) in records) {
                 if (peerMap.values.any { it.deleted }) {
                     result.add(id)
                 }
             }
-            return result
+            return result.toPersistentHashSet()
         }
 
         private fun <Id : Comparable<Id>> computeDeletingPeersMap(
             records: Map<Id, Map<ReplicaId, DeletionRecord>>,
-        ): Map<Id, Set<ReplicaId>> {
+        ): PersistentMap<Id, Set<ReplicaId>> {
             val result = HashMap<Id, Set<ReplicaId>>()
             for ((id, peerMap) in records) {
                 val deleting = peerMap.filterValues { it.deleted }.keys
@@ -382,7 +393,7 @@ internal constructor(
                     result[id] = deleting
                 }
             }
-            return result
+            return result.toPersistentHashMap()
         }
 
         private fun <Id : Comparable<Id>> computeMaxLamport(
