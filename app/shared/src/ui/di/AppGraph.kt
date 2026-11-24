@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.ui.di
 
+import app.cash.sqldelight.db.SqlDriver
 import com.slack.circuit.foundation.Circuit
 import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.runtime.ui.Ui
@@ -12,6 +13,8 @@ import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.di.CoreGraph
 import io.github.ptitjes.lava.ui.screens.tree.TreeViewStateStore
+import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage
+import io.github.ptitjes.lava.ui.workbench.SqliteWorkbenchGeometryStorage
 import io.github.ptitjes.lava.ui.workbench.WorkbenchGeometryStorage
 import io.github.ptitjes.lava.ui.workbench.WorkbenchWindowCoordinator
 
@@ -32,9 +35,16 @@ public interface AppGraph {
     public fun interface Factory {
         public fun create(
             @Includes coreGraph: CoreGraph,
-            @Provides workbenchGeometryStorage: WorkbenchGeometryStorage,
         ): AppGraph
     }
+
+    @SingleIn(AppScope::class)
+    @Provides
+    public fun provideWorkbenchGeometryStorage(
+        projectionDriver: SqlDriver?,
+    ): WorkbenchGeometryStorage =
+        projectionDriver?.let { SqliteWorkbenchGeometryStorage(it) }
+            ?: InMemoryWorkbenchGeometryStorage()
 }
 
 @ContributesTo(AppScope::class)

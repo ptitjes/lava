@@ -37,7 +37,6 @@ val AppearanceSettingsCircuitTest by testSuite {
                 createGraphFactory<AppGraph.Factory>()
                     .create(
                         coreGraph = coreGraph,
-                        workbenchGeometryStorage = InMemoryWorkbenchGeometryStorage(),
                     )
             coreGraph.start()
             try {

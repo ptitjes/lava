@@ -8,7 +8,6 @@ import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.storage.SqliteDurableStore
-import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage
 import io.ktor.client.*
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -62,10 +61,7 @@ public object AndroidAppGraphs {
         )
         val appGraph =
             createGraphFactory<AppGraph.Factory>()
-                .create(
-                    coreGraph = coreGraph,
-                    workbenchGeometryStorage = InMemoryWorkbenchGeometryStorage(),
-                )
+                .create(coreGraph = coreGraph)
         return coreGraph to appGraph
     }
 
@@ -87,10 +83,7 @@ public object AndroidAppGraphs {
         )
         val appGraph =
             createGraphFactory<AppGraph.Factory>()
-                .create(
-                    coreGraph = coreGraph,
-                    workbenchGeometryStorage = InMemoryWorkbenchGeometryStorage(),
-                )
+                .create(coreGraph = coreGraph)
         return coreGraph to appGraph
     }
 }
