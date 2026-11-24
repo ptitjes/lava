@@ -12,6 +12,8 @@ import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.kotest.assertions.nondeterministic.until
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -40,7 +42,7 @@ val FTS5SearchProjectionTest by testSuite {
                 ws.treeStore.createDocRef(RootId("ws-1"), DocId("doc-1"), "Quick Brown Fox")
                 ws.documentStore.insertText(DocId("doc-1"), 0, "The quick brown fox jumps over the lazy dog", RootId("ws-1"))
 
-                until(5.seconds) { ws.searchQueryService.search("fox").isNotEmpty() }
+                withContext(Dispatchers.Default) { until(5.seconds) { ws.searchQueryService.search("fox").isNotEmpty() } }
                 val results = ws.searchQueryService.search("fox")
                 assertEquals(1, results.size)
                 assertEquals(DocId("doc-1"), results[0].docId)
@@ -62,7 +64,7 @@ val FTS5SearchProjectionTest by testSuite {
                 ws.treeStore.createDocRef(RootId("ws-1"), DocId("doc-java"), "Java Interop")
                 ws.documentStore.insertText(DocId("doc-java"), 0, "Java and Kotlin can interoperate seamlessly.", RootId("ws-1"))
 
-                until(5.seconds) { ws.searchQueryService.search("kotlin").size == 2 }
+                withContext(Dispatchers.Default) { until(5.seconds) { ws.searchQueryService.search("kotlin").size == 2 } }
                 val results = ws.searchQueryService.search("kotlin")
                 assertEquals(2, results.size)
                 assertEquals(DocId("doc-kotlin"), results[0].docId)
@@ -81,7 +83,7 @@ val FTS5SearchProjectionTest by testSuite {
                 ws.treeStore.createDocRef(RootId("ws-1"), DocId("doc-1"), "Hello")
                 ws.documentStore.insertText(DocId("doc-1"), 0, "Hello world", RootId("ws-1"))
 
-                until(5.seconds) { ws.searchQueryService.search("Hello").isNotEmpty() }
+                withContext(Dispatchers.Default) { until(5.seconds) { ws.searchQueryService.search("Hello").isNotEmpty() } }
                 val results = ws.searchQueryService.search("nonexistent")
                 assertEquals(0, results.size)
             } finally {
@@ -196,17 +198,17 @@ val FTS5SearchProjectionTest by testSuite {
                     ws.documentStore.insertText(docId, 0, content, RootId("ws-1"))
                 }
 
-                until(5.seconds) { ws.searchQueryService.search("project").size == 1 }
+                withContext(Dispatchers.Default) { until(5.seconds) { ws.searchQueryService.search("project").size == 1 } }
                 var results = ws.searchQueryService.search("project")
                 assertEquals(1, results.size)
                 assertEquals(DocId("doc-1"), results[0].docId)
 
-                until(5.seconds) { ws.searchQueryService.search("learning").size == 1 }
+                withContext(Dispatchers.Default) { until(5.seconds) { ws.searchQueryService.search("learning").size == 1 } }
                 results = ws.searchQueryService.search("learning")
                 assertEquals(1, results.size)
                 assertEquals(DocId("doc-2"), results[0].docId)
 
-                until(5.seconds) { ws.searchQueryService.search("coffee").size == 1 }
+                withContext(Dispatchers.Default) { until(5.seconds) { ws.searchQueryService.search("coffee").size == 1 } }
                 results = ws.searchQueryService.search("coffee")
                 assertEquals(1, results.size)
                 assertEquals(DocId("doc-3"), results[0].docId)
@@ -224,7 +226,7 @@ val FTS5SearchProjectionTest by testSuite {
                 ws.treeStore.createDocRef(RootId("ws-1"), DocId("doc-1"), "System.out.println guide")
                 ws.documentStore.insertText(DocId("doc-1"), 0, "Guide on java.lang.String and io.github.ptitjes. Version 1.0.0.", RootId("ws-1"))
 
-                until(5.seconds) { ws.searchQueryService.search("java.lang.String").isNotEmpty() }
+                withContext(Dispatchers.Default) { until(5.seconds) { ws.searchQueryService.search("java.lang.String").isNotEmpty() } }
 
                 val dotQueries = listOf(
                     ".",
