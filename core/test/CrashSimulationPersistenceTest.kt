@@ -52,7 +52,7 @@ val CrashSimulationPersistenceTest by testSuite {
             crashStore.failNextWrite(atByteOffset = 5)
 
             assertFailsWith<IllegalStateException> {
-                crashStore.writeAtomically(
+                crashStore.write(
                     DurableStoreKeys.docText(DocId("doc-1")),
                     "Initial stable content - Uncommitted work in progress".encodeToByteArray(),
                 )
@@ -92,7 +92,7 @@ val CrashSimulationPersistenceTest by testSuite {
             // Simulate crash during subsequent tree write
             crashStore.failNextWrite(atByteOffset = 8)
             assertFailsWith<IllegalStateException> {
-                crashStore.writeAtomically(
+                crashStore.write(
                     DurableStoreKeys.rootTree(RootId("root-ws")),
                     "corrupted-half-written-tree".encodeToByteArray(),
                 )

@@ -371,7 +371,7 @@ public class LavaTreeStore(
         val list = pinnedNodes.load().filter { it.first == rootId }.map { it.second }
         val bytes =
             json.encodeToString(ListSerializer(String.serializer()), list).encodeToByteArray()
-        store.writeAtomically(pinnedStoreKey(rootId), bytes)
+        store.write(pinnedStoreKey(rootId), bytes)
     }
 
     private suspend fun loadPersonalRootCatalog() {
@@ -396,7 +396,7 @@ public class LavaTreeStore(
                     catalog,
                 )
                 .encodeToByteArray()
-        store.writeAtomically(rootCatalogStoreKey(), bytes)
+        store.write(rootCatalogStoreKey(), bytes)
     }
 
     override suspend fun refreshRoots(): Unit =
@@ -639,7 +639,7 @@ public class LavaTreeStore(
                 for (manifest in _rootCatalog.value.entries.values) {
                     val manifestKey = DurableStoreKeys.rootManifest(manifest.rootId)
                     if (store.read(manifestKey) == null) {
-                        store.writeAtomically(
+                        store.write(
                             manifestKey,
                             json
                                 .encodeToString(RootManifest.serializer(), manifest)

@@ -688,8 +688,12 @@ val PlatformCompositeLoomTest by testSuite {
         val dir1 = java.nio.file.Files.createTempDirectory("lava-pres-reopen-1").toFile().absolutePath
         val dir2 = java.nio.file.Files.createTempDirectory("lava-pres-reopen-2").toFile().absolutePath
 
-        val id1Stored = io.github.ptitjes.lava.core.identity.IdentityStore.bootstrapSync(kotlinx.io.files.Path(dir1, "store"))
-        val id2Stored = io.github.ptitjes.lava.core.identity.IdentityStore.bootstrapSync(kotlinx.io.files.Path(dir2, "store"))
+        val id1Stored = io.github.ptitjes.lava.core.identity.IdentityStore.bootstrap(
+            io.github.ptitjes.lava.core.storage.FileSystemDurableStore(kotlinx.io.files.Path(dir1, "store"))
+        )
+        val id2Stored = io.github.ptitjes.lava.core.identity.IdentityStore.bootstrap(
+            io.github.ptitjes.lava.core.storage.FileSystemDurableStore(kotlinx.io.files.Path(dir2, "store"))
+        )
 
         val loom1 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(id1Stored.peerId.value), useLoopbackRegistry = false)
         var loom2 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(id2Stored.peerId.value), useLoopbackRegistry = false)

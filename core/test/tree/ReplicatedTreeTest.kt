@@ -4,7 +4,6 @@ import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.core.storage.AtomicDurableStore
 import io.github.ptitjes.lava.core.storage.CrashSimulatedDurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
@@ -269,12 +268,11 @@ val ReplicatedTreeTest by testSuite {
     }
 
     testSuite("Atomic storage and crash simulation") {
-        test("atomic store stages and commits writes safely.") {
-            val baseStore = InMemoryDurableStore()
-            val atomicStore = AtomicDurableStore(baseStore)
+        test("store writes and reads back safely.") {
+            val store = InMemoryDurableStore()
 
-            atomicStore.writeAtomically(StoreKey("roots/test/manifest.json"), "v1-manifest".encodeToByteArray())
-            val read = atomicStore.read(StoreKey("roots/test/manifest.json"))
+            store.write(StoreKey("roots/test/manifest.json"), "v1-manifest".encodeToByteArray())
+            val read = store.read(StoreKey("roots/test/manifest.json"))
             assertNotNull(read)
             assertEquals("v1-manifest", read.decodeToString())
         }

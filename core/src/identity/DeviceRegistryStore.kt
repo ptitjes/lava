@@ -246,7 +246,7 @@ public class LavaDeviceRegistryStore(
                     map,
                 )
                 .encodeToByteArray()
-        store.writeAtomically(StoreKey("identity/devices.json"), bytes)
+        store.write(StoreKey("identity/devices.json"), bytes)
     }
 
     override suspend fun enrollDevice(

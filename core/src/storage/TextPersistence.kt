@@ -44,9 +44,9 @@ public suspend fun Text.save(store: DurableStore, docId: DocId): PersistedDocume
     val frontierBytes =
         Cbor.encodeToByteArray(VersionVector.serializer(), currentState.causalFloor())
 
-    store.writeAtomically(contentKey, contentBytes)
-    store.writeAtomically(textKey, textBytes)
-    store.writeAtomically(frontierKey, frontierBytes)
+    store.write(contentKey, contentBytes)
+    store.write(textKey, textBytes)
+    store.write(frontierKey, frontierBytes)
     val syncSummary =
         DocSyncSummary(
             docTypeId = DocTypeIds.Text,
@@ -180,9 +180,9 @@ public suspend fun MdLdRichText.saveMdLd(
     val bytes = RichTextCrdt.encode(currentState, MdLdBlock.serializer(), MdLdSpan.serializer())
     val mdldText = MDLDCodec.serialize(currentView)
     val plainText = currentView.text()
-    store.writeAtomically(DurableStoreKeys.docContent(docId), bytes)
-    store.writeAtomically(DurableStoreKeys.docText(docId), mdldText.encodeToByteArray())
-    store.writeAtomically(
+    store.write(DurableStoreKeys.docContent(docId), bytes)
+    store.write(DurableStoreKeys.docText(docId), mdldText.encodeToByteArray())
+    store.write(
         DurableStoreKeys.docFrontier(docId),
         lamportClock.toString().encodeToByteArray(),
     )

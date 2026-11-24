@@ -61,10 +61,6 @@ public interface DurableStore : AutoCloseable {
 
     public suspend fun write(key: StoreKey, bytes: ByteArray)
 
-    public suspend fun writeAtomically(key: StoreKey, bytes: ByteArray) {
-        write(key, bytes)
-    }
-
     public suspend fun delete(key: StoreKey)
 
     public suspend fun list(prefix: String = ""): List<StoreKey>
@@ -84,10 +80,6 @@ public class InMemoryDurableStore : DurableStore {
         data[key.path] = bytes.copyOf()
     }
 
-    override suspend fun writeAtomically(key: StoreKey, bytes: ByteArray): Unit = mutex.withLock {
-        data[key.path] = bytes.copyOf()
-    }
-
     override suspend fun delete(key: StoreKey): Unit = mutex.withLock {
         data.remove(key.path)
     }
@@ -102,50 +94,6 @@ public class InMemoryDurableStore : DurableStore {
 }
 
 /**
- * An atomic wrapper over a [DurableStore] that enforces two-phase staging and commit semantics for
- * snapshot writes, preventing half-written states or corruption from unexpected process kills.
- */
-public class AtomicDurableStore(
-    private val underlying: DurableStore,
-) : DurableStore {
-
-    override suspend fun read(key: StoreKey): ByteArray? = underlying.read(key)
-
-    override suspend fun write(key: StoreKey, bytes: ByteArray) {
-        writeAtomically(key, bytes)
-    }
-
-    override suspend fun writeAtomically(key: StoreKey, bytes: ByteArray) {
-        val stagingKey = StoreKey("staging/${key.path.replace('/', '_')}_${generateUniqueTag()}")
-        try {
-            underlying.write(stagingKey, bytes)
-            val stagedBytes = underlying.read(stagingKey)
-            if (stagedBytes != null && stagedBytes.contentEquals(bytes)) {
-                underlying.write(key, stagedBytes)
-            }
-        } finally {
-            underlying.delete(stagingKey)
-        }
-    }
-
-    override suspend fun delete(key: StoreKey) = underlying.delete(key)
-
-    override suspend fun list(prefix: String): List<StoreKey> {
-        // Exclude internal staging keys from normal listings
-        return underlying.list(prefix).filter { !it.path.startsWith("staging/") }
-    }
-
-    override fun close() {
-        underlying.close()
-    }
-
-    private fun generateUniqueTag(): String {
-        val chars = "abcdefghijklmnopqrstuvwxyz0123456789"
-        return (1..8).map { chars.random() }.joinToString("")
-    }
-}
-
-/**
  * A crash-simulating durable store wrapper for verifying recovery after sudden process kills and
  * partial write failures.
  */
@@ -154,7 +102,6 @@ public class CrashSimulatedDurableStore(
 ) : DurableStore {
     private var failNextWriteAtOffset: Int? = null
     private var isKilled: Boolean = false
-    private val inFlightStaging = mutableMapOf<String, ByteArray>()
 
     public fun failNextWrite(atByteOffset: Int = 0) {
         failNextWriteAtOffset = atByteOffset
@@ -162,13 +109,11 @@ public class CrashSimulatedDurableStore(
 
     public fun simulateProcessKill() {
         isKilled = true
-        inFlightStaging.clear()
     }
 
     public fun restart(): CrashSimulatedDurableStore {
         isKilled = false
         failNextWriteAtOffset = null
-        inFlightStaging.clear()
         return this
     }
 
@@ -182,42 +127,10 @@ public class CrashSimulatedDurableStore(
         val failOffset = failNextWriteAtOffset
         if (failOffset != null) {
             failNextWriteAtOffset = null
-            val partial =
-                if (failOffset in 0 until bytes.size) {
-                    bytes.copyOf(failOffset)
-                } else {
-                    ByteArray(0)
-                }
-            delegate.write(key, partial)
+            simulateProcessKill()
             error("Simulated process crash during write to ${key.path} at byte offset $failOffset")
         }
         delegate.write(key, bytes)
-    }
-
-    override suspend fun writeAtomically(key: StoreKey, bytes: ByteArray) {
-        check(!isKilled) { "Process is dead from simulated crash" }
-        val failOffset = failNextWriteAtOffset
-        if (failOffset != null) {
-            failNextWriteAtOffset = null
-            // In atomic mode, a crash during staging leaves the target key untouched
-            val stagingKey = StoreKey("staging/${key.path.replace('/', '_')}_crash_tmp")
-            val partial =
-                if (failOffset in 0 until bytes.size) {
-                    bytes.copyOf(failOffset)
-                } else {
-                    ByteArray(0)
-                }
-            delegate.write(stagingKey, partial)
-            simulateProcessKill()
-            error("Simulated crash during atomic write to ${key.path}; staging aborted")
-        }
-        val stagingKey = StoreKey("staging/${key.path.replace('/', '_')}_tmp")
-        try {
-            delegate.write(stagingKey, bytes)
-            delegate.write(key, bytes)
-        } finally {
-            delegate.delete(stagingKey)
-        }
     }
 
     override suspend fun delete(key: StoreKey) {

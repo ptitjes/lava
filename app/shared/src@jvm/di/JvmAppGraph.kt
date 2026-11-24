@@ -78,7 +78,7 @@ public object JvmAppGraphs {
 
         // Bootstrap persistent identity and peerId
         val storedIdentity = runBlocking {
-            IdentityStore.bootstrapSync(storePath, SystemFileSystem)
+            IdentityStore.bootstrap(store)
         }
         val peerId = storedIdentity.peerId.value
         val createdDefaultLoom = if (loom == null) createDefaultLoom(peerId) else null

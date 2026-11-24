@@ -78,7 +78,7 @@ internal class DocumentMetadataAndOfflineResolver(
     /** Persist or update the [docTypeId] metadata for [docId] atomically in storage. */
     suspend fun writeDocTypeIdAtomically(docId: DocId, docTypeId: DocTypeId) {
         val meta = DocumentMetadata(docTypeId = docTypeId.value)
-        store.writeAtomically(
+        store.write(
             DurableStoreKeys.docMeta(docId),
             json.encodeToString(meta).encodeToByteArray(),
         )
