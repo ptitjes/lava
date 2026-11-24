@@ -2,7 +2,7 @@ package io.github.ptitjes.lava.core.access
 
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.DelicateCryptographyApi
-import dev.whyoleg.cryptography.algorithms.ChaCha20Poly1305
+import dev.whyoleg.cryptography.algorithms.AES
 import dev.whyoleg.cryptography.algorithms.XDH
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.toRootId
@@ -471,7 +471,7 @@ public data class RootAccessPolicy(
     ): ByteArray? {
         return runCatching {
             val xdh = CryptographyProvider.Default.get(XDH)
-            val chacha = CryptographyProvider.Default.get(ChaCha20Poly1305)
+            val aes = CryptographyProvider.Default.get(AES.GCM)
             val senderPublicKey =
                 xdh.publicKeyDecoder(XDH.Curve.X25519)
                     .decodeFromByteArray(
@@ -484,10 +484,9 @@ public data class RootAccessPolicy(
 
             val contentKey = deriveContentKey(sharedSecret)
             val cipher =
-                chacha
-                    .keyDecoder()
+                aes.keyDecoder()
                     .decodeFromByteArray(
-                        ChaCha20Poly1305.Key.Format.RAW,
+                        AES.Key.Format.RAW,
                         contentKey,
                     )
 
@@ -568,7 +567,7 @@ public data class RootAccessPolicy(
 
     // -- Internal crypto helpers --
 
-    /** Encrypt the Root Content Key for a recipient using X25519 ECDH + ChaCha20-Poly1305. */
+    /** Encrypt the Root Content Key for a recipient using X25519 ECDH + AES-256-GCM. */
     @OptIn(DelicateCryptographyApi::class)
     private suspend fun encryptKeyBox(
         rootContentKey: ByteArray,
@@ -576,7 +575,7 @@ public data class RootAccessPolicy(
         recipientPublicKeyBytes: ByteArray,
     ): EncryptedKeyBox {
         val xdh = CryptographyProvider.Default.get(XDH)
-        val chacha = CryptographyProvider.Default.get(ChaCha20Poly1305)
+        val aes = CryptographyProvider.Default.get(AES.GCM)
         val ephemeralKeyPair = xdh.keyPairGenerator(XDH.Curve.X25519).generateKey()
 
         val recipientPublicKey =
@@ -590,10 +589,9 @@ public data class RootAccessPolicy(
 
         val contentKey = deriveContentKey(sharedSecret)
         val cipher =
-            chacha
-                .keyDecoder()
+            aes.keyDecoder()
                 .decodeFromByteArray(
-                    ChaCha20Poly1305.Key.Format.RAW,
+                    AES.Key.Format.RAW,
                     contentKey,
                 )
 
@@ -613,7 +611,7 @@ public data class RootAccessPolicy(
     }
 
     /**
-     * Derive a ChaCha20-Poly1305 content key (32 bytes) from an X25519 shared secret.
+     * Derive an AES-256-GCM content key (32 bytes) from an X25519 shared secret.
      *
      * Uses a simple truncation of the shared secret bytes, which is sufficient for key
      * encapsulation where the shared secret is already 32 bytes for X25519. For production use,
@@ -657,10 +655,10 @@ public data class RootAccessPolicy(
 
         /** Generate a fresh 32-byte symmetric Root Content Key. */
         public suspend fun generateRootContentKey(): ByteArray {
-            return CryptographyProvider.Default.get(ChaCha20Poly1305)
+            return CryptographyProvider.Default.get(AES.GCM)
                 .keyGenerator()
                 .generateKey()
-                .encodeToByteArray(ChaCha20Poly1305.Key.Format.RAW)
+                .encodeToByteArray(AES.Key.Format.RAW)
         }
 
         /** Serialize the policy state to JSON bytes for durable storage or replication. */
