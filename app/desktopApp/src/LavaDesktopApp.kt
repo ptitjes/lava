@@ -20,6 +20,8 @@ import androidx.compose.ui.unit.dp
 import com.slack.circuit.foundation.CircuitCompositionLocals
 import com.slack.circuit.foundation.CircuitContent
 import com.slack.circuit.runtime.Navigator
+import com.slack.circuit.runtime.presenter.Presenter
+import com.slack.circuit.runtime.ui.ui
 import dev.nucleusframework.application.NucleusApplicationScope
 import dev.nucleusframework.darkmodedetector.isSystemInDarkMode
 import dev.nucleusframework.window.jewel.JewelDecoratedWindow
@@ -100,12 +102,6 @@ private fun NucleusApplicationScope.MainWorkbenchWindow(
         title = "Lava",
     ) {
         CircuitCompositionLocals(circuit = appGraph.circuit) {
-            val presenter =
-                remember(appGraph.circuit) {
-                    appGraph.circuit.presenter(WorkbenchScreen(), Navigator.NoOp)
-                }
-            val workbenchState = presenter?.present() as? WorkbenchScreen.State
-
             val baseTitleBarStyle = rememberJewelTitleBarStyle()
             val titleBarBg =
                 if (LavaTheme.colors.isDark) Color(0xFF26282C) else LavaTheme.colors.surfaceTitleBar
@@ -119,21 +115,6 @@ private fun NucleusApplicationScope.MainWorkbenchWindow(
                             ),
                     )
                 }
-
-            JewelTitleBar(
-                style = titleBarStyle,
-            ) {
-                if (workbenchState != null) {
-                    WorkbenchTopBarLeading(
-                        state = workbenchState,
-                        modifier = Modifier.align(Alignment.Start).padding(start = 8.dp),
-                    )
-                    WorkbenchTopBarOmnibar(
-                        state = workbenchState,
-                        modifier = Modifier.align(Alignment.CenterHorizontally),
-                    )
-                }
-            }
 
             SyncWindowBounds(
                 windowState = windowState,
@@ -149,27 +130,54 @@ private fun NucleusApplicationScope.MainWorkbenchWindow(
                 }
             }
 
-            if (workbenchState != null) {
-                val shellHost =
-                    remember(this@MainWorkbenchWindow) {
-                        DesktopWorkbenchShellHost(this@MainWorkbenchWindow)
-                    }
-                Box(
-                    modifier =
-                        Modifier.fillMaxSize().desktopInputDiagnostics("MainWorkbenchWindow"),
-                ) {
-                    WorkbenchUi(
-                        state = workbenchState,
-                        shellHost = shellHost,
-                        childContent = { screen, key, onNavEvent ->
-                            CircuitContent(
-                                screen = screen,
-                                key = key,
-                                onNavEvent = onNavEvent,
-                            )
-                        },
-                    )
+            @Suppress("UNCHECKED_CAST")
+            val presenter =
+                remember(appGraph.circuit) {
+                    appGraph.circuit.presenter(WorkbenchScreen(), Navigator.NoOp)
+                        as? Presenter<WorkbenchScreen.State>
                 }
+            if (presenter != null) {
+                CircuitContent(
+                    screen = WorkbenchScreen(),
+                    presenter = presenter,
+                    ui =
+                        ui<WorkbenchScreen.State> { state, _ ->
+                            JewelTitleBar(
+                                style = titleBarStyle,
+                            ) {
+                                WorkbenchTopBarLeading(
+                                    state = state,
+                                    modifier = Modifier.align(Alignment.Start).padding(start = 8.dp),
+                                )
+                                WorkbenchTopBarOmnibar(
+                                    state = state,
+                                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                                )
+                            }
+
+                            val shellHost =
+                                remember(this@MainWorkbenchWindow) {
+                                    DesktopWorkbenchShellHost(this@MainWorkbenchWindow)
+                                }
+                            Box(
+                                modifier =
+                                    Modifier.fillMaxSize()
+                                        .desktopInputDiagnostics("MainWorkbenchWindow"),
+                            ) {
+                                WorkbenchUi(
+                                    state = state,
+                                    shellHost = shellHost,
+                                    childContent = { screen, key, onNavEvent ->
+                                        CircuitContent(
+                                            screen = screen,
+                                            key = key,
+                                            onNavEvent = onNavEvent,
+                                        )
+                                    },
+                                )
+                            }
+                        },
+                )
             } else {
                 CircuitContent(screen = WorkbenchScreen())
             }
