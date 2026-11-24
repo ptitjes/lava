@@ -68,8 +68,7 @@ val ContactStoreTest by testSuite {
 
             val alice = UserIdentity.generate()
             contactStore1.addContact(alice.toContactCard("Alice"))
-            val savedBytes = store.read(StoreKey("identity/contacts.json"))
-            assertNotNull(savedBytes)
+            assertTrue(store.list().contains("identity/contacts.json"))
 
             contactStore1.close()
             idStore1.close()

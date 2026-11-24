@@ -40,9 +40,9 @@ val DocumentStoreTest by testSuite {
             assertEquals(1, docStore.leaseCount(DocId("doc-1")))
 
             // Verify meta.json was written
-            val metaBytes = store.read(DurableStoreKeys.docMeta(DocId("doc-1")))
-            assertNotNull(metaBytes)
-            assertTrue(metaBytes.decodeToString().contains(DocTypeIds.MARKDOWN_LD))
+            val meta = store.read(DurableStoreKeys.docMeta(DocId("doc-1")))
+            assertNotNull(meta)
+            assertEquals(DocTypeIds.MARKDOWN_LD, meta.docTypeId)
 
             lease.release()
             docStore.close()
@@ -125,9 +125,9 @@ val DocumentStoreTest by testSuite {
             assertTrue(event.isLocal)
 
             // Verify content was persisted to DurableStore
-            val contentBytes = store.read(DurableStoreKeys.docText(DocId("edit-doc")))
-            assertNotNull(contentBytes)
-            assertEquals("Hello Local Edit", contentBytes.decodeToString())
+            val content = store.read(DurableStoreKeys.docText(DocId("edit-doc")))
+            assertNotNull(content)
+            assertEquals("Hello Local Edit", content)
 
             job.cancel()
             lease.release()
@@ -194,9 +194,9 @@ val DocumentStoreTest by testSuite {
             until(2.seconds) {
                 store.read(DurableStoreKeys.docText(DocId("async-type-doc"))) != null
             }
-            val persistedBytes = store.read(DurableStoreKeys.docText(DocId("async-type-doc")))
-            assertNotNull(persistedBytes)
-            assertEquals("Immediate In-Memory Text", persistedBytes.decodeToString())
+            val persisted = store.read(DurableStoreKeys.docText(DocId("async-type-doc")))
+            assertNotNull(persisted)
+            assertEquals("Immediate In-Memory Text", persisted)
 
             lease.release()
             docStore.close()
@@ -234,7 +234,7 @@ val DocumentStoreTest by testSuite {
             val event = events.first() as DocumentChangeEvent.ContentChanged
             assertEquals("Char1 Char2 Char3 Char4 Char5 ", event.plainText)
 
-            val persisted = store.read(DurableStoreKeys.docText(DocId("coalesce-doc")))?.decodeToString()
+            val persisted = store.read(DurableStoreKeys.docText(DocId("coalesce-doc")))
             assertEquals("Char1 Char2 Char3 Char4 Char5 ", persisted)
 
             job.cancel()
@@ -258,7 +258,7 @@ val DocumentStoreTest by testSuite {
             docStore.flush()
 
             // Verify content was deterministically flushed to DurableStore
-            val persisted = store.read(DurableStoreKeys.docText(DocId("flush-close-doc")))?.decodeToString()
+            val persisted = store.read(DurableStoreKeys.docText(DocId("flush-close-doc")))
             assertEquals("Flush On Close Durability", persisted)
 
             lease.release()
@@ -286,7 +286,7 @@ val DocumentStoreTest by testSuite {
             lease.release()
             until(2.seconds) { docStore.peekDocument(DocId("evict-flush-doc")) == null }
 
-            val persisted = store.read(DurableStoreKeys.docText(DocId("evict-flush-doc")))?.decodeToString()
+            val persisted = store.read(DurableStoreKeys.docText(DocId("evict-flush-doc")))
             assertEquals("Flush On Eviction", persisted)
 
             docStore.close()
@@ -313,7 +313,7 @@ val DocumentStoreTest by testSuite {
             until(2.seconds) { events.isNotEmpty() }
 
             val event = events.last() as DocumentChangeEvent.ContentChanged
-            val persistedText = store.read(DurableStoreKeys.docText(DocId("md-doc")))?.decodeToString()
+            val persistedText = store.read(DurableStoreKeys.docText(DocId("md-doc")))
 
             assertNotNull(persistedText)
             assertEquals(persistedText, event.markdownText)
@@ -452,7 +452,7 @@ val DocumentStoreTest by testSuite {
             val docStore = LavaDocumentStore(store = store, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"))
 
             // Case 1: docText key is available
-            store.write(DurableStoreKeys.docText(DocId("offline-doc-1")), "Offline Cached Text".encodeToByteArray())
+            store.write(DurableStoreKeys.docText(DocId("offline-doc-1")), "Offline Cached Text")
             assertEquals("Offline Cached Text", docStore.readDocumentText(DocId("offline-doc-1")))
 
             // Case 2: docText key is absent but docContent is present
@@ -482,7 +482,7 @@ val DocumentStoreTest by testSuite {
             docStore.close()
             docStore.close()
 
-            val persisted = store.read(DurableStoreKeys.docText(DocId("doc-idem-close")))?.decodeToString()
+            val persisted = store.read(DurableStoreKeys.docText(DocId("doc-idem-close")))
             assertEquals("Idempotent Close Content", persisted)
             store.close()
         }
@@ -511,7 +511,7 @@ val DocumentStoreTest by testSuite {
             }
             job.join()
 
-            val persisted = store.read(DurableStoreKeys.docText(DocId("doc-cancel-test")))?.decodeToString()
+            val persisted = store.read(DurableStoreKeys.docText(DocId("doc-cancel-test")))
             assertEquals("NonCancellable Flush Content", persisted)
             store.close()
         }

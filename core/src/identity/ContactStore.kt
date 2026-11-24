@@ -121,37 +121,37 @@ public class LavaContactStore(
         }
     }
 
+    private object ContactsKey :
+        StoreKey<LWWMap<String, ContactCard>>(
+            "identity/contacts.json",
+            LWWMap.serializer(String.serializer(), ContactCard.serializer()),
+        )
+
+    private object LegacyContactsKey :
+        StoreKey<List<ContactCardState>>(
+            "identity/contacts.json",
+            ListSerializer(ContactCardState.serializer()),
+        )
+
     override suspend fun loadContacts(): LWWMap<String, ContactCard> = mutex.withLock {
         withContext(dispatcher) {
-            val bytes = store.read(StoreKey("identity/contacts.json"))
             var map = LWWMap.empty<String, ContactCard>()
 
-            if (bytes != null) {
-                val text = bytes.decodeToString()
+            try {
+                map = store.read(ContactsKey) ?: LWWMap.empty()
+            } catch (_: Exception) {
                 try {
-                    map =
-                        json.decodeFromString(
-                            LWWMap.serializer(String.serializer(), ContactCard.serializer()),
-                            text,
-                        )
-                } catch (_: Exception) {
-                    try {
-                        val legacyList =
-                            json.decodeFromString(
-                                ListSerializer(ContactCardState.serializer()),
-                                text,
-                            )
-                        val localDeviceId = resolveLocalDeviceId()
-                        for (item in legacyList) {
-                            val card = item.toCard()
-                            val ts = if (item.verifiedAt > 0) item.verifiedAt else 1L
-                            lamportClock = maxOf(lamportClock, ts)
-                            val patch = map.set(ReplicaId(localDeviceId), ts, item.userId, card)
-                            map = map.piece(patch.delta)
-                        }
-                    } catch (_: Exception) {
-                        map = LWWMap.empty()
+                    val legacyList = store.read(LegacyContactsKey).orEmpty()
+                    val localDeviceId = resolveLocalDeviceId()
+                    for (item in legacyList) {
+                        val card = item.toCard()
+                        val ts = if (item.verifiedAt > 0) item.verifiedAt else 1L
+                        lamportClock = maxOf(lamportClock, ts)
+                        val patch = map.set(ReplicaId(localDeviceId), ts, item.userId, card)
+                        map = map.piece(patch.delta)
                     }
+                } catch (_: Exception) {
+                    map = LWWMap.empty()
                 }
             }
 
@@ -167,14 +167,7 @@ public class LavaContactStore(
     }
 
     private suspend fun saveContactsInternal(map: LWWMap<String, ContactCard>) {
-        val bytes =
-            json
-                .encodeToString(
-                    LWWMap.serializer(String.serializer(), ContactCard.serializer()),
-                    map,
-                )
-                .encodeToByteArray()
-        store.write(StoreKey("identity/contacts.json"), bytes)
+        store.write(ContactsKey, map)
     }
 
     override suspend fun addContact(contact: ContactCard): Unit = mutex.withLock {

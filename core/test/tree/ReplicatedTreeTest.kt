@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 import kotlin.test.assertEquals
@@ -270,11 +271,12 @@ val ReplicatedTreeTest by testSuite {
     testSuite("Atomic storage and crash simulation") {
         test("store writes and reads back safely.") {
             val store = InMemoryDurableStore()
+            val key = StoreKey("roots/test/manifest.json", String.serializer())
 
-            store.write(StoreKey("roots/test/manifest.json"), "v1-manifest".encodeToByteArray())
-            val read = store.read(StoreKey("roots/test/manifest.json"))
+            store.write(key, "v1-manifest")
+            val read = store.read(key)
             assertNotNull(read)
-            assertEquals("v1-manifest", read.decodeToString())
+            assertEquals("v1-manifest", read)
         }
     }
 

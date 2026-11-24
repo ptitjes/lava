@@ -87,7 +87,7 @@ val DocumentSyncSummaryTest by testSuite {
             val savedSnapshot = legacyText.save(backingStore, docId)
             backingStore.write(
                 DurableStoreKeys.docMeta(docId),
-                """{"docTypeId":"${DocTypeIds.TEXT}"}""".encodeToByteArray(),
+                DocumentMetadata(DocTypeIds.TEXT),
             )
 
             assertEquals(null, backingStore.read(DurableStoreKeys.docSyncSummary(docId)))

@@ -43,8 +43,7 @@ val DeviceRegistryStoreTest by testSuite {
             assertEquals("Secondary Laptop", secondary.deviceName)
             assertEquals(2, registryStore.enrolledDevices.value.size)
 
-            val saved = store.read(StoreKey("identity/devices.json"))
-            assertNotNull(saved)
+            assertTrue(store.list().contains("identity/devices.json"))
 
             registryStore.close()
             identityStore.close()

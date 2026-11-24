@@ -1,69 +1,110 @@
 package io.github.ptitjes.lava.core.storage
 
+import io.github.ptitjes.lava.core.document.DocSyncSummary
+import io.github.ptitjes.lava.core.document.DocumentMetadata
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.RootId
-import kotlin.jvm.JvmInline
+import io.github.ptitjes.lava.core.tree.RootManifest
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.Serializable
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.ByteArraySerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.cbor.Cbor
 
-@Serializable
-@JvmInline
-public value class StoreKey(public val path: String) {
+public open class StoreKey<T : Any>(
+    public val path: String,
+    public val serializer: KSerializer<T>,
+) {
     init {
         require(path.isNotBlank()) { "StoreKey path cannot be blank" }
         require(!path.startsWith("/")) { "StoreKey path must be relative: $path" }
     }
 
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is StoreKey<*>) return false
+        return path == other.path
+    }
+
+    override fun hashCode(): Int = path.hashCode()
+
     override fun toString(): String = path
 }
+
+@OptIn(ExperimentalSerializationApi::class)
+private val StoreCbor: Cbor = Cbor { ignoreUnknownKeys = true }
+
+@OptIn(ExperimentalSerializationApi::class)
+public fun <T : Any> StoreKey<T>.encode(value: T): ByteArray =
+    StoreCbor.encodeToByteArray(serializer, value)
+
+@OptIn(ExperimentalSerializationApi::class)
+public fun <T : Any> StoreKey<T>.decode(bytes: ByteArray): T =
+    StoreCbor.decodeFromByteArray(serializer, bytes)
 
 /** Standardized deterministic store key conventions across Lava. */
 public object DurableStoreKeys {
     public const val ROOT_SYNC_METADATA_PREFIX: String = "sync/roots/"
 
-    public fun rootManifest(rootId: RootId): StoreKey =
-        StoreKey("roots/${rootId.value}/manifest.json")
+    public object IdentityDeviceKey :
+        StoreKey<ByteArray>("identity/device-key.enc", ByteArraySerializer())
 
-    public fun rootTree(rootId: RootId): StoreKey = StoreKey("roots/${rootId.value}/tree.crdt")
+    public object KeyringContacts :
+        StoreKey<ByteArray>("keyring/contacts.crdt", ByteArraySerializer())
 
-    public fun rootNodeMeta(rootId: RootId): StoreKey =
-        StoreKey("roots/${rootId.value}/node-meta.crdt")
+    public fun rootManifest(rootId: RootId): StoreKey<RootManifest> =
+        StoreKey("roots/${rootId.value}/manifest.json", RootManifest.serializer())
 
-    public fun rootKinds(rootId: RootId): StoreKey = StoreKey("roots/${rootId.value}/kinds.json")
+    public fun rootTree(rootId: RootId): StoreKey<ByteArray> =
+        StoreKey("roots/${rootId.value}/tree.crdt", ByteArraySerializer())
 
-    public fun rootClock(rootId: RootId): StoreKey = StoreKey("roots/${rootId.value}/clock.meta")
+    public fun rootNodeMeta(rootId: RootId): StoreKey<ByteArray> =
+        StoreKey("roots/${rootId.value}/node-meta.crdt", ByteArraySerializer())
 
-    public fun rootPolicy(rootId: RootId): StoreKey = StoreKey("roots/${rootId.value}/policy.crdt")
+    public fun rootKinds(rootId: RootId): StoreKey<ByteArray> =
+        StoreKey("roots/${rootId.value}/kinds.json", ByteArraySerializer())
 
-    public fun rootSyncMetadata(rootId: RootId): StoreKey =
-        StoreKey("${ROOT_SYNC_METADATA_PREFIX}${rootId.value}.json")
+    public fun rootClock(rootId: RootId): StoreKey<Long> =
+        StoreKey("roots/${rootId.value}/clock.meta", Long.serializer())
 
-    public fun rootContentKey(rootId: RootId): StoreKey = StoreKey("keys/roots/${rootId.value}.bin")
+    public fun rootPolicy(rootId: RootId): StoreKey<ByteArray> =
+        StoreKey("roots/${rootId.value}/policy.crdt", ByteArraySerializer())
 
-    public fun docContent(docId: DocId): StoreKey = StoreKey("docs/${docId.value}/content.crdt")
+    public fun rootSyncMetadata(rootId: RootId): StoreKey<ByteArray> =
+        StoreKey("${ROOT_SYNC_METADATA_PREFIX}${rootId.value}.json", ByteArraySerializer())
 
-    public fun docText(docId: DocId): StoreKey = StoreKey("docs/${docId.value}/content.txt")
+    public fun rootContentKey(rootId: RootId): StoreKey<ByteArray> =
+        StoreKey("keys/roots/${rootId.value}.bin", ByteArraySerializer())
 
-    public fun docFrontier(docId: DocId): StoreKey = StoreKey("docs/${docId.value}/frontier.clock")
+    public fun docContent(docId: DocId): StoreKey<ByteArray> =
+        StoreKey("docs/${docId.value}/content.crdt", ByteArraySerializer())
 
-    public fun docMeta(docId: DocId): StoreKey = StoreKey("docs/${docId.value}/meta.json")
+    public fun docText(docId: DocId): StoreKey<String> =
+        StoreKey("docs/${docId.value}/content.txt", String.serializer())
 
-    public fun docSyncSummary(docId: DocId): StoreKey =
-        StoreKey("docs/${docId.value}/sync-summary.cbor")
+    public fun docFrontier(docId: DocId): StoreKey<ByteArray> =
+        StoreKey("docs/${docId.value}/frontier.clock", ByteArraySerializer())
 
-    public fun identityDeviceKey(): StoreKey = StoreKey("identity/device-key.enc")
+    public fun docMeta(docId: DocId): StoreKey<DocumentMetadata> =
+        StoreKey("docs/${docId.value}/meta.json", DocumentMetadata.serializer())
 
-    public fun keyringContacts(): StoreKey = StoreKey("keyring/contacts.crdt")
+    public fun docSyncSummary(docId: DocId): StoreKey<DocSyncSummary> =
+        StoreKey("docs/${docId.value}/sync-summary.cbor", DocSyncSummary.serializer())
+
+    public fun identityDeviceKey(): StoreKey<ByteArray> = IdentityDeviceKey
+
+    public fun keyringContacts(): StoreKey<ByteArray> = KeyringContacts
 }
 
 public interface DurableStore : AutoCloseable {
-    public suspend fun read(key: StoreKey): ByteArray?
+    public suspend fun <T : Any> read(key: StoreKey<T>): T?
 
-    public suspend fun write(key: StoreKey, bytes: ByteArray)
+    public suspend fun <T : Any> write(key: StoreKey<T>, value: T)
 
-    public suspend fun delete(key: StoreKey)
+    public suspend fun delete(key: StoreKey<*>)
 
-    public suspend fun list(prefix: String = ""): List<StoreKey>
+    public suspend fun list(prefix: String = ""): List<String>
 
     override fun close() {}
 }
@@ -72,20 +113,20 @@ public class InMemoryDurableStore : DurableStore {
     private val mutex = kotlinx.coroutines.sync.Mutex()
     private val data = mutableMapOf<String, ByteArray>()
 
-    override suspend fun read(key: StoreKey): ByteArray? = mutex.withLock {
-        data[key.path]?.copyOf()
+    override suspend fun <T : Any> read(key: StoreKey<T>): T? = mutex.withLock {
+        data[key.path]?.let { key.decode(it) }
     }
 
-    override suspend fun write(key: StoreKey, bytes: ByteArray): Unit = mutex.withLock {
-        data[key.path] = bytes.copyOf()
+    override suspend fun <T : Any> write(key: StoreKey<T>, value: T): Unit = mutex.withLock {
+        data[key.path] = key.encode(value)
     }
 
-    override suspend fun delete(key: StoreKey): Unit = mutex.withLock {
+    override suspend fun delete(key: StoreKey<*>): Unit = mutex.withLock {
         data.remove(key.path)
     }
 
-    override suspend fun list(prefix: String): List<StoreKey> = mutex.withLock {
-        data.keys.filter { it.startsWith(prefix) }.sorted().map { StoreKey(it) }
+    override suspend fun list(prefix: String): List<String> = mutex.withLock {
+        data.keys.filter { it.startsWith(prefix) }.sorted()
     }
 
     override fun close() {
@@ -117,12 +158,12 @@ public class CrashSimulatedDurableStore(
         return this
     }
 
-    override suspend fun read(key: StoreKey): ByteArray? {
+    override suspend fun <T : Any> read(key: StoreKey<T>): T? {
         check(!isKilled) { "Process is dead from simulated crash" }
         return delegate.read(key)
     }
 
-    override suspend fun write(key: StoreKey, bytes: ByteArray) {
+    override suspend fun <T : Any> write(key: StoreKey<T>, value: T) {
         check(!isKilled) { "Process is dead from simulated crash" }
         val failOffset = failNextWriteAtOffset
         if (failOffset != null) {
@@ -130,17 +171,17 @@ public class CrashSimulatedDurableStore(
             simulateProcessKill()
             error("Simulated process crash during write to ${key.path} at byte offset $failOffset")
         }
-        delegate.write(key, bytes)
+        delegate.write(key, value)
     }
 
-    override suspend fun delete(key: StoreKey) {
+    override suspend fun delete(key: StoreKey<*>) {
         check(!isKilled) { "Process is dead from simulated crash" }
         delegate.delete(key)
     }
 
-    override suspend fun list(prefix: String): List<StoreKey> {
+    override suspend fun list(prefix: String): List<String> {
         check(!isKilled) { "Process is dead from simulated crash" }
-        return delegate.list(prefix).filter { !it.path.startsWith("staging/") }
+        return delegate.list(prefix).filter { !it.startsWith("staging/") }
     }
 
     override fun close() {

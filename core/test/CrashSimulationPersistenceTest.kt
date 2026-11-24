@@ -54,7 +54,7 @@ val CrashSimulationPersistenceTest by testSuite {
             assertFailsWith<IllegalStateException> {
                 crashStore.write(
                     DurableStoreKeys.docText(DocId("doc-1")),
-                    "Initial stable content - Uncommitted work in progress".encodeToByteArray(),
+                    "Initial stable content - Uncommitted work in progress",
                 )
             }
 
@@ -287,7 +287,7 @@ val CrashSimulationPersistenceTest by testSuite {
             ws.treeStore.createRoot("Layout Test", RootId("root-layout"))
             ws.documentStore.insertText(DocId("doc-layout"), 0, "Test Content", RootId("root-layout"))
 
-            val allKeys = store.list().map { it.path }
+            val allKeys = store.list()
 
             assertTrue(allKeys.contains("roots/root-layout/manifest.json"))
             assertTrue(allKeys.contains("roots/root-layout/tree.crdt"))

@@ -229,23 +229,27 @@ public class ReplicatedTree<K, M>(
     }
 
     public suspend fun save(store: DurableStore, keyPrefix: String) {
-        val treeJson = json.encodeToString(MovableTree.serializer(kindSerializer), state.tree)
-        store.write(StoreKey("$keyPrefix/tree.crdt"), treeJson.encodeToByteArray())
-
-        val metaJson =
-            json.encodeToString(
-                LWWMap.serializer(String.serializer(), metadataSerializer),
-                state.metadata,
-            )
-        store.write(StoreKey("$keyPrefix/node-meta.crdt"), metaJson.encodeToByteArray())
-
-        val kindsJson =
-            json.encodeToString(LWWMap.serializer(String.serializer(), kindSerializer), state.kinds)
-        store.write(StoreKey("$keyPrefix/kinds.json"), kindsJson.encodeToByteArray())
-
         store.write(
-            StoreKey("$keyPrefix/clock.meta"),
-            lamportClock.toString().encodeToByteArray(),
+            StoreKey("$keyPrefix/tree.crdt", MovableTree.serializer(kindSerializer)),
+            state.tree,
+        )
+        store.write(
+            StoreKey(
+                "$keyPrefix/node-meta.crdt",
+                LWWMap.serializer(String.serializer(), metadataSerializer),
+            ),
+            state.metadata,
+        )
+        store.write(
+            StoreKey(
+                "$keyPrefix/kinds.json",
+                LWWMap.serializer(String.serializer(), kindSerializer),
+            ),
+            state.kinds,
+        )
+        store.write(
+            StoreKey("$keyPrefix/clock.meta", Long.serializer()),
+            lamportClock,
         )
     }
 
@@ -262,35 +266,28 @@ public class ReplicatedTree<K, M>(
             kindSerializer: KSerializer<K>,
             metadataSerializer: KSerializer<M>,
         ): ReplicatedTree<K, M>? {
-            val treeBytes = store.read(StoreKey("$keyPrefix/tree.crdt")) ?: return null
-            val metaBytes = store.read(StoreKey("$keyPrefix/node-meta.crdt")) ?: return null
-            val kindsBytes = store.read(StoreKey("$keyPrefix/kinds.json"))
-            val clockBytes = store.read(StoreKey("$keyPrefix/clock.meta"))
-
             val loadedTree =
-                json.decodeFromString(
-                    MovableTree.serializer(kindSerializer),
-                    treeBytes.decodeToString(),
-                )
+                store.read(StoreKey("$keyPrefix/tree.crdt", MovableTree.serializer(kindSerializer)))
+                    ?: return null
             val loadedMeta =
-                json.decodeFromString(
-                    LWWMap.serializer(String.serializer(), metadataSerializer),
-                    metaBytes.decodeToString(),
-                )
+                store.read(
+                    StoreKey(
+                        "$keyPrefix/node-meta.crdt",
+                        LWWMap.serializer(String.serializer(), metadataSerializer),
+                    ),
+                ) ?: return null
             val loadedKinds =
-                if (kindsBytes != null) {
-                    try {
-                        json.decodeFromString(
+                try {
+                    store.read(
+                        StoreKey(
+                            "$keyPrefix/kinds.json",
                             LWWMap.serializer(String.serializer(), kindSerializer),
-                            kindsBytes.decodeToString(),
-                        )
-                    } catch (_: Exception) {
-                        LWWMap.empty()
-                    }
-                } else {
+                        ),
+                    ) ?: LWWMap.empty()
+                } catch (_: Exception) {
                     LWWMap.empty()
                 }
-            val loadedClock = clockBytes?.decodeToString()?.toLongOrNull() ?: 0L
+            val loadedClock = store.read(StoreKey("$keyPrefix/clock.meta", Long.serializer())) ?: 0L
 
             return ReplicatedTree(
                 replicaId = replicaId,

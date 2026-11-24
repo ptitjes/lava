@@ -36,26 +36,29 @@ public class SqliteDurableStore(
         }
     }
 
-    override suspend fun read(key: StoreKey): ByteArray? =
+    override suspend fun <T : Any> read(key: StoreKey<T>): T? =
         withContext(sqliteDispatcher) {
             ensureTableOnDispatcher()
-            driver
-                .executeQuery(
-                    identifier = null,
-                    sql = "SELECT value FROM durable_store WHERE key = ?",
-                    mapper = { cursor ->
-                        val value = if (cursor.next().value) cursor.getBytes(0) else null
-                        QueryResult.Value(value)
-                    },
-                    parameters = 1,
-                    binders = { bindString(0, key.path) },
-                )
-                .value
+            val bytes =
+                driver
+                    .executeQuery(
+                        identifier = null,
+                        sql = "SELECT value FROM durable_store WHERE key = ?",
+                        mapper = { cursor ->
+                            val value = if (cursor.next().value) cursor.getBytes(0) else null
+                            QueryResult.Value(value)
+                        },
+                        parameters = 1,
+                        binders = { bindString(0, key.path) },
+                    )
+                    .value
+            bytes?.let { key.decode(it) }
         }
 
-    override suspend fun write(key: StoreKey, bytes: ByteArray): Unit =
+    override suspend fun <T : Any> write(key: StoreKey<T>, value: T): Unit =
         withContext(sqliteDispatcher) {
             ensureTableOnDispatcher()
+            val bytes = key.encode(value)
             driver.execute(
                 identifier = null,
                 sql =
@@ -72,7 +75,7 @@ public class SqliteDurableStore(
             )
         }
 
-    override suspend fun delete(key: StoreKey): Unit =
+    override suspend fun delete(key: StoreKey<*>): Unit =
         withContext(sqliteDispatcher) {
             ensureTableOnDispatcher()
             driver.execute(
@@ -83,7 +86,7 @@ public class SqliteDurableStore(
             )
         }
 
-    override suspend fun list(prefix: String): List<StoreKey> =
+    override suspend fun list(prefix: String): List<String> =
         withContext(sqliteDispatcher) {
             ensureTableOnDispatcher()
             if (prefix.isEmpty()) {
@@ -92,11 +95,11 @@ public class SqliteDurableStore(
                         identifier = null,
                         sql = "SELECT key FROM durable_store ORDER BY key ASC",
                         mapper = { cursor ->
-                            val keys = mutableListOf<StoreKey>()
+                            val keys = mutableListOf<String>()
                             while (cursor.next().value) {
                                 val path = cursor.getString(0)
                                 if (path != null) {
-                                    keys.add(StoreKey(path))
+                                    keys.add(path)
                                 }
                             }
                             QueryResult.Value(keys)
@@ -111,11 +114,11 @@ public class SqliteDurableStore(
                         sql =
                             "SELECT key FROM durable_store WHERE substr(key, 1, ?) = ? ORDER BY key ASC",
                         mapper = { cursor ->
-                            val keys = mutableListOf<StoreKey>()
+                            val keys = mutableListOf<String>()
                             while (cursor.next().value) {
                                 val path = cursor.getString(0)
                                 if (path != null) {
-                                    keys.add(StoreKey(path))
+                                    keys.add(path)
                                 }
                             }
                             QueryResult.Value(keys)

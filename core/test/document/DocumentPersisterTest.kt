@@ -77,12 +77,12 @@ val DocumentPersisterTest by testSuite {
                 assertEquals("Debounced Content", event.plainText)
                 assertTrue(event.isLocal)
 
-                val persisted = f.store.read(DurableStoreKeys.docText(DocId("doc-1")))?.decodeToString()
+                val persisted = f.store.read(DurableStoreKeys.docText(DocId("doc-1")))
                 assertEquals("Debounced Content", persisted)
 
-                val meta = f.store.read(DurableStoreKeys.docMeta(DocId("doc-1")))?.decodeToString()
+                val meta = f.store.read(DurableStoreKeys.docMeta(DocId("doc-1")))
                 assertNotNull(meta)
-                assertTrue(meta.contains(DocTypeIds.TEXT))
+                assertEquals(DocTypeIds.TEXT, meta.docTypeId)
 
                 job.cancel()
             }
@@ -110,7 +110,7 @@ val DocumentPersisterTest by testSuite {
                 assertEquals(DocId("doc-coalesce"), event.docId)
                 assertEquals("Part1 Part2 Part3 Part4 ", event.plainText)
 
-                val persisted = f.store.read(DurableStoreKeys.docText(DocId("doc-coalesce")))?.decodeToString()
+                val persisted = f.store.read(DurableStoreKeys.docText(DocId("doc-coalesce")))
                 assertEquals("Part1 Part2 Part3 Part4 ", persisted)
 
                 job.cancel()
@@ -135,7 +135,7 @@ val DocumentPersisterTest by testSuite {
                 f.persister.flush(DocId("doc-flush"))
 
                 assertFalse(f.persister.hasPendingPersistence(DocId("doc-flush")))
-                val persisted = f.store.read(DurableStoreKeys.docText(DocId("doc-flush")))?.decodeToString()
+                val persisted = f.store.read(DurableStoreKeys.docText(DocId("doc-flush")))
                 assertEquals("Immediate Flush Value", persisted)
             }
         }
@@ -185,7 +185,7 @@ val DocumentPersisterTest by testSuite {
                 val event = events.last() as DocumentChangeEvent.ContentChanged
                 assertEquals(DocId("doc-mdld"), event.docId)
                 assertTrue(event.quads.isNotEmpty())
-                val persistedText = f.store.read(DurableStoreKeys.docText(DocId("doc-mdld")))?.decodeToString()
+                val persistedText = f.store.read(DurableStoreKeys.docText(DocId("doc-mdld")))
                 assertNotNull(persistedText)
                 assertEquals(persistedText, event.markdownText)
 

@@ -27,7 +27,6 @@ import io.github.ptitjes.lava.core.tree.LavaNodeKind
 import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
 import io.github.ptitjes.lava.core.tree.LavaTreeStore
 import io.github.ptitjes.lava.core.tree.ReplicatedTree
-import io.github.ptitjes.lava.core.tree.RootManifest
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
 import io.github.ptitjes.lava.core.util.runSuspendCatching
@@ -997,7 +996,7 @@ public class ProjectionPipeline(
                         handler.extractProjection(docId, loadedDoc)
                     } else {
                         val rawText =
-                            store.read(DurableStoreKeys.docText(docId))?.decodeToString()
+                            store.read(DurableStoreKeys.docText(docId))
                                 ?: documentStore.readDocumentText(docId)
                         handler.extractProjectionFromText(docId, rawText, emptyList(), peerId)
                     }
@@ -1323,12 +1322,11 @@ public class ProjectionPipeline(
     private suspend fun listRootsFromStore(): List<RootInfo> {
         val keys = store.list("roots/")
         val manifests = mutableListOf<RootInfo>()
-        for (key in keys) {
-            if (key.path.endsWith("/manifest.json")) {
-                val bytes = store.read(key) ?: continue
+        for (path in keys) {
+            if (path.endsWith("/manifest.json")) {
+                val rootId = path.removePrefix("roots/").removeSuffix("/manifest.json").toRootId()
                 try {
-                    val manifest =
-                        json.decodeFromString(RootManifest.serializer(), bytes.decodeToString())
+                    val manifest = store.read(DurableStoreKeys.rootManifest(rootId)) ?: continue
                     manifests.add(RootInfo(manifest.rootId, manifest.name))
                 } catch (_: Exception) {}
             }
@@ -1373,8 +1371,8 @@ public class ProjectionPipeline(
     private suspend fun scanAllDocIds(knownDocIds: Set<DocId>): Set<DocId> {
         val docIds = knownDocIds.toMutableSet()
         val docKeys = store.list("docs/")
-        for (key in docKeys) {
-            val parts = key.path.split("/")
+        for (path in docKeys) {
+            val parts = path.split("/")
             if (parts.size >= 2 && parts[0] == "docs" && parts[1].isNotBlank()) {
                 docIds.add(parts[1].toDocId())
             }

@@ -107,35 +107,22 @@ public class LavaSettingsStore(
     }
 
     private suspend fun loadFromStore() {
-        val treeBytes = store.read(TREE_STORAGE_KEY)
-        if (treeBytes != null) {
-            tree = json.decodeFromString(SettingsTree.serializer(), treeBytes.decodeToString())
+        val loadedTree = store.read(TreeStorageKey)
+        if (loadedTree != null) {
+            tree = loadedTree
         }
-        val localBytes = store.read(LOCAL_STORAGE_KEY)
-        if (localBytes != null) {
-            val decoded =
-                json.decodeFromString(
-                    MapSerializer(String.serializer(), SettingValue.serializer()),
-                    localBytes.decodeToString(),
-                )
+        val decoded = store.read(LocalStorageKey)
+        if (decoded != null) {
             localMap = decoded.toMutableMap()
         }
     }
 
     private suspend fun persistTree() {
-        val encoded = json.encodeToString(SettingsTree.serializer(), tree).encodeToByteArray()
-        store.write(TREE_STORAGE_KEY, encoded)
+        store.write(TreeStorageKey, tree)
     }
 
     private suspend fun persistLocal() {
-        val encoded =
-            json
-                .encodeToString(
-                    MapSerializer(String.serializer(), SettingValue.serializer()),
-                    localMap,
-                )
-                .encodeToByteArray()
-        store.write(LOCAL_STORAGE_KEY, encoded)
+        store.write(LocalStorageKey, localMap)
     }
 
     private fun scopePrefix(scope: SettingsScope): List<String> =
@@ -493,7 +480,12 @@ public class LavaSettingsStore(
     }
 
     private companion object {
-        val TREE_STORAGE_KEY = StoreKey("settings/tree")
-        val LOCAL_STORAGE_KEY = StoreKey("settings/local")
+        object TreeStorageKey : StoreKey<SettingsTree>("settings/tree", SettingsTree.serializer())
+
+        object LocalStorageKey :
+            StoreKey<Map<String, SettingValue>>(
+                "settings/local",
+                MapSerializer(String.serializer(), SettingValue.serializer()),
+            )
     }
 }

@@ -156,8 +156,8 @@ val EphemeralPresenceChannelsTest by testSuite {
             val handle = documentStore.acquireLease(DocId("doc-1"))
 
             val allKeys = store.list("")
-            val presenceKeys = allKeys.filter { key ->
-                key.path.contains("presence") || key.path.contains("cursor") || key.path.contains("selection")
+            val presenceKeys = allKeys.filter { path ->
+                path.contains("presence") || path.contains("cursor") || path.contains("selection")
             }
             assertEquals(0, presenceKeys.size, "No presence data should be written to disk")
 

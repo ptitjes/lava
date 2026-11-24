@@ -146,47 +146,46 @@ public class LavaDeviceRegistryStore(
         }
     }
 
+    private object DevicesKey :
+        StoreKey<LWWMap<String, EnrolledDevice>>(
+            "identity/devices.json",
+            LWWMap.serializer(String.serializer(), EnrolledDevice.serializer()),
+        )
+
+    private object LegacyDevicesKey :
+        StoreKey<List<EnrolledDeviceState>>(
+            "identity/devices.json",
+            ListSerializer(EnrolledDeviceState.serializer()),
+        )
+
     override suspend fun loadDevices(): LWWMap<String, EnrolledDevice> = mutex.withLock {
         withContext(dispatcher) {
             val localDeviceId = resolveLocalDeviceId()
-            val bytes = store.read(StoreKey("identity/devices.json"))
             var map = LWWMap.empty<String, EnrolledDevice>()
 
-            if (bytes != null) {
-                val text = bytes.decodeToString()
+            try {
+                map = store.read(DevicesKey) ?: LWWMap.empty()
+            } catch (_: Exception) {
                 try {
-                    map =
-                        json.decodeFromString(
-                            LWWMap.serializer(String.serializer(), EnrolledDevice.serializer()),
-                            text,
-                        )
-                } catch (_: Exception) {
-                    try {
-                        val legacyList =
-                            json.decodeFromString(
-                                ListSerializer(EnrolledDeviceState.serializer()),
-                                text,
+                    val legacyList = store.read(LegacyDevicesKey).orEmpty()
+                    for (item in legacyList) {
+                        val dev =
+                            EnrolledDevice(
+                                deviceId = item.deviceId,
+                                deviceName = item.deviceName,
+                                deviceSigningPublicKeyHex = item.deviceSigningPublicKeyHex,
+                                deviceEncryptionPublicKeyHex = item.deviceEncryptionPublicKeyHex,
+                                enrolledAt = item.enrolledAt,
+                                isRevoked = item.isRevoked,
+                                signatureHex = item.signatureHex,
                             )
-                        for (item in legacyList) {
-                            val dev =
-                                EnrolledDevice(
-                                    deviceId = item.deviceId,
-                                    deviceName = item.deviceName,
-                                    deviceSigningPublicKeyHex = item.deviceSigningPublicKeyHex,
-                                    deviceEncryptionPublicKeyHex =
-                                        item.deviceEncryptionPublicKeyHex,
-                                    enrolledAt = item.enrolledAt,
-                                    isRevoked = item.isRevoked,
-                                    signatureHex = item.signatureHex,
-                                )
-                            val ts = if (item.enrolledAt > 0) item.enrolledAt else 1L
-                            lamportClock = maxOf(lamportClock, ts)
-                            val patch = map.set(ReplicaId(item.deviceId), ts, item.deviceId, dev)
-                            map = map.piece(patch.delta)
-                        }
-                    } catch (_: Exception) {
-                        map = LWWMap.empty()
+                        val ts = if (item.enrolledAt > 0) item.enrolledAt else 1L
+                        lamportClock = maxOf(lamportClock, ts)
+                        val patch = map.set(ReplicaId(item.deviceId), ts, item.deviceId, dev)
+                        map = map.piece(patch.delta)
                     }
+                } catch (_: Exception) {
+                    map = LWWMap.empty()
                 }
             }
 
@@ -239,14 +238,7 @@ public class LavaDeviceRegistryStore(
     }
 
     private suspend fun saveDevicesInternal(map: LWWMap<String, EnrolledDevice>) {
-        val bytes =
-            json
-                .encodeToString(
-                    LWWMap.serializer(String.serializer(), EnrolledDevice.serializer()),
-                    map,
-                )
-                .encodeToByteArray()
-        store.write(StoreKey("identity/devices.json"), bytes)
+        store.write(DevicesKey, map)
     }
 
     override suspend fun enrollDevice(

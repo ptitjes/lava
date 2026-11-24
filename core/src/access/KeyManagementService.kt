@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.ByteArraySerializer
 
 public interface KeyManagementService {
     public suspend fun generateAndStoreRootContentKey(rootId: RootId, epoch: Long = 1L): ByteArray
@@ -53,11 +54,11 @@ public class LavaKeyManagementService(
 
     private val mutex = Mutex()
 
-    private fun contentKeyStoreKey(rootId: RootId): StoreKey =
+    private fun contentKeyStoreKey(rootId: RootId): StoreKey<ByteArray> =
         DurableStoreKeys.rootContentKey(rootId)
 
-    private fun epochKeyStoreKey(rootId: RootId, epoch: Long): StoreKey =
-        StoreKey("keys/roots/${rootId.value}/epoch-$epoch.key")
+    private fun epochKeyStoreKey(rootId: RootId, epoch: Long): StoreKey<ByteArray> =
+        StoreKey("keys/roots/${rootId.value}/epoch-$epoch.key", ByteArraySerializer())
 
     override suspend fun generateAndStoreRootContentKey(rootId: RootId, epoch: Long): ByteArray =
         withContext(dispatcher) {

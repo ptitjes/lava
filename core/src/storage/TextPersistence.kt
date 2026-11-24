@@ -40,12 +40,11 @@ public suspend fun Text.save(store: DurableStore, docId: DocId): PersistedDocume
 
     val contentBytes = TextCrdt.encode(currentState)
     val txt = currentView.text()
-    val textBytes = txt.encodeToByteArray()
     val frontierBytes =
         Cbor.encodeToByteArray(VersionVector.serializer(), currentState.causalFloor())
 
     store.write(contentKey, contentBytes)
-    store.write(textKey, textBytes)
+    store.write(textKey, txt)
     store.write(frontierKey, frontierBytes)
     val syncSummary =
         DocSyncSummary(
@@ -75,10 +74,10 @@ public suspend fun loadTextDocument(
             initialState = crdt,
         )
     }
-    val textBytes = store.read(DurableStoreKeys.docText(docId))
-    if (textBytes != null) {
+    val text = store.read(DurableStoreKeys.docText(docId))
+    if (text != null) {
         val doc = Text(replicaId = replicaId)
-        doc.edit { insert(0, textBytes.decodeToString()) }
+        doc.edit { insert(0, text) }
         return doc
     }
     return null
@@ -105,7 +104,7 @@ public suspend fun MdRichText.saveMd(
     val mdText = MarkdownCodec.serialize(currentView)
     val plainText = currentView.text()
     store.write(DurableStoreKeys.docContent(docId), bytes)
-    store.write(DurableStoreKeys.docText(docId), mdText.encodeToByteArray())
+    store.write(DurableStoreKeys.docText(docId), mdText)
     store.write(DurableStoreKeys.docFrontier(docId), lamportClock.toString().encodeToByteArray())
     val syncSummary =
         DocSyncSummary(
@@ -154,7 +153,7 @@ public suspend fun loadMdDocument(
         }
     }
 
-    val rawTxt = store.read(DurableStoreKeys.docText(docId))?.decodeToString()
+    val rawTxt = store.read(DurableStoreKeys.docText(docId))
     if (rawTxt != null) {
         val migrated = MarkdownCodec.parse(replicaId, rawTxt)
         migrated.saveMd(store, docId)
@@ -181,7 +180,7 @@ public suspend fun MdLdRichText.saveMdLd(
     val mdldText = MDLDCodec.serialize(currentView)
     val plainText = currentView.text()
     store.write(DurableStoreKeys.docContent(docId), bytes)
-    store.write(DurableStoreKeys.docText(docId), mdldText.encodeToByteArray())
+    store.write(DurableStoreKeys.docText(docId), mdldText)
     store.write(
         DurableStoreKeys.docFrontier(docId),
         lamportClock.toString().encodeToByteArray(),
@@ -233,7 +232,7 @@ public suspend fun loadMdLdDocument(
         }
     }
 
-    val rawTxt = store.read(DurableStoreKeys.docText(docId))?.decodeToString()
+    val rawTxt = store.read(DurableStoreKeys.docText(docId))
     if (rawTxt != null) {
         val migrated = MDLDCodec.parse(replicaId, rawTxt)
         migrated.saveMdLd(store, docId)

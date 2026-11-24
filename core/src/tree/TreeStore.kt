@@ -212,10 +212,14 @@ public class LavaTreeStore(
     private val treeFlows =
         AtomicReference<Map<RootId, MutableStateFlow<List<TreeNodeItemState>>>>(emptyMap())
 
-    private fun pinnedStoreKey(rootId: RootId): StoreKey =
-        StoreKey("roots/${rootId.value}/pinned.json")
+    private fun pinnedStoreKey(rootId: RootId): StoreKey<List<String>> =
+        StoreKey("roots/${rootId.value}/pinned.json", ListSerializer(String.serializer()))
 
-    private fun rootCatalogStoreKey(): StoreKey = StoreKey("catalog/personal_roots.json")
+    private object RootCatalogKey :
+        StoreKey<LWWMap<String, RootManifest>>(
+            "catalog/personal_roots.json",
+            LWWMap.serializer(String.serializer(), RootManifest.serializer()),
+        )
 
     override fun peekDocumentTitle(rootId: RootId, docId: DocId): String {
         return getInternalRootForTesting(rootId)?.findDocNode(docId)?.name ?: docId.value
@@ -327,13 +331,9 @@ public class LavaTreeStore(
             return it
         }
 
-        val manifestBytes = store.read(DurableStoreKeys.rootManifest(rootId)) ?: return null
-        val manifest = runCatching {
-            json.decodeFromString(RootManifest.serializer(), manifestBytes.decodeToString())
-        }
-            .getOrElse {
-                RootManifest(rootId = rootId, name = rootId.value)
-            }
+        val manifest =
+            runCatching { store.read(DurableStoreKeys.rootManifest(rootId)) }.getOrNull()
+                ?: return null
 
         val tree =
             ReplicatedTree.load(
@@ -369,15 +369,7 @@ public class LavaTreeStore(
     internal suspend fun getOrOpenRoot(rootId: String): LavaRoot? = getOrOpenRoot(rootId.toRootId())
 
     private suspend fun loadPinnedNodesForRoot(rootId: RootId) {
-        val bytes = store.read(pinnedStoreKey(rootId)) ?: return
-        val list =
-            runCatching {
-                json.decodeFromString<List<String>>(
-                    ListSerializer(String.serializer()),
-                    bytes.decodeToString(),
-                )
-            }
-                .getOrNull() ?: return
+        val list = runCatching { store.read(pinnedStoreKey(rootId)) }.getOrNull() ?: return
         pinnedNodes.update { current ->
             current.filter { it.first != rootId }.toSet() + list.map { rootId to it }
         }
@@ -385,58 +377,36 @@ public class LavaTreeStore(
 
     private suspend fun persistPinnedNodesForRoot(rootId: RootId) {
         val list = pinnedNodes.load().filter { it.first == rootId }.map { it.second }
-        val bytes =
-            json.encodeToString(ListSerializer(String.serializer()), list).encodeToByteArray()
-        store.write(pinnedStoreKey(rootId), bytes)
+        store.write(pinnedStoreKey(rootId), list)
     }
 
     private suspend fun loadPersonalRootCatalog() {
-        val bytes = store.read(rootCatalogStoreKey()) ?: return
-        val loaded =
-            runCatching {
-                json.decodeFromString(
-                    LWWMap.serializer(String.serializer(), RootManifest.serializer()),
-                    bytes.decodeToString(),
-                )
-            }
-                .getOrNull() ?: return
+        val loaded = runCatching { store.read(RootCatalogKey) }.getOrNull() ?: return
         _rootCatalog.update { it.piece(loaded) }
     }
 
     private suspend fun persistPersonalRootCatalog() {
-        val catalog = _rootCatalog.value
-        val bytes =
-            json
-                .encodeToString(
-                    LWWMap.serializer(String.serializer(), RootManifest.serializer()),
-                    catalog,
-                )
-                .encodeToByteArray()
-        store.write(rootCatalogStoreKey(), bytes)
+        store.write(RootCatalogKey, _rootCatalog.value)
     }
 
     override suspend fun refreshRoots(): Unit =
         withContext(dispatcher) {
             loadPersonalRootCatalog()
-            val allRootKeys = store.list("roots").filter { it.path.endsWith("/manifest.json") }
+            val allRootKeys = store.list("roots").filter { it.endsWith("/manifest.json") }
             val manifests = mutableListOf<RootManifest>()
 
-            for (storeKey in allRootKeys) {
-                val rootId =
-                    storeKey.path.removePrefix("roots/").removeSuffix("/manifest.json").toRootId()
+            for (path in allRootKeys) {
+                val rootId = path.removePrefix("roots/").removeSuffix("/manifest.json").toRootId()
                 val openRoot = openRootsRef.load()[rootId]
                 if (openRoot != null) {
                     manifests.add(openRoot.manifest)
                 } else {
-                    val bytes = store.read(storeKey)
-                    if (bytes != null) {
-                        val manifest = runCatching {
-                            json.decodeFromString(RootManifest.serializer(), bytes.decodeToString())
-                        }
-                            .getOrNull()
-                        if (manifest != null) {
-                            manifests.add(manifest)
-                        }
+                    val manifest = runCatching {
+                        store.read(DurableStoreKeys.rootManifest(rootId))
+                    }
+                        .getOrNull()
+                    if (manifest != null) {
+                        manifests.add(manifest)
                     }
                 }
             }
@@ -546,14 +516,10 @@ public class LavaTreeStore(
         scope
             .async {
                 val effectiveRootId = rootId ?: generateRootId(name)
-                val existingManifestBytes =
+                val existingManifest = runCatching {
                     store.read(DurableStoreKeys.rootManifest(effectiveRootId))
-                val existingManifest = existingManifestBytes?.let {
-                    runCatching {
-                        json.decodeFromString(RootManifest.serializer(), it.decodeToString())
-                    }
-                        .getOrNull()
                 }
+                    .getOrNull()
                 val effectiveName =
                     if (existingManifest != null && (name == "Joined Root" || name.isBlank())) {
                         existingManifest.name
@@ -663,12 +629,7 @@ public class LavaTreeStore(
                     for (manifest in _rootCatalog.value.entries.values) {
                         val manifestKey = DurableStoreKeys.rootManifest(manifest.rootId)
                         if (store.read(manifestKey) == null) {
-                            store.write(
-                                manifestKey,
-                                json
-                                    .encodeToString(RootManifest.serializer(), manifest)
-                                    .encodeToByteArray(),
-                            )
+                            store.write(manifestKey, manifest)
                         }
                     }
                 }
@@ -733,17 +694,8 @@ public class LavaTreeStore(
                 val root = getOrOpenRoot(rootId) ?: error("Root not found: $rootId")
                 val docRef = root.createDocRef(name, docId, docTypeId, parentFolderId, sortOrder)
 
-                val metaBytes = store.read(DurableStoreKeys.docMeta(docId))
-                if (metaBytes == null) {
-                    store.write(
-                        DurableStoreKeys.docMeta(docId),
-                        json
-                            .encodeToString(
-                                DocumentMetadata.serializer(),
-                                DocumentMetadata(docTypeId.value),
-                            )
-                            .encodeToByteArray(),
-                    )
+                if (store.read(DurableStoreKeys.docMeta(docId)) == null) {
+                    store.write(DurableStoreKeys.docMeta(docId), DocumentMetadata(docTypeId.value))
                 }
 
                 val nodes = buildTreeNodesFromRoot(root)
@@ -796,17 +748,8 @@ public class LavaTreeStore(
                 val root = getOrOpenRoot(rootId) ?: error("Root not found: $rootId")
                 val alias = root.createDocAlias(name, docId, docTypeId, parentFolderId, sortOrder)
 
-                val metaBytes = store.read(DurableStoreKeys.docMeta(docId))
-                if (metaBytes == null) {
-                    store.write(
-                        DurableStoreKeys.docMeta(docId),
-                        json
-                            .encodeToString(
-                                DocumentMetadata.serializer(),
-                                DocumentMetadata(docTypeId.value),
-                            )
-                            .encodeToByteArray(),
-                    )
+                if (store.read(DurableStoreKeys.docMeta(docId)) == null) {
+                    store.write(DurableStoreKeys.docMeta(docId), DocumentMetadata(docTypeId.value))
                 }
 
                 val nodes = buildTreeNodesFromRoot(root)
@@ -1079,12 +1022,7 @@ public class LavaTreeStore(
                     if (docId != null && docTypeId != null) {
                         store.write(
                             DurableStoreKeys.docMeta(docId),
-                            json
-                                .encodeToString(
-                                    DocumentMetadata.serializer(),
-                                    DocumentMetadata(docTypeId.value),
-                                )
-                                .encodeToByteArray(),
+                            DocumentMetadata(docTypeId.value),
                         )
                     }
                     _treeEvents.tryEmit(
@@ -1249,15 +1187,7 @@ public class LavaTreeStore(
                         if (kind is LavaNodeKind.DocRef) {
                             val metaKey = DurableStoreKeys.docMeta(kind.docId)
                             if (store.read(metaKey) == null) {
-                                store.write(
-                                    metaKey,
-                                    json
-                                        .encodeToString(
-                                            DocumentMetadata.serializer(),
-                                            DocumentMetadata(kind.docTypeId.value),
-                                        )
-                                        .encodeToByteArray(),
-                                )
+                                store.write(metaKey, DocumentMetadata(kind.docTypeId.value))
                             }
                         }
                     }
