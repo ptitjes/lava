@@ -273,6 +273,13 @@ rem Also this way we can use the unified launcher script (.sh)
 set KOTLIN_CLI_WRAPPER_PATH=%~f0
 if not defined TESTBALLOON_INCLUDE_PATTERNS call :parse_include_classes %*
 if not defined TESTBALLOON_INCLUDE_PATTERNS set TESTBALLOON_INCLUDE_PATTERNS=*
+if not defined pnpm_config_dir set pnpm_config_dir=.
+if not defined pnpm_config_ignore_workspace set pnpm_config_ignore_workspace=true
+for %%P in ("%KOTLIN_CLI_BOOTSTRAP_CACHE_DIR%\..") do set kotlin_shared_cache_dir=%%~fP
+if defined KOTLIN_SHARED_CACHE_DIR set kotlin_shared_cache_dir=%KOTLIN_SHARED_CACHE_DIR%
+if exist "%kotlin_shared_cache_dir%" if not exist "%kotlin_shared_cache_dir%\package.json" (
+    echo {"type": "module"}> "%kotlin_shared_cache_dir%\package.json"
+)
 
 rem The '& call' after the app run is to avoid the "Terminate batch job (Y/N)?" prompt
 "%busybox_exe%" sh "%kotlin_cli_target_dir%\bin\launcher.sh" %* & call :exitWithErrorLevel

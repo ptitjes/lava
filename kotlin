@@ -319,6 +319,17 @@ if [ -z "${TESTBALLOON_INCLUDE_PATTERNS+x}" ]; then
   TESTBALLOON_INCLUDE_PATTERNS="${include_classes_pattern:-*}"
 fi
 
+# Ensure the shared Kotlin cache directory is treated as ES module by Node.js so bundled pnpm worker scripts load,
+# and isolate Amper's pnpm invocations from any ancestor package.json / pnpm-workspace.yaml files.
+kotlin_shared_cache_dir="${KOTLIN_SHARED_CACHE_DIR:-$(dirname "$kotlin_cli_cache_dir")}"
+if [ -d "$kotlin_shared_cache_dir" ] && [ ! -f "$kotlin_shared_cache_dir/package.json" ]; then
+  printf '{"type": "module"}\n' >"$kotlin_shared_cache_dir/package.json"
+fi
+pnpm_config_dir="${pnpm_config_dir:-.}"
+pnpm_config_ignore_workspace="${pnpm_config_ignore_workspace:-true}"
+
 TESTBALLOON_INCLUDE_PATTERNS="$TESTBALLOON_INCLUDE_PATTERNS" \
+pnpm_config_dir="$pnpm_config_dir" \
+pnpm_config_ignore_workspace="$pnpm_config_ignore_workspace" \
 KOTLIN_CLI_WRAPPER_PATH="$(realpath "$0")" \
 exec /bin/sh "$launcher_script" "$@"
