@@ -1,31 +1,16 @@
 package io.github.ptitjes.lava.core.di
 
 import de.infix.testBalloon.framework.core.testSuite
-import dev.zacsweers.metro.BindingContainer
-import dev.zacsweers.metro.Provides
-import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.createDynamicGraphFactory
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.document.LavaDocumentStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
-import kotlin.test.assertEquals
-import kotlin.test.assertSame
 import kotlinx.coroutines.Dispatchers
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.ReplicaId
-
-@BindingContainer
-internal object FastTestCoreBindings {
-    @SingleIn(CoreScope::class)
-    @Provides
-    fun provideFastCoreConfig(): CoreConfig =
-        CoreConfig(
-            documentEvictionTimeoutMs = 0L,
-            documentDebounceTimeoutMs = 0L,
-            userId = "test-user-override",
-        )
-}
+import kotlin.test.assertEquals
+import kotlin.test.assertSame
 
 public val CoreGraphTest by testSuite {
     test("CoreGraph creation, ReplicaId provisioning, start, and idempotent close") {
@@ -78,13 +63,18 @@ public val CoreGraphTest by testSuite {
         val loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId))
 
         val graph =
-            createDynamicGraphFactory<CoreGraph.Factory>(FastTestCoreBindings)
+            createDynamicGraphFactory<CoreGraph.Factory>()
                 .create(
                     store = store,
                     projectionDriver = null,
                     peerId = peerId,
                     loom = loom,
                     dispatcher = Dispatchers.Default,
+                    config = CoreConfig(
+                        documentEvictionTimeoutMs = 0L,
+                        documentDebounceTimeoutMs = 0L,
+                        userId = "test-user-override",
+                    ),
                 )
 
         assertEquals(0L, graph.config.documentEvictionTimeoutMs)
