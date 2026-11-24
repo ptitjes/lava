@@ -2,6 +2,7 @@ product: jvm/app
 
 apply:
   - //config/common.module-template.yaml
+  - //config/compose.module-template.yaml
 
 repositories:
   - https://www.jetbrains.com/intellij-repository/releases
@@ -26,7 +27,6 @@ dependencies:
   - $libs.jewel.int.ui.standalone
 
 settings:
-  compose: enabled
   jvm:
     mainClass: io.github.ptitjes.lava.MainKt
     jdk: 

@@ -4,6 +4,7 @@ product:
 
 apply:
   - //config/common.module-template.yaml
+  - //config/compose.module-template.yaml
   - //config/testing.module-template.yaml
 
 dependencies:
@@ -14,7 +15,7 @@ dependencies:
   - $libs.sqldelight.runtime
   - $compose.runtime
   - $compose.foundation
-  - $compose.material3
+  - "org.jetbrains.compose.material3:material3:1.13.0-rc01"
   - $compose.ui
   - $compose.components.resources
   - $compose.preview
@@ -63,6 +64,7 @@ settings:
         options:
           enable-circuit-codegen: true
   compose:
+    version: 1.13.0-rc01
     enabled: true
     resources:
       packageName: io.github.ptitjes.lava.resources

@@ -2,6 +2,7 @@ product: android/app
 
 apply:
   - //config/common.module-template.yaml
+  - //config/compose.module-template.yaml
 
 dependencies:
   - //core
@@ -11,7 +12,6 @@ dependencies:
   - $compose.uiTooling
 
 settings:
-  compose: enabled
   android:
     namespace: io.github.ptitjes.lava
     applicationId: io.github.ptitjes.lava

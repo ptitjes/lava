@@ -2,11 +2,9 @@ product: wasm-js/app
 
 apply: 
   - //config/common.module-template.yaml
+  - //config/compose.module-template.yaml
 
 dependencies:
   - //core
   - //app/shared
   - $compose.ui
-
-settings:
-  compose: enabled
