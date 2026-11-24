@@ -21,8 +21,12 @@ import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -237,6 +241,7 @@ public class LavaDocumentStore(
         dispatcher = dispatcher,
     )
 
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val summaryIndexMutex = Mutex()
     private val coldSummaryIndex = AtomicReference<Map<DocId, DocSyncSummary>?>(null)
 
@@ -310,13 +315,19 @@ public class LavaDocumentStore(
         persister.readDocumentText(docId)
             ?: metadataAndOfflineResolver.readOfflineDocumentText(docId)
 
-    override suspend fun saveDocument(docId: DocId) {
-        persister.flush(docId, force = true)
-    }
+    override suspend fun saveDocument(docId: DocId): Unit =
+        scope
+            .async {
+                persister.flush(docId, force = true)
+            }
+            .await()
 
-    override suspend fun flush(docId: DocId?) {
-        persister.flush(docId, force = true)
-    }
+    override suspend fun flush(docId: DocId?): Unit =
+        scope
+            .async {
+                persister.flush(docId, force = true)
+            }
+            .await()
 
     override fun scheduleRemotePersistence(docId: DocId) {
         persister.scheduleDebouncedPersistence(docId, isRemote = true)
@@ -474,77 +485,104 @@ public class LavaDocumentStore(
         }
     }
 
-    override suspend fun insertText(docId: DocId, offset: Int, text: String, rootId: RootId?) {
-        val lease = acquireLease(docId)
-        try {
-            val doc = lease.document
-            @Suppress("UNCHECKED_CAST")
-            val handler =
-                typeRegistry.handlerFor(lease.docTypeId) as DocumentTypeHandler<Document<*, *, *>>
-            handler.insertText(doc, offset, text)
-            doc.flushActiveGroup()
-            saveDocument(docId)
-        } finally {
-            lease.release()
-        }
-    }
-
-    override suspend fun deleteText(docId: DocId, offset: Int, length: Int, rootId: RootId?) {
-        val lease = acquireLease(docId)
-        try {
-            val doc = lease.document
-            @Suppress("UNCHECKED_CAST")
-            (doc as Document<*, *, TextEditor<*>>).edit(coalesce = false) {
-                delete(offset..<(offset + length))
+    override suspend fun insertText(
+        docId: DocId,
+        offset: Int,
+        text: String,
+        rootId: RootId?,
+    ): Unit =
+        scope
+            .async {
+                val lease = acquireLease(docId)
+                try {
+                    val doc = lease.document
+                    @Suppress("UNCHECKED_CAST")
+                    val handler =
+                        typeRegistry.handlerFor(lease.docTypeId)
+                            as DocumentTypeHandler<Document<*, *, *>>
+                    handler.insertText(doc, offset, text)
+                    doc.flushActiveGroup()
+                    saveDocument(docId)
+                } finally {
+                    lease.release()
+                }
             }
-            doc.flushActiveGroup()
-            saveDocument(docId)
-        } finally {
-            lease.release()
-        }
-    }
+            .await()
 
-    override suspend fun replaceText(docId: DocId, newText: String, rootId: RootId?) {
-        val lease = acquireLease(docId)
-        try {
-            val doc = lease.document
-            val len = (doc.currentView as? TextRope<*>)?.length ?: 0
-            @Suppress("UNCHECKED_CAST")
-            val handler =
-                typeRegistry.handlerFor(lease.docTypeId) as DocumentTypeHandler<Document<*, *, *>>
-            handler.replaceText(doc, 0, len, newText)
-            doc.flushActiveGroup()
-            saveDocument(docId)
-        } finally {
-            lease.release()
-        }
-    }
-
-    override suspend fun undo(docId: DocId): Boolean {
-        val lease = acquireLease(docId)
-        return try {
-            val success = lease.document.undo()
-            if (success) {
-                saveDocument(docId)
+    override suspend fun deleteText(
+        docId: DocId,
+        offset: Int,
+        length: Int,
+        rootId: RootId?,
+    ): Unit =
+        scope
+            .async {
+                val lease = acquireLease(docId)
+                try {
+                    val doc = lease.document
+                    @Suppress("UNCHECKED_CAST")
+                    (doc as Document<*, *, TextEditor<*>>).edit(coalesce = false) {
+                        delete(offset..<(offset + length))
+                    }
+                    doc.flushActiveGroup()
+                    saveDocument(docId)
+                } finally {
+                    lease.release()
+                }
             }
-            success
-        } finally {
-            lease.release()
-        }
-    }
+            .await()
 
-    override suspend fun redo(docId: DocId): Boolean {
-        val lease = acquireLease(docId)
-        return try {
-            val success = lease.document.redo()
-            if (success) {
-                saveDocument(docId)
+    override suspend fun replaceText(docId: DocId, newText: String, rootId: RootId?): Unit =
+        scope
+            .async {
+                val lease = acquireLease(docId)
+                try {
+                    val doc = lease.document
+                    val len = (doc.currentView as? TextRope<*>)?.length ?: 0
+                    @Suppress("UNCHECKED_CAST")
+                    val handler =
+                        typeRegistry.handlerFor(lease.docTypeId)
+                            as DocumentTypeHandler<Document<*, *, *>>
+                    handler.replaceText(doc, 0, len, newText)
+                    doc.flushActiveGroup()
+                    saveDocument(docId)
+                } finally {
+                    lease.release()
+                }
             }
-            success
-        } finally {
-            lease.release()
-        }
-    }
+            .await()
+
+    override suspend fun undo(docId: DocId): Boolean =
+        scope
+            .async {
+                val lease = acquireLease(docId)
+                try {
+                    val success = lease.document.undo()
+                    if (success) {
+                        saveDocument(docId)
+                    }
+                    success
+                } finally {
+                    lease.release()
+                }
+            }
+            .await()
+
+    override suspend fun redo(docId: DocId): Boolean =
+        scope
+            .async {
+                val lease = acquireLease(docId)
+                try {
+                    val success = lease.document.redo()
+                    if (success) {
+                        saveDocument(docId)
+                    }
+                    success
+                } finally {
+                    lease.release()
+                }
+            }
+            .await()
 
     override suspend fun close(): Unit =
         withContext(NonCancellable) {
@@ -553,5 +591,6 @@ public class LavaDocumentStore(
             }
             leaseManager.close()
             persister.close()
+            scope.cancel()
         }
 }

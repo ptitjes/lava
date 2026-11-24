@@ -24,6 +24,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -133,7 +135,7 @@ public class LavaAccessPolicyStore(
         _accessPolicyEvents.asSharedFlow()
 
     override fun close() {
-        // scope cancellation handled by host if needed
+        scope.cancel()
     }
 
     private fun getOrCreatePolicyFlow(
@@ -293,178 +295,190 @@ public class LavaAccessPolicyStore(
         }
 
     override suspend fun setAccessPolicy(rootId: RootId, policy: RootAccessPolicy): Unit =
-        withContext(dispatcher) {
-            mutationMutex.withLock {
-                savePolicy(rootId, policy)
-                val (flow, _) = getOrCreatePolicyFlow(rootId)
-                updatePolicyFlow(rootId, flow, policy)
-                _accessPolicyEvents.emit(AccessPolicyEvent.PolicyMutated(rootId, policy))
-            }
-        }
-
-    override suspend fun grantAccess(rootId: RootId, userId: String, role: AccessRole): Unit =
-        withContext(dispatcher) {
-            mutationMutex.withLock {
-                val localUserId =
-                    identityStore.identityState.value?.userId ?: this@LavaAccessPolicyStore.userId
-                var policy = loadPolicy(rootId)
-                if (policy == null) {
-                    val ownerKeyPair = DeviceKeyPair.generate()
-                    val ownerKey = ownerKeyPair.encryptionPublicKeyBytes
-                    val ownerKeyHex = ownerKey.toHexString()
-                    userKeyToId.update { it + (ownerKeyHex to localUserId) }
-                    userIdToKey.update { it + (localUserId to ownerKeyHex) }
-                    policy =
-                        RootAccessPolicy.create(
-                            replicaId = peerId,
-                            rootId = rootId,
-                            ownerId = ownerKey,
-                        )
-                }
-
-                if (userId == localUserId || userId == this@LavaAccessPolicyStore.userId) {
-                    val idToKeySnapshot = userIdToKey.load()
-                    val keyHex =
-                        idToKeySnapshot[localUserId]
-                            ?: idToKeySnapshot[this@LavaAccessPolicyStore.userId]
-                    if (keyHex != null && role != AccessRole.Owner) {
-                        policy.updateMemberRole(
-                            replicaId = peerId,
-                            memberKeyHex = keyHex,
-                            newRole = role,
-                        )
-                    }
-                } else {
-                    val existingKeyHex = userIdToKey.load()[userId]
-                    if (
-                        existingKeyHex != null && policy.members.entries.containsKey(existingKeyHex)
-                    ) {
-                        policy.updateMemberRole(
-                            replicaId = peerId,
-                            memberKeyHex = existingKeyHex,
-                            newRole = role,
-                        )
-                    } else {
-                        val deviceKeyPair = DeviceKeyPair.generate()
-                        val dummyMemberKey = deviceKeyPair.encryptionPublicKeyBytes
-                        val keyHex = dummyMemberKey.toHexString()
-                        userKeyToId.update { it + (keyHex to userId) }
-                        userIdToKey.update { it + (userId to keyHex) }
-
-                        val contentKey =
-                            keyManagementService.getOrCreateRootContentKey(
-                                rootId,
-                                policy.activeEpoch,
-                            )
-                        policy.addMember(
-                            replicaId = peerId,
-                            memberEncryptionPublicKey = dummyMemberKey,
-                            role = role,
-                            rootContentKey = contentKey,
-                        )
-                    }
-                }
-
-                savePolicy(rootId, policy)
-                val (flow, _) = getOrCreatePolicyFlow(rootId)
-                updatePolicyFlow(rootId, flow, policy)
-                _accessPolicyEvents.emit(AccessPolicyEvent.PolicyMutated(rootId, policy))
-            }
-        }
-
-    override suspend fun revokeAccess(rootId: RootId, userId: String): KeyRatchetState? =
-        withContext(dispatcher) {
-            mutationMutex.withLock {
-                val policy = loadPolicy(rootId) ?: return@withLock null
-                val targetKeyHex =
-                    userIdToKey.load()[userId]
-                        ?: policy.memberKeys.firstOrNull { it == userId }
-                        ?: policy.memberKeys.firstOrNull()
-                        ?: return@withLock null
-
-                val nextEpoch = policy.activeEpoch + 1
-                val newContentKey =
-                    keyManagementService.generateAndStoreRootContentKey(rootId, nextEpoch)
-                val result =
-                    policy.revokeMemberWithRatchet(
-                        replicaId = peerId,
-                        memberKeyHex = targetKeyHex,
-                        newRootContentKey = newContentKey,
-                    )
-                savePolicy(rootId, policy)
-
-                val (flow, _) = getOrCreatePolicyFlow(rootId)
-                updatePolicyFlow(rootId, flow, policy)
-
-                _accessPolicyEvents.emit(
-                    AccessPolicyEvent.EpochRotated(
-                        rootId = rootId,
-                        previousEpoch = result.previousEpoch,
-                        newEpoch = result.newEpoch,
-                        newRootContentKey = newContentKey,
-                    ),
-                )
-                _accessPolicyEvents.emit(AccessPolicyEvent.PolicyMutated(rootId, policy))
-
-                val keyToIdSnapshot = userKeyToId.load()
-                val remainingMembers =
-                    policy.members.entries
-                        .filter { it.value.revokedAt == null }
-                        .map { keyToIdSnapshot[it.key] ?: it.key }
-                KeyRatchetState(
-                    newEpoch = result.newEpoch,
-                    previousEpoch = result.previousEpoch,
-                    revokedUserId = userId,
-                    encapsulatedMembers = remainingMembers,
-                )
-            }
-        }
-
-    override suspend fun mergeRemotePolicy(rootId: RootId, remoteBytes: ByteArray): Boolean =
-        withContext(dispatcher) {
-            mutationMutex.withLock {
-                val remotePolicy =
-                    runCatching { RootAccessPolicy.deserialize(remoteBytes) }.getOrNull()
-                        ?: return@withLock false
-                val existing = loadPolicy(rootId)
-                val changed =
-                    if (existing != null) {
-                        existing.merge(
-                            remoteMembers = remotePolicy.members,
-                            remoteEpoch = remotePolicy.activeEpoch,
-                            remoteKeyDistribution = remotePolicy.keyDistribution,
-                        )
-                    } else {
-                        savePolicy(rootId, remotePolicy)
-                        val (flow, _) = getOrCreatePolicyFlow(rootId)
-                        updatePolicyFlow(rootId, flow, remotePolicy)
-                        _accessPolicyEvents.emit(
-                            AccessPolicyEvent.PolicyMutated(rootId, remotePolicy),
-                        )
-                        return@withLock true
-                    }
-                if (changed) {
-                    savePolicy(rootId, existing)
-                    val (flow, _) = getOrCreatePolicyFlow(rootId)
-                    updatePolicyFlow(rootId, flow, existing)
-                    _accessPolicyEvents.emit(AccessPolicyEvent.PolicyMutated(rootId, existing))
-                }
-                changed
-            }
-        }
-
-    override suspend fun compactPolicy(rootId: RootId, maxLamport: Long): Boolean =
-        withContext(dispatcher) {
-            mutationMutex.withLock {
-                val policy = loadPolicy(rootId) ?: return@withLock false
-                val policyCompacted = policy.compact(maxLamport)
-                if (policyCompacted) {
+        scope
+            .async {
+                mutationMutex.withLock {
                     savePolicy(rootId, policy)
+                    val (flow, _) = getOrCreatePolicyFlow(rootId)
+                    updatePolicyFlow(rootId, flow, policy)
                     _accessPolicyEvents.emit(AccessPolicyEvent.PolicyMutated(rootId, policy))
                 }
-                policyCompacted
             }
-        }
+            .await()
+
+    override suspend fun grantAccess(rootId: RootId, userId: String, role: AccessRole): Unit =
+        scope
+            .async {
+                mutationMutex.withLock {
+                    val localUserId =
+                        identityStore.identityState.value?.userId
+                            ?: this@LavaAccessPolicyStore.userId
+                    var policy = loadPolicy(rootId)
+                    if (policy == null) {
+                        val ownerKeyPair = DeviceKeyPair.generate()
+                        val ownerKey = ownerKeyPair.encryptionPublicKeyBytes
+                        val ownerKeyHex = ownerKey.toHexString()
+                        userKeyToId.update { it + (ownerKeyHex to localUserId) }
+                        userIdToKey.update { it + (localUserId to ownerKeyHex) }
+                        policy =
+                            RootAccessPolicy.create(
+                                replicaId = peerId,
+                                rootId = rootId,
+                                ownerId = ownerKey,
+                            )
+                    }
+
+                    if (userId == localUserId || userId == this@LavaAccessPolicyStore.userId) {
+                        val idToKeySnapshot = userIdToKey.load()
+                        val keyHex =
+                            idToKeySnapshot[localUserId]
+                                ?: idToKeySnapshot[this@LavaAccessPolicyStore.userId]
+                        if (keyHex != null && role != AccessRole.Owner) {
+                            policy.updateMemberRole(
+                                replicaId = peerId,
+                                memberKeyHex = keyHex,
+                                newRole = role,
+                            )
+                        }
+                    } else {
+                        val existingKeyHex = userIdToKey.load()[userId]
+                        if (
+                            existingKeyHex != null &&
+                                policy.members.entries.containsKey(existingKeyHex)
+                        ) {
+                            policy.updateMemberRole(
+                                replicaId = peerId,
+                                memberKeyHex = existingKeyHex,
+                                newRole = role,
+                            )
+                        } else {
+                            val deviceKeyPair = DeviceKeyPair.generate()
+                            val dummyMemberKey = deviceKeyPair.encryptionPublicKeyBytes
+                            val keyHex = dummyMemberKey.toHexString()
+                            userKeyToId.update { it + (keyHex to userId) }
+                            userIdToKey.update { it + (userId to keyHex) }
+
+                            val contentKey =
+                                keyManagementService.getOrCreateRootContentKey(
+                                    rootId,
+                                    policy.activeEpoch,
+                                )
+                            policy.addMember(
+                                replicaId = peerId,
+                                memberEncryptionPublicKey = dummyMemberKey,
+                                role = role,
+                                rootContentKey = contentKey,
+                            )
+                        }
+                    }
+
+                    savePolicy(rootId, policy)
+                    val (flow, _) = getOrCreatePolicyFlow(rootId)
+                    updatePolicyFlow(rootId, flow, policy)
+                    _accessPolicyEvents.emit(AccessPolicyEvent.PolicyMutated(rootId, policy))
+                }
+            }
+            .await()
+
+    override suspend fun revokeAccess(rootId: RootId, userId: String): KeyRatchetState? =
+        scope
+            .async {
+                mutationMutex.withLock {
+                    val policy = loadPolicy(rootId) ?: return@withLock null
+                    val targetKeyHex =
+                        userIdToKey.load()[userId]
+                            ?: policy.memberKeys.firstOrNull { it == userId }
+                            ?: policy.memberKeys.firstOrNull()
+                            ?: return@withLock null
+
+                    val nextEpoch = policy.activeEpoch + 1
+                    val newContentKey =
+                        keyManagementService.generateAndStoreRootContentKey(rootId, nextEpoch)
+                    val result =
+                        policy.revokeMemberWithRatchet(
+                            replicaId = peerId,
+                            memberKeyHex = targetKeyHex,
+                            newRootContentKey = newContentKey,
+                        )
+                    savePolicy(rootId, policy)
+
+                    val (flow, _) = getOrCreatePolicyFlow(rootId)
+                    updatePolicyFlow(rootId, flow, policy)
+
+                    _accessPolicyEvents.emit(
+                        AccessPolicyEvent.EpochRotated(
+                            rootId = rootId,
+                            previousEpoch = result.previousEpoch,
+                            newEpoch = result.newEpoch,
+                            newRootContentKey = newContentKey,
+                        ),
+                    )
+                    _accessPolicyEvents.emit(AccessPolicyEvent.PolicyMutated(rootId, policy))
+
+                    val keyToIdSnapshot = userKeyToId.load()
+                    val remainingMembers =
+                        policy.members.entries
+                            .filter { it.value.revokedAt == null }
+                            .map { keyToIdSnapshot[it.key] ?: it.key }
+                    KeyRatchetState(
+                        newEpoch = result.newEpoch,
+                        previousEpoch = result.previousEpoch,
+                        revokedUserId = userId,
+                        encapsulatedMembers = remainingMembers,
+                    )
+                }
+            }
+            .await()
+
+    override suspend fun mergeRemotePolicy(rootId: RootId, remoteBytes: ByteArray): Boolean =
+        scope
+            .async {
+                mutationMutex.withLock {
+                    val remotePolicy =
+                        runCatching { RootAccessPolicy.deserialize(remoteBytes) }.getOrNull()
+                            ?: return@withLock false
+                    val existing = loadPolicy(rootId)
+                    val changed =
+                        if (existing != null) {
+                            existing.merge(
+                                remoteMembers = remotePolicy.members,
+                                remoteEpoch = remotePolicy.activeEpoch,
+                                remoteKeyDistribution = remotePolicy.keyDistribution,
+                            )
+                        } else {
+                            savePolicy(rootId, remotePolicy)
+                            val (flow, _) = getOrCreatePolicyFlow(rootId)
+                            updatePolicyFlow(rootId, flow, remotePolicy)
+                            _accessPolicyEvents.emit(
+                                AccessPolicyEvent.PolicyMutated(rootId, remotePolicy),
+                            )
+                            return@withLock true
+                        }
+                    if (changed) {
+                        savePolicy(rootId, existing)
+                        val (flow, _) = getOrCreatePolicyFlow(rootId)
+                        updatePolicyFlow(rootId, flow, existing)
+                        _accessPolicyEvents.emit(AccessPolicyEvent.PolicyMutated(rootId, existing))
+                    }
+                    changed
+                }
+            }
+            .await()
+
+    override suspend fun compactPolicy(rootId: RootId, maxLamport: Long): Boolean =
+        scope
+            .async {
+                mutationMutex.withLock {
+                    val policy = loadPolicy(rootId) ?: return@withLock false
+                    val policyCompacted = policy.compact(maxLamport)
+                    if (policyCompacted) {
+                        savePolicy(rootId, policy)
+                        _accessPolicyEvents.emit(AccessPolicyEvent.PolicyMutated(rootId, policy))
+                    }
+                    policyCompacted
+                }
+            }
+            .await()
 
     override suspend fun canWrite(rootId: RootId, authorPublicKeyHex: String): Boolean =
         withContext(dispatcher) {
