@@ -1,6 +1,6 @@
 # Metro Dependency Injection, CoreGraph / AppGraph Split, and CompositeLoom Fabrics
 
-Lava adopts Metro (`dev.zacsweers.metro`) for compile-time multiplatform dependency injection across two compiled graphs—a standalone `CoreGraph` (`CoreScope`) in `core` and a minimal `AppGraph` (`AppScope`) in `app/shared` composing `CoreGraph` via `@Includes`—consolidates platform targets onto a single common graph with thin per-platform transport/storage builders (`CompositeLoom`, favoring `kuilt-nw` over deprecated Apple Multipeer Connectivity on iOS and macOS), and wires dual-tier local persistence using `kotlinx-io` for `FileSystemDurableStore` alongside platform `SQLDelight` drivers.
+Lava adopts Metro (`dev.zacsweers.metro`) for compile-time multiplatform dependency injection across two compiled graphs—a standalone `CoreGraph` (`CoreScope`) in `core` and a minimal `AppGraph` (`AppScope`) in `app/shared` composing `CoreGraph` via `@Includes`—consolidates platform targets onto a single common graph with thin per-platform transport/storage builders (`CompositeLoom`, favoring `kuilt-nw` over deprecated Apple Multipeer Connectivity on iOS and macOS), and wires dual-tier local persistence over a single shared platform `SQLDelight` `SqlDriver` (`lava.db`) backing `SqliteDurableStore`, derived projections, and local UI state (`TreeViewStateStore` and `WorkbenchGeometryStorage`).
 
 ## Status
 
@@ -34,9 +34,9 @@ Lava's headless `core` engine and `app/shared` Compose Multiplatform UI were ini
      - **Personal Sync Room (`lava:user:<userId>`)**: Derives `roomKey` from the user's personal sync secret shared during device delegation.
      - **Shared Root Sync Room (`lava:root:<rootId>`)**: Derives `roomKey` from the Root's active epoch-bound symmetric `Root Content Key` (`RootAccessPolicy`).
 
-3. **Dual-Tier Local Persistence (`kotlinx-io` + `SQLDelight`)**:
-   - **Authoritative Tier (`FileSystemDurableStore`)**: Implemented using `kotlinx-io` (`SystemFileSystem`), storing CRDT snapshots, root manifests, and identity key material under the resolved profile data directory using atomic write-to-temp-and-rename semantics.
-   - **Derived Projection Tier (`SQLDelight`)**: Keeps `SqlDriver` and `TreeProjection.createTables(driver)` in `core`, while each platform builder provides its persistent `SqlDriver` (`JdbcSqliteDriver("jdbc:sqlite:<dataDir>/projection.db")` on JVM, `AndroidSqliteDriver` on Android, `NativeSqliteDriver` on iOS, and in-memory/JS fallback on WasmJS) wired into `CoreGraph` (`ProjectionPipeline`, `SearchQueryService`, `TreeViewStateStore` via `CoreGraph.projectionDriver`).
+3. **Dual-Tier Local Persistence (`SQLDelight` + `lava.db`)**:
+   - **Authoritative Tier (`SqliteDurableStore`)**: Persists CRDT snapshots, root manifests, and identity key material in the `durable_store` table of `<dataDir>/lava.db` via atomic `write` upserts.
+   - **Derived Projection Tier & Local UI State (`SQLDelight`)**: Shares the same platform `SqlDriver` (`JdbcSqliteDriver("jdbc:sqlite:<dataDir>/lava.db")` on JVM, `AndroidSqliteDriver` on Android, `NativeSqliteDriver` on iOS, and in-memory fallback on WasmJS) wired into `CoreGraph` (`ProjectionPipeline`, `SearchQueryService`) and `AppGraph` (`TreeViewStateStore` and `WorkbenchGeometryStorage`).
 
 4. **Profile Data Directory Resolution & Persistent Identity Bootstrapping**:
    - On Desktop JVM, the profile data directory resolves in priority order:
