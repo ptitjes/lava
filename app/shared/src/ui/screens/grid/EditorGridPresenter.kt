@@ -90,6 +90,7 @@ public class EditorGridPresenter(
     @Composable
     override fun present(): EditorGridScreen.State {
         val scope = rememberStableCoroutineScope()
+        val coordinator = retain { coordinator }
 
         val initialTab =
             remember(screen.initialRootId, screen.initialDocId) {
@@ -131,6 +132,7 @@ public class EditorGridPresenter(
             }
         val treeState = treeProducer(extraRootIds)
 
+        var isRestored by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
             coordinator.restoreGeometry()
             if (initialTab != null && coordinator.geometry.value.rootPane.allTabs().isEmpty()) {
@@ -141,8 +143,10 @@ public class EditorGridPresenter(
                     isPreview = initialTab.isPreview,
                 )
             }
+            isRestored = true
         }
-        LaunchedEffect(screen.initialRootId, screen.initialDocId) {
+        LaunchedEffect(isRestored, screen.initialRootId, screen.initialDocId) {
+            if (!isRestored) return@LaunchedEffect
             val targetRootId = screen.initialRootId
             val targetDocId = screen.initialDocId
             if (!targetRootId.isNullOrBlank() && !targetDocId.isNullOrBlank()) {
@@ -160,7 +164,7 @@ public class EditorGridPresenter(
             treeState.treeNodesByRoot,
             treeState::resolveTitle,
         )
-        ListenTreeEventsEffect(stateHolder)
+        ListenTreeEventsEffect(coordinator)
         DisposeSessionHandlesEffect(stateHolder)
 
         val coordinatorGeometry by coordinator.geometry.collectAsState()
@@ -375,7 +379,7 @@ public class EditorGridPresenter(
 
     @Composable
     private fun ListenTreeEventsEffect(
-        stateHolder: EditorGridStateHolder,
+        coordinator: WorkbenchWindowCoordinator,
     ) {
         LaunchedEffect(treeStore) {
             treeStore.treeEvents.collect { event ->
@@ -384,20 +388,20 @@ public class EditorGridPresenter(
                         val dId = event.docId
                         val title = event.title
                         if (dId != null && title != null) {
-                            stateHolder.updateSingleDocTitle(event.rootId.value, dId.value, title)
+                            coordinator.updateSingleDocTitle(event.rootId, dId, title)
                         }
                     }
                     is TreeChangeEvent.DocRefCreated -> {
-                        stateHolder.updateSingleDocTitle(
-                            event.rootId.value,
-                            event.docId.value,
+                        coordinator.updateSingleDocTitle(
+                            event.rootId,
+                            event.docId,
                             event.title,
                         )
                     }
                     is TreeChangeEvent.NodeDeleted -> {
                         val dId = event.docId
                         if (dId != null) {
-                            stateHolder.closeTabsForDoc(event.rootId.value, dId.value)
+                            coordinator.closeTabsForDoc(event.rootId, dId)
                         }
                     }
                     else -> {}

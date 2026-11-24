@@ -156,7 +156,7 @@ public class LavaSettingsStore(
         }
 
     private fun notifyListeners() {
-        for (cb in refreshCallbacks) {
+        for (cb in refreshCallbacks.toList()) {
             cb()
         }
     }

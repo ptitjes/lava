@@ -149,6 +149,55 @@ public class WorkbenchWindowCoordinator(
         }
     }
 
+    public fun updateSingleDocTitle(rootId: RootId, docId: DocId, newTitle: String) {
+        updateGeometry { current ->
+            val updatedRoot = current.rootPane.updateTabTitle(rootId, docId, newTitle)
+            val updatedDetached =
+                current.detachedWindows.map { win ->
+                    win.copy(rootPane = win.rootPane.updateTabTitle(rootId, docId, newTitle))
+                }
+            current.copy(rootPane = updatedRoot, detachedWindows = updatedDetached)
+        }
+    }
+
+    public fun closeTabsForDoc(rootId: RootId, docId: DocId) {
+        updateGeometry { current ->
+            val matchingRootTabs =
+                current.rootPane.allTabs().filter { it.rootId == rootId && it.docId == docId }
+            var nextRoot = current.rootPane
+            for (tab in matchingRootTabs) {
+                nextRoot = nextRoot.closeTab(tab.id).pruneEmptyLeaves()
+            }
+            val nextLeafId =
+                if (
+                    current.activeLeafId != null && nextRoot.findLeaf(current.activeLeafId) != null
+                ) {
+                    current.activeLeafId
+                } else {
+                    nextRoot.allLeaves().firstOrNull()?.id
+                }
+            val nextDetached =
+                current.detachedWindows.mapNotNull { win ->
+                    val matchingWinTabs =
+                        win.rootPane.allTabs().filter { it.rootId == rootId && it.docId == docId }
+                    var nextWinPane = win.rootPane
+                    for (tab in matchingWinTabs) {
+                        nextWinPane = nextWinPane.closeTab(tab.id).pruneEmptyLeaves()
+                    }
+                    if (nextWinPane.allTabs().isEmpty()) {
+                        null
+                    } else {
+                        win.copy(rootPane = nextWinPane)
+                    }
+                }
+            current.copy(
+                rootPane = nextRoot,
+                activeLeafId = nextLeafId,
+                detachedWindows = nextDetached,
+            )
+        }
+    }
+
     public fun splitPane(
         leafId: String,
         orientation: SplitOrientation,
