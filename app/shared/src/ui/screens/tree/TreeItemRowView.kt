@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -207,13 +209,14 @@ public fun TreeItemRowView(
                 }
 
             if (isRenaming) {
-                var textFieldValue by
+                val renameTextState =
                     remember(renamingInitialText, renamingSelectionStart, renamingSelectionEnd) {
                         val initial = renamingInitialText ?: name
                         val start = renamingSelectionStart.coerceIn(0, initial.length)
                         val end = renamingSelectionEnd.coerceIn(start, initial.length)
-                        mutableStateOf(
-                            TextFieldValue(text = initial, selection = TextRange(start, end)),
+                        TextFieldState(
+                            initialText = initial,
+                            initialSelection = TextRange(start, end),
                         )
                     }
                 val renameFocusRequester = remember { FocusRequester() }
@@ -224,8 +227,7 @@ public fun TreeItemRowView(
                 }
 
                 BasicTextField(
-                    value = textFieldValue,
-                    onValueChange = { textFieldValue = it },
+                    state = renameTextState,
                     modifier =
                         Modifier.weight(1f)
                             .focusRequester(renameFocusRequester)
@@ -236,7 +238,7 @@ public fun TreeItemRowView(
                                 if (keyEvent.type == KeyEventType.KeyDown) {
                                     when (keyEvent.key) {
                                         Key.Enter -> {
-                                            onRenameSubmit(textFieldValue.text)
+                                            onRenameSubmit(renameTextState.text.toString())
                                             true
                                         }
                                         Key.Escape -> {
@@ -249,7 +251,7 @@ public fun TreeItemRowView(
                             },
                     textStyle = typography.bodySmall.copy(color = colors.textPrimary),
                     cursorBrush = SolidColor(colors.accentPrimary),
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                 )
             } else {
                 val isBrokenAlias = row is TreeItemRow.DocAliasRow && row.isBroken

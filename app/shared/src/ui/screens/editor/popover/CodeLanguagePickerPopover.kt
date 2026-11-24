@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -146,7 +148,8 @@ public fun CodeLanguagePickerPopover(
     val spacing = LavaTheme.spacing
     val density = LocalDensity.current
 
-    var query by remember(blockId, initialQuery) { mutableStateOf(initialQuery) }
+    val queryState = remember(blockId, initialQuery) { TextFieldState(initialQuery) }
+    val query = queryState.text.toString()
     var selectedIdx by remember(blockId, query) { mutableIntStateOf(0) }
 
     val filteredLanguages: List<SyntaxLanguageDescriptor> =
@@ -215,9 +218,8 @@ public fun CodeLanguagePickerPopover(
             verticalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
             BasicTextField(
-                value = query,
-                onValueChange = { query = it },
-                singleLine = true,
+                state = queryState,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 textStyle = typography.bodyMedium.copy(color = colors.textPrimary),
                 cursorBrush = SolidColor(colors.accentPrimary),
                 modifier =

@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -187,9 +189,11 @@ public fun LinkEditorPopover(
     val spacing = LavaTheme.spacing
     val density = LocalDensity.current
 
-    var url by remember(state) { mutableStateOf(state.url) }
+    val urlState = remember(state) { TextFieldState(state.url) }
+    val url = urlState.text.toString()
     var title by remember(state) { mutableStateOf(state.title) }
-    var carrier by remember(state) { mutableStateOf(state.carrierText) }
+    val carrierState = remember(state) { TextFieldState(state.carrierText) }
+    val carrier = carrierState.text.toString()
 
     val content: @Composable () -> Unit = {
         Column(
@@ -236,9 +240,8 @@ public fun LinkEditorPopover(
                         color = colors.textSecondary,
                     )
                     BasicTextField(
-                        value = carrier,
-                        onValueChange = { carrier = it },
-                        singleLine = true,
+                        state = carrierState,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         textStyle = typography.bodyMedium.copy(color = colors.textPrimary),
                         cursorBrush = SolidColor(colors.accentPrimary),
                         modifier =
@@ -259,9 +262,8 @@ public fun LinkEditorPopover(
                     color = colors.textSecondary,
                 )
                 BasicTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    singleLine = true,
+                    state = urlState,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     textStyle = typography.bodyMedium.copy(color = colors.textPrimary),
                     cursorBrush = SolidColor(colors.accentPrimary),
                     modifier =

@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -240,18 +242,20 @@ public fun QuadInspectorPopover(
     val spacing = LavaTheme.spacing
     val density = LocalDensity.current
 
-    var iri by remember(state) { mutableStateOf(state.payload.iri) }
+    val iriState = remember(state) { TextFieldState(state.payload.iri) }
+    val iri = iriState.text.toString()
     var isSoftObject by
         remember(state) {
             mutableStateOf(state.payload.subjectKind == MdLdSubjectDeclarationKind.SoftObject)
         }
-    var classesInput by
+    val classesInputState =
         remember(state) {
-            mutableStateOf(state.payload.typeSpecs.joinToString(", ") { it.classIri })
+            TextFieldState(state.payload.typeSpecs.joinToString(", ") { it.classIri })
         }
-    var predicatesInput by
+    val classesInput = classesInputState.text.toString()
+    val predicatesInputState =
         remember(state) {
-            mutableStateOf(
+            TextFieldState(
                 state.payload.predicates.joinToString(", ") { p ->
                     val dirPrefix =
                         when (p.direction) {
@@ -263,6 +267,7 @@ public fun QuadInspectorPopover(
                 },
             )
         }
+    val predicatesInput = predicatesInputState.text.toString()
     var labelInput by remember(state) { mutableStateOf(state.payload.label) }
 
     val draftPayload =
@@ -448,9 +453,8 @@ public fun QuadInspectorPopover(
                         }
                     }
                     BasicTextField(
-                        value = iri,
-                        onValueChange = { iri = it },
-                        singleLine = true,
+                        state = iriState,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         textStyle = typography.codeMono.copy(color = colors.textPrimary),
                         cursorBrush = SolidColor(colors.accentPrimary),
                         modifier =
@@ -471,9 +475,8 @@ public fun QuadInspectorPopover(
                         color = colors.textSecondary,
                     )
                     BasicTextField(
-                        value = classesInput,
-                        onValueChange = { classesInput = it },
-                        singleLine = true,
+                        state = classesInputState,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         textStyle = typography.codeMono.copy(color = colors.textPrimary),
                         cursorBrush = SolidColor(colors.accentPrimary),
                         modifier =
@@ -494,9 +497,8 @@ public fun QuadInspectorPopover(
                         color = colors.textSecondary,
                     )
                     BasicTextField(
-                        value = predicatesInput,
-                        onValueChange = { predicatesInput = it },
-                        singleLine = true,
+                        state = predicatesInputState,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         textStyle = typography.codeMono.copy(color = colors.textPrimary),
                         cursorBrush = SolidColor(colors.accentPrimary),
                         modifier =

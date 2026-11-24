@@ -21,9 +21,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +60,7 @@ import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.workbench.CloseIcon
 import io.github.ptitjes.lava.ui.screens.workbench.SearchIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlinx.coroutines.flow.drop
 
 public fun buildHighlightedAnnotatedString(
     text: String,
@@ -194,16 +201,32 @@ public fun OmnisearchUi(
                     Spacer(modifier = Modifier.width(spacing.sm))
                 }
 
+                val queryState = rememberTextFieldState(state.query)
+                val currentEventSink by rememberUpdatedState(state.eventSink)
+                LaunchedEffect(state.query) {
+                    if (queryState.text.toString() != state.query) {
+                        queryState.setTextAndPlaceCursorAtEnd(state.query)
+                    }
+                }
+                LaunchedEffect(queryState) {
+                    snapshotFlow { queryState.text.toString() }
+                        .drop(1)
+                        .collect { text ->
+                            if (text != state.query) {
+                                currentEventSink(OmnisearchScreen.Event.UpdateQuery(text))
+                            }
+                        }
+                }
+
                 BasicTextField(
-                    value = state.query,
-                    onValueChange = { state.eventSink(OmnisearchScreen.Event.UpdateQuery(it)) },
+                    state = queryState,
                     modifier = Modifier.weight(1f).focusRequester(focusRequester),
                     textStyle = typography.bodyMedium.copy(color = colors.textPrimary),
                     cursorBrush = SolidColor(colors.accentPrimary),
-                    singleLine = true,
-                    decorationBox = { innerTextField ->
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    decorator = { innerTextField ->
                         Box(contentAlignment = Alignment.CenterStart) {
-                            if (state.query.isEmpty()) {
+                            if (queryState.text.isEmpty()) {
                                 LavaText(
                                     text = "Search documents, actions, or type '>' for commands…",
                                     style = typography.bodyMedium.copy(color = colors.textMuted),
