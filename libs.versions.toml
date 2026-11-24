@@ -17,8 +17,8 @@ circuit = "0.39.0"
 markdown = "0.7.18"
 detekt = "2.0.0-alpha.6"
 ktfmt = "0.65"
-nucleus = "2.5.18"
-jewel = "0.39.1-262.9437.29"
+nucleus = "3.0.0-dev-202611222143"
+jewel = "0.42.0-263.7307.200"
 
 [libraries]
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
