@@ -298,6 +298,27 @@ download_and_extract "Kotlin Toolchain distribution v$kotlin_cli_version" "$kotl
 
 launcher_script="$kotlin_cli_target_dir/bin/launcher.sh"
 
-TESTBALLOON_INCLUDE_PATTERNS="${TESTBALLOON_INCLUDE_PATTERNS:-*}" \
+if [ -z "${TESTBALLOON_INCLUDE_PATTERNS+x}" ]; then
+  include_classes_pattern=""
+  prev_is_include_classes=0
+  for arg in "$@"; do
+    if [ "$prev_is_include_classes" -eq 1 ]; then
+      include_classes_pattern="$arg"
+      prev_is_include_classes=0
+    else
+      case "$arg" in
+        --include-classes=*)
+          include_classes_pattern="${arg#--include-classes=}"
+          ;;
+        --include-classes)
+          prev_is_include_classes=1
+          ;;
+      esac
+    fi
+  done
+  TESTBALLOON_INCLUDE_PATTERNS="${include_classes_pattern:-*}"
+fi
+
+TESTBALLOON_INCLUDE_PATTERNS="$TESTBALLOON_INCLUDE_PATTERNS" \
 KOTLIN_CLI_WRAPPER_PATH="$(realpath "$0")" \
 exec /bin/sh "$launcher_script" "$@"
