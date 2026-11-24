@@ -21,6 +21,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -103,7 +104,7 @@ internal class DocumentLeaseManager(
         persister.trackDocument(docId, doc, docTypeId)
         managed.observationJob =
             scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
-                doc.view.collect {
+                doc.view.drop(1).collect {
                     persister.scheduleDebouncedPersistence(docId, isRemote = false)
                 }
             }
@@ -180,7 +181,7 @@ internal class DocumentLeaseManager(
 
         managed.observationJob =
             scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
-                doc.view.collect {
+                doc.view.drop(1).collect {
                     persister.scheduleDebouncedPersistence(docId, isRemote = false)
                 }
             }

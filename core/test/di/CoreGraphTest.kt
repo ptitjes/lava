@@ -1,7 +1,6 @@
 package io.github.ptitjes.lava.core.di
 
 import de.infix.testBalloon.framework.core.testSuite
-import dev.zacsweers.metro.createDynamicGraphFactory
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.document.LavaDocumentStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
@@ -63,7 +62,7 @@ public val CoreGraphTest by testSuite {
         val loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId))
 
         val graph =
-            createDynamicGraphFactory<CoreGraph.Factory>()
+            createGraphFactory<CoreGraph.Factory>()
                 .create(
                     store = store,
                     projectionDriver = null,
