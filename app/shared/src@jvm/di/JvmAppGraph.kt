@@ -7,9 +7,9 @@ import io.github.ptitjes.lava.core.di.CoreGraph
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.storage.DurableStore
-import io.github.ptitjes.lava.core.storage.FileSystemDurableStore
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.storage.ProfileDirectoryResolver
+import io.github.ptitjes.lava.core.storage.SqliteDurableStore
 import io.github.ptitjes.lava.net.MdnsWebSocketMeshLoom
 import io.github.ptitjes.lava.net.NwPlatformLoom
 import io.github.ptitjes.lava.ui.workbench.FileSystemWorkbenchGeometryStorage
@@ -69,12 +69,11 @@ public object JvmAppGraphs {
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): Pair<CoreGraph, AppGraph> {
         val dirPath = Path(dataDir)
-        val storePath = Path(dirPath, "store")
-        val store =
-            FileSystemDurableStore(storePath, SystemFileSystem, ioDispatcher = Dispatchers.IO)
-        val dbPath = Path(dirPath, "projection.db")
+        SystemFileSystem.createDirectories(dirPath)
+        val dbPath = Path(dirPath, "lava.db")
 
         val driver = JdbcSqliteDriver("jdbc:sqlite:$dbPath")
+        val store = SqliteDurableStore(driver)
 
         // Bootstrap persistent identity and peerId
         val storedIdentity = runBlocking {

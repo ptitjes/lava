@@ -12,7 +12,6 @@ import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.TreeChangeEvent
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
-import io.github.ptitjes.lava.core.storage.FileSystemDurableStore
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.storage.StoreKey
 import io.github.ptitjes.lava.core.tree.LavaTreeStore
@@ -139,60 +138,6 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                 treeStore.close()
                 identityStore.close()
                 scheduler.runCurrent()
-            }
-        }
-    }
-
-    testSuite("FileSystemDurableStore ioDispatcher confinement") {
-        test("confines blocking read, writeAtomically, list, and delete operations to injected ioDispatcher.") {
-            val scheduler = requireNotNull(coroutineContext[TestCoroutineScheduler])
-            val ioDispatcher = StandardTestDispatcher(scheduler)
-            val tempRoot = Path(SystemTemporaryDirectory, "lava-fs-store-test-${Random.nextInt(100_000, 999_999)}")
-            val store = FileSystemDurableStore(
-                rootDirectory = tempRoot,
-                fileSystem = SystemFileSystem,
-                ioDispatcher = ioDispatcher,
-            )
-
-            try {
-                val key = StoreKey("roots/root-1/manifest.json")
-                val payload = """{"rootId":"root-1","name":"Test"}""".encodeToByteArray()
-
-                val writeJob = launch(ioDispatcher) {
-                    store.write(key, payload)
-                }
-                assertFalse(writeJob.isCompleted, "writeAtomically must dispatch onto ioDispatcher")
-                scheduler.runCurrent()
-                assertTrue(writeJob.isCompleted)
-
-                val readDeferred = async(ioDispatcher) {
-                    store.read(key)
-                }
-                scheduler.runCurrent()
-                val readBytes = readDeferred.await()
-                assertNotNull(readBytes)
-                assertTrue(payload.contentEquals(readBytes))
-
-                val listDeferred = async(ioDispatcher) {
-                    store.list("roots/")
-                }
-                scheduler.runCurrent()
-                val listedKeys = listDeferred.await()
-                assertEquals(listOf(key), listedKeys)
-
-                val deleteJob = launch(ioDispatcher) {
-                    store.delete(key)
-                }
-                scheduler.runCurrent()
-                assertTrue(deleteJob.isCompleted)
-
-                val afterDeleteDeferred = async(ioDispatcher) {
-                    store.read(key)
-                }
-                scheduler.runCurrent()
-                assertEquals(null, afterDeleteDeferred.await())
-            } finally {
-                store.close()
             }
         }
     }

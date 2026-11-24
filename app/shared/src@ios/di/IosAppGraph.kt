@@ -6,8 +6,8 @@ import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.storage.DurableStore
-import io.github.ptitjes.lava.core.storage.FileSystemDurableStore
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.storage.SqliteDurableStore
 import io.github.ptitjes.lava.net.NwPlatformLoom
 import io.ktor.client.*
 import kotlinx.coroutines.CoroutineDispatcher
@@ -39,8 +39,8 @@ public object IosAppGraphs {
         loom: Loom? = null,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): Pair<CoreGraph, AppGraph> {
-        val storePath = Path(dataDir, "store")
-        val store = FileSystemDurableStore(storePath, SystemFileSystem, ioDispatcher = Dispatchers.IO)
+        val store: DurableStore =
+            if (driver != null) SqliteDurableStore(driver) else InMemoryDurableStore()
         val storedIdentity = runBlocking { IdentityStore.bootstrap(store) }
         val peerId = storedIdentity.peerId
         val activeLoom = loom ?: createDefaultLoom(peerId)

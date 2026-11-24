@@ -5,7 +5,7 @@ import io.github.ptitjes.lava.core.identity.LavaContactStore
 import io.github.ptitjes.lava.core.identity.LavaDeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.repository.ContactCardState
-import io.github.ptitjes.lava.core.storage.FileSystemDurableStore
+import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.storage.ProfileDirectoryResolver
 import io.github.ptitjes.lava.core.storage.StoreKey
 import io.kotest.assertions.nondeterministic.until
@@ -114,54 +114,10 @@ val DualTierPersistenceAndIdentityBootstrappingTest by testSuite {
         }
     }
 
-    testSuite("FileSystemDurableStore with kotlinx-io") {
-        test("persists, reads, lists, and deletes hierarchical keys on disk") {
-            val tempDir = createTestTempDirectory("lava_store_test_")
-            try {
-                val storePath = tempDir
-                var store = FileSystemDurableStore(storePath, SystemFileSystem)
-
-                val key1 = StoreKey("roots/root-a/manifest.json")
-                val key2 = StoreKey("roots/root-a/tree.crdt")
-                val key3 = StoreKey("docs/doc-1/content.txt")
-
-                store.write(key1, "{\"name\":\"Root A\"}".encodeToByteArray())
-                store.write(key2, byteArrayOf(1, 2, 3, 4))
-                store.write(key3, "Hello World".encodeToByteArray())
-
-                assertEquals("{\"name\":\"Root A\"}", store.read(key1)?.decodeToString())
-                assertEquals("Hello World", store.read(key3)?.decodeToString())
-
-                val rootKeys = store.list("roots/")
-                assertEquals(listOf(key1, key2), rootKeys)
-
-                val allKeys = store.list("")
-                assertEquals(listOf(key3, key1, key2).sortedBy { it.path }, allKeys)
-
-                // Close and reopen store from disk
-                store.close()
-                store = FileSystemDurableStore(storePath, SystemFileSystem)
-
-                assertEquals("{\"name\":\"Root A\"}", store.read(key1)?.decodeToString())
-                assertEquals("Hello World", store.read(key3)?.decodeToString())
-
-                store.delete(key3)
-                assertEquals(null, store.read(key3))
-                assertEquals(listOf(key1, key2), store.list(""))
-
-                store.close()
-            } finally {
-                deleteRecursively(tempDir)
-            }
-        }
-    }
-
     testSuite("Identity bootstrapping and profile isolation") {
         test("bootstraps and persists UserIdentity, DeviceKeyPair, DeviceCertificate, and peerId on first launch") {
-            val tempDir = createTestTempDirectory("lava_identity_test_")
-            try {
-                val store = FileSystemDurableStore(tempDir, SystemFileSystem)
-                val idStore1 = LavaIdentityStore(store)
+            val store = InMemoryDurableStore()
+            val idStore1 = LavaIdentityStore(store)
                 val contactStore1 = LavaContactStore(store)
                 val registryStore1 = LavaDeviceRegistryStore(store, idStore1)
 
@@ -218,57 +174,42 @@ val DualTierPersistenceAndIdentityBootstrappingTest by testSuite {
                 contactStore2.close()
                 registryStore2.close()
                 store.close()
-            } finally {
-                deleteRecursively(tempDir)
-            }
         }
 
         test("separate profile directories create completely isolated identities and peerIds") {
-            val tempDir1 = createTestTempDirectory("lava_prof1_")
-            val tempDir2 = createTestTempDirectory("lava_prof2_")
-            try {
-                val store1 = FileSystemDurableStore(tempDir1, SystemFileSystem)
-                val store2 = FileSystemDurableStore(tempDir2, SystemFileSystem)
+            val store1 = InMemoryDurableStore()
+            val store2 = InMemoryDurableStore()
 
-                val idStore1 = LavaIdentityStore(store1)
-                val idStore2 = LavaIdentityStore(store2)
+            val idStore1 = LavaIdentityStore(store1)
+            val idStore2 = LavaIdentityStore(store2)
 
-                val id1 = idStore1.getOrCreateIdentity()
-                val id2 = idStore2.getOrCreateIdentity()
-                val peer1 = idStore1.getPeerId()
-                val peer2 = idStore2.getPeerId()
+            val id1 = idStore1.getOrCreateIdentity()
+            val id2 = idStore2.getOrCreateIdentity()
+            val peer1 = idStore1.getPeerId()
+            val peer2 = idStore2.getPeerId()
 
-                assertNotEquals(id1.userId, id2.userId)
-                assertNotEquals(id1.masterPublicKeyHex, id2.masterPublicKeyHex)
-                assertNotEquals(id1.deviceSigningPublicKeyHex, id2.deviceSigningPublicKeyHex)
-                assertNotEquals(peer1, peer2)
+            assertNotEquals(id1.userId, id2.userId)
+            assertNotEquals(id1.masterPublicKeyHex, id2.masterPublicKeyHex)
+            assertNotEquals(id1.deviceSigningPublicKeyHex, id2.deviceSigningPublicKeyHex)
+            assertNotEquals(peer1, peer2)
 
-                idStore1.close()
-                idStore2.close()
-                store1.close()
-                store2.close()
-            } finally {
-                deleteRecursively(tempDir1)
-                deleteRecursively(tempDir2)
-            }
+            idStore1.close()
+            idStore2.close()
+            store1.close()
+            store2.close()
         }
 
         test("bootstrap on fresh store creates identity and returns valid peerId") {
-            val tempDir = createTestTempDirectory("lava_bootstrap_sync_")
-            try {
-                val store = io.github.ptitjes.lava.core.storage.FileSystemDurableStore(tempDir, SystemFileSystem)
-                val stored = LavaIdentityStore.bootstrap(store)
-                assertTrue(stored.peerId.value.startsWith("peer-"))
-                assertTrue(stored.masterPrivateKeyHex.isNotBlank())
-                assertTrue(stored.masterPublicKeyHex.isNotBlank())
+            val store = InMemoryDurableStore()
+            val stored = LavaIdentityStore.bootstrap(store)
+            assertTrue(stored.peerId.value.startsWith("peer-"))
+            assertTrue(stored.masterPrivateKeyHex.isNotBlank())
+            assertTrue(stored.masterPublicKeyHex.isNotBlank())
 
-                // Re-running bootstrap returns the exact same identity
-                val stored2 = LavaIdentityStore.bootstrap(store)
-                assertEquals(stored.peerId, stored2.peerId)
-                assertEquals(stored.masterPublicKeyHex, stored2.masterPublicKeyHex)
-            } finally {
-                deleteRecursively(tempDir)
-            }
+            // Re-running bootstrap returns the exact same identity
+            val stored2 = LavaIdentityStore.bootstrap(store)
+            assertEquals(stored.peerId, stored2.peerId)
+            assertEquals(stored.masterPublicKeyHex, stored2.masterPublicKeyHex)
         }
     }
 }
