@@ -2,7 +2,7 @@ package io.github.ptitjes.lava.core.access
 
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.DelicateCryptographyApi
-import dev.whyoleg.cryptography.algorithms.ChaCha20Poly1305
+import dev.whyoleg.cryptography.algorithms.AES
 import dev.whyoleg.cryptography.algorithms.XDH
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -111,7 +111,7 @@ public class LavaKeyManagementService(
     ): EncryptedKeyBox =
         withContext(dispatcher) {
             val xdh = CryptographyProvider.Default.get(XDH)
-            val chacha = CryptographyProvider.Default.get(ChaCha20Poly1305)
+            val aes = CryptographyProvider.Default.get(AES.GCM)
             val ephemeralKeyPair = xdh.keyPairGenerator(XDH.Curve.X25519).generateKey()
 
             val recipientPublicKey =
@@ -127,10 +127,9 @@ public class LavaKeyManagementService(
                     .generateSharedSecret(recipientPublicKey)
 
             val cipher =
-                chacha
-                    .keyDecoder()
+                aes.keyDecoder()
                     .decodeFromByteArray(
-                        ChaCha20Poly1305.Key.Format.RAW,
+                        AES.Key.Format.RAW,
                         sharedSecret.toByteArray(),
                     )
 
@@ -160,7 +159,7 @@ public class LavaKeyManagementService(
                         ?: identityStore.getLocalDeviceKeyPair().encryptionPrivateKeyBytes
 
                 val xdh = CryptographyProvider.Default.get(XDH)
-                val chacha = CryptographyProvider.Default.get(ChaCha20Poly1305)
+                val aes = CryptographyProvider.Default.get(AES.GCM)
 
                 val privateKey =
                     xdh.privateKeyDecoder(XDH.Curve.X25519)
@@ -177,10 +176,9 @@ public class LavaKeyManagementService(
                     privateKey.sharedSecretGenerator().generateSharedSecret(senderPublicKey)
 
                 val cipher =
-                    chacha
-                        .keyDecoder()
+                    aes.keyDecoder()
                         .decodeFromByteArray(
-                            ChaCha20Poly1305.Key.Format.RAW,
+                            AES.Key.Format.RAW,
                             sharedSecret.toByteArray(),
                         )
 
