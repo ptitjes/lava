@@ -123,7 +123,7 @@ private fun NucleusApplicationScope.MainWorkbenchWindow(
 
             LaunchedEffect(focusTrigger) {
                 if (focusTrigger > 0) {
-                    runCatching {
+                    val _ = runCatching {
                         nucleusWindow.toFront()
                         nucleusWindow.requestFocus()
                     }
@@ -147,7 +147,8 @@ private fun NucleusApplicationScope.MainWorkbenchWindow(
                             ) {
                                 WorkbenchTopBarLeading(
                                     state = state,
-                                    modifier = Modifier.align(Alignment.Start).padding(start = 8.dp),
+                                    modifier =
+                                        Modifier.align(Alignment.Start).padding(start = 8.dp),
                                 )
                                 WorkbenchTopBarOmnibar(
                                     state = state,
