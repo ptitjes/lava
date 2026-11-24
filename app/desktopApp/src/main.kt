@@ -24,9 +24,11 @@ fun main(args: Array<String>) {
     val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val focusTriggerRef = AtomicReference<(() -> Unit)?>(null)
 
+    val multipleInstances = "--multiple-instances" in args
+
     nucleusApplication(
         args = args,
-        enableSingleInstance = true,
+        enableSingleInstance = !multipleInstances,
     ) {
         val (coreGraph, appGraph) =
             remember {
