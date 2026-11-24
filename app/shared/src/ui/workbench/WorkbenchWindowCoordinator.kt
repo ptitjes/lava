@@ -133,7 +133,7 @@ public class WorkbenchWindowCoordinator(
 
     public fun selectTab(tabId: String, leafId: String, windowId: String? = null) {
         updatePaneTree(windowId) { pane, _ ->
-            pane.selectTab(tabId, leafId) to leafId
+            pane.selectTab(leafId = leafId, tabId = tabId) to leafId
         }
     }
 
