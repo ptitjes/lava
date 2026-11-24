@@ -16,9 +16,9 @@ Lava combines peer-to-peer CRDT synchronization (`Fugue` sequence trees, `Movabl
 
 ## Decisions
 
-1. **Dual-Tier Storage Architecture**:
-   - **Authoritative Tier (`kuilt-store`)**: `DurableStore` serves as the single source of truth for all persistent state. It stores compacted snapshots of `Fugue` sequences, `MovableTree` hierarchies, `LWWMap` registries, `RootAccessPolicy` configurations, and cryptographic device keys using deterministic `StoreKey` identifiers. Writes guarantee crash durability (`FileChannel.force`, `fcntl(F_FULLFSYNC)`, or IndexedDB completion). Optional long-term edit archives use `kuilt-bolt` beside live replicas on capable peers.
-   - **Derived Projection Tier (SQLDelight + SQLite)**: SQLite serves strictly as an ephemeral, read-optimized cache. If the SQLite database is deleted or corrupted, it is 100% reconstructible from authoritative CRDT snapshots.
+1. **Dual-Tier Storage Architecture in a Single SQLite Database (`lava.db`)**:
+   - **Authoritative Tier (`SqliteDurableStore`)**: `DurableStore` serves as the single source of truth for all persistent domain state, backed in SQLite by the `durable_store (key TEXT NOT NULL PRIMARY KEY, value BLOB NOT NULL)` table (`SqliteDurableStore`). It stores compacted snapshots of `Fugue` sequences, `MovableTree` hierarchies, `LWWMap` registries, `RootAccessPolicy` configurations, and cryptographic device keys using deterministic `StoreKey` identifiers. Every `write` operation executes an atomic SQLite upsert. Optional long-term edit archives use `kuilt-bolt` beside live replicas on capable peers.
+   - **Derived Projection Tier (SQLDelight + SQLite)**: Derived projection tables (`tree_nodes`, `documents`, `fts_documents`, `ld_quads`, `projection_watermarks`) reside in the same SQLite database (`lava.db`) and serve strictly as an ephemeral, read-optimized cache. If projection schemas evolve or projection tables become out of sync, `ProjectionManager.rebuildAll()` drops and reconstructs only the derived projection tables 100% from the authoritative `durable_store` snapshots without affecting authoritative state or local UI tables (`tree_expansion_states`, `workbench_geometry`).
 
 2. **Specialized SQLite Projection Indices**:
    - **Tree Hierarchy (`tree_nodes`, `documents`)**: Mirrors folder structures and document metadata for instant tree traversal and path resolution without traversing CRDT graphs.

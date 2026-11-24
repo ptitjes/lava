@@ -364,9 +364,9 @@ _Avoid_: ServiceLocator, AppContainer, AppModule
 A symmetric Kuilt `Loom` bonding multiple constituent transport fabrics ("plies" such as `mdns`, `nw`, `nearby`, `in-memory`) into a single logical mesh `Seam` per room pattern (`sessionName` + `roomKey`), where `weave(Rendezvous.New(pattern))` simultaneously advertises and discovers peers across all active platform fabrics.
 _Avoid_: MultiTransport, TransportManager, MultipeerLoom
 
-**FileSystemDurableStore**:
-The `kotlinx-io` (`SystemFileSystem`) implementation of `DurableStore` persisting authoritative CRDT snapshots, root manifests, and identity keys in the user's profile data directory via atomic write-to-temp-and-rename operations.
-_Avoid_: FileCache, DiskDatabase, LocalFileStore
+**SqliteDurableStore**:
+The SQLite (`SqlDriver`) implementation of `DurableStore` persisting authoritative CRDT snapshots, root manifests, and identity keys in the `durable_store` table of the user's profile SQLite database (`lava.db`) via atomic `write` upserts.
+_Avoid_: FileSystemDurableStore, FileCache, DiskDatabase, LocalFileStore
 
 **Root Invite URI**:
 A shareable, transport-agnostic capability URI (`lava:root?id=<rootId>&name=<name>&key=<roomKey>`) encoding a Shared Root's identity and epoch-bound room bearer secret required to discover and weave into its Shared Root Sync Room over `CompositeLoom`.
