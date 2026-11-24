@@ -92,6 +92,7 @@ public interface CoreGraph {
             val _ = runCatching { treeStore.close() }
             val _ = runCatching { (loom as? AutoCloseable)?.close() }
             val _ = runCatching { store.close() }
+            val _ = runCatching { projectionDriver?.close() }
         }
     }
 

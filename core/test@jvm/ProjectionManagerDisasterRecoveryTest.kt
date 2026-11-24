@@ -10,7 +10,7 @@ import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.repository.toRootId
-import io.github.ptitjes.lava.core.storage.FileSystemDurableStore
+import io.github.ptitjes.lava.core.storage.SqliteDurableStore
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.tree.LavaTreeStore
 import io.kotest.assertions.nondeterministic.until
@@ -288,16 +288,15 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
             tempDir.deleteRecursively()
         }
 
-        test("persists TreeProjection, FTS5 index, and QuadStore across restarts with FileSystemDurableStore") {
+        test("persists TreeProjection, FTS5 index, and QuadStore across restarts with SqliteDurableStore") {
             val tempDir = File(System.getProperty("java.io.tmpdir"), "lava_proj_test_${System.nanoTime()}")
             tempDir.mkdirs()
             try {
-                val storePath = Path(tempDir.absolutePath, "store")
-                val dbFile = File(tempDir, "projection.db")
-                val store = FileSystemDurableStore(storePath, SystemFileSystem)
+                val dbFile = File(tempDir, "lava.db")
 
-                // Session 1: Create workspace backed by disk store and disk SQLite database
+                // Session 1: Create workspace backed by shared lava.db SQLite database
                 var driver = JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}")
+                var store = SqliteDurableStore(driver)
                 var ws = createTestCoreGraph(store = store, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
 
                 ws.treeStore.createRoot("Research Workspace", RootId("root-research"))
@@ -318,9 +317,9 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                 driver.close()
 
                 // Session 2: Reopen from disk without deleting database
-                val store2 = FileSystemDurableStore(storePath, SystemFileSystem)
                 driver = JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}")
-                ws = createTestCoreGraph(store = store2, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
+                store = SqliteDurableStore(driver)
+                ws = createTestCoreGraph(store = store, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
 
                 // Verify search index survived restart
                 ws.projectionPipeline.catchUp()
@@ -329,20 +328,8 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                 assertEquals(1, searchRes2.size)
                 assertEquals(DocId("doc-crdt"), searchRes2[0].docId)
 
-                ws.close()
-                driver.close()
-
-                // Session 3: Disaster Recovery Simulation - Delete projection.db
-                assertTrue(dbFile.delete())
-                assertFalse(dbFile.exists())
-
-                // Reopen with fresh empty SQLite DB - ProjectionPipeline catches up and reconstructs everything
-                val store3 = FileSystemDurableStore(storePath, SystemFileSystem)
-                driver = JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}")
-                ws = createTestCoreGraph(store = store3, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
-
-                // Catch-up / rebuild projections from authoritative FileSystemDurableStore
-                ws.projectionPipeline.catchUp()
+                // Session 3: Rebuild derived projections without affecting durable_store
+                ws.projectionPipeline.rebuildAll()
 
                 until(5.seconds) { ws.searchQueryService.search("replication").size == 1 }
                 val searchRes3 = ws.searchQueryService.search("replication")

@@ -379,51 +379,32 @@ val DocumentStoreTest by testSuite {
         }
 
         test("pasting markdown via MdEditorController persists across DocumentStore close and reopen") {
-            val chars = "abcdefghijklmnopqrstuvwxyz0123456789"
-            val suffix = (1..12).map { chars.random() }.joinToString("")
-            val tempDir = kotlinx.io.files.Path(kotlinx.io.files.SystemTemporaryDirectory, "lava_paste_md_test_$suffix")
-            kotlinx.io.files.SystemFileSystem.createDirectories(tempDir)
-            try {
-                val store1 = io.github.ptitjes.lava.core.storage.FileSystemDurableStore(tempDir, kotlinx.io.files.SystemFileSystem)
-                val docStore1 = LavaDocumentStore(store = store1, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"))
+            val store = InMemoryDurableStore()
+            val docStore1 = LavaDocumentStore(store = store, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"))
 
-                val lease1 = docStore1.acquireLease(DocId("doc-md-paste"), DocTypeIds.Markdown)
-                @Suppress("UNCHECKED_CAST")
-                val mdDoc1 = lease1.document as io.github.ptitjes.lava.core.document.text.MdRichText
-                val controller = io.github.ptitjes.lava.core.editor.controller.MdEditorController(mdDoc1)
-                controller.pasteMarkdown("# Title\n\nSome **bold** markdown").join()
-                val textBeforeClose = io.github.ptitjes.lava.core.format.markdown.MarkdownCodec.serialize(mdDoc1.currentView)
-                assertTrue(textBeforeClose.contains("Title"), "Before close expected Title in: $textBeforeClose")
-                controller.close()
+            val lease1 = docStore1.acquireLease(DocId("doc-md-paste"), DocTypeIds.Markdown)
+            @Suppress("UNCHECKED_CAST")
+            val mdDoc1 = lease1.document as io.github.ptitjes.lava.core.document.text.MdRichText
+            val controller = io.github.ptitjes.lava.core.editor.controller.MdEditorController(mdDoc1)
+            controller.pasteMarkdown("# Title\n\nSome **bold** markdown").join()
+            val textBeforeClose = io.github.ptitjes.lava.core.format.markdown.MarkdownCodec.serialize(mdDoc1.currentView)
+            assertTrue(textBeforeClose.contains("Title"), "Before close expected Title in: $textBeforeClose")
+            controller.close()
 
-                lease1.release()
-                docStore1.close()
-                store1.close()
+            lease1.release()
+            docStore1.close()
 
-                val store2 = io.github.ptitjes.lava.core.storage.FileSystemDurableStore(tempDir, kotlinx.io.files.SystemFileSystem)
-                val docStore2 = LavaDocumentStore(store = store2, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"))
-                val lease2 = docStore2.acquireLease(DocId("doc-md-paste"), DocTypeIds.Markdown)
-                @Suppress("UNCHECKED_CAST")
-                val mdDoc2 = lease2.document as io.github.ptitjes.lava.core.document.text.MdRichText
-                val serialized = io.github.ptitjes.lava.core.format.markdown.MarkdownCodec.serialize(mdDoc2.currentView)
-                assertTrue(serialized.contains("Title"), "Expected Title in: $serialized")
-                assertTrue(serialized.contains("**bold**"), "Expected **bold** in: $serialized")
+            val docStore2 = LavaDocumentStore(store = store, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"))
+            val lease2 = docStore2.acquireLease(DocId("doc-md-paste"), DocTypeIds.Markdown)
+            @Suppress("UNCHECKED_CAST")
+            val mdDoc2 = lease2.document as io.github.ptitjes.lava.core.document.text.MdRichText
+            val serialized = io.github.ptitjes.lava.core.format.markdown.MarkdownCodec.serialize(mdDoc2.currentView)
+            assertTrue(serialized.contains("Title"), "Expected Title in: $serialized")
+            assertTrue(serialized.contains("**bold**"), "Expected **bold** in: $serialized")
 
-                lease2.release()
-                docStore2.close()
-                store2.close()
-            } finally {
-                fun deleteRec(path: kotlinx.io.files.Path) {
-                    val meta = kotlinx.io.files.SystemFileSystem.metadataOrNull(path) ?: return
-                    if (meta.isDirectory) {
-                        for (child in kotlinx.io.files.SystemFileSystem.list(path)) {
-                            deleteRec(child)
-                        }
-                    }
-                    kotlinx.io.files.SystemFileSystem.delete(path, false)
-                }
-                deleteRec(tempDir)
-            }
+            lease2.release()
+            docStore2.close()
+            store.close()
         }
     }
 
