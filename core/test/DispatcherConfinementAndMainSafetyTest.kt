@@ -212,14 +212,6 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                 }
                 revokeCallerJob.cancel()
                 scheduler.runCurrent()
-                async(testDispatcher) {
-                    accessPolicyStore.getAccessPolicy(RootId("root-src"))
-                }.await()
-                scheduler.runCurrent()
-
-                val policyState = accessPolicyStore.observePolicy(RootId("root-src")).value
-                assertTrue(policyState.epoch >= 2L, "Epoch must ratchet even if caller Job is cancelled")
-                assertTrue(policyState.members.any { it.userId == "collab-revoke" && it.isRevoked }, "Member must be marked revoked")
 
                 // 3. Atomic replaceRange / replaceText within one UndoGroup, one DurableStore write, and one ContentChanged emission
                 val docEvents = mutableListOf<DocumentChangeEvent.ContentChanged>()
@@ -269,6 +261,18 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                 handle.release()
                 scheduler.runCurrent()
                 collectorJob.cancel()
+
+                // Verify revokeAccess completed atomically even after caller Job was cancelled
+                val policyAfterRevoke = async(testDispatcher) {
+                    accessPolicyStore.getAccessPolicy(RootId("root-src"))
+                }
+                scheduler.runCurrent()
+                policyAfterRevoke.await()
+                scheduler.runCurrent()
+
+                val policyState = accessPolicyStore.observePolicy(RootId("root-src")).value
+                assertTrue(policyState.epoch >= 2L, "Epoch must ratchet even if caller Job is cancelled")
+                assertTrue(policyState.members.any { it.userId == "collab-revoke" && it.isRevoked }, "Member must be marked revoked")
             } finally {
                 documentStore.close()
                 accessPolicyStore.close()
