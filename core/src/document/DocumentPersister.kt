@@ -28,8 +28,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.cbor.Cbor
 
 /**
  * Internal helper encapsulating debounced persistence scheduling, sequence-gated flushing,
@@ -254,10 +252,7 @@ internal class DocumentPersister(
                         typeRegistry,
                     )
                 metadataResolver.writeDocTypeIdAtomically(docId, docTypeId)
-                @OptIn(ExperimentalSerializationApi::class)
-                val summaryBytes =
-                    Cbor.encodeToByteArray(DocSyncSummary.serializer(), snap.syncSummary)
-                store.write(DurableStoreKeys.docSyncSummary(docId), summaryBytes)
+                store.write(DurableStoreKeys.docSyncSummary(docId), snap.syncSummary)
                 snap
             }
 

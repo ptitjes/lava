@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.ByteArraySerializer
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
 
@@ -119,7 +120,7 @@ public class LavaIdentityStore(
     init {
         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             runSuspendCatching {
-                if (store.read(StoreKey("identity/self.json")) != null) {
+                if (store.read(SelfIdentityKey) != null) {
                     getOrLoadIdentity()
                 }
             }
@@ -185,47 +186,42 @@ public class LavaIdentityStore(
                 return@withLock currentIdentity to currentDevice
             }
 
-            val selfBytes = store.read(StoreKey("identity/self.json"))
-            if (selfBytes != null) {
+            val existing = runCatching { store.read(SelfIdentityKey) }.getOrNull()
+            if (existing != null) {
                 try {
-                    val stored =
-                        json.decodeFromString(
-                            StoredProfileIdentity.serializer(),
-                            selfBytes.decodeToString(),
-                        )
                     val userIdentity =
-                        if (stored.masterPrivateKeyHex.isNotBlank()) {
+                        if (existing.masterPrivateKeyHex.isNotBlank()) {
                             UserIdentity.fromKeyBytes(
-                                privateKeyBytes = stored.masterPrivateKeyHex.hexToByteArray(),
-                                publicKeyBytes = stored.masterPublicKeyHex.hexToByteArray(),
+                                privateKeyBytes = existing.masterPrivateKeyHex.hexToByteArray(),
+                                publicKeyBytes = existing.masterPublicKeyHex.hexToByteArray(),
                             )
                         } else {
                             val dummyPrivateKey = ByteArray(32)
                             UserIdentity.fromKeyBytes(
                                 privateKeyBytes = dummyPrivateKey,
-                                publicKeyBytes = stored.masterPublicKeyHex.hexToByteArray(),
+                                publicKeyBytes = existing.masterPublicKeyHex.hexToByteArray(),
                             )
                         }
                     val deviceKeyPair =
                         DeviceKeyPair.fromKeyBytes(
                             signingPrivateKeyBytes =
-                                stored.deviceSigningPrivateKeyHex.hexToByteArray(),
+                                existing.deviceSigningPrivateKeyHex.hexToByteArray(),
                             signingPublicKeyBytes =
-                                stored.deviceSigningPublicKeyHex.hexToByteArray(),
+                                existing.deviceSigningPublicKeyHex.hexToByteArray(),
                             encryptionPrivateKeyBytes =
-                                stored.deviceEncryptionPrivateKeyHex.hexToByteArray(),
+                                existing.deviceEncryptionPrivateKeyHex.hexToByteArray(),
                             encryptionPublicKeyBytes =
-                                stored.deviceEncryptionPublicKeyHex.hexToByteArray(),
+                                existing.deviceEncryptionPublicKeyHex.hexToByteArray(),
                         )
                     localUserIdentity = userIdentity
                     localDeviceKeyPair = deviceKeyPair
-                    localDeviceCertificate = stored.deviceCertificate
-                    localPeerId = stored.peerId.value
+                    localDeviceCertificate = existing.deviceCertificate
+                    localPeerId = existing.peerId.value
 
                     _identityState.value =
                         UserIdentityState(
-                            userId = stored.deviceCertificate.payload.userId,
-                            masterPublicKeyHex = stored.masterPublicKeyHex,
+                            userId = existing.deviceCertificate.payload.userId,
+                            masterPublicKeyHex = existing.masterPublicKeyHex,
                             deviceSigningPublicKeyHex =
                                 deviceKeyPair.signingPublicKeyBytes.toHexString(),
                             deviceEncryptionPublicKeyHex =
@@ -260,10 +256,7 @@ public class LavaIdentityStore(
                         deviceKeyPair.encryptionPublicKeyBytes.toHexString(),
                     deviceCertificate = cert,
                 )
-            store.write(
-                StoreKey("identity/self.json"),
-                json.encodeToString(StoredProfileIdentity.serializer(), stored).encodeToByteArray(),
-            )
+            store.write(SelfIdentityKey, stored)
 
             localUserIdentity = userIdentity
             localDeviceKeyPair = deviceKeyPair
@@ -336,10 +329,7 @@ public class LavaIdentityStore(
                     deviceCertificate = deviceCertificate,
                 )
 
-            store.write(
-                StoreKey("identity/self.json"),
-                json.encodeToString(StoredProfileIdentity.serializer(), stored).encodeToByteArray(),
-            )
+            store.write(SelfIdentityKey, stored)
 
             val dummyPrivateKey = ByteArray(32)
             val userIdentity =
@@ -365,17 +355,15 @@ public class LavaIdentityStore(
     }
 
     override suspend fun getPersonalSyncSecret(): ByteArray = identityMutex.withLock {
-        val key = StoreKey("identity/personal_sync_secret")
-        val existing = store.read(key)
+        val existing = store.read(PersonalSyncSecretKey)
         if (existing != null && existing.isNotEmpty()) return@withLock existing
         val newSecret = kotlin.random.Random.nextBytes(32)
-        store.write(key, newSecret)
+        store.write(PersonalSyncSecretKey, newSecret)
         newSecret
     }
 
     override suspend fun setPersonalSyncSecret(secret: ByteArray): Unit = identityMutex.withLock {
-        val key = StoreKey("identity/personal_sync_secret")
-        store.write(key, secret)
+        store.write(PersonalSyncSecretKey, secret)
     }
 
     override fun close() {
@@ -397,20 +385,23 @@ public class LavaIdentityStore(
     }
 
     public companion object {
+        public object SelfIdentityKey :
+            StoreKey<StoredProfileIdentity>(
+                "identity/self.json",
+                StoredProfileIdentity.serializer(),
+            )
+
+        public object PersonalSyncSecretKey :
+            StoreKey<ByteArray>("identity/personal_sync_secret", ByteArraySerializer())
+
         public suspend fun bootstrap(
             store: DurableStore,
             dispatcher: CoroutineDispatcher = Dispatchers.Default,
         ): StoredProfileIdentity =
             withContext(dispatcher) {
-                val json = Json { ignoreUnknownKeys = true }
-                val selfBytes = store.read(StoreKey("identity/self.json"))
-                if (selfBytes != null) {
-                    try {
-                        return@withContext json.decodeFromString(
-                            StoredProfileIdentity.serializer(),
-                            selfBytes.decodeToString(),
-                        )
-                    } catch (_: Exception) {}
+                val existing = runCatching { store.read(SelfIdentityKey) }.getOrNull()
+                if (existing != null) {
+                    return@withContext existing
                 }
                 val userIdentity = UserIdentity.generate()
                 val deviceKeyPair = DeviceKeyPair.generate()
@@ -436,12 +427,7 @@ public class LavaIdentityStore(
                             deviceKeyPair.encryptionPublicKeyBytes.toHex(),
                         deviceCertificate = cert,
                     )
-                store.write(
-                    StoreKey("identity/self.json"),
-                    json
-                        .encodeToString(StoredProfileIdentity.serializer(), stored)
-                        .encodeToByteArray(),
-                )
+                store.write(SelfIdentityKey, stored)
                 stored
             }
     }

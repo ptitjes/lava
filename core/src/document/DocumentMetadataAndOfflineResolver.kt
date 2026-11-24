@@ -33,14 +33,8 @@ internal class DocumentMetadataAndOfflineResolver(
      * Returns null if no metadata is found and content is not legacy [TextCrdt].
      */
     suspend fun resolvePersistedDocTypeIdOrNull(docId: DocId): DocTypeId? {
-        val metaBytes = store.read(DurableStoreKeys.docMeta(docId))
-        if (metaBytes != null) {
-            val meta = runCatching {
-                json.decodeFromString<DocumentMetadata>(metaBytes.decodeToString())
-            }
-                .getOrNull()
-            if (meta != null && meta.docTypeId.isNotBlank()) return DocTypeId(meta.docTypeId)
-        }
+        val meta = runCatching { store.read(DurableStoreKeys.docMeta(docId)) }.getOrNull()
+        if (meta != null && meta.docTypeId.isNotBlank()) return DocTypeId(meta.docTypeId)
 
         val contentBytes = store.read(DurableStoreKeys.docContent(docId))
         if (contentBytes != null) {
@@ -56,32 +50,20 @@ internal class DocumentMetadataAndOfflineResolver(
 
     /** Read the explicitly persisted [docTypeId] from metadata storage (`meta.json`) if present. */
     suspend fun readPersistedDocTypeId(docId: DocId): DocTypeId? {
-        val metaBytes = store.read(DurableStoreKeys.docMeta(docId)) ?: return null
-        return runCatching {
-            json.decodeFromString<DocumentMetadata>(metaBytes.decodeToString())
-        }
-            .getOrNull()
-            ?.docTypeId
-            ?.ifBlank { null }
-            ?.let { DocTypeId(it) }
+        val meta = runCatching { store.read(DurableStoreKeys.docMeta(docId)) }.getOrNull()
+        return meta?.docTypeId?.ifBlank { null }?.let { DocTypeId(it) }
     }
 
     /** Persist or update the [docTypeId] metadata for [docId] in storage. */
     suspend fun writeDocTypeId(docId: DocId, docTypeId: DocTypeId) {
         val meta = DocumentMetadata(docTypeId = docTypeId.value)
-        store.write(
-            DurableStoreKeys.docMeta(docId),
-            json.encodeToString(meta).encodeToByteArray(),
-        )
+        store.write(DurableStoreKeys.docMeta(docId), meta)
     }
 
     /** Persist or update the [docTypeId] metadata for [docId] atomically in storage. */
     suspend fun writeDocTypeIdAtomically(docId: DocId, docTypeId: DocTypeId) {
         val meta = DocumentMetadata(docTypeId = docTypeId.value)
-        store.write(
-            DurableStoreKeys.docMeta(docId),
-            json.encodeToString(meta).encodeToByteArray(),
-        )
+        store.write(DurableStoreKeys.docMeta(docId), meta)
     }
 
     /**
@@ -91,9 +73,9 @@ internal class DocumentMetadataAndOfflineResolver(
      * state using the resolved [docTypeId] and serializing it.
      */
     suspend fun readOfflineDocumentText(docId: DocId): String {
-        val bytes = store.read(DurableStoreKeys.docText(docId))
-        if (bytes != null) {
-            return bytes.decodeToString()
+        val text = store.read(DurableStoreKeys.docText(docId))
+        if (text != null) {
+            return text
         }
         val docTypeId = resolvePersistedDocTypeIdOrNull(docId) ?: DocTypeIds.MarkdownLd
         @Suppress("UNCHECKED_CAST")

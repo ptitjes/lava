@@ -30,8 +30,8 @@ val IdentityStoreTest by testSuite {
             assertEquals(identityState.userId, cert.payload.userId)
 
             // Verify written to durable store
-            val selfBytes = store.read(StoreKey("identity/self.json"))
-            assertNotNull(selfBytes)
+            val self = store.read(LavaIdentityStore.Companion.SelfIdentityKey)
+            assertNotNull(self)
 
             identityStore.close()
         }

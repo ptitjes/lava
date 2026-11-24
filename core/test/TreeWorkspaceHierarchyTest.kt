@@ -381,19 +381,16 @@ val TreeWorkspaceHierarchyTest by testSuite {
                 )
 
             // Verify metadata persisted in DurableStore
-            val txtMetaBytes = store.read(DurableStoreKeys.docMeta(DocId("doc-txt-1")))
-            assertNotNull(txtMetaBytes)
-            val txtMeta = Json.decodeFromString(DocumentMetadata.serializer(), txtMetaBytes.decodeToString())
+            val txtMeta = store.read(DurableStoreKeys.docMeta(DocId("doc-txt-1")))
+            assertNotNull(txtMeta)
             assertEquals(DocTypeIds.TEXT, txtMeta.docTypeId)
 
-            val mdMetaBytes = store.read(DurableStoreKeys.docMeta(DocId("doc-md-1")))
-            assertNotNull(mdMetaBytes)
-            val mdMeta = Json.decodeFromString(DocumentMetadata.serializer(), mdMetaBytes.decodeToString())
+            val mdMeta = store.read(DurableStoreKeys.docMeta(DocId("doc-md-1")))
+            assertNotNull(mdMeta)
             assertEquals(DocTypeIds.MARKDOWN, mdMeta.docTypeId)
 
-            val mdldMetaBytes = store.read(DurableStoreKeys.docMeta(DocId("doc-mdld-1")))
-            assertNotNull(mdldMetaBytes)
-            val mdldMeta = Json.decodeFromString(DocumentMetadata.serializer(), mdldMetaBytes.decodeToString())
+            val mdldMeta = store.read(DurableStoreKeys.docMeta(DocId("doc-mdld-1")))
+            assertNotNull(mdldMeta)
             assertEquals(DocTypeIds.MARKDOWN_LD, mdldMeta.docTypeId)
 
             // Rename Notes.txt -> Notes.md
@@ -406,9 +403,8 @@ val TreeWorkspaceHierarchyTest by testSuite {
                     (treeFlow.value.find { it.nodeId == docTxt.nodeId } as? TreeNodeItemState.DocRef)?.docTypeId == DocTypeIds.Markdown
             }
 
-            val updatedTxtMetaBytes = store.read(DurableStoreKeys.docMeta(DocId("doc-txt-1")))
-            assertNotNull(updatedTxtMetaBytes)
-            val updatedTxtMeta = Json.decodeFromString(DocumentMetadata.serializer(), updatedTxtMetaBytes.decodeToString())
+            val updatedTxtMeta = store.read(DurableStoreKeys.docMeta(DocId("doc-txt-1")))
+            assertNotNull(updatedTxtMeta)
             assertEquals(DocTypeIds.MARKDOWN, updatedTxtMeta.docTypeId)
 
             treeStore.close()

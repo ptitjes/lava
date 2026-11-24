@@ -68,9 +68,9 @@ val DocumentLeaseManagerTest by testSuite {
                 assertFalse(lease.isReleased)
 
                 // Verify meta.json was written
-                val metaBytes = f.store.read(DurableStoreKeys.docMeta(DocId("doc-1")))
-                assertNotNull(metaBytes)
-                assertTrue(metaBytes.decodeToString().contains(DocTypeIds.MARKDOWN_LD))
+                val meta = f.store.read(DurableStoreKeys.docMeta(DocId("doc-1")))
+                assertNotNull(meta)
+                assertEquals(DocTypeIds.MARKDOWN_LD, meta.docTypeId)
 
                 lease.release()
                 assertTrue(lease.isReleased)

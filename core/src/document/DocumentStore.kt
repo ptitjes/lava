@@ -36,7 +36,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.cbor.Cbor
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
@@ -380,24 +379,21 @@ public class LavaDocumentStore(
             val keys = store.list("docs/")
             val docIds =
                 keys
-                    .mapNotNull { key ->
-                        val rest = key.path.removePrefix("docs/")
+                    .mapNotNull { path ->
+                        val rest = path.removePrefix("docs/")
                         val id = rest.substringBefore('/', missingDelimiterValue = "")
                         if (id.isNotEmpty()) DocId(id) else null
                     }
                     .distinct()
             val index = LinkedHashMap<DocId, DocSyncSummary>(docIds.size)
             for (docId in docIds) {
-                val summaryBytes = store.read(DurableStoreKeys.docSyncSummary(docId))
-                if (summaryBytes != null) {
-                    val decoded = runCatching {
-                        Cbor.decodeFromByteArray(DocSyncSummary.serializer(), summaryBytes)
-                    }
-                        .getOrNull()
-                    if (decoded != null) {
-                        index[docId] = decoded
-                        continue
-                    }
+                val decoded = runCatching {
+                    store.read(DurableStoreKeys.docSyncSummary(docId))
+                }
+                    .getOrNull()
+                if (decoded != null) {
+                    index[docId] = decoded
+                    continue
                 }
                 // One-time atomic backfill for legacy snapshots lacking a sidecar
                 val docTypeId =
@@ -407,8 +403,7 @@ public class LavaDocumentStore(
                     typeRegistry.handlerFor(docTypeId) as DocumentTypeHandler<Document<*, *, *>>
                 val loaded = handler.loadDocument(store, docId, peerId) ?: continue
                 val summary = handler.computeSyncSummary(loaded)
-                val encoded = Cbor.encodeToByteArray(DocSyncSummary.serializer(), summary)
-                store.write(DurableStoreKeys.docSyncSummary(docId), encoded)
+                store.write(DurableStoreKeys.docSyncSummary(docId), summary)
                 index[docId] = summary
             }
             coldSummaryIndex.store(index)

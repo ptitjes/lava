@@ -16,7 +16,6 @@ import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.StoreKey
-import io.github.ptitjes.lava.core.tree.RootManifest
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
@@ -199,13 +198,11 @@ public class LavaAccessPolicyStore(
         flow.update { nextState }
     }
 
+    private fun memberMappingsKey(rootId: RootId): StoreKey<Map<String, String>> =
+        StoreKey("roots/${rootId.value}/members.json", mapSerializer)
+
     private suspend fun loadMemberMappings(rootId: RootId) {
-        val bytes = store.read(StoreKey("roots/${rootId.value}/members.json")) ?: return
-        val map =
-            runCatching {
-                json.decodeFromString(mapSerializer, bytes.decodeToString())
-            }
-                .getOrNull() ?: return
+        val map = runCatching { store.read(memberMappingsKey(rootId)) }.getOrNull() ?: return
         if (map.isNotEmpty()) {
             userKeyToId.update { it + map }
             val inverse = map.entries.associate { (k, v) -> v to k }
@@ -214,8 +211,7 @@ public class LavaAccessPolicyStore(
     }
 
     private suspend fun saveMemberMappings(rootId: RootId) {
-        val bytes = json.encodeToString(mapSerializer, userKeyToId.load()).encodeToByteArray()
-        store.write(StoreKey("roots/${rootId.value}/members.json"), bytes)
+        store.write(memberMappingsKey(rootId), userKeyToId.load())
     }
 
     private suspend fun loadPolicy(rootId: RootId): RootAccessPolicy? {
@@ -505,14 +501,11 @@ public class LavaAccessPolicyStore(
 
     override suspend fun getRootInviteUri(rootId: RootId, wsEndpoint: String): String? =
         withContext(dispatcher) {
-            val manifestBytes = store.read(DurableStoreKeys.rootManifest(rootId))
-            val rootName =
-                manifestBytes?.let {
-                    runCatching {
-                        json.decodeFromString(RootManifest.serializer(), it.decodeToString()).name
-                    }
-                        .getOrNull()
-                } ?: rootId.value
+            val manifest = runCatching {
+                store.read(DurableStoreKeys.rootManifest(rootId))
+            }
+                .getOrNull()
+            val rootName = manifest?.name ?: rootId.value
 
             val policy = loadPolicy(rootId)
             val epoch = policy?.activeEpoch ?: 1L

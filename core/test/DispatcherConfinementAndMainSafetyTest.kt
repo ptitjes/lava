@@ -149,11 +149,11 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
             var docContentWrites = 0
             val delegateStore = InMemoryDurableStore()
             val store = object : io.github.ptitjes.lava.core.storage.DurableStore by delegateStore {
-                override suspend fun write(key: StoreKey, bytes: ByteArray) {
+                override suspend fun <T : Any> write(key: StoreKey<T>, value: T) {
                     if (key == DurableStoreKeys.docContent(DocId("doc-move-1"))) {
                         docContentWrites++
                     }
-                    delegateStore.write(key, bytes)
+                    delegateStore.write(key, value)
                 }
             }
             val identityStore = LavaIdentityStore(store = store, dispatcher = testDispatcher)
@@ -292,7 +292,7 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
             var policyReads = 0
             val delegate = InMemoryDurableStore()
             val countingStore = object : io.github.ptitjes.lava.core.storage.DurableStore by delegate {
-                override suspend fun read(key: StoreKey): ByteArray? {
+                override suspend fun <T : Any> read(key: StoreKey<T>): T? {
                     if (key == DurableStoreKeys.rootManifest(RootId("root-idem"))) manifestReads++
                     if (key == DurableStoreKeys.docContent(DocId("doc-idem"))) docReads++
                     if (key == DurableStoreKeys.rootPolicy(RootId("root-idem"))) policyReads++

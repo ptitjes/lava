@@ -328,12 +328,16 @@ public class ProjectionManager(
     private suspend fun listRoots(): List<RootManifest> {
         val keys = store.list("roots/")
         val manifests = mutableListOf<RootManifest>()
-        for (key in keys) {
-            if (key.path.endsWith("/manifest.json")) {
-                val bytes = store.read(key) ?: continue
+        for (path in keys) {
+            if (path.endsWith("/manifest.json")) {
+                val rootId = RootId(path.removePrefix("roots/").removeSuffix("/manifest.json"))
                 try {
                     val manifest =
-                        json.decodeFromString(RootManifest.serializer(), bytes.decodeToString())
+                        store.read(
+                            io.github.ptitjes.lava.core.storage.DurableStoreKeys.rootManifest(
+                                rootId,
+                            ),
+                        ) ?: continue
                     manifests.add(manifest)
                 } catch (_: Exception) {}
             }
@@ -385,9 +389,9 @@ public class ProjectionManager(
     private suspend fun scanAllDocIds(knownDocIds: Set<DocId>): Set<DocId> {
         val result = knownDocIds.toMutableSet()
         val docKeys = store.list("docs/")
-        for (key in docKeys) {
+        for (path in docKeys) {
             // key path format: "docs/<docId>/..."
-            val parts = key.path.split("/")
+            val parts = path.split("/")
             if (parts.size >= 2 && parts[0] == "docs" && parts[1].isNotBlank()) {
                 result.add(parts[1].toDocId())
             }

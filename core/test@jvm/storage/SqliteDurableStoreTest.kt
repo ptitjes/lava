@@ -8,6 +8,12 @@ import kotlin.test.assertNull
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.builtins.ByteArraySerializer
+
+private object R1Key : StoreKey<ByteArray>("roots/r1/manifest.json", ByteArraySerializer())
+private object R2Key : StoreKey<ByteArray>("roots/r2/manifest.json", ByteArraySerializer())
+private object D1Key : StoreKey<ByteArray>("docs/d1/content.crdt", ByteArraySerializer())
+private object DeviceKey : StoreKey<ByteArray>("identity/device-key.enc", ByteArraySerializer())
 
 val SqliteDurableStoreTest by testSuite {
     test("read, write upsert, delete, and deterministic sorted list") {
@@ -15,48 +21,48 @@ val SqliteDurableStoreTest by testSuite {
         try {
             val store = SqliteDurableStore(driver)
 
-            assertNull(store.read(StoreKey("roots/r1/manifest.json")))
+            assertNull(store.read(R1Key))
             assertEquals(emptyList(), store.list())
 
             val bytes1 = byteArrayOf(1, 2, 3)
             val bytes2 = byteArrayOf(4, 5, 6)
             val bytes3 = byteArrayOf(7, 8, 9)
 
-            store.write(StoreKey("roots/r2/manifest.json"), bytes2)
-            store.write(StoreKey("roots/r1/manifest.json"), bytes1)
-            store.write(StoreKey("docs/d1/content.crdt"), bytes3)
+            store.write(R2Key, bytes2)
+            store.write(R1Key, bytes1)
+            store.write(D1Key, bytes3)
 
-            assertContentEquals(bytes1, store.read(StoreKey("roots/r1/manifest.json")))
-            assertContentEquals(bytes2, store.read(StoreKey("roots/r2/manifest.json")))
-            assertContentEquals(bytes3, store.read(StoreKey("docs/d1/content.crdt")))
+            assertContentEquals(bytes1, store.read(R1Key))
+            assertContentEquals(bytes2, store.read(R2Key))
+            assertContentEquals(bytes3, store.read(D1Key))
 
             // Upsert overwrites existing key atomically
             val updatedBytes1 = byteArrayOf(10, 20, 30, 40)
-            store.write(StoreKey("roots/r1/manifest.json"), updatedBytes1)
-            assertContentEquals(updatedBytes1, store.read(StoreKey("roots/r1/manifest.json")))
+            store.write(R1Key, updatedBytes1)
+            assertContentEquals(updatedBytes1, store.read(R1Key))
 
             // Deterministic sorted list
             assertEquals(
                 listOf(
-                    StoreKey("docs/d1/content.crdt"),
-                    StoreKey("roots/r1/manifest.json"),
-                    StoreKey("roots/r2/manifest.json"),
+                    "docs/d1/content.crdt",
+                    "roots/r1/manifest.json",
+                    "roots/r2/manifest.json",
                 ),
                 store.list(),
             )
             assertEquals(
                 listOf(
-                    StoreKey("roots/r1/manifest.json"),
-                    StoreKey("roots/r2/manifest.json"),
+                    "roots/r1/manifest.json",
+                    "roots/r2/manifest.json",
                 ),
                 store.list("roots/"),
             )
 
             // Delete removes key
-            store.delete(StoreKey("roots/r1/manifest.json"))
-            assertNull(store.read(StoreKey("roots/r1/manifest.json")))
+            store.delete(R1Key)
+            assertNull(store.read(R1Key))
             assertEquals(
-                listOf(StoreKey("roots/r2/manifest.json")),
+                listOf("roots/r2/manifest.json"),
                 store.list("roots/"),
             )
         } finally {
@@ -71,14 +77,13 @@ val SqliteDurableStoreTest by testSuite {
             val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
             try {
                 val store = SqliteDurableStore(driver, sqliteDispatcher)
-                val key = StoreKey("identity/device-key.enc")
                 val payload = byteArrayOf(42, 43, 44)
 
-                store.write(key, payload)
-                assertContentEquals(payload, store.read(key))
-                assertEquals(listOf(key), store.list("identity/"))
-                store.delete(key)
-                assertNull(store.read(key))
+                store.write(DeviceKey, payload)
+                assertContentEquals(payload, store.read(DeviceKey))
+                assertEquals(listOf("identity/device-key.enc"), store.list("identity/"))
+                store.delete(DeviceKey)
+                assertNull(store.read(DeviceKey))
             } finally {
                 driver.close()
             }

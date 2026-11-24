@@ -457,11 +457,7 @@ internal constructor(
 
     internal suspend fun persist() {
         tree.save(store, "roots/${rootId.value}")
-        val manifestJson = json.encodeToString(RootManifest.serializer(), manifest)
-        store.write(
-            DurableStoreKeys.rootManifest(rootId),
-            manifestJson.encodeToByteArray(),
-        )
+        store.write(DurableStoreKeys.rootManifest(rootId), manifest)
     }
 
     public suspend fun compact(
