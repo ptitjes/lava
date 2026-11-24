@@ -181,6 +181,8 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                     accessPolicyStore.grantAccess(RootId("root-src"), "collab-revoke", AccessRole.Editor)
                 }
                 scheduler.runCurrent()
+                setupJob.join()
+                scheduler.runCurrent()
                 assertTrue(setupJob.isCompleted)
 
                 val srcTree = treeStore.observeTree(RootId("root-src"))
@@ -210,6 +212,10 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                 }
                 revokeCallerJob.cancel()
                 scheduler.runCurrent()
+                async(testDispatcher) {
+                    accessPolicyStore.getAccessPolicy(RootId("root-src"))
+                }.await()
+                scheduler.runCurrent()
 
                 val policyState = accessPolicyStore.observePolicy(RootId("root-src")).value
                 assertTrue(policyState.epoch >= 2L, "Epoch must ratchet even if caller Job is cancelled")
@@ -234,6 +240,8 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                 val initInsertJob = launch(testDispatcher) {
                     documentStore.insertText(DocId("doc-move-1"), 0, "Initial content", RootId("root-dst"))
                 }
+                scheduler.runCurrent()
+                initInsertJob.join()
                 scheduler.runCurrent()
                 assertTrue(initInsertJob.isCompleted)
                 docEvents.clear()

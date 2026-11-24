@@ -21,9 +21,29 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.session.test.FakeRoom
 import us.tractat.kuilt.session.test.fakeRoomPair
+
+private fun wireFakeRoomsForPresence(
+    roomA: FakeRoom,
+    roomB: FakeRoom,
+    channelId: String,
+    scope: CoroutineScope,
+) {
+    scope.launch {
+        roomA.incoming.collect { frame ->
+            roomA.channelOrNull(channelId)?.deliver(frame.sender, frame.payload)
+        }
+    }
+    scope.launch {
+        roomB.incoming.collect { frame ->
+            roomB.channelOrNull(channelId)?.deliver(frame.sender, frame.payload)
+        }
+    }
+}
 
 private fun mockSenderPresenceService(
     localEvents: MutableSharedFlow<LocalPresenceEvent>,
@@ -59,6 +79,7 @@ val RoomPresenceReplicatorTest by testSuite {
             val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
             val seamA = roomA.channel("presence")
             val seamB = roomB.channel("presence")
+            wireFakeRoomsForPresence(roomA, roomB, "presence", scopeB)
 
             val eventsA = MutableSharedFlow<LocalPresenceEvent>(extraBufferCapacity = 16)
             val presenceA = mockSenderPresenceService(eventsA)
@@ -115,6 +136,7 @@ val RoomPresenceReplicatorTest by testSuite {
             val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
             val seamA = roomA.channel("presence")
             val seamB = roomB.channel("presence")
+            wireFakeRoomsForPresence(roomA, roomB, "presence", scopeB)
 
             val eventsA = MutableSharedFlow<LocalPresenceEvent>(extraBufferCapacity = 16)
             val presenceA = mockSenderPresenceService(eventsA)
@@ -206,6 +228,7 @@ val RoomPresenceReplicatorTest by testSuite {
             val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
             val seamA = roomA.channel("presence")
             val seamB = roomB.channel("presence")
+            wireFakeRoomsForPresence(roomA, roomB, "presence", scopeB)
 
             val eventsA = MutableSharedFlow<LocalPresenceEvent>(extraBufferCapacity = 16)
             val presenceA = mockSenderPresenceService(eventsA)

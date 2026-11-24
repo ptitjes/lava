@@ -63,7 +63,9 @@ val RemotePresenceLifecycleAndMotionTest by testSuite {
                 delay(1.milliseconds)
             }
 
-            until(2.seconds) { emitted.isNotEmpty() }
+            until(2.seconds) {
+                emitted.lastOrNull()?.get(ReplicaId("peer-active"))?.cursor?.index == 20
+            }
             assertTrue(emitted.isNotEmpty())
             assertTrue(emitted.size < 20, "Frame pacing must throttle 20 rapid emissions down to <20 frames")
             assertEquals(20, emitted.last()[ReplicaId("peer-active")]?.cursor?.index)

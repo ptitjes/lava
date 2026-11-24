@@ -18,6 +18,7 @@ import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.StoreKey
+import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
@@ -25,8 +26,11 @@ import kotlin.jvm.JvmName
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -223,23 +227,27 @@ public class LavaTreeStore(
         metaCut: VersionVector,
         clockCut: VersionVector,
     ): Boolean =
-        withContext(dispatcher) {
-            val root = getOrOpenRoot(rootId) ?: return@withContext false
-            root.compact(moveCut, metaCut, clockCut)
-            true
-        }
+        scope
+            .async {
+                val root = getOrOpenRoot(rootId) ?: return@async false
+                root.compact(moveCut, metaCut, clockCut)
+                true
+            }
+            .await()
 
     override suspend fun compactRoot(rootId: RootId, maxOpsThreshold: Int): Boolean =
-        withContext(dispatcher) {
-            val root = getOrOpenRoot(rootId) ?: return@withContext false
-            val cut = VersionVector(mapOf(peerId to root.tree.lamportClock))
-            val compacted = root.compact(cut, cut, cut)
-            if (compacted) {
-                val (flow, _) = getOrCreateTreeFlow(rootId)
-                updateTreeFlow(rootId, flow)
+        scope
+            .async {
+                val root = getOrOpenRoot(rootId) ?: return@async false
+                val cut = VersionVector(mapOf(peerId to root.tree.lamportClock))
+                val compacted = root.compact(cut, cut, cut)
+                if (compacted) {
+                    val (flow, _) = getOrCreateTreeFlow(rootId)
+                    updateTreeFlow(rootId, flow)
+                }
+                compacted
             }
-            compacted
-        }
+            .await()
 
     private fun getOrCreateTreeFlow(
         rootId: RootId,
@@ -266,8 +274,16 @@ public class LavaTreeStore(
         }
     }
 
+    init {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            runSuspendCatching {
+                refreshRoots()
+            }
+        }
+    }
+
     override fun close() {
-        // scope cancellation handled by host if needed
+        scope.cancel()
     }
 
     internal fun getInternalRootForTesting(rootId: RootId): LavaRoot? {
@@ -442,11 +458,13 @@ public class LavaTreeStore(
         }
 
     override suspend fun setRootShared(rootId: RootId, isShared: Boolean): Unit =
-        withContext(dispatcher) {
-            val root = getOrOpenRoot(rootId)
-            root?.setShared(isShared)
-            refreshRoots()
-        }
+        scope
+            .async {
+                val root = getOrOpenRoot(rootId)
+                root?.setShared(isShared)
+                refreshRoots()
+            }
+            .await()
 
     override fun observeTree(rootId: RootId): StateFlow<List<TreeNodeItemState>> {
         val root = openRootsRef.load()[rootId]
@@ -525,131 +543,138 @@ public class LavaTreeStore(
     }
 
     override suspend fun createRoot(name: String, rootId: RootId?): RootItemState =
-        withContext(dispatcher) {
-            val effectiveRootId = rootId ?: generateRootId(name)
-            val existingManifestBytes = store.read(DurableStoreKeys.rootManifest(effectiveRootId))
-            val existingManifest = existingManifestBytes?.let {
-                runCatching {
-                    json.decodeFromString(RootManifest.serializer(), it.decodeToString())
+        scope
+            .async {
+                val effectiveRootId = rootId ?: generateRootId(name)
+                val existingManifestBytes =
+                    store.read(DurableStoreKeys.rootManifest(effectiveRootId))
+                val existingManifest = existingManifestBytes?.let {
+                    runCatching {
+                        json.decodeFromString(RootManifest.serializer(), it.decodeToString())
+                    }
+                        .getOrNull()
                 }
-                    .getOrNull()
-            }
-            val effectiveName =
-                if (existingManifest != null && (name == "Joined Root" || name.isBlank())) {
-                    existingManifest.name
-                } else {
-                    name
-                }
-            val manifest =
-                RootManifest(
-                    rootId = effectiveRootId,
-                    name = effectiveName,
-                    createdAt =
-                        existingManifest?.createdAt
-                            ?: kotlin.time.Clock.System.now().toEpochMilliseconds(),
-                    isShared = existingManifest?.isShared ?: false,
-                )
+                val effectiveName =
+                    if (existingManifest != null && (name == "Joined Root" || name.isBlank())) {
+                        existingManifest.name
+                    } else {
+                        name
+                    }
+                val manifest =
+                    RootManifest(
+                        rootId = effectiveRootId,
+                        name = effectiveName,
+                        createdAt =
+                            existingManifest?.createdAt
+                                ?: kotlin.time.Clock.System.now().toEpochMilliseconds(),
+                        isShared = existingManifest?.isShared ?: false,
+                    )
 
-            val existingTree =
-                ReplicatedTree.load(
-                    store = store,
-                    keyPrefix = "roots/${effectiveRootId.value}",
-                    replicaId = peerId,
-                    kindSerializer = LavaNodeKind.serializer(),
-                    metadataSerializer = LavaNodeMetadata.serializer(),
-                )
-            val tree =
-                existingTree
-                    ?: ReplicatedTree(
+                val existingTree =
+                    ReplicatedTree.load(
+                        store = store,
+                        keyPrefix = "roots/${effectiveRootId.value}",
                         replicaId = peerId,
                         kindSerializer = LavaNodeKind.serializer(),
                         metadataSerializer = LavaNodeMetadata.serializer(),
                     )
-            loadPinnedNodesForRoot(effectiveRootId)
-            val root =
-                LavaRoot(
-                    rootId = effectiveRootId,
-                    initialManifest = manifest,
-                    tree = tree,
-                    store = store,
-                )
-            root.persist()
-
-            rootCatalogLamportClock++
-            _rootCatalog.update {
-                val patch =
-                    it.set(
-                        peerId,
-                        rootCatalogLamportClock,
-                        effectiveRootId.value,
-                        manifest,
+                val tree =
+                    existingTree
+                        ?: ReplicatedTree(
+                            replicaId = peerId,
+                            kindSerializer = LavaNodeKind.serializer(),
+                            metadataSerializer = LavaNodeMetadata.serializer(),
+                        )
+                loadPinnedNodesForRoot(effectiveRootId)
+                val root =
+                    LavaRoot(
+                        rootId = effectiveRootId,
+                        initialManifest = manifest,
+                        tree = tree,
+                        store = store,
                     )
-                it.piece(patch.delta)
-            }
-            persistPersonalRootCatalog()
+                root.persist()
 
-            openRootsRef.update { it + (effectiveRootId to root) }
-            refreshRoots()
-
-            val nodes = buildTreeNodesFromRoot(root)
-            val (flow, _) = getOrCreateTreeFlow(effectiveRootId) { nodes }
-            flow.update { nodes }
-
-            _treeEvents.tryEmit(TreeChangeEvent.RootOpened(effectiveRootId, manifest, nodes))
-
-            val pinnedSnapshot = pinnedNodes.load()
-            RootItemState(
-                rootId = manifest.rootId,
-                name = manifest.name,
-                createdAt = manifest.createdAt,
-                isShared = manifest.isShared,
-                role = AccessRole.Owner,
-                isPinned = pinnedSnapshot.contains(manifest.rootId to manifest.rootId.value),
-            )
-        }
-
-    override suspend fun renameRoot(rootId: RootId, newName: String): Boolean =
-        withContext(dispatcher) {
-            val root = getOrOpenRoot(rootId) ?: return@withContext false
-            val changed = root.renameRoot(newName)
-            if (changed) {
                 rootCatalogLamportClock++
                 _rootCatalog.update {
                     val patch =
                         it.set(
                             peerId,
                             rootCatalogLamportClock,
-                            rootId.value,
-                            root.manifest,
+                            effectiveRootId.value,
+                            manifest,
                         )
                     it.piece(patch.delta)
                 }
                 persistPersonalRootCatalog()
+
+                openRootsRef.update { it + (effectiveRootId to root) }
                 refreshRoots()
-                _treeEvents.tryEmit(TreeChangeEvent.RootRenamed(rootId, newName))
+
+                val nodes = buildTreeNodesFromRoot(root)
+                val (flow, _) = getOrCreateTreeFlow(effectiveRootId) { nodes }
+                flow.update { nodes }
+
+                _treeEvents.tryEmit(TreeChangeEvent.RootOpened(effectiveRootId, manifest, nodes))
+
+                val pinnedSnapshot = pinnedNodes.load()
+                RootItemState(
+                    rootId = manifest.rootId,
+                    name = manifest.name,
+                    createdAt = manifest.createdAt,
+                    isShared = manifest.isShared,
+                    role = AccessRole.Owner,
+                    isPinned = pinnedSnapshot.contains(manifest.rootId to manifest.rootId.value),
+                )
             }
-            changed
-        }
+            .await()
+
+    override suspend fun renameRoot(rootId: RootId, newName: String): Boolean =
+        scope
+            .async {
+                val root = getOrOpenRoot(rootId) ?: return@async false
+                val changed = root.renameRoot(newName)
+                if (changed) {
+                    rootCatalogLamportClock++
+                    _rootCatalog.update {
+                        val patch =
+                            it.set(
+                                peerId,
+                                rootCatalogLamportClock,
+                                rootId.value,
+                                root.manifest,
+                            )
+                        it.piece(patch.delta)
+                    }
+                    persistPersonalRootCatalog()
+                    refreshRoots()
+                    _treeEvents.tryEmit(TreeChangeEvent.RootRenamed(rootId, newName))
+                }
+                changed
+            }
+            .await()
 
     override suspend fun mergeRootCatalog(remoteCatalog: LWWMap<String, RootManifest>): Unit =
-        withContext(dispatcher) {
-            rootsMutex.withLock {
-                _rootCatalog.update { it.piece(remoteCatalog) }
-                persistPersonalRootCatalog()
-                for (manifest in _rootCatalog.value.entries.values) {
-                    val manifestKey = DurableStoreKeys.rootManifest(manifest.rootId)
-                    if (store.read(manifestKey) == null) {
-                        store.write(
-                            manifestKey,
-                            json
-                                .encodeToString(RootManifest.serializer(), manifest)
-                                .encodeToByteArray(),
-                        )
+        scope
+            .async {
+                rootsMutex.withLock {
+                    _rootCatalog.update { it.piece(remoteCatalog) }
+                    persistPersonalRootCatalog()
+                    for (manifest in _rootCatalog.value.entries.values) {
+                        val manifestKey = DurableStoreKeys.rootManifest(manifest.rootId)
+                        if (store.read(manifestKey) == null) {
+                            store.write(
+                                manifestKey,
+                                json
+                                    .encodeToString(RootManifest.serializer(), manifest)
+                                    .encodeToByteArray(),
+                            )
+                        }
                     }
                 }
+                refreshRoots()
             }
-            refreshRoots()
-        }
+            .await()
 
     override suspend fun getRootCatalog(): LWWMap<String, RootManifest> =
         withContext(dispatcher) {
@@ -662,36 +687,38 @@ public class LavaTreeStore(
         parentFolderId: String?,
         sortOrder: Double,
     ): TreeNodeItemState.Folder =
-        withContext(dispatcher) {
-            val root = getOrOpenRoot(rootId) ?: error("Root not found: $rootId")
-            val folder = root.createFolder(name, parentFolderId, sortOrder)
+        scope
+            .async {
+                val root = getOrOpenRoot(rootId) ?: error("Root not found: $rootId")
+                val folder = root.createFolder(name, parentFolderId, sortOrder)
 
-            val nodes = buildTreeNodesFromRoot(root)
-            val (flow, _) = getOrCreateTreeFlow(rootId)
-            flow.update { nodes }
+                val nodes = buildTreeNodesFromRoot(root)
+                val (flow, _) = getOrCreateTreeFlow(rootId)
+                flow.update { nodes }
 
-            _treeEvents.tryEmit(
-                TreeChangeEvent.NodeMutated(
-                    rootId = rootId,
+                _treeEvents.tryEmit(
+                    TreeChangeEvent.NodeMutated(
+                        rootId = rootId,
+                        nodeId = folder.nodeId,
+                        docId = null,
+                        title = folder.name,
+                        causalWatermark = root.tree.lamportClock.toInt(),
+                        isLocal = true,
+                    ),
+                )
+
+                val pinnedSnapshot = pinnedNodes.load()
+                TreeNodeItemState.Folder(
                     nodeId = folder.nodeId,
-                    docId = null,
-                    title = folder.name,
-                    causalWatermark = root.tree.lamportClock.toInt(),
-                    isLocal = true,
-                ),
-            )
-
-            val pinnedSnapshot = pinnedNodes.load()
-            TreeNodeItemState.Folder(
-                nodeId = folder.nodeId,
-                rootId = rootId,
-                parentId = folder.parentId,
-                name = folder.name,
-                sortOrder = folder.sortOrder,
-                isPinned = pinnedSnapshot.contains(rootId to folder.nodeId),
-                childCount = 0,
-            )
-        }
+                    rootId = rootId,
+                    parentId = folder.parentId,
+                    name = folder.name,
+                    sortOrder = folder.sortOrder,
+                    isPinned = pinnedSnapshot.contains(rootId to folder.nodeId),
+                    childCount = 0,
+                )
+            }
+            .await()
 
     override suspend fun createDocRef(
         rootId: RootId,
@@ -701,58 +728,60 @@ public class LavaTreeStore(
         parentFolderId: String?,
         sortOrder: Double,
     ): TreeNodeItemState.DocRef =
-        withContext(dispatcher) {
-            val root = getOrOpenRoot(rootId) ?: error("Root not found: $rootId")
-            val docRef = root.createDocRef(name, docId, docTypeId, parentFolderId, sortOrder)
+        scope
+            .async {
+                val root = getOrOpenRoot(rootId) ?: error("Root not found: $rootId")
+                val docRef = root.createDocRef(name, docId, docTypeId, parentFolderId, sortOrder)
 
-            val metaBytes = store.read(DurableStoreKeys.docMeta(docId))
-            if (metaBytes == null) {
-                store.write(
-                    DurableStoreKeys.docMeta(docId),
-                    json
-                        .encodeToString(
-                            DocumentMetadata.serializer(),
-                            DocumentMetadata(docTypeId.value),
-                        )
-                        .encodeToByteArray(),
+                val metaBytes = store.read(DurableStoreKeys.docMeta(docId))
+                if (metaBytes == null) {
+                    store.write(
+                        DurableStoreKeys.docMeta(docId),
+                        json
+                            .encodeToString(
+                                DocumentMetadata.serializer(),
+                                DocumentMetadata(docTypeId.value),
+                            )
+                            .encodeToByteArray(),
+                    )
+                }
+
+                val nodes = buildTreeNodesFromRoot(root)
+                val (flow, _) = getOrCreateTreeFlow(rootId)
+                flow.update { nodes }
+
+                _treeEvents.tryEmit(
+                    TreeChangeEvent.DocRefCreated(
+                        rootId = rootId,
+                        nodeId = docRef.nodeId,
+                        docId = docRef.docId,
+                        title = docRef.name,
+                    ),
+                )
+                _treeEvents.tryEmit(
+                    TreeChangeEvent.NodeMutated(
+                        rootId = rootId,
+                        nodeId = docRef.nodeId,
+                        docId = docRef.docId,
+                        title = docRef.name,
+                        causalWatermark = root.tree.lamportClock.toInt(),
+                        isLocal = true,
+                    ),
+                )
+
+                val pinnedSnapshot = pinnedNodes.load()
+                TreeNodeItemState.DocRef(
+                    nodeId = docRef.nodeId,
+                    rootId = rootId,
+                    parentId = docRef.parentId,
+                    name = docRef.name,
+                    sortOrder = docRef.sortOrder,
+                    isPinned = pinnedSnapshot.contains(rootId to docRef.nodeId),
+                    docId = docRef.docId,
+                    docTypeId = docRef.docTypeId,
                 )
             }
-
-            val nodes = buildTreeNodesFromRoot(root)
-            val (flow, _) = getOrCreateTreeFlow(rootId)
-            flow.update { nodes }
-
-            _treeEvents.tryEmit(
-                TreeChangeEvent.DocRefCreated(
-                    rootId = rootId,
-                    nodeId = docRef.nodeId,
-                    docId = docRef.docId,
-                    title = docRef.name,
-                ),
-            )
-            _treeEvents.tryEmit(
-                TreeChangeEvent.NodeMutated(
-                    rootId = rootId,
-                    nodeId = docRef.nodeId,
-                    docId = docRef.docId,
-                    title = docRef.name,
-                    causalWatermark = root.tree.lamportClock.toInt(),
-                    isLocal = true,
-                ),
-            )
-
-            val pinnedSnapshot = pinnedNodes.load()
-            TreeNodeItemState.DocRef(
-                nodeId = docRef.nodeId,
-                rootId = rootId,
-                parentId = docRef.parentId,
-                name = docRef.name,
-                sortOrder = docRef.sortOrder,
-                isPinned = pinnedSnapshot.contains(rootId to docRef.nodeId),
-                docId = docRef.docId,
-                docTypeId = docRef.docTypeId,
-            )
-        }
+            .await()
 
     override suspend fun createDocAlias(
         rootId: RootId,
@@ -762,50 +791,52 @@ public class LavaTreeStore(
         parentFolderId: String?,
         sortOrder: Double,
     ): TreeNodeItemState.DocAlias =
-        withContext(dispatcher) {
-            val root = getOrOpenRoot(rootId) ?: error("Root not found: $rootId")
-            val alias = root.createDocAlias(name, docId, docTypeId, parentFolderId, sortOrder)
+        scope
+            .async {
+                val root = getOrOpenRoot(rootId) ?: error("Root not found: $rootId")
+                val alias = root.createDocAlias(name, docId, docTypeId, parentFolderId, sortOrder)
 
-            val metaBytes = store.read(DurableStoreKeys.docMeta(docId))
-            if (metaBytes == null) {
-                store.write(
-                    DurableStoreKeys.docMeta(docId),
-                    json
-                        .encodeToString(
-                            DocumentMetadata.serializer(),
-                            DocumentMetadata(docTypeId.value),
-                        )
-                        .encodeToByteArray(),
+                val metaBytes = store.read(DurableStoreKeys.docMeta(docId))
+                if (metaBytes == null) {
+                    store.write(
+                        DurableStoreKeys.docMeta(docId),
+                        json
+                            .encodeToString(
+                                DocumentMetadata.serializer(),
+                                DocumentMetadata(docTypeId.value),
+                            )
+                            .encodeToByteArray(),
+                    )
+                }
+
+                val nodes = buildTreeNodesFromRoot(root)
+                val (flow, _) = getOrCreateTreeFlow(rootId)
+                flow.update { nodes }
+
+                _treeEvents.tryEmit(
+                    TreeChangeEvent.NodeMutated(
+                        rootId = rootId,
+                        nodeId = alias.nodeId,
+                        docId = alias.docId,
+                        title = alias.name,
+                        causalWatermark = root.tree.lamportClock.toInt(),
+                        isLocal = true,
+                    ),
+                )
+
+                val pinnedSnapshot = pinnedNodes.load()
+                TreeNodeItemState.DocAlias(
+                    nodeId = alias.nodeId,
+                    rootId = rootId,
+                    parentId = alias.parentId,
+                    name = alias.name,
+                    sortOrder = alias.sortOrder,
+                    isPinned = pinnedSnapshot.contains(rootId to alias.nodeId),
+                    docId = alias.docId,
+                    docTypeId = alias.docTypeId,
                 )
             }
-
-            val nodes = buildTreeNodesFromRoot(root)
-            val (flow, _) = getOrCreateTreeFlow(rootId)
-            flow.update { nodes }
-
-            _treeEvents.tryEmit(
-                TreeChangeEvent.NodeMutated(
-                    rootId = rootId,
-                    nodeId = alias.nodeId,
-                    docId = alias.docId,
-                    title = alias.name,
-                    causalWatermark = root.tree.lamportClock.toInt(),
-                    isLocal = true,
-                ),
-            )
-
-            val pinnedSnapshot = pinnedNodes.load()
-            TreeNodeItemState.DocAlias(
-                nodeId = alias.nodeId,
-                rootId = rootId,
-                parentId = alias.parentId,
-                name = alias.name,
-                sortOrder = alias.sortOrder,
-                isPinned = pinnedSnapshot.contains(rootId to alias.nodeId),
-                docId = alias.docId,
-                docTypeId = alias.docTypeId,
-            )
-        }
+            .await()
 
     override suspend fun moveNode(
         rootId: RootId,
@@ -813,36 +844,38 @@ public class LavaTreeStore(
         newParentId: String,
         sortOrder: Double,
     ): Boolean =
-        withContext(dispatcher) {
-            val root = getOrOpenRoot(rootId) ?: return@withContext false
-            val effectiveParentId =
-                if (newParentId == rootId.value) null else newParentId.ifEmpty { null }
-            val changed = root.moveNode(nodeId, effectiveParentId, sortOrder)
-            if (changed) {
-                val nodes = buildTreeNodesFromRoot(root)
-                val (flow, _) = getOrCreateTreeFlow(rootId)
-                flow.update { nodes }
+        scope
+            .async {
+                val root = getOrOpenRoot(rootId) ?: return@async false
+                val effectiveParentId =
+                    if (newParentId == rootId.value) null else newParentId.ifEmpty { null }
+                val changed = root.moveNode(nodeId, effectiveParentId, sortOrder)
+                if (changed) {
+                    val nodes = buildTreeNodesFromRoot(root)
+                    val (flow, _) = getOrCreateTreeFlow(rootId)
+                    flow.update { nodes }
 
-                val docNode = root.getNode(nodeId)
-                val docId =
-                    when (docNode) {
-                        is LavaTreeNode.DocRefNode -> docNode.docId
-                        is LavaTreeNode.DocAliasNode -> docNode.docId
-                        else -> null
-                    }
-                _treeEvents.tryEmit(
-                    TreeChangeEvent.NodeMutated(
-                        rootId = rootId,
-                        nodeId = nodeId,
-                        docId = docId,
-                        title = docNode?.name,
-                        causalWatermark = root.tree.lamportClock.toInt(),
-                        isLocal = true,
-                    ),
-                )
+                    val docNode = root.getNode(nodeId)
+                    val docId =
+                        when (docNode) {
+                            is LavaTreeNode.DocRefNode -> docNode.docId
+                            is LavaTreeNode.DocAliasNode -> docNode.docId
+                            else -> null
+                        }
+                    _treeEvents.tryEmit(
+                        TreeChangeEvent.NodeMutated(
+                            rootId = rootId,
+                            nodeId = nodeId,
+                            docId = docId,
+                            title = docNode?.name,
+                            causalWatermark = root.tree.lamportClock.toInt(),
+                            isLocal = true,
+                        ),
+                    )
+                }
+                changed
             }
-            changed
-        }
+            .await()
 
     override suspend fun moveNodeAcrossRoots(
         sourceRootId: RootId,
@@ -851,81 +884,84 @@ public class LavaTreeStore(
         targetParentId: String?,
         sortOrder: Double,
     ): Boolean =
-        withContext(dispatcher) {
-            val sourceRoot = getOrOpenRoot(sourceRootId) ?: return@withContext false
-            val targetRoot = getOrOpenRoot(targetRootId) ?: return@withContext false
+        scope
+            .async {
+                val sourceRoot = getOrOpenRoot(sourceRootId) ?: return@async false
+                val targetRoot = getOrOpenRoot(targetRootId) ?: return@async false
 
-            suspend fun copySubtree(currNodeId: String, parentFolderId: String?): String? {
-                val children = sourceRoot.listChildren(currNodeId)
-                val parentId = sourceRoot.getNode(currNodeId)?.parentId
-                val node =
-                    sourceRoot.listChildren(parentId).firstOrNull { it.nodeId == currNodeId }
-                        ?: return null
+                suspend fun copySubtree(currNodeId: String, parentFolderId: String?): String? {
+                    val children = sourceRoot.listChildren(currNodeId)
+                    val parentId = sourceRoot.getNode(currNodeId)?.parentId
+                    val node =
+                        sourceRoot.listChildren(parentId).firstOrNull { it.nodeId == currNodeId }
+                            ?: return null
 
-                val newNodeId =
-                    when (node) {
-                        is LavaTreeNode.Folder -> {
-                            targetRoot
-                                .createFolder(node.name, parentFolderId, node.sortOrder)
-                                .nodeId
+                    val newNodeId =
+                        when (node) {
+                            is LavaTreeNode.Folder -> {
+                                targetRoot
+                                    .createFolder(node.name, parentFolderId, node.sortOrder)
+                                    .nodeId
+                            }
+                            is LavaTreeNode.DocRefNode -> {
+                                targetRoot
+                                    .createDocRef(
+                                        node.name,
+                                        node.docId,
+                                        node.docTypeId,
+                                        parentFolderId,
+                                        node.sortOrder,
+                                    )
+                                    .nodeId
+                            }
+                            is LavaTreeNode.DocAliasNode -> {
+                                targetRoot
+                                    .createDocAlias(
+                                        node.name,
+                                        node.docId,
+                                        node.docTypeId,
+                                        parentFolderId,
+                                        node.sortOrder,
+                                    )
+                                    .nodeId
+                            }
                         }
-                        is LavaTreeNode.DocRefNode -> {
-                            targetRoot
-                                .createDocRef(
-                                    node.name,
-                                    node.docId,
-                                    node.docTypeId,
-                                    parentFolderId,
-                                    node.sortOrder,
-                                )
-                                .nodeId
-                        }
-                        is LavaTreeNode.DocAliasNode -> {
-                            targetRoot
-                                .createDocAlias(
-                                    node.name,
-                                    node.docId,
-                                    node.docTypeId,
-                                    parentFolderId,
-                                    node.sortOrder,
-                                )
-                                .nodeId
-                        }
+
+                    for (child in children) {
+                        copySubtree(child.nodeId, newNodeId)
                     }
-
-                for (child in children) {
-                    copySubtree(child.nodeId, newNodeId)
+                    return newNodeId
                 }
-                return newNodeId
+
+                val effectiveTargetParent =
+                    if (targetParentId == targetRootId.value) null
+                    else targetParentId?.ifEmpty { null }
+                val copied = copySubtree(nodeId, effectiveTargetParent) != null
+                if (copied) {
+                    sourceRoot.deleteNode(nodeId)
+
+                    val sourceNodes = buildTreeNodesFromRoot(sourceRoot)
+                    val (sourceFlow, _) = getOrCreateTreeFlow(sourceRootId)
+                    sourceFlow.update { sourceNodes }
+
+                    val targetNodes = buildTreeNodesFromRoot(targetRoot)
+                    val (targetFlow, _) = getOrCreateTreeFlow(targetRootId)
+                    targetFlow.update { targetNodes }
+
+                    _treeEvents.tryEmit(
+                        TreeChangeEvent.NodeMutated(
+                            rootId = sourceRootId,
+                            nodeId = nodeId,
+                            docId = null,
+                            title = null,
+                            causalWatermark = sourceRoot.tree.lamportClock.toInt(),
+                            isLocal = true,
+                        ),
+                    )
+                }
+                copied
             }
-
-            val effectiveTargetParent =
-                if (targetParentId == targetRootId.value) null else targetParentId?.ifEmpty { null }
-            val copied = copySubtree(nodeId, effectiveTargetParent) != null
-            if (copied) {
-                sourceRoot.deleteNode(nodeId)
-
-                val sourceNodes = buildTreeNodesFromRoot(sourceRoot)
-                val (sourceFlow, _) = getOrCreateTreeFlow(sourceRootId)
-                sourceFlow.update { sourceNodes }
-
-                val targetNodes = buildTreeNodesFromRoot(targetRoot)
-                val (targetFlow, _) = getOrCreateTreeFlow(targetRootId)
-                targetFlow.update { targetNodes }
-
-                _treeEvents.tryEmit(
-                    TreeChangeEvent.NodeMutated(
-                        rootId = sourceRootId,
-                        nodeId = nodeId,
-                        docId = null,
-                        title = null,
-                        causalWatermark = sourceRoot.tree.lamportClock.toInt(),
-                        isLocal = true,
-                    ),
-                )
-            }
-            copied
-        }
+            .await()
 
     override suspend fun createCrossRootAlias(
         sourceRootId: RootId,
@@ -934,48 +970,51 @@ public class LavaTreeStore(
         targetParentId: String?,
         sortOrder: Double,
     ): TreeNodeItemState.DocAlias? =
-        withContext(dispatcher) {
-            val sourceRoot = getOrOpenRoot(sourceRootId) ?: return@withContext null
-            val targetRoot = getOrOpenRoot(targetRootId) ?: return@withContext null
+        scope
+            .async {
+                val sourceRoot = getOrOpenRoot(sourceRootId) ?: return@async null
+                val targetRoot = getOrOpenRoot(targetRootId) ?: return@async null
 
-            val sourceNode =
-                sourceRoot.getNode(nodeId)
-                    ?: sourceRoot.findDocNode(DocId(nodeId))
-                    ?: return@withContext null
-            val (docId, docTypeId) =
-                when (sourceNode) {
-                    is LavaTreeNode.DocRefNode -> sourceNode.docId to sourceNode.docTypeId
-                    is LavaTreeNode.DocAliasNode -> sourceNode.docId to sourceNode.docTypeId
-                    else -> return@withContext null
-                }
-            val effectiveTargetParent =
-                if (targetParentId == targetRootId.value) null else targetParentId?.ifEmpty { null }
+                val sourceNode =
+                    sourceRoot.getNode(nodeId)
+                        ?: sourceRoot.findDocNode(DocId(nodeId))
+                        ?: return@async null
+                val (docId, docTypeId) =
+                    when (sourceNode) {
+                        is LavaTreeNode.DocRefNode -> sourceNode.docId to sourceNode.docTypeId
+                        is LavaTreeNode.DocAliasNode -> sourceNode.docId to sourceNode.docTypeId
+                        else -> return@async null
+                    }
+                val effectiveTargetParent =
+                    if (targetParentId == targetRootId.value) null
+                    else targetParentId?.ifEmpty { null }
 
-            val alias =
-                targetRoot.createDocAlias(
-                    name = sourceNode.name,
-                    docId = docId,
-                    docTypeId = docTypeId,
-                    parentFolderId = effectiveTargetParent,
-                    sortOrder = sortOrder,
+                val alias =
+                    targetRoot.createDocAlias(
+                        name = sourceNode.name,
+                        docId = docId,
+                        docTypeId = docTypeId,
+                        parentFolderId = effectiveTargetParent,
+                        sortOrder = sortOrder,
+                    )
+
+                val targetNodes = buildTreeNodesFromRoot(targetRoot)
+                val (targetFlow, _) = getOrCreateTreeFlow(targetRootId)
+                targetFlow.update { targetNodes }
+
+                val pinnedSnapshot = pinnedNodes.load()
+                TreeNodeItemState.DocAlias(
+                    nodeId = alias.nodeId,
+                    rootId = targetRootId,
+                    parentId = alias.parentId,
+                    name = alias.name,
+                    sortOrder = alias.sortOrder,
+                    isPinned = pinnedSnapshot.contains(targetRootId to alias.nodeId),
+                    docId = alias.docId,
+                    docTypeId = alias.docTypeId,
                 )
-
-            val targetNodes = buildTreeNodesFromRoot(targetRoot)
-            val (targetFlow, _) = getOrCreateTreeFlow(targetRootId)
-            targetFlow.update { targetNodes }
-
-            val pinnedSnapshot = pinnedNodes.load()
-            TreeNodeItemState.DocAlias(
-                nodeId = alias.nodeId,
-                rootId = targetRootId,
-                parentId = alias.parentId,
-                name = alias.name,
-                sortOrder = alias.sortOrder,
-                isPinned = pinnedSnapshot.contains(targetRootId to alias.nodeId),
-                docId = alias.docId,
-                docTypeId = alias.docTypeId,
-            )
-        }
+            }
+            .await()
 
     override suspend fun relinkAlias(
         rootId: RootId,
@@ -984,132 +1023,131 @@ public class LavaTreeStore(
         newDocTypeId: DocTypeId,
         newName: String?,
     ): Boolean =
-        withContext(dispatcher) {
-            val root = getOrOpenRoot(rootId) ?: return@withContext false
-            val changed = root.relinkAlias(nodeId, newDocId, newDocTypeId, newName)
-            if (changed) {
-                val nodes = buildTreeNodesFromRoot(root)
-                val (flow, _) = getOrCreateTreeFlow(rootId)
-                flow.update { nodes }
+        scope
+            .async {
+                val root = getOrOpenRoot(rootId) ?: return@async false
+                val changed = root.relinkAlias(nodeId, newDocId, newDocTypeId, newName)
+                if (changed) {
+                    val nodes = buildTreeNodesFromRoot(root)
+                    val (flow, _) = getOrCreateTreeFlow(rootId)
+                    flow.update { nodes }
 
-                val docNode = root.getNode(nodeId)
-                _treeEvents.tryEmit(
-                    TreeChangeEvent.NodeMutated(
-                        rootId = rootId,
-                        nodeId = nodeId,
-                        docId = newDocId,
-                        title = docNode?.name,
-                        causalWatermark = root.tree.lamportClock.toInt(),
-                        isLocal = true,
-                    ),
-                )
+                    val docNode = root.getNode(nodeId)
+                    _treeEvents.tryEmit(
+                        TreeChangeEvent.NodeMutated(
+                            rootId = rootId,
+                            nodeId = nodeId,
+                            docId = newDocId,
+                            title = docNode?.name,
+                            causalWatermark = root.tree.lamportClock.toInt(),
+                            isLocal = true,
+                        ),
+                    )
+                }
+                changed
             }
-            changed
-        }
+            .await()
 
     override suspend fun renameNode(rootId: RootId, nodeId: String, newName: String): Boolean =
-        withContext(dispatcher) {
-            if (nodeId == rootId.value) {
-                return@withContext renameRoot(rootId, newName)
-            }
-            val root = getOrOpenRoot(rootId) ?: return@withContext false
-            val targetId =
-                root.tree.allNodes().firstOrNull { id ->
-                    id == nodeId ||
-                        (root.tree.getKind(id) as? LavaNodeKind.DocRef)?.docId?.value == nodeId ||
-                        (root.tree.getKind(id) as? LavaNodeKind.DocAlias)?.docId?.value == nodeId
-                } ?: nodeId
-            val changed = root.renameNode(targetId, newName)
-            if (changed) {
-                val nodes = buildTreeNodesFromRoot(root)
-                val (flow, _) = getOrCreateTreeFlow(rootId)
-                flow.update { nodes }
+        scope
+            .async {
+                if (nodeId == rootId.value) {
+                    return@async renameRoot(rootId, newName)
+                }
+                val root = getOrOpenRoot(rootId) ?: return@async false
+                val targetId =
+                    root.tree.allNodes().firstOrNull { id ->
+                        id == nodeId ||
+                            (root.tree.getKind(id) as? LavaNodeKind.DocRef)?.docId?.value ==
+                                nodeId ||
+                            (root.tree.getKind(id) as? LavaNodeKind.DocAlias)?.docId?.value ==
+                                nodeId
+                    } ?: nodeId
+                val changed = root.renameNode(targetId, newName)
+                if (changed) {
+                    val nodes = buildTreeNodesFromRoot(root)
+                    val (flow, _) = getOrCreateTreeFlow(rootId)
+                    flow.update { nodes }
 
-                val docNode = root.getNode(targetId)
-                val docId =
-                    when (docNode) {
-                        is LavaTreeNode.DocRefNode -> {
-                            store.write(
-                                DurableStoreKeys.docMeta(docNode.docId),
-                                json
-                                    .encodeToString(
-                                        DocumentMetadata.serializer(),
-                                        DocumentMetadata(docNode.docTypeId.value),
-                                    )
-                                    .encodeToByteArray(),
-                            )
-                            docNode.docId
+                    val docNode = root.getNode(targetId)
+                    val (docId, docTypeId) =
+                        when (docNode) {
+                            is LavaTreeNode.DocRefNode -> docNode.docId to docNode.docTypeId
+                            is LavaTreeNode.DocAliasNode -> docNode.docId to docNode.docTypeId
+                            else -> null to null
                         }
-                        is LavaTreeNode.DocAliasNode -> {
-                            store.write(
-                                DurableStoreKeys.docMeta(docNode.docId),
-                                json
-                                    .encodeToString(
-                                        DocumentMetadata.serializer(),
-                                        DocumentMetadata(docNode.docTypeId.value),
-                                    )
-                                    .encodeToByteArray(),
-                            )
-                            docNode.docId
-                        }
-                        else -> null
+                    if (docId != null && docTypeId != null) {
+                        store.write(
+                            DurableStoreKeys.docMeta(docId),
+                            json
+                                .encodeToString(
+                                    DocumentMetadata.serializer(),
+                                    DocumentMetadata(docTypeId.value),
+                                )
+                                .encodeToByteArray(),
+                        )
                     }
-                _treeEvents.tryEmit(
-                    TreeChangeEvent.NodeMutated(
-                        rootId = rootId,
-                        nodeId = targetId,
-                        docId = docId,
-                        title = newName,
-                        causalWatermark = root.tree.lamportClock.toInt(),
-                        isLocal = true,
-                    ),
-                )
+                    _treeEvents.tryEmit(
+                        TreeChangeEvent.NodeMutated(
+                            rootId = rootId,
+                            nodeId = targetId,
+                            docId = docId,
+                            title = newName,
+                            causalWatermark = root.tree.lamportClock.toInt(),
+                            isLocal = true,
+                        ),
+                    )
+                }
+                changed
             }
-            changed
-        }
+            .await()
 
     override suspend fun deleteNode(rootId: RootId, nodeId: String): Boolean =
-        withContext(dispatcher) {
-            val root = getOrOpenRoot(rootId) ?: return@withContext false
-            val changed = root.deleteNode(nodeId)
-            if (changed) {
-                val nodes = buildTreeNodesFromRoot(root)
-                val (flow, _) = getOrCreateTreeFlow(rootId)
-                flow.update { nodes }
+        scope
+            .async {
+                val root = getOrOpenRoot(rootId) ?: return@async false
+                val changed = root.deleteNode(nodeId)
+                if (changed) {
+                    val nodes = buildTreeNodesFromRoot(root)
+                    val (flow, _) = getOrCreateTreeFlow(rootId)
+                    flow.update { nodes }
 
-                _treeEvents.tryEmit(
-                    TreeChangeEvent.NodeMutated(
-                        rootId = rootId,
-                        nodeId = nodeId,
-                        docId = null,
-                        title = null,
-                        causalWatermark = root.tree.lamportClock.toInt(),
-                        isLocal = true,
-                    ),
-                )
+                    _treeEvents.tryEmit(
+                        TreeChangeEvent.NodeMutated(
+                            rootId = rootId,
+                            nodeId = nodeId,
+                            docId = null,
+                            title = null,
+                            causalWatermark = root.tree.lamportClock.toInt(),
+                            isLocal = true,
+                        ),
+                    )
+                }
+                changed
             }
-            changed
-        }
+            .await()
 
     override suspend fun setPinned(rootId: RootId, nodeId: String, pinned: Boolean): Unit =
-        withContext(dispatcher) {
-            val pair = rootId to nodeId
-            pinnedNodes.update { current ->
-                if (pinned) current + pair else current - pair
-            }
-            persistPinnedNodesForRoot(rootId)
+        scope
+            .async {
+                val pair = rootId to nodeId
+                pinnedNodes.update { current ->
+                    if (pinned) current + pair else current - pair
+                }
+                persistPinnedNodesForRoot(rootId)
 
-            val root = getOrOpenRoot(rootId)
-            if (root != null) {
-                val nodes = buildTreeNodesFromRoot(root)
-                val (flow, _) = getOrCreateTreeFlow(rootId)
-                flow.update { nodes }
+                val root = getOrOpenRoot(rootId)
+                if (root != null) {
+                    val nodes = buildTreeNodesFromRoot(root)
+                    val (flow, _) = getOrCreateTreeFlow(rootId)
+                    flow.update { nodes }
+                }
+                if (nodeId == rootId.value) {
+                    refreshRoots()
+                }
+                _treeEvents.emit(TreeChangeEvent.PinChanged(rootId, nodeId, pinned))
             }
-            if (nodeId == rootId.value) {
-                refreshRoots()
-            }
-            _treeEvents.tryEmit(TreeChangeEvent.PinChanged(rootId, nodeId, pinned))
-        }
+            .await()
 
     override suspend fun isPinned(rootId: RootId, nodeId: String): Boolean =
         withContext(dispatcher) {
@@ -1193,63 +1231,65 @@ public class LavaTreeStore(
         }
 
     override suspend fun mergeRemoteTreeState(rootId: RootId, remoteBytes: ByteArray): Boolean =
-        withContext(dispatcher) {
-            val root = getOrOpenRoot(rootId) ?: return@withContext false
-            val treeStateSerializer =
-                TreeState.serializer(LavaNodeKind.serializer(), LavaNodeMetadata.serializer())
-            val remoteState =
-                runCatching {
-                    json.decodeFromString(treeStateSerializer, remoteBytes.decodeToString())
-                }
-                    .getOrNull() ?: return@withContext false
+        scope
+            .async {
+                val root = getOrOpenRoot(rootId) ?: return@async false
+                val treeStateSerializer =
+                    TreeState.serializer(LavaNodeKind.serializer(), LavaNodeMetadata.serializer())
+                val remoteState =
+                    runCatching {
+                        json.decodeFromString(treeStateSerializer, remoteBytes.decodeToString())
+                    }
+                        .getOrNull() ?: return@async false
 
-            val changed = root.tree.piece(remoteState)
-            if (changed) {
-                for (nodeId in root.tree.allNodes()) {
-                    val kind = root.tree.getKind(nodeId)
-                    if (kind is LavaNodeKind.DocRef) {
-                        val metaKey = DurableStoreKeys.docMeta(kind.docId)
-                        if (store.read(metaKey) == null) {
-                            store.write(
-                                metaKey,
-                                json
-                                    .encodeToString(
-                                        DocumentMetadata.serializer(),
-                                        DocumentMetadata(kind.docTypeId.value),
-                                    )
-                                    .encodeToByteArray(),
-                            )
+                val changed = root.tree.piece(remoteState)
+                if (changed) {
+                    for (nodeId in root.tree.allNodes()) {
+                        val kind = root.tree.getKind(nodeId)
+                        if (kind is LavaNodeKind.DocRef) {
+                            val metaKey = DurableStoreKeys.docMeta(kind.docId)
+                            if (store.read(metaKey) == null) {
+                                store.write(
+                                    metaKey,
+                                    json
+                                        .encodeToString(
+                                            DocumentMetadata.serializer(),
+                                            DocumentMetadata(kind.docTypeId.value),
+                                        )
+                                        .encodeToByteArray(),
+                                )
+                            }
                         }
                     }
-                }
-                root.onRemoteStateMerged()
-                refreshRoots()
-                val (flow, _) = getOrCreateTreeFlow(rootId)
-                updateTreeFlow(rootId, flow)
+                    root.onRemoteStateMerged()
+                    refreshRoots()
+                    val (flow, _) = getOrCreateTreeFlow(rootId)
+                    updateTreeFlow(rootId, flow)
 
-                for (nodeId in root.tree.allNodes()) {
-                    val kind = root.tree.getKind(nodeId)
-                    val meta = root.tree.getMetadata(nodeId)
-                    val docId =
-                        when (kind) {
-                            is LavaNodeKind.DocRef -> kind.docId
-                            is LavaNodeKind.DocAlias -> kind.docId
-                            else -> null
-                        }
-                    _treeEvents.tryEmit(
-                        TreeChangeEvent.NodeMutated(
-                            rootId = rootId,
-                            nodeId = nodeId,
-                            docId = docId,
-                            title = meta?.name,
-                            causalWatermark = root.tree.lamportClock.toInt(),
-                            isLocal = false,
-                        ),
-                    )
+                    for (nodeId in root.tree.allNodes()) {
+                        val kind = root.tree.getKind(nodeId)
+                        val meta = root.tree.getMetadata(nodeId)
+                        val docId =
+                            when (kind) {
+                                is LavaNodeKind.DocRef -> kind.docId
+                                is LavaNodeKind.DocAlias -> kind.docId
+                                else -> null
+                            }
+                        _treeEvents.tryEmit(
+                            TreeChangeEvent.NodeMutated(
+                                rootId = rootId,
+                                nodeId = nodeId,
+                                docId = docId,
+                                title = meta?.name,
+                                causalWatermark = root.tree.lamportClock.toInt(),
+                                isLocal = false,
+                            ),
+                        )
+                    }
                 }
+                changed
             }
-            changed
-        }
+            .await()
 
     private fun generateRootId(name: String): RootId {
         val sanitized = name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
