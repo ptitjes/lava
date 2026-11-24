@@ -270,6 +270,11 @@ public class DevicePairingPresenter(
             }
         }
 
+        LaunchedEffect(scannedPayload, pendingConfirmDeviceName) {
+            val pendingName = pendingConfirmDeviceName ?: return@LaunchedEffect
+            sessionHolder.session?.confirmDelegation(pendingName)
+        }
+
         return DevicePairingScreen.State.ScannerAuthorize(
             currentDeviceName = currentDeviceName,
             localUser = localUser,

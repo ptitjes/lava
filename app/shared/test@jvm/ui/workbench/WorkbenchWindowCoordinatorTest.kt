@@ -117,7 +117,6 @@ val WorkbenchWindowCoordinatorTest by testSuite {
                     WorkbenchWindowCoordinator(
                         documentStore = documentStore,
                         storage = storage1,
-                        coroutineContext = coroutineContext,
                     )
                 coordinator1.setThemeMode(ThemeMode.DARK)
                 coordinator1.updateMainWindowBounds(WindowBounds(x = 100, y = 120, width = 1600, height = 900))
@@ -126,7 +125,7 @@ val WorkbenchWindowCoordinatorTest by testSuite {
                     docId = DocId("doc-persisted"),
                     title = "Persisted.md",
                 )
-                delay(1500)
+                coordinator1.flush()
                 coordinator1.close()
 
                 val storage2 = SqliteWorkbenchGeometryStorage(driver = driver)
@@ -134,7 +133,6 @@ val WorkbenchWindowCoordinatorTest by testSuite {
                     WorkbenchWindowCoordinator(
                         documentStore = documentStore,
                         storage = storage2,
-                        coroutineContext = coroutineContext,
                     )
                 try {
                     coordinator2.restoreGeometry()
