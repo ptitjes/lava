@@ -486,19 +486,13 @@ public class LavaDevicePairingCoordinator(
                 _sessionState.value = DevicePairingState.WaitingForEnrollingDevice(token)
 
                 withContext(dispatcher) {
+                    val discoveredHelloDeferred =
+                        CompletableDeferred<PairingMessage.EnrollingHello>()
+                    var delegationJob: Job? = null
                     try {
-                        var discoveredHello: PairingMessage.EnrollingHello? = null
-
-                        joinScope.launch {
+                        delegationJob = launch {
                             val chosenDeviceName = confirmationDeferred.await()
-                            while (
-                                discoveredHello == null &&
-                                    isActive &&
-                                    _sessionState.value !is DevicePairingState.Failed
-                            ) {
-                                delay(20.milliseconds)
-                            }
-                            val hello = discoveredHello ?: return@launch
+                            val hello = discoveredHelloDeferred.await()
                             val effectiveDeviceName =
                                 if (chosenDeviceName.isNullOrBlank()) hello.deviceName
                                 else chosenDeviceName
@@ -570,6 +564,10 @@ public class LavaDevicePairingCoordinator(
 
                                 when (msg) {
                                     is PairingMessage.EnrollingHello -> {
+                                        if (discoveredHelloDeferred.isCompleted) {
+                                            return@collect
+                                        }
+
                                         val expectedSas = payload.sasCode
                                         val expectedFingerprint = payload.deviceFingerprint
 
@@ -581,21 +579,28 @@ public class LavaDevicePairingCoordinator(
                                                 DevicePairingState.Failed(
                                                     "SAS code or device fingerprint mismatch",
                                                 )
+                                            discoveredHelloDeferred.cancel()
                                             return@collect
                                         }
 
-                                        discoveredHello = msg
-                                        _sessionState.value =
-                                            DevicePairingState.WaitingForConfirmation(
-                                                rendezvousToken = token,
-                                                sasCode = msg.sasCode,
-                                                deviceFingerprint = msg.deviceFingerprint,
-                                                deviceName = msg.deviceName,
-                                                deviceSigningPubKeyHex =
-                                                    msg.deviceSigningPublicKeyHex,
-                                                deviceEncryptionPubKeyHex =
-                                                    msg.deviceEncryptionPublicKeyHex,
-                                            )
+                                        if (
+                                            _sessionState.value is
+                                                DevicePairingState.WaitingForEnrollingDevice ||
+                                                _sessionState.value is DevicePairingState.Connecting
+                                        ) {
+                                            _sessionState.value =
+                                                DevicePairingState.WaitingForConfirmation(
+                                                    rendezvousToken = token,
+                                                    sasCode = msg.sasCode,
+                                                    deviceFingerprint = msg.deviceFingerprint,
+                                                    deviceName = msg.deviceName,
+                                                    deviceSigningPubKeyHex =
+                                                        msg.deviceSigningPublicKeyHex,
+                                                    deviceEncryptionPubKeyHex =
+                                                        msg.deviceEncryptionPublicKeyHex,
+                                                )
+                                        }
+                                        discoveredHelloDeferred.complete(msg)
                                     }
 
                                     is PairingMessage.DelegationAck -> {
@@ -607,6 +612,7 @@ public class LavaDevicePairingCoordinator(
                                                     "Host rejected delegation",
                                                 )
                                         }
+                                        delegationJob.cancel()
                                     }
                                     is PairingMessage.AuthorizeDelegation -> {}
                                 }
@@ -620,6 +626,8 @@ public class LavaDevicePairingCoordinator(
                         _sessionState.value =
                             DevicePairingState.Failed(e.message ?: "Pairing joiner error")
                     } finally {
+                        delegationJob?.cancel()
+                        discoveredHelloDeferred.cancel()
                         withContext(NonCancellable) {
                             runSuspendCatching { seam.close(CloseReason.Normal) }
                         }

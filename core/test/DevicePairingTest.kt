@@ -10,10 +10,16 @@ import io.github.ptitjes.lava.core.repository.DevicePairingState
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.storage.StoreKey
 import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
@@ -397,6 +403,91 @@ val DevicePairingTest by testSuite {
         } finally {
             wsRestart1.close()
             wsRestart2.close()
+        }
+    }
+
+    test("DevicePairingJoiner ignores duplicate EnrollingHello frames while delegating over a slow store.") {
+        val backingJoinerStore = InMemoryDurableStore()
+        val slowJoinerStore = object : DurableStore by backingJoinerStore {
+            override suspend fun <T : Any> write(key: StoreKey<T>, value: T) {
+                delay(200.milliseconds)
+                backingJoinerStore.write(key, value)
+            }
+        }
+        val storeHost = InMemoryDurableStore()
+        val identityStoreHost = LavaIdentityStore(storeHost)
+        val registryStoreHost = LavaDeviceRegistryStore(storeHost, identityStoreHost)
+        val loomHost = InMemoryMeshLoom(PeerId("peer-slow-host"))
+
+        val identityStoreJoiner = LavaIdentityStore(slowJoinerStore)
+        val registryStoreJoiner = LavaDeviceRegistryStore(slowJoinerStore, identityStoreJoiner)
+        val loomJoiner = InMemoryMeshLoom(PeerId("peer-slow-joiner"))
+
+        identityStoreJoiner.getOrCreateIdentity()
+        identityStoreJoiner.setPersonalSyncSecret(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16))
+
+        val coordinatorHost = LavaDevicePairingCoordinator(loomHost, identityStoreHost, registryStoreHost)
+        val coordinatorJoiner = LavaDevicePairingCoordinator(loomJoiner, identityStoreJoiner, registryStoreJoiner)
+
+        try {
+            val payload = coordinatorHost.generatePairingPayload(ttlSeconds = 180)
+            val hostSession = coordinatorHost.startPairingHostSession(payload)
+            val joinSession = coordinatorJoiner.createPairingJoinerSession(payload)
+
+            withClue("Joiner reaches WaitingForConfirmation") {
+                until(5.seconds) {
+                    joinSession.state.value is DevicePairingState.WaitingForConfirmation
+                }
+            }
+
+            joinSession.confirmDelegation("Slow Write Device")
+
+            val hostResult = hostSession.awaitCompletion(10.seconds)
+            val joinResult = joinSession.awaitCompletion(10.seconds)
+            assertTrue(hostResult.isSuccess, "hostResult failed with: ${hostResult.exceptionOrNull()?.message}")
+            assertTrue(joinResult.isSuccess, "joinResult failed with: ${joinResult.exceptionOrNull()?.message}")
+            assertEquals(DevicePairingState.Completed, hostSession.state.value)
+            assertEquals(DevicePairingState.Completed, joinSession.state.value)
+            assertTrue(registryStoreHost.enrolledDevices.value.any { it.deviceName == "Slow Write Device" && it.isCurrentDevice })
+            assertTrue(registryStoreJoiner.enrolledDevices.value.any { it.deviceName == "Slow Write Device" && !it.isCurrentDevice })
+
+            hostSession.close()
+            joinSession.close()
+        } finally {
+            coordinatorHost.close()
+            coordinatorJoiner.close()
+            registryStoreHost.close()
+            registryStoreJoiner.close()
+            identityStoreHost.close()
+            identityStoreJoiner.close()
+        }
+    }
+
+    test("LavaDeviceRegistryStore enrollDevice does not deadlock when called before initial load completes.") {
+        val backingStore = InMemoryDurableStore()
+        val slowReadStore = object : DurableStore by backingStore {
+            override suspend fun <T : Any> read(key: StoreKey<T>): T? {
+                delay(50.milliseconds)
+                return backingStore.read(key)
+            }
+        }
+        val identityStore = LavaIdentityStore(slowReadStore)
+        val registryStore = LavaDeviceRegistryStore(slowReadStore, identityStore)
+        try {
+            val enrolled = withContext(Dispatchers.Default) {
+                withTimeout(5.seconds) {
+                    registryStore.enrollDevice(
+                        deviceName = "Immediate Device",
+                        signingPubKeyHex = "0123456789abcdef0123456789abcdef",
+                        encryptionPubKeyHex = "fedcba9876543210fedcba9876543210",
+                    )
+                }
+            }
+            assertEquals("Immediate Device", enrolled.deviceName)
+            assertTrue(registryStore.enrolledDevices.value.any { it.deviceName == "Immediate Device" })
+        } finally {
+            registryStore.close()
+            identityStore.close()
         }
     }
 }
