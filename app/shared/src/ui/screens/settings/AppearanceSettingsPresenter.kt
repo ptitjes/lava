@@ -20,16 +20,17 @@ public class AppearanceSettingsPresenter(
 
     @Composable
     override fun present(): AppearanceSettingsScreen.State {
-        val settings by appearanceSettings.state.collectAsState()
+        val appearanceSettings by
+            this@AppearanceSettingsPresenter.appearanceSettings.state.collectAsState()
         val scope = rememberCoroutineScope()
 
         return AppearanceSettingsScreen.State(
-            themeMode = settings.themeMode,
+            themeMode = appearanceSettings.themeMode,
             eventSink = { event ->
                 when (event) {
                     is AppearanceSettingsScreen.Event.SelectThemeMode -> {
                         scope.launch {
-                            appearanceSettings.update { current ->
+                            this@AppearanceSettingsPresenter.appearanceSettings.update { current ->
                                 current.copy(themeMode = event.themeMode)
                             }
                         }

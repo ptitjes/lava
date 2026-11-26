@@ -171,7 +171,9 @@ private fun ExpandedWorkbenchShell(
         else effectiveColors.borderSubtle
 
     CompositionLocalProvider(LocalLavaColors provides effectiveColors) {
-        Column(modifier = Modifier.fillMaxSize().background(effectiveColors.surfaceActivityBar)) {
+        Column(
+            modifier = Modifier.fillMaxSize().background(effectiveColors.surfaceActivityBar),
+        ) {
             if (shellHost.embedsTopBarInWindowContent) {
                 WorkbenchTopBarContent(state = state)
             }
@@ -494,7 +496,7 @@ private fun ActivitySidebarContent(
         }
 
         ActivityItem.BACKLINKS -> {
-            SecondaryInspectorPanel(state = state)
+            childContent(DevicePairingScreen(), null, {})
         }
 
         ActivityItem.SETTINGS -> {

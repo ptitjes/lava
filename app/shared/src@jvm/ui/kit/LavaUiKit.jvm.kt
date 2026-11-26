@@ -14,25 +14,49 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.selectAll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
+import io.github.ptitjes.lava.ui.screens.editor.shortcutKey
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.ui.util.createClipEntry
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.Transferable
+import java.awt.datatransfer.UnsupportedFlavorException
+import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.LocalContentColor
 import org.jetbrains.jewel.ui.component.ActionButton
 import org.jetbrains.jewel.ui.component.CircularProgressIndicator
@@ -134,7 +158,10 @@ public actual fun LavaTextField(
     singleLine: Boolean,
 ) {
     val state = rememberTextFieldState(value)
+    val currentValue by rememberUpdatedState(value)
     val currentOnValueChange by rememberUpdatedState(onValueChange)
+    val clipboard = LocalClipboard.current
+    val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(value) {
         if (state.text.toString() != value) {
@@ -145,19 +172,128 @@ public actual fun LavaTextField(
     LaunchedEffect(state) {
         snapshotFlow { state.text.toString() }
             .collect { newValue ->
-                if (newValue != value) {
+                if (newValue != currentValue) {
                     currentOnValueChange(newValue)
                 }
             }
     }
 
+    val canEdit = !readOnly && enabled
+
     TextField(
         state = state,
-        modifier = modifier,
+        modifier =
+            modifier.onPreviewKeyEvent { event ->
+                when (event.toTextFieldAction()) {
+                    TextFieldKeyAction.SelectAll -> {
+                        state.edit { selectAll() }
+                        true
+                    }
+
+                    TextFieldKeyAction.Copy -> {
+                        state.copySelection(clipboard, coroutineScope)
+                        true
+                    }
+
+                    TextFieldKeyAction.Cut -> {
+                        if (canEdit) state.cutSelection(clipboard, coroutineScope)
+                        canEdit
+                    }
+
+                    TextFieldKeyAction.Paste -> {
+                        if (canEdit) state.pasteFromClipboard(clipboard, coroutineScope, singleLine)
+                        canEdit
+                    }
+
+                    null -> false
+                }
+            },
         enabled = enabled,
         readOnly = readOnly,
         placeholder = placeholder,
     )
+}
+
+private enum class TextFieldKeyAction {
+    SelectAll,
+    Copy,
+    Cut,
+    Paste,
+}
+
+private val directKeyActions =
+    mapOf(
+        Key.Copy to TextFieldKeyAction.Copy,
+        Key.Cut to TextFieldKeyAction.Cut,
+        Key.Paste to TextFieldKeyAction.Paste,
+    )
+
+private val commandKeyActions =
+    mapOf(
+        Key.A to TextFieldKeyAction.SelectAll,
+        Key.C to TextFieldKeyAction.Copy,
+        Key.X to TextFieldKeyAction.Cut,
+        Key.V to TextFieldKeyAction.Paste,
+    )
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun KeyEvent.toTextFieldAction(): TextFieldKeyAction? {
+    if (type != KeyEventType.KeyDown) return null
+    directKeyActions[key]?.let {
+        return it
+    }
+    val isCommand = (isCtrlPressed || isMetaPressed) && !isAltPressed && !isShiftPressed
+    return if (isCommand) commandKeyActions[shortcutKey()] else null
+}
+
+private fun TextFieldState.copySelection(
+    clipboard: Clipboard,
+    coroutineScope: CoroutineScope,
+) {
+    val selection = selection
+    if (selection.collapsed) return
+    val selectedText = text.subSequence(selection.min, selection.max).toString()
+    coroutineScope.launch {
+        clipboard.setClipEntry(createClipEntry(selectedText))
+    }
+}
+
+private fun TextFieldState.cutSelection(
+    clipboard: Clipboard,
+    coroutineScope: CoroutineScope,
+) {
+    val selection = selection
+    if (selection.collapsed) return
+    copySelection(clipboard, coroutineScope)
+    edit { replace(selection.min, selection.max, "") }
+}
+
+private fun TextFieldState.pasteFromClipboard(
+    clipboard: Clipboard,
+    coroutineScope: CoroutineScope,
+    singleLine: Boolean,
+) {
+    coroutineScope.launch {
+        val rawPasted = clipboard.readText()
+        val pastedText =
+            if (singleLine) rawPasted?.replace("\r", "")?.replace("\n", "") else rawPasted
+        if (!pastedText.isNullOrEmpty()) {
+            edit { replace(selection.min, selection.max, pastedText) }
+        }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private suspend fun Clipboard.readText(): String? {
+    val transferable = getClipEntry()?.nativeClipEntry as? Transferable ?: return null
+    if (!transferable.isDataFlavorSupported(DataFlavor.stringFlavor)) return null
+    return try {
+        transferable.getTransferData(DataFlavor.stringFlavor) as? String
+    } catch (_: UnsupportedFlavorException) {
+        null
+    } catch (_: IOException) {
+        null
+    }
 }
 
 @Composable
