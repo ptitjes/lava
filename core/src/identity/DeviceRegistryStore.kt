@@ -125,7 +125,9 @@ public class LavaDeviceRegistryStore(
     init {
         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             runSuspendCatching {
-                ensureDevicesLoaded()
+                mutex.withLock {
+                    ensureDevicesLoadedLocked()
+                }
             }
         }
     }
@@ -140,9 +142,9 @@ public class LavaDeviceRegistryStore(
         return id
     }
 
-    private suspend fun ensureDevicesLoaded() {
+    private suspend fun ensureDevicesLoadedLocked() {
         if (!devicesLoaded) {
-            loadDevices()
+            loadDevicesLocked()
         }
     }
 
@@ -158,61 +160,65 @@ public class LavaDeviceRegistryStore(
             ListSerializer(EnrolledDeviceState.serializer()),
         )
 
-    override suspend fun loadDevices(): LWWMap<String, EnrolledDevice> = mutex.withLock {
+    override suspend fun loadDevices(): LWWMap<String, EnrolledDevice> =
         withContext(dispatcher) {
-            val localDeviceId = resolveLocalDeviceId()
-            var map = LWWMap.empty<String, EnrolledDevice>()
-
-            try {
-                map = store.read(DevicesKey) ?: LWWMap.empty()
-            } catch (_: Exception) {
-                try {
-                    val legacyList = store.read(LegacyDevicesKey).orEmpty()
-                    for (item in legacyList) {
-                        val dev =
-                            EnrolledDevice(
-                                deviceId = item.deviceId,
-                                deviceName = item.deviceName,
-                                deviceSigningPublicKeyHex = item.deviceSigningPublicKeyHex,
-                                deviceEncryptionPublicKeyHex = item.deviceEncryptionPublicKeyHex,
-                                enrolledAt = item.enrolledAt,
-                                isRevoked = item.isRevoked,
-                                signatureHex = item.signatureHex,
-                            )
-                        val ts = if (item.enrolledAt > 0) item.enrolledAt else 1L
-                        lamportClock = maxOf(lamportClock, ts)
-                        val patch = map.set(ReplicaId(item.deviceId), ts, item.deviceId, dev)
-                        map = map.piece(patch.delta)
-                    }
-                } catch (_: Exception) {
-                    map = LWWMap.empty()
-                }
+            mutex.withLock {
+                loadDevicesLocked()
             }
-
-            if (map.entries.isEmpty() || !map.entries.containsKey(localDeviceId)) {
-                val keyPair = identityStore.getLocalDeviceKeyPair()
-                val initialDevice =
-                    EnrolledDevice(
-                        deviceId = localDeviceId,
-                        deviceName = "Primary Workstation",
-                        deviceSigningPublicKeyHex = keyPair.signingPublicKeyBytes.toHexString(),
-                        deviceEncryptionPublicKeyHex =
-                            keyPair.encryptionPublicKeyBytes.toHexString(),
-                        enrolledAt = Clock.System.now().toEpochMilliseconds(),
-                        isRevoked = false,
-                    )
-                lamportClock++
-                val patch =
-                    map.set(ReplicaId(localDeviceId), lamportClock, localDeviceId, initialDevice)
-                map = map.piece(patch.delta)
-                saveDevicesInternal(map)
-            }
-
-            _devices.value = map
-            devicesLoaded = true
-            updateEnrolledDevicesState(localDeviceId, map)
-            map
         }
+
+    private suspend fun loadDevicesLocked(): LWWMap<String, EnrolledDevice> {
+        val localDeviceId = resolveLocalDeviceId()
+        var map = LWWMap.empty<String, EnrolledDevice>()
+
+        try {
+            map = store.read(DevicesKey) ?: LWWMap.empty()
+        } catch (_: Exception) {
+            try {
+                val legacyList = store.read(LegacyDevicesKey).orEmpty()
+                for (item in legacyList) {
+                    val dev =
+                        EnrolledDevice(
+                            deviceId = item.deviceId,
+                            deviceName = item.deviceName,
+                            deviceSigningPublicKeyHex = item.deviceSigningPublicKeyHex,
+                            deviceEncryptionPublicKeyHex = item.deviceEncryptionPublicKeyHex,
+                            enrolledAt = item.enrolledAt,
+                            isRevoked = item.isRevoked,
+                            signatureHex = item.signatureHex,
+                        )
+                    val ts = if (item.enrolledAt > 0) item.enrolledAt else 1L
+                    lamportClock = maxOf(lamportClock, ts)
+                    val patch = map.set(ReplicaId(item.deviceId), ts, item.deviceId, dev)
+                    map = map.piece(patch.delta)
+                }
+            } catch (_: Exception) {
+                map = LWWMap.empty()
+            }
+        }
+
+        if (map.entries.isEmpty() || !map.entries.containsKey(localDeviceId)) {
+            val keyPair = identityStore.getLocalDeviceKeyPair()
+            val initialDevice =
+                EnrolledDevice(
+                    deviceId = localDeviceId,
+                    deviceName = "Primary Workstation",
+                    deviceSigningPublicKeyHex = keyPair.signingPublicKeyBytes.toHexString(),
+                    deviceEncryptionPublicKeyHex = keyPair.encryptionPublicKeyBytes.toHexString(),
+                    enrolledAt = Clock.System.now().toEpochMilliseconds(),
+                    isRevoked = false,
+                )
+            lamportClock++
+            val patch =
+                map.set(ReplicaId(localDeviceId), lamportClock, localDeviceId, initialDevice)
+            map = map.piece(patch.delta)
+            saveDevicesInternal(map)
+        }
+
+        _devices.value = map
+        devicesLoaded = true
+        updateEnrolledDevicesState(localDeviceId, map)
+        return map
     }
 
     private fun updateEnrolledDevicesState(
@@ -261,80 +267,92 @@ public class LavaDeviceRegistryStore(
         return enrollDevice(device)
     }
 
-    override suspend fun enrollDevice(device: EnrolledDevice): EnrolledDevice = mutex.withLock {
+    override suspend fun enrollDevice(device: EnrolledDevice): EnrolledDevice =
         withContext(dispatcher) {
-            ensureDevicesLoaded()
-            val localDeviceId = resolveLocalDeviceId()
-            lamportClock++
-            val patch =
-                _devices.value.set(ReplicaId(localDeviceId), lamportClock, device.deviceId, device)
-            val updated = _devices.value.piece(patch.delta)
-            _devices.value = updated
-            updateEnrolledDevicesState(localDeviceId, updated)
-            saveDevicesInternal(updated)
-            device
+            mutex.withLock {
+                ensureDevicesLoadedLocked()
+                val localDeviceId = resolveLocalDeviceId()
+                lamportClock++
+                val patch =
+                    _devices.value.set(
+                        ReplicaId(localDeviceId),
+                        lamportClock,
+                        device.deviceId,
+                        device,
+                    )
+                val updated = _devices.value.piece(patch.delta)
+                _devices.value = updated
+                updateEnrolledDevicesState(localDeviceId, updated)
+                saveDevicesInternal(updated)
+                device
+            }
         }
-    }
 
-    override suspend fun revokeDevice(deviceId: String): Boolean = mutex.withLock {
+    override suspend fun revokeDevice(deviceId: String): Boolean =
         withContext(dispatcher) {
-            ensureDevicesLoaded()
-            val localDeviceId = resolveLocalDeviceId()
-            if (deviceId == localDeviceId) return@withContext false
+            mutex.withLock {
+                ensureDevicesLoadedLocked()
+                val localDeviceId = resolveLocalDeviceId()
+                if (deviceId == localDeviceId) return@withLock false
 
-            val current = _devices.value.get(deviceId) ?: return@withContext false
-            val revoked = current.copy(isRevoked = true)
-            lamportClock++
-            val patch =
-                _devices.value.set(ReplicaId(localDeviceId), lamportClock, deviceId, revoked)
-            val updated = _devices.value.piece(patch.delta)
-            _devices.value = updated
-            updateEnrolledDevicesState(localDeviceId, updated)
-            saveDevicesInternal(updated)
-            true
+                val current = _devices.value.get(deviceId) ?: return@withLock false
+                val revoked = current.copy(isRevoked = true)
+                lamportClock++
+                val patch =
+                    _devices.value.set(ReplicaId(localDeviceId), lamportClock, deviceId, revoked)
+                val updated = _devices.value.piece(patch.delta)
+                _devices.value = updated
+                updateEnrolledDevicesState(localDeviceId, updated)
+                saveDevicesInternal(updated)
+                true
+            }
         }
-    }
 
-    override suspend fun updateDeviceName(deviceId: String, name: String) = mutex.withLock {
+    override suspend fun updateDeviceName(deviceId: String, name: String) =
         withContext(dispatcher) {
-            ensureDevicesLoaded()
-            val localDeviceId = resolveLocalDeviceId()
-            val current = _devices.value.get(deviceId) ?: return@withContext
-            val cleanName = name.trim().ifBlank { "Lava Device" }
-            val renamed = current.copy(deviceName = cleanName)
-            lamportClock++
-            val patch =
-                _devices.value.set(ReplicaId(localDeviceId), lamportClock, deviceId, renamed)
-            val updated = _devices.value.piece(patch.delta)
-            _devices.value = updated
-            updateEnrolledDevicesState(localDeviceId, updated)
-            saveDevicesInternal(updated)
+            mutex.withLock {
+                ensureDevicesLoadedLocked()
+                val localDeviceId = resolveLocalDeviceId()
+                val current = _devices.value.get(deviceId) ?: return@withLock
+                val cleanName = name.trim().ifBlank { "Lava Device" }
+                val renamed = current.copy(deviceName = cleanName)
+                lamportClock++
+                val patch =
+                    _devices.value.set(ReplicaId(localDeviceId), lamportClock, deviceId, renamed)
+                val updated = _devices.value.piece(patch.delta)
+                _devices.value = updated
+                updateEnrolledDevicesState(localDeviceId, updated)
+                saveDevicesInternal(updated)
+            }
         }
-    }
 
-    override suspend fun getCurrentDeviceName(): String {
-        ensureDevicesLoaded()
-        return _enrolledDevices.value
-            .firstOrNull { it.isCurrentDevice }
-            ?.deviceName
-            ?.ifBlank { "Lava Device" } ?: "Lava Device"
-    }
+    override suspend fun getCurrentDeviceName(): String =
+        withContext(dispatcher) {
+            mutex.withLock {
+                ensureDevicesLoadedLocked()
+                _enrolledDevices.value
+                    .firstOrNull { it.isCurrentDevice }
+                    ?.deviceName
+                    ?.ifBlank { "Lava Device" } ?: "Lava Device"
+            }
+        }
 
     override suspend fun updateCurrentDeviceName(name: String) {
         val localDeviceId = resolveLocalDeviceId()
         updateDeviceName(localDeviceId, name)
     }
 
-    override suspend fun merge(remote: LWWMap<String, EnrolledDevice>): Unit = mutex.withLock {
+    override suspend fun merge(remote: LWWMap<String, EnrolledDevice>): Unit =
         withContext(dispatcher) {
-            ensureDevicesLoaded()
-            val localDeviceId = resolveLocalDeviceId()
-            val merged = _devices.value.piece(remote)
-            _devices.value = merged
-            updateEnrolledDevicesState(localDeviceId, merged)
-            saveDevicesInternal(merged)
+            mutex.withLock {
+                ensureDevicesLoadedLocked()
+                val localDeviceId = resolveLocalDeviceId()
+                val merged = _devices.value.piece(remote)
+                _devices.value = merged
+                updateEnrolledDevicesState(localDeviceId, merged)
+                saveDevicesInternal(merged)
+            }
         }
-    }
 
     override fun close() {
         scope.cancel()
