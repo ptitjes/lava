@@ -300,7 +300,7 @@ private fun BiometricStep(state: CreateLocalVaultScreen.State) {
 }
 
 @Composable
-private fun BiometricToggleCard(
+internal fun BiometricToggleCard(
     enabled: Boolean,
     onToggle: () -> Unit,
 ) {
@@ -351,7 +351,7 @@ private fun BiometricToggleCard(
 }
 
 @Composable
-private fun WizardTextField(
+internal fun WizardTextField(
     label: String,
     value: String,
     placeholder: String,
@@ -406,7 +406,7 @@ private fun WizardTextField(
 }
 
 @Composable
-private fun WizardNavigationRow(
+internal fun WizardNavigationRow(
     backLabel: String,
     onBack: () -> Unit,
     nextLabel: String,
