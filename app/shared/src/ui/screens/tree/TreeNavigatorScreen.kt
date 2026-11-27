@@ -25,6 +25,8 @@ public data class TreeNavigatorScreen(
 
         public data object CollapseAll : Event
 
+        public data object RevealActiveDocument : Event
+
         public data class NavigateDown(val extendSelection: Boolean = false) : Event
 
         public data class NavigateUp(val extendSelection: Boolean = false) : Event

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ProvidableCompositionLocal
@@ -31,7 +32,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.kit.LavaDropdownMenu
 import io.github.ptitjes.lava.ui.kit.LavaIconButton
+import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LavaTooltip
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Stable
@@ -49,15 +53,26 @@ public val LocalToolWindowHeaderActions: ProvidableCompositionLocal<ToolWindowHe
 public fun ToolWindowActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    tooltip: String? = null,
     content: @Composable (tint: Color) -> Unit,
 ) {
     val colors = LavaTheme.colors
 
-    LavaIconButton(
-        onClick = onClick,
-        modifier = modifier.size(22.dp).focusProperties { canFocus = false },
-    ) {
-        content(colors.textMuted)
+    val button: @Composable () -> Unit = {
+        LavaIconButton(
+            onClick = onClick,
+            modifier = modifier.size(24.dp).focusProperties { canFocus = false },
+        ) {
+            content(colors.textMuted)
+        }
+    }
+
+    if (tooltip != null) {
+        LavaTooltip(tooltip = { LavaText(tooltip) }) {
+            button()
+        }
+    } else {
+        button()
     }
 }
 
@@ -77,7 +92,9 @@ public fun ToolWindow(
     val isHovered by hoverInteractionSource.collectIsHoveredAsState()
     var isFocused by remember { mutableStateOf(false) }
     val headerActionsState = remember { ToolWindowHeaderActionsState() }
-    val showActions = isHovered || isFocused || headerActionsState.keepActionsVisible
+    var isMoreMenuOpen by remember { mutableStateOf(false) }
+    val showActions =
+        isHovered || isFocused || headerActionsState.keepActionsVisible || isMoreMenuOpen
 
     Row(
         modifier =
@@ -102,17 +119,12 @@ public fun ToolWindow(
                 headerContent()
 
                 if (showActions) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    ) {
-                        headerActionsState.actions?.invoke(this)
-                        ToolWindowActionButton(
-                            onClick = onClose,
-                        ) { tint ->
-                            CloseIcon(tint = tint, size = 12.dp)
-                        }
-                    }
+                    ToolWindowHeaderActions(
+                        headerActionsState = headerActionsState,
+                        isMoreMenuOpen = isMoreMenuOpen,
+                        onMoreMenuOpenChange = { isMoreMenuOpen = it },
+                        onClose = onClose,
+                    )
                 }
             }
 
@@ -127,6 +139,43 @@ public fun ToolWindow(
                     content()
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ToolWindowHeaderActions(
+    headerActionsState: ToolWindowHeaderActionsState,
+    isMoreMenuOpen: Boolean,
+    onMoreMenuOpenChange: (Boolean) -> Unit,
+    onClose: () -> Unit,
+) {
+    val colors = LavaTheme.colors
+    val spacing = LavaTheme.spacing
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
+        headerActionsState.actions?.invoke(this)
+        Box(modifier = Modifier.wrapContentSize(Alignment.TopStart)) {
+            ToolWindowActionButton(
+                onClick = { onMoreMenuOpenChange(true) },
+                tooltip = "More Options",
+            ) { tint ->
+                ToolWindowMoreIcon(tint = tint, size = 16.dp)
+            }
+            LavaDropdownMenu(
+                expanded = isMoreMenuOpen,
+                onDismissRequest = { onMoreMenuOpenChange(false) },
+                modifier = Modifier.background(colors.surfaceElevated),
+            ) {}
+        }
+        ToolWindowActionButton(
+            onClick = onClose,
+            tooltip = "Hide",
+        ) { tint ->
+            ToolWindowHideIcon(tint = tint, size = 16.dp)
         }
     }
 }
