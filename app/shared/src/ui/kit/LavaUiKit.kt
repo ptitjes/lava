@@ -2,11 +2,11 @@ package io.github.ptitjes.lava.ui.kit
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.KeyboardActionHandler
@@ -17,6 +17,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.OutlinedButton
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
@@ -100,6 +102,25 @@ public expect fun LavaTextField(
     singleLine: Boolean = true,
 )
 
+public interface LavaMenuScope {
+    public fun item(
+        modifier: Modifier = Modifier,
+        enabled: Boolean = true,
+        onClick: () -> Unit,
+        content: @Composable () -> Unit,
+    )
+
+    public fun selectableItem(
+        selected: Boolean,
+        modifier: Modifier = Modifier,
+        enabled: Boolean = true,
+        onClick: () -> Unit,
+        content: @Composable () -> Unit,
+    )
+
+    public fun separator()
+}
+
 @Composable
 public expect fun LavaTextField(
     state: TextFieldState,
@@ -131,15 +152,8 @@ public expect fun LavaDropdownMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-)
-
-@Composable
-public expect fun LavaDropdownMenuItem(
-    text: @Composable () -> Unit,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
+    maxHeight: Dp = Dp.Unspecified,
+    content: LavaMenuScope.() -> Unit,
 )
 
 @Composable
@@ -294,6 +308,25 @@ internal fun MaterialLavaTextField(
     )
 }
 
+private sealed interface MaterialMenuEntry {
+    data class Item(
+        val modifier: Modifier,
+        val enabled: Boolean,
+        val onClick: () -> Unit,
+        val content: @Composable () -> Unit,
+    ) : MaterialMenuEntry
+
+    data class SelectableItem(
+        val selected: Boolean,
+        val modifier: Modifier,
+        val enabled: Boolean,
+        val onClick: () -> Unit,
+        val content: @Composable () -> Unit,
+    ) : MaterialMenuEntry
+
+    data object Separator : MaterialMenuEntry
+}
+
 @Composable
 internal fun MaterialLavaTextField(
     state: TextFieldState,
@@ -377,29 +410,76 @@ internal fun MaterialLavaDropdownMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     modifier: Modifier,
-    content: @Composable ColumnScope.() -> Unit,
+    maxHeight: Dp,
+    content: LavaMenuScope.() -> Unit,
 ) {
+    val entries = buildList {
+        val scope =
+            object : LavaMenuScope {
+                override fun item(
+                    modifier: Modifier,
+                    enabled: Boolean,
+                    onClick: () -> Unit,
+                    content: @Composable () -> Unit,
+                ) {
+                    add(MaterialMenuEntry.Item(modifier, enabled, onClick, content))
+                }
+
+                override fun selectableItem(
+                    selected: Boolean,
+                    modifier: Modifier,
+                    enabled: Boolean,
+                    onClick: () -> Unit,
+                    content: @Composable () -> Unit,
+                ) {
+                    add(
+                        MaterialMenuEntry.SelectableItem(
+                            selected,
+                            modifier,
+                            enabled,
+                            onClick,
+                            content,
+                        ),
+                    )
+                }
+
+                override fun separator() {
+                    add(MaterialMenuEntry.Separator)
+                }
+            }
+        scope.content()
+    }
+    val menuModifier =
+        if (maxHeight != Dp.Unspecified) {
+            modifier.heightIn(max = maxHeight)
+        } else {
+            modifier
+        }
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
-        modifier = modifier,
-        content = content,
-    )
-}
-
-@Composable
-internal fun MaterialLavaDropdownMenuItem(
-    text: @Composable () -> Unit,
-    onClick: () -> Unit,
-    modifier: Modifier,
-    enabled: Boolean,
-) {
-    DropdownMenuItem(
-        text = text,
-        onClick = onClick,
-        modifier = modifier,
-        enabled = enabled,
-    )
+        modifier = menuModifier,
+    ) {
+        entries.forEach { entry ->
+            when (entry) {
+                is MaterialMenuEntry.Item ->
+                    DropdownMenuItem(
+                        text = entry.content,
+                        onClick = entry.onClick,
+                        modifier = entry.modifier,
+                        enabled = entry.enabled,
+                    )
+                is MaterialMenuEntry.SelectableItem ->
+                    DropdownMenuItem(
+                        text = entry.content,
+                        onClick = entry.onClick,
+                        modifier = entry.modifier,
+                        enabled = entry.enabled,
+                    )
+                MaterialMenuEntry.Separator -> HorizontalDivider()
+            }
+        }
+    }
 }
 
 @Composable

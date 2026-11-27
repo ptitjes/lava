@@ -29,7 +29,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.ui.kit.LavaDropdownMenu
-import io.github.ptitjes.lava.ui.kit.LavaDropdownMenuItem
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
@@ -318,26 +317,26 @@ private fun BreadcrumbSegmentItem(
                 modifier = Modifier.background(colors.surfaceElevated),
             ) {
                 segment.siblings.forEach { sibling ->
-                    LavaDropdownMenuItem(
-                        text = {
-                            LavaText(
-                                text = sibling.title,
-                                style =
-                                    typography.bodySmall.copy(
-                                        fontWeight =
-                                            if (sibling.isSelected) FontWeight.Bold
-                                            else FontWeight.Normal,
-                                    ),
-                                color =
-                                    if (sibling.isSelected) colors.accentPrimary
-                                    else colors.textPrimary,
-                            )
-                        },
+                    selectableItem(
+                        selected = sibling.isSelected,
                         onClick = {
                             isMenuOpen = false
                             onSelectSibling(sibling)
                         },
-                    )
+                    ) {
+                        LavaText(
+                            text = sibling.title,
+                            style =
+                                typography.bodySmall.copy(
+                                    fontWeight =
+                                        if (sibling.isSelected) FontWeight.Bold
+                                        else FontWeight.Normal,
+                                ),
+                            color =
+                                if (sibling.isSelected) colors.accentPrimary
+                                else colors.textPrimary,
+                        )
+                    }
                 }
             }
         }

@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.ui.components.StatusBadge
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorIcons
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.theme.ThemeMode
@@ -137,33 +138,56 @@ val LavaUiKitTest by testSuite {
                                 expanded = expanded,
                                 onDismissRequest = { expanded = false },
                             ) {
-                                LavaDropdownMenuItem(
-                                    text = { LavaText("Option A") },
+                                item(
+                                    modifier = Modifier.testTag("item_a"),
                                     onClick = {
                                         selected = "Option A"
                                         expanded = false
                                     },
-                                    modifier = Modifier.testTag("item_a"),
-                                )
-                                LavaDropdownMenuItem(
-                                    text = { LavaText("Option B") },
+                                ) {
+                                    LavaText("Option A")
+                                }
+                                separator()
+                                selectableItem(
+                                    selected = selected == "Option B",
+                                    modifier = Modifier.testTag("item_b"),
                                     onClick = {
                                         selected = "Option B"
                                         expanded = false
                                     },
-                                    modifier = Modifier.testTag("item_b"),
-                                )
+                                ) {
+                                    LavaText("Option B")
+                                }
                             }
                         }
                     }
                 }
 
                 onNodeWithTag("dropdown_trigger").performClick()
-                onNodeWithTag("item_a").assertIsDisplayed()
-                onNodeWithTag("item_b").assertIsDisplayed()
-                onNodeWithTag("item_b").performClick()
+                onNodeWithTag("item_a", useUnmergedTree = true).assertIsDisplayed()
+                onNodeWithTag("item_b", useUnmergedTree = true).assertIsDisplayed()
+                onNodeWithTag("item_b", useUnmergedTree = true).performClick()
 
                 assertEquals("Option B", selected)
+            }
+        }
+
+        test("StatusBadge handles optional onClick.") {
+            var clicks = 0
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme(themeMode = ThemeMode.DARK) {
+                        StatusBadge(
+                            text = "Share",
+                            modifier = Modifier.testTag("clickable_badge"),
+                            onClick = { clicks++ },
+                        )
+                    }
+                }
+
+                onNodeWithTag("clickable_badge").performClick()
+                assertEquals(1, clicks)
             }
         }
 

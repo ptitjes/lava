@@ -4,15 +4,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.selectAll
@@ -44,10 +38,8 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Popup
+import androidx.compose.ui.unit.Dp
 import io.github.ptitjes.lava.ui.screens.editor.shortcutKey
-import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.util.createClipEntry
 import io.github.ptitjes.lava.ui.util.rememberSyncedTextFieldState
 import java.awt.datatransfer.DataFlavor
@@ -64,12 +56,14 @@ import org.jetbrains.jewel.ui.component.DefaultButton
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.OutlinedSlimButton
+import org.jetbrains.jewel.ui.component.PopupMenu
 import org.jetbrains.jewel.ui.component.SegmentedControl
 import org.jetbrains.jewel.ui.component.SegmentedControlButtonData
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextArea
 import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.component.Tooltip
+import org.jetbrains.jewel.ui.component.separator
 import org.jetbrains.jewel.ui.component.styling.ButtonColors
 import org.jetbrains.jewel.ui.component.styling.ButtonStyle
 import org.jetbrains.jewel.ui.theme.outlinedButtonStyle
@@ -402,43 +396,66 @@ public actual fun LavaDropdownMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     modifier: Modifier,
-    content: @Composable ColumnScope.() -> Unit,
+    maxHeight: Dp,
+    content: LavaMenuScope.() -> Unit,
 ) {
     if (!expanded) return
-    val colors = LavaTheme.colors
-    val shape = RoundedCornerShape(6.dp)
-    Popup(onDismissRequest = onDismissRequest) {
-        LavaSurface(
-            modifier = modifier,
-            color = colors.surfaceOverlay,
-            contentColor = colors.textPrimary,
-            shape = shape,
-            border = BorderStroke(1.dp, colors.borderDefault),
-        ) {
-            Column(
-                modifier = Modifier.padding(vertical = 4.dp),
-                content = content,
-            )
-        }
-    }
-}
-
-@Composable
-public actual fun LavaDropdownMenuItem(
-    text: @Composable () -> Unit,
-    onClick: () -> Unit,
-    modifier: Modifier,
-    enabled: Boolean,
-) {
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .clickable(enabled = enabled, onClick = onClick)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    PopupMenu(
+        onDismissRequest = {
+            onDismissRequest()
+            true
+        },
+        horizontalAlignment = Alignment.Start,
+        modifier = modifier,
+        maxHeight = maxHeight,
     ) {
-        text()
+        val jewelScope = this
+        val scope =
+            object : LavaMenuScope {
+                override fun item(
+                    modifier: Modifier,
+                    enabled: Boolean,
+                    onClick: () -> Unit,
+                    content: @Composable () -> Unit,
+                ) {
+                    jewelScope.selectableItem(
+                        selected = false,
+                        enabled = enabled,
+                        onClick = onClick,
+                    ) {
+                        if (modifier != Modifier) {
+                            Box(modifier = modifier) { content() }
+                        } else {
+                            content()
+                        }
+                    }
+                }
+
+                override fun selectableItem(
+                    selected: Boolean,
+                    modifier: Modifier,
+                    enabled: Boolean,
+                    onClick: () -> Unit,
+                    content: @Composable () -> Unit,
+                ) {
+                    jewelScope.selectableItem(
+                        selected = selected,
+                        enabled = enabled,
+                        onClick = onClick,
+                    ) {
+                        if (modifier != Modifier) {
+                            Box(modifier = modifier) { content() }
+                        } else {
+                            content()
+                        }
+                    }
+                }
+
+                override fun separator() {
+                    jewelScope.separator()
+                }
+            }
+        scope.content()
     }
 }
 

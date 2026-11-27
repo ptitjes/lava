@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,11 +30,13 @@ public fun StatusBadge(
     cornerRadius: Dp = 6.dp,
     horizontalPadding: Dp = 8.dp,
     verticalPadding: Dp = 3.dp,
+    onClick: (() -> Unit)? = null,
 ) {
     Box(
         modifier =
             modifier
                 .clip(RoundedCornerShape(cornerRadius))
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
                 .background(backgroundColor)
                 .padding(horizontal = horizontalPadding, vertical = verticalPadding),
     ) {
