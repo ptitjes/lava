@@ -21,7 +21,6 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val (core, app) = AndroidAppGraphs.createForFilesDir(filesDir = filesDir.absolutePath)
-        core.start()
         coreGraph = core
         appGraph = app
         setContent {

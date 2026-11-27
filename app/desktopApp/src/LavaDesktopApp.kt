@@ -11,14 +11,21 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.WindowPosition
+import androidx.compose.ui.window.rememberWindowState
+import com.slack.circuit.backstack.rememberSaveableBackStack
 import com.slack.circuit.foundation.CircuitCompositionLocals
 import com.slack.circuit.foundation.CircuitContent
+import com.slack.circuit.foundation.NavigableCircuitContent
+import com.slack.circuit.foundation.rememberCircuitNavigator
 import com.slack.circuit.runtime.Navigator
 import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.runtime.ui.ui
@@ -27,8 +34,12 @@ import dev.nucleusframework.darkmodedetector.isSystemInDarkMode
 import dev.nucleusframework.window.jewel.JewelDecoratedWindow
 import dev.nucleusframework.window.jewel.JewelTitleBar
 import dev.nucleusframework.window.jewel.rememberJewelTitleBarStyle
+import io.github.ptitjes.lava.core.di.CoreGraph
 import io.github.ptitjes.lava.ui.di.AppGraph
 import io.github.ptitjes.lava.ui.screens.grid.DetachedEditorWindowScreen
+import io.github.ptitjes.lava.ui.screens.onboarding.OnboardingHubScreen
+import io.github.ptitjes.lava.ui.screens.onboarding.SplashScreen
+import io.github.ptitjes.lava.ui.screens.onboarding.SplashUi
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchTopBarLeading
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchTopBarOmnibar
@@ -38,21 +49,45 @@ import io.github.ptitjes.lava.ui.theme.ThemeMode
 import io.github.ptitjes.lava.ui.workbench.DetachedWindow
 import io.github.ptitjes.lava.ui.workbench.WorkbenchWindowCoordinator
 import io.github.ptitjes.lava.ui.workbench.allTabs
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 import org.jetbrains.jewel.ui.component.Text
+
+private enum class DesktopLaunchState {
+    Checking,
+    Onboarding,
+    Workbench,
+}
 
 @Composable
 public fun NucleusApplicationScope.LavaDesktopApp(
     args: Array<String>,
+    coreGraph: CoreGraph,
     appGraph: AppGraph,
     focusTrigger: Int,
     onExit: () -> Unit,
 ) {
     val coordinator = appGraph.workbenchWindowCoordinator
+    var launchState by remember { mutableStateOf(DesktopLaunchState.Checking) }
+    var showSplashDuringCheck by remember { mutableStateOf(false) }
 
-    LaunchedEffect(coordinator) {
+    LaunchedEffect(Unit) {
+        delay(150.milliseconds)
+        if (launchState == DesktopLaunchState.Checking) {
+            showSplashDuringCheck = true
+        }
+    }
+
+    LaunchedEffect(coordinator, coreGraph, appGraph) {
         coordinator.restoreGeometry()
         args.filter { it.startsWith("lava:") }.forEach { uri -> coordinator.enqueueDeepLink(uri) }
+        if (appGraph.bootstrap.isFirstLaunch()) {
+            launchState = DesktopLaunchState.Onboarding
+        } else {
+            coreGraph.start()
+            launchState = DesktopLaunchState.Workbench
+        }
     }
 
     val geometry by coordinator.geometry.collectAsState()
@@ -66,6 +101,47 @@ public fun NucleusApplicationScope.LavaDesktopApp(
 
     IntUiTheme(isDark = isDark) {
         LavaTheme(isDark = isDark) {
+            DesktopLaunchContent(
+                launchState = launchState,
+                showSplashDuringCheck = showSplashDuringCheck,
+                appGraph = appGraph,
+                coordinator = coordinator,
+                geometry = geometry,
+                focusTrigger = focusTrigger,
+                onExit = onExit,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NucleusApplicationScope.DesktopLaunchContent(
+    launchState: DesktopLaunchState,
+    showSplashDuringCheck: Boolean,
+    appGraph: AppGraph,
+    coordinator: WorkbenchWindowCoordinator,
+    geometry: io.github.ptitjes.lava.ui.workbench.WorkbenchGeometry,
+    focusTrigger: Int,
+    onExit: () -> Unit,
+) {
+    when (launchState) {
+        DesktopLaunchState.Checking -> {
+            if (showSplashDuringCheck) {
+                SplashOnboardingWindow(
+                    appGraph = appGraph,
+                    isOnboarding = false,
+                    onExit = onExit,
+                )
+            }
+        }
+        DesktopLaunchState.Onboarding -> {
+            SplashOnboardingWindow(
+                appGraph = appGraph,
+                isOnboarding = true,
+                onExit = onExit,
+            )
+        }
+        DesktopLaunchState.Workbench -> {
             MainWorkbenchWindow(
                 appGraph = appGraph,
                 coordinator = coordinator,
@@ -81,6 +157,40 @@ public fun NucleusApplicationScope.LavaDesktopApp(
                         activeMainLeafId = geometry.activeLeafId ?: "leaf-main",
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NucleusApplicationScope.SplashOnboardingWindow(
+    appGraph: AppGraph,
+    isOnboarding: Boolean,
+    onExit: () -> Unit,
+) {
+    val windowState =
+        rememberWindowState(
+            width = 580.dp,
+            height = 480.dp,
+            position = WindowPosition(Alignment.Center),
+        )
+
+    JewelDecoratedWindow(
+        onCloseRequest = onExit,
+        state = windowState,
+        title = "Lava",
+        resizable = false,
+    ) {
+        CircuitCompositionLocals(circuit = appGraph.circuit) {
+            if (isOnboarding) {
+                val backStack = rememberSaveableBackStack(root = OnboardingHubScreen)
+                val navigator = rememberCircuitNavigator(backStack) {}
+                NavigableCircuitContent(
+                    navigator = navigator,
+                    backStack = backStack,
+                )
+            } else {
+                SplashUi(state = SplashScreen.State(isChecking = true))
             }
         }
     }
