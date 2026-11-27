@@ -109,7 +109,7 @@ public fun NucleusApplicationScope.LavaDesktopApp(
             ThemeMode.LIGHT -> false
         }
 
-    val dialogHost = remember(this) { DesktopLavaDialogHost(this) }
+    val dialogHost = remember(this) { DesktopLavaDialogHost(this) { geometry.mainWindowBounds } }
 
     LavaTheme(isDark = isDark) {
         CompositionLocalProvider(LocalLavaDialogHost provides dialogHost) {
@@ -133,6 +133,7 @@ public fun NucleusApplicationScope.LavaDesktopApp(
 
 private class DesktopLavaDialogHost(
     private val applicationScope: NucleusApplicationScope,
+    private val mainWindowBounds: () -> io.github.ptitjes.lava.ui.workbench.WindowBounds,
 ) : LavaDialogHost {
     @Composable
     override fun Dialog(
@@ -143,7 +144,19 @@ private class DesktopLavaDialogHost(
         modifier: Modifier,
         content: @Composable () -> Unit,
     ) {
-        val dialogState = rememberDialogState(width = width, height = Dp.Unspecified)
+        val parentBounds = mainWindowBounds()
+        val dialogState =
+            rememberDialogState(
+                position = centeredDialogPosition(width, Dp.Unspecified, parentBounds),
+                width = width,
+                height = Dp.Unspecified,
+            )
+        LaunchedEffect(dialogState.size.height, parentBounds) {
+            if (dialogState.size.height != Dp.Unspecified) {
+                dialogState.position =
+                    centeredDialogPosition(width, dialogState.size.height, parentBounds)
+            }
+        }
         val colors = LavaTheme.colors
         val typography = LavaTheme.typography
         val spacing = LavaTheme.spacing
@@ -360,7 +373,9 @@ private fun NucleusApplicationScope.MainWorkbenchWindow(
 
                             val shellHost =
                                 remember(this@MainWorkbenchWindow) {
-                                    DesktopWorkbenchShellHost(this@MainWorkbenchWindow)
+                                    DesktopWorkbenchShellHost(this@MainWorkbenchWindow) {
+                                        geometry.mainWindowBounds
+                                    }
                                 }
                             Box(
                                 modifier =
