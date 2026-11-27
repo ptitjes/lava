@@ -166,6 +166,7 @@ private class DesktopLavaDialogHost(
                 state = dialogState,
                 title = title,
             ) {
+                CenterDialogOnParent(parentBounds, dialogState)
                 JewelDialogTitleBar {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp),
