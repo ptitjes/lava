@@ -180,3 +180,19 @@ public actual fun LavaToggleableIconButton(
     enabled: Boolean,
     content: @Composable () -> Unit,
 ) = MaterialLavaToggleableIconButton(checked, onCheckedChange, modifier, enabled, content)
+
+@Composable
+public actual fun LavaCheckbox(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier,
+    enabled: Boolean,
+) = MaterialLavaCheckbox(checked, onCheckedChange, modifier, enabled)
+
+@Composable
+public actual fun LavaSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier,
+    enabled: Boolean,
+) = MaterialLavaSwitch(checked, onCheckedChange, modifier, enabled)
