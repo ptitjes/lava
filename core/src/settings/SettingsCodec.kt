@@ -34,7 +34,7 @@ public annotation class LocalOnly
 public annotation class FallbackKeys(public vararg val keys: String)
 
 /**
- * Marks a nested object or list property as atomic (stored as a single LWW leaf
+ * Marks a nested object, map, set, or list property as atomic (stored as a single LWW leaf
  * [SettingValue.ObjVal] or [SettingValue.ListVal] instead of per-field CRDT nodes).
  */
 @OptIn(ExperimentalSerializationApi::class)
@@ -42,6 +42,23 @@ public annotation class FallbackKeys(public vararg val keys: String)
 @Target(AnnotationTarget.PROPERTY)
 @Retention(AnnotationRetention.RUNTIME)
 public annotation class Atomic
+
+/**
+ * Marks a `Map<K, V>` property as delete-wins (default for maps). Concurrent delete vs. edit
+ * resolves as delete-wins via an `ORSet` of active keys (`$keys`).
+ */
+@OptIn(ExperimentalSerializationApi::class)
+@SerialInfo
+@Target(AnnotationTarget.PROPERTY)
+@Retention(AnnotationRetention.RUNTIME)
+public annotation class DeleteWins
+
+/** Marks a `Map<K, V>` or `Set<T>` property as add-wins (default for sets, opt-in for maps). */
+@OptIn(ExperimentalSerializationApi::class)
+@SerialInfo
+@Target(AnnotationTarget.PROPERTY)
+@Retention(AnnotationRetention.RUNTIME)
+public annotation class AddWins
 
 /**
  * Abstraction for reading raw [SettingValue]s from either replicated [SettingsTree] or local-only
@@ -60,6 +77,8 @@ public interface RawSettingsReader {
 internal data class EncodedSettings(
     val replicated: Map<List<String>, SettingValue>,
     val localOnly: Map<List<String>, SettingValue>,
+    val replicatedSets: Map<List<String>, Set<SettingValue>> = emptyMap(),
+    val localOnlySets: Map<List<String>, Set<SettingValue>> = emptyMap(),
 )
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -79,6 +98,7 @@ internal object SettingsDescriptorValidator {
         )
     }
 
+    @Suppress("LongMethod")
     private fun validateNode(
         descriptor: SerialDescriptor,
         serializersModule: SerializersModule,
@@ -97,6 +117,7 @@ internal object SettingsDescriptorValidator {
             resolved.kind != StructureKind.CLASS &&
                 resolved.kind != StructureKind.OBJECT &&
                 resolved.kind != StructureKind.LIST &&
+                resolved.kind != StructureKind.MAP &&
                 resolved.kind != PolymorphicKind.SEALED
         ) {
             return
@@ -123,6 +144,15 @@ internal object SettingsDescriptorValidator {
                         inAtomic = true,
                         visited = visited,
                     )
+                StructureKind.MAP ->
+                    validateMapNode(
+                        resolved,
+                        serializersModule,
+                        path,
+                        inLocalOnly,
+                        inAtomic,
+                        visited,
+                    )
                 else ->
                     for (i in 0 until resolved.elementsCount) {
                         validateElement(
@@ -139,6 +169,26 @@ internal object SettingsDescriptorValidator {
         } finally {
             visited.remove(resolved)
         }
+    }
+
+    private fun validateMapNode(
+        resolved: SerialDescriptor,
+        serializersModule: SerializersModule,
+        path: List<String>,
+        inLocalOnly: Boolean,
+        inAtomic: Boolean,
+        visited: MutableSet<SerialDescriptor>,
+    ) {
+        validateMapKey(resolved.getElementDescriptor(0), serializersModule, path)
+        validateElement(
+            elemDesc = resolved.getElementDescriptor(1),
+            annotations = emptyList(),
+            serializersModule = serializersModule,
+            path = path + "[]",
+            inLocalOnly = inLocalOnly,
+            inAtomic = inAtomic,
+            visited = visited,
+        )
     }
 
     private fun validateSealedNode(
@@ -178,17 +228,21 @@ internal object SettingsDescriptorValidator {
             }
         val hasLocalOnly = annotations.any { it is LocalOnly }
         val hasAtomic = annotations.any { it is Atomic }
+        val hasDeleteWins = annotations.any { it is DeleteWins }
+        val hasAddWins = annotations.any { it is AddWins }
         val effectiveLocalOnly = inLocalOnly || hasLocalOnly
 
         if (inAtomic && !inLocalOnly && hasLocalOnly) {
             throw IllegalArgumentException(
-                "@LocalOnly cannot be nested inside an @Atomic subtree or replicated List at ${path.joinToString(".")}",
+                "@LocalOnly cannot be nested inside an @Atomic subtree, replicated List/Set, " +
+                    "or @Atomic Map at ${path.joinToString(".")}",
             )
         }
 
         if (hasAtomic) {
             validateAtomicAnnotation(resolved, path)
         }
+        validateCollectionAnnotations(resolved, hasAtomic, hasDeleteWins, hasAddWins, path)
 
         val effectiveAtomic = inAtomic || hasAtomic || resolved.kind == StructureKind.LIST
         validateNode(
@@ -208,11 +262,65 @@ internal object SettingsDescriptorValidator {
         if (
             !isNestedObj &&
                 resolved.kind != StructureKind.LIST &&
+                resolved.kind != StructureKind.MAP &&
                 resolved.kind != PolymorphicKind.SEALED
         ) {
             throw IllegalArgumentException(
-                "@Atomic can only be applied to nested objects, lists, or sealed types, " +
+                "@Atomic can only be applied to nested objects, lists, sets, maps, or sealed types, " +
                     "found ${resolved.serialName} at ${path.joinToString(".")}",
+            )
+        }
+    }
+
+    private fun validateCollectionAnnotations(
+        resolved: SerialDescriptor,
+        hasAtomic: Boolean,
+        hasDeleteWins: Boolean,
+        hasAddWins: Boolean,
+        path: List<String>,
+    ) {
+        require(!(hasDeleteWins && hasAddWins)) {
+            "@DeleteWins and @AddWins cannot be combined at ${path.joinToString(".")}"
+        }
+        require(!(hasAtomic && (hasDeleteWins || hasAddWins))) {
+            "@Atomic cannot be combined with @DeleteWins or @AddWins at ${path.joinToString(".")}"
+        }
+        val isSet = SettingsCodec.isSetDescriptor(resolved)
+        val isMap = resolved.kind == StructureKind.MAP
+        require(!hasDeleteWins || isMap) {
+            "@DeleteWins can only be applied to Map properties at ${path.joinToString(".")}"
+        }
+        require(!hasAddWins || isMap || isSet) {
+            "@AddWins can only be applied to Map or Set properties at ${path.joinToString(".")}"
+        }
+    }
+
+    private fun validateMapKey(
+        keyDesc: SerialDescriptor,
+        serializersModule: SerializersModule,
+        path: List<String>,
+    ) {
+        if (keyDesc.isNullable) {
+            throw IllegalArgumentException(
+                "Map key cannot be nullable at ${path.joinToString(".")}",
+            )
+        }
+        var current =
+            if (keyDesc.kind == SerialKind.CONTEXTUAL) {
+                serializersModule.getContextualDescriptor(keyDesc) ?: keyDesc
+            } else {
+                keyDesc
+            }
+        while (current.isInline) {
+            current = current.getElementDescriptor(0)
+        }
+        val isScalar =
+            current.kind is kotlinx.serialization.descriptors.PrimitiveKind ||
+                current.kind == SerialKind.ENUM
+        if (!isScalar) {
+            throw IllegalArgumentException(
+                "Map key must be a stringifiable scalar (String, primitive, enum, or inline value class), " +
+                    "found ${keyDesc.serialName} at ${path.joinToString(".")}",
             )
         }
     }
@@ -223,6 +331,13 @@ internal object SettingsCodec {
     private const val PRESENT_KEY = "\$present"
     private const val TYPE_KEY = "\$type"
     private const val VARIANTS_KEY = "\$variants"
+    private const val KEYS_KEY = "\$keys"
+    private const val ITEMS_KEY = "\$items"
+
+    internal fun isSetDescriptor(descriptor: SerialDescriptor): Boolean =
+        descriptor.kind == StructureKind.LIST &&
+            (descriptor.serialName == "kotlin.collections.LinkedHashSet" ||
+                descriptor.serialName == "kotlin.collections.HashSet")
 
     private fun isNestedObject(descriptor: SerialDescriptor): Boolean =
         (descriptor.kind == StructureKind.CLASS || descriptor.kind == StructureKind.OBJECT) &&
@@ -240,16 +355,25 @@ internal object SettingsCodec {
     ): EncodedSettings {
         val replicated = LinkedHashMap<List<String>, SettingValue>()
         val localOnly = LinkedHashMap<List<String>, SettingValue>()
+        val replicatedSets = LinkedHashMap<List<String>, Set<SettingValue>>()
+        val localOnlySets = LinkedHashMap<List<String>, Set<SettingValue>>()
         val encoder =
             SettingsTreeEncoder(
                 basePath = basePath,
                 forceLocalOnly = forceLocalOnly,
                 replicated = replicated,
                 localOnly = localOnly,
+                replicatedSets = replicatedSets,
+                localOnlySets = localOnlySets,
                 serializersModule = serializersModule,
             )
         encoder.encodeSerializableValue(strategy, value)
-        return EncodedSettings(replicated = replicated, localOnly = localOnly)
+        return EncodedSettings(
+            replicated = replicated,
+            localOnly = localOnly,
+            replicatedSets = replicatedSets,
+            localOnlySets = localOnlySets,
+        )
     }
 
     fun <T> decode(
@@ -278,12 +402,15 @@ internal object SettingsCodec {
         private val forceLocalOnly: Boolean,
         private val replicated: MutableMap<List<String>, SettingValue>,
         private val localOnly: MutableMap<List<String>, SettingValue>,
+        private val replicatedSets: MutableMap<List<String>, Set<SettingValue>>,
+        private val localOnlySets: MutableMap<List<String>, Set<SettingValue>>,
         override val serializersModule: SerializersModule = EmptySerializersModule(),
     ) : AbstractEncoder() {
 
         private var pendingPath: List<String> = basePath
         private var pendingLocalOnly: Boolean = forceLocalOnly
         private var pendingAtomic: Boolean = false
+        private var pendingAddWins: Boolean = false
         private var pendingElemDesc: SerialDescriptor? = null
 
         private fun putValueAt(path: List<String>, value: SettingValue, isLocal: Boolean) {
@@ -291,6 +418,14 @@ internal object SettingsCodec {
                 localOnly[path] = value
             } else {
                 replicated[path] = value
+            }
+        }
+
+        private fun putSetAt(path: List<String>, value: Set<SettingValue>, isLocal: Boolean) {
+            if (isLocal) {
+                localOnlySets[path] = value
+            } else {
+                replicatedSets[path] = value
             }
         }
 
@@ -303,6 +438,7 @@ internal object SettingsCodec {
             val annotations = descriptor.getElementAnnotations(index)
             pendingLocalOnly = forceLocalOnly || annotations.any { it is LocalOnly }
             pendingAtomic = annotations.any { it is Atomic }
+            pendingAddWins = annotations.any { it is AddWins }
             pendingPath = basePath + name
             pendingElemDesc = descriptor.getElementDescriptor(index)
             return true
@@ -334,7 +470,29 @@ internal object SettingsCodec {
 
         override fun beginStructure(descriptor: SerialDescriptor) =
             when {
-                descriptor.kind == StructureKind.LIST || pendingAtomic ->
+                pendingAtomic -> AtomicValueEncoder(serializersModule) { value -> putValue(value) }
+                isSetDescriptor(descriptor) ->
+                    SetTreeEncoder(
+                        basePath = pendingPath,
+                        forceLocalOnly = pendingLocalOnly,
+                        replicated = replicated,
+                        localOnly = localOnly,
+                        replicatedSets = replicatedSets,
+                        localOnlySets = localOnlySets,
+                        serializersModule = serializersModule,
+                    )
+                descriptor.kind == StructureKind.MAP ->
+                    MapTreeEncoder(
+                        basePath = pendingPath,
+                        forceLocalOnly = pendingLocalOnly,
+                        addWins = pendingAddWins,
+                        replicated = replicated,
+                        localOnly = localOnly,
+                        replicatedSets = replicatedSets,
+                        localOnlySets = localOnlySets,
+                        serializersModule = serializersModule,
+                    )
+                descriptor.kind == StructureKind.LIST ->
                     AtomicValueEncoder(serializersModule) { value -> putValue(value) }
                 isSealed(descriptor) ->
                     SealedVariantEncoder(
@@ -342,6 +500,8 @@ internal object SettingsCodec {
                         forceLocalOnly = pendingLocalOnly,
                         replicated = replicated,
                         localOnly = localOnly,
+                        replicatedSets = replicatedSets,
+                        localOnlySets = localOnlySets,
                         serializersModule = serializersModule,
                     )
                 isNestedObject(descriptor) ->
@@ -350,6 +510,8 @@ internal object SettingsCodec {
                         forceLocalOnly = pendingLocalOnly,
                         replicated = replicated,
                         localOnly = localOnly,
+                        replicatedSets = replicatedSets,
+                        localOnlySets = localOnlySets,
                         serializersModule = serializersModule,
                     )
                 else -> this
@@ -383,6 +545,8 @@ internal object SettingsCodec {
         private val forceLocalOnly: Boolean,
         private val replicated: MutableMap<List<String>, SettingValue>,
         private val localOnly: MutableMap<List<String>, SettingValue>,
+        private val replicatedSets: MutableMap<List<String>, Set<SettingValue>>,
+        private val localOnlySets: MutableMap<List<String>, Set<SettingValue>>,
         override val serializersModule: SerializersModule = EmptySerializersModule(),
     ) : AbstractEncoder() {
         private var lastType: String? = null
@@ -401,8 +565,218 @@ internal object SettingsCodec {
                 forceLocalOnly = forceLocalOnly,
                 replicated = replicated,
                 localOnly = localOnly,
+                replicatedSets = replicatedSets,
+                localOnlySets = localOnlySets,
                 serializersModule = serializersModule,
             )
+    }
+
+    @Suppress("TooManyFunctions")
+    private class ScalarKeyEncoder(
+        override val serializersModule: SerializersModule,
+        private val onKey: (String) -> Unit,
+    ) : AbstractEncoder() {
+        override fun encodeBoolean(value: Boolean) = onKey(value.toString())
+
+        override fun encodeByte(value: Byte) = onKey(value.toString())
+
+        override fun encodeShort(value: Short) = onKey(value.toString())
+
+        override fun encodeInt(value: Int) = onKey(value.toString())
+
+        override fun encodeLong(value: Long) = onKey(value.toString())
+
+        override fun encodeFloat(value: Float) = onKey(value.toString())
+
+        override fun encodeDouble(value: Double) = onKey(value.toString())
+
+        override fun encodeChar(value: Char) = onKey(value.toString())
+
+        override fun encodeString(value: String) = onKey(value)
+
+        override fun encodeEnum(enumDescriptor: SerialDescriptor, index: Int) =
+            onKey(enumDescriptor.getElementName(index))
+    }
+
+    @Suppress("TooManyFunctions")
+    private class SetTreeEncoder(
+        private val basePath: List<String>,
+        private val forceLocalOnly: Boolean,
+        private val replicated: MutableMap<List<String>, SettingValue>,
+        private val localOnly: MutableMap<List<String>, SettingValue>,
+        private val replicatedSets: MutableMap<List<String>, Set<SettingValue>>,
+        private val localOnlySets: MutableMap<List<String>, Set<SettingValue>>,
+        override val serializersModule: SerializersModule = EmptySerializersModule(),
+    ) : AbstractEncoder() {
+        private val items = LinkedHashSet<SettingValue>()
+
+        override fun encodeElement(descriptor: SerialDescriptor, index: Int): Boolean = true
+
+        override fun beginStructure(descriptor: SerialDescriptor) =
+            AtomicValueEncoder(serializersModule) { items.add(it) }
+
+        override fun encodeBoolean(value: Boolean) {
+            items.add(SettingValue.Bool(value))
+        }
+
+        override fun encodeByte(value: Byte) {
+            items.add(SettingValue.IntVal(value.toInt()))
+        }
+
+        override fun encodeShort(value: Short) {
+            items.add(SettingValue.IntVal(value.toInt()))
+        }
+
+        override fun encodeInt(value: Int) {
+            items.add(SettingValue.IntVal(value))
+        }
+
+        override fun encodeLong(value: Long) {
+            items.add(SettingValue.LongVal(value))
+        }
+
+        override fun encodeFloat(value: Float) {
+            items.add(SettingValue.DoubleVal(value.toDouble()))
+        }
+
+        override fun encodeDouble(value: Double) {
+            items.add(SettingValue.DoubleVal(value))
+        }
+
+        override fun encodeChar(value: Char) {
+            items.add(SettingValue.Str(value.toString()))
+        }
+
+        override fun encodeString(value: String) {
+            items.add(SettingValue.Str(value))
+        }
+
+        override fun encodeEnum(enumDescriptor: SerialDescriptor, index: Int) {
+            items.add(SettingValue.Str(enumDescriptor.getElementName(index)))
+        }
+
+        override fun encodeNull() {
+            items.add(SettingValue.Null)
+        }
+
+        override fun endStructure(descriptor: SerialDescriptor) {
+            val targetLeaves = if (forceLocalOnly) localOnly else replicated
+            targetLeaves[basePath + PRESENT_KEY] = SettingValue.Bool(true)
+            val targetSets = if (forceLocalOnly) localOnlySets else replicatedSets
+            targetSets[basePath + ITEMS_KEY] = items
+        }
+    }
+
+    @Suppress("TooManyFunctions")
+    private class MapTreeEncoder(
+        private val basePath: List<String>,
+        private val forceLocalOnly: Boolean,
+        private val addWins: Boolean,
+        private val replicated: MutableMap<List<String>, SettingValue>,
+        private val localOnly: MutableMap<List<String>, SettingValue>,
+        private val replicatedSets: MutableMap<List<String>, Set<SettingValue>>,
+        private val localOnlySets: MutableMap<List<String>, Set<SettingValue>>,
+        override val serializersModule: SerializersModule = EmptySerializersModule(),
+    ) : AbstractEncoder() {
+        private var expectingKey = true
+        private var currentKey: String? = null
+        private val keys = LinkedHashSet<SettingValue>()
+
+        private fun valueEncoder(): SettingsTreeEncoder =
+            SettingsTreeEncoder(
+                basePath = basePath + ITEMS_KEY + checkNotNull(currentKey),
+                forceLocalOnly = forceLocalOnly,
+                replicated = replicated,
+                localOnly = localOnly,
+                replicatedSets = replicatedSets,
+                localOnlySets = localOnlySets,
+                serializersModule = serializersModule,
+            )
+
+        override fun encodeElement(descriptor: SerialDescriptor, index: Int): Boolean {
+            expectingKey = (index % 2 == 0)
+            return true
+        }
+
+        override fun encodeBoolean(value: Boolean) {
+            if (expectingKey) recordKey(value.toString()) else valueEncoder().encodeBoolean(value)
+        }
+
+        override fun encodeByte(value: Byte) {
+            if (expectingKey) recordKey(value.toString()) else valueEncoder().encodeByte(value)
+        }
+
+        override fun encodeShort(value: Short) {
+            if (expectingKey) recordKey(value.toString()) else valueEncoder().encodeShort(value)
+        }
+
+        override fun encodeInt(value: Int) {
+            if (expectingKey) recordKey(value.toString()) else valueEncoder().encodeInt(value)
+        }
+
+        override fun encodeLong(value: Long) {
+            if (expectingKey) recordKey(value.toString()) else valueEncoder().encodeLong(value)
+        }
+
+        override fun encodeFloat(value: Float) {
+            if (expectingKey) recordKey(value.toString()) else valueEncoder().encodeFloat(value)
+        }
+
+        override fun encodeDouble(value: Double) {
+            if (expectingKey) recordKey(value.toString()) else valueEncoder().encodeDouble(value)
+        }
+
+        override fun encodeChar(value: Char) {
+            if (expectingKey) recordKey(value.toString()) else valueEncoder().encodeChar(value)
+        }
+
+        override fun encodeString(value: String) {
+            if (expectingKey) recordKey(value) else valueEncoder().encodeString(value)
+        }
+
+        override fun encodeEnum(enumDescriptor: SerialDescriptor, index: Int) {
+            if (expectingKey) {
+                recordKey(enumDescriptor.getElementName(index))
+            } else {
+                valueEncoder().encodeEnum(enumDescriptor, index)
+            }
+        }
+
+        override fun encodeInline(
+            descriptor: SerialDescriptor,
+        ): kotlinx.serialization.encoding.Encoder =
+            if (expectingKey) {
+                ScalarKeyEncoder(serializersModule) { recordKey(it) }
+            } else {
+                valueEncoder().encodeInline(descriptor)
+            }
+
+        override fun encodeNull() {
+            valueEncoder().encodeNull()
+        }
+
+        override fun encodeNotNullMark() {
+            valueEncoder().encodeNotNullMark()
+        }
+
+        override fun beginStructure(descriptor: SerialDescriptor) =
+            valueEncoder().beginStructure(descriptor)
+
+        private fun recordKey(key: String) {
+            currentKey = key
+            if (!addWins) {
+                keys.add(SettingValue.Str(key))
+            }
+        }
+
+        override fun endStructure(descriptor: SerialDescriptor) {
+            val targetLeaves = if (forceLocalOnly) localOnly else replicated
+            targetLeaves[basePath + PRESENT_KEY] = SettingValue.Bool(true)
+            if (!addWins) {
+                val targetSets = if (forceLocalOnly) localOnlySets else replicatedSets
+                targetSets[basePath + KEYS_KEY] = keys
+            }
+        }
     }
 
     @Suppress("TooManyFunctions")
@@ -411,15 +785,20 @@ internal object SettingsCodec {
         private val onComplete: (SettingValue) -> Unit,
     ) : AbstractEncoder() {
         private var isList = false
+        private var isMap = false
+        private var expectingKey = false
         private val listItems = mutableListOf<SettingValue>()
         private val objEntries = LinkedHashMap<String, SettingValue>()
         private var pendingKey: String? = null
 
         override fun encodeElement(descriptor: SerialDescriptor, index: Int): Boolean {
-            if (descriptor.kind == StructureKind.LIST) {
-                isList = true
-            } else {
-                pendingKey = descriptor.getElementName(index)
+            when (descriptor.kind) {
+                StructureKind.LIST -> isList = true
+                StructureKind.MAP -> {
+                    isMap = true
+                    expectingKey = (index % 2 == 0)
+                }
+                else -> pendingKey = descriptor.getElementName(index)
             }
             return true
         }
@@ -427,6 +806,20 @@ internal object SettingsCodec {
         private fun emit(value: SettingValue) {
             if (isList) {
                 listItems.add(value)
+            } else if (isMap) {
+                if (expectingKey) {
+                    pendingKey =
+                        when (value) {
+                            is SettingValue.Str -> value.value
+                            is SettingValue.Bool -> value.value.toString()
+                            is SettingValue.IntVal -> value.value.toString()
+                            is SettingValue.LongVal -> value.value.toString()
+                            is SettingValue.DoubleVal -> value.value.toString()
+                            else -> value.toString()
+                        }
+                } else {
+                    objEntries[checkNotNull(pendingKey)] = value
+                }
             } else {
                 val key = pendingKey
                 if (key != null) {
@@ -437,27 +830,31 @@ internal object SettingsCodec {
             }
         }
 
+        private fun isAtRoot(): Boolean =
+            !isList && !isMap && pendingKey == null && objEntries.isEmpty() && listItems.isEmpty()
+
         override fun beginStructure(descriptor: SerialDescriptor) =
             when {
-                descriptor.kind == StructureKind.LIST -> {
-                    if (
-                        !isList && pendingKey == null && objEntries.isEmpty() && listItems.isEmpty()
-                    ) {
+                descriptor.kind == StructureKind.LIST ->
+                    if (isAtRoot()) {
                         isList = true
                         this
                     } else {
                         AtomicValueEncoder(serializersModule) { emit(it) }
                     }
-                }
-                isNestedObject(descriptor) -> {
-                    if (
-                        !isList && pendingKey == null && objEntries.isEmpty() && listItems.isEmpty()
-                    ) {
+                descriptor.kind == StructureKind.MAP ->
+                    if (isAtRoot()) {
+                        isMap = true
                         this
                     } else {
                         AtomicValueEncoder(serializersModule) { emit(it) }
                     }
-                }
+                isNestedObject(descriptor) ->
+                    if (isAtRoot()) {
+                        this
+                    } else {
+                        AtomicValueEncoder(serializersModule) { emit(it) }
+                    }
                 else -> this
             }
 
@@ -507,6 +904,7 @@ internal object SettingsCodec {
         private var currentPath: List<String> = basePath
         private var currentLocalOnly: Boolean = forceLocalOnly
         private var currentAtomic: Boolean = false
+        private var currentAddWins: Boolean = false
         private var currentValue: SettingValue? = null
         private var resolvedSealedType: String? = null
 
@@ -570,10 +968,18 @@ internal object SettingsCodec {
                 val annotations = descriptor.getElementAnnotations(idx)
                 val isLocal = forceLocalOnly || annotations.any { it is LocalOnly }
                 val isAtomic = annotations.any { it is Atomic }
+                val isAddWins = annotations.any { it is AddWins }
                 val elemDesc = descriptor.getElementDescriptor(idx)
                 val primaryPath = basePath + name
 
-                if (!isAtomic && (isNestedObject(elemDesc) || isSealed(elemDesc))) {
+                if (
+                    !isAtomic &&
+                        (isNestedObject(elemDesc) ||
+                            isSealed(elemDesc) ||
+                            isSetDescriptor(elemDesc) ||
+                            elemDesc.kind == StructureKind.MAP)
+                ) {
+                    currentAddWins = isAddWins
                     return decodeSubtreeElement(idx, primaryPath, elemDesc, annotations, isLocal)
                 }
 
@@ -671,14 +1077,91 @@ internal object SettingsCodec {
             return rawValue
         }
 
+        private fun resolveMapKeys(
+            mapPath: List<String>,
+            isLocal: Boolean,
+            addWins: Boolean,
+        ): List<String> {
+            val present = reader.getLeaf(mapPath + PRESENT_KEY, isLocal) == SettingValue.Bool(true)
+            val itemsPath = mapPath + ITEMS_KEY
+            val keysPath = mapPath + KEYS_KEY
+            val rawKeys =
+                if (!addWins) {
+                    if (present || reader.getSet(keysPath, isLocal) != null) {
+                        reader
+                            .getSet(keysPath, isLocal)
+                            .orEmpty()
+                            .filterIsInstance<SettingValue.Str>()
+                            .map { it.value }
+                    } else {
+                        val defaultSet =
+                            if (isLocal) {
+                                defaultEncoded?.localOnlySets?.get(keysPath)
+                            } else {
+                                defaultEncoded?.replicatedSets?.get(keysPath)
+                            }
+                        defaultSet.orEmpty().filterIsInstance<SettingValue.Str>().map { it.value }
+                    }
+                } else {
+                    if (present || reader.hasSubtree(itemsPath, isLocal)) {
+                        reader.getObjectKeys(itemsPath, isLocal).orEmpty().toList()
+                    } else {
+                        val defaultMap =
+                            if (isLocal) defaultEncoded?.localOnly else defaultEncoded?.replicated
+                        defaultMap
+                            ?.keys
+                            ?.filter {
+                                it.size > itemsPath.size &&
+                                    it.subList(0, itemsPath.size) == itemsPath
+                            }
+                            ?.map { it[itemsPath.size] }
+                            .orEmpty()
+                    }
+                }
+            return rawKeys.distinct().sorted()
+        }
+
         private fun isUnknownEnum(elemDesc: SerialDescriptor, value: SettingValue): Boolean =
             elemDesc.kind == SerialKind.ENUM &&
                 value is SettingValue.Str &&
                 elemDesc.getElementIndex(value.value) == CompositeDecoder.UNKNOWN_NAME
 
+        private fun decodeSetStructure(): SetTreeDecoder {
+            val present =
+                reader.getLeaf(currentPath + PRESENT_KEY, currentLocalOnly) ==
+                    SettingValue.Bool(true) ||
+                    reader.getSet(currentPath + ITEMS_KEY, currentLocalOnly) != null
+            val items =
+                if (present) {
+                    reader.getSet(currentPath + ITEMS_KEY, currentLocalOnly).orEmpty()
+                } else {
+                    val defaultSet =
+                        if (currentLocalOnly) {
+                            defaultEncoded?.localOnlySets?.get(currentPath + ITEMS_KEY)
+                        } else {
+                            defaultEncoded?.replicatedSets?.get(currentPath + ITEMS_KEY)
+                        }
+                    defaultSet.orEmpty()
+                }
+            return SetTreeDecoder(items.toList(), serializersModule)
+        }
+
         override fun beginStructure(descriptor: SerialDescriptor): CompositeDecoder =
             when {
-                descriptor.kind == StructureKind.LIST || currentAtomic ->
+                currentAtomic -> AtomicValueDecoder(currentValue, serializersModule)
+                isSetDescriptor(descriptor) -> decodeSetStructure()
+                descriptor.kind == StructureKind.MAP -> {
+                    val sortedKeys = resolveMapKeys(currentPath, currentLocalOnly, currentAddWins)
+                    MapTreeDecoder(
+                        keys = sortedKeys,
+                        reader = reader,
+                        defaultEncoded = defaultEncoded,
+                        basePath = currentPath + ITEMS_KEY,
+                        forceLocalOnly = currentLocalOnly,
+                        serializersModule = serializersModule,
+                    )
+                }
+                descriptor.kind == StructureKind.LIST ->
                     AtomicValueDecoder(currentValue, serializersModule)
                 this.descriptor.kind == PolymorphicKind.SEALED && isNestedObject(descriptor) ->
                     SettingsTreeDecoder(
@@ -734,6 +1217,206 @@ internal object SettingsCodec {
     }
 
     @Suppress("TooManyFunctions")
+    private class ScalarKeyDecoder(
+        private val key: String,
+        override val serializersModule: SerializersModule,
+    ) : AbstractDecoder() {
+        override fun decodeElementIndex(descriptor: SerialDescriptor): Int =
+            CompositeDecoder.DECODE_DONE
+
+        override fun decodeBoolean(): Boolean = key.toBooleanStrict()
+
+        override fun decodeByte(): Byte = key.toByte()
+
+        override fun decodeShort(): Short = key.toShort()
+
+        override fun decodeInt(): Int = key.toInt()
+
+        override fun decodeLong(): Long = key.toLong()
+
+        override fun decodeFloat(): Float = key.toFloat()
+
+        override fun decodeDouble(): Double = key.toDouble()
+
+        override fun decodeChar(): Char = key.first()
+
+        override fun decodeString(): String = key
+
+        override fun decodeEnum(enumDescriptor: SerialDescriptor): Int =
+            enumDescriptor.getElementIndex(key)
+    }
+
+    @Suppress("TooManyFunctions")
+    private class SetTreeDecoder(
+        private val items: List<SettingValue>,
+        override val serializersModule: SerializersModule,
+    ) : AbstractDecoder() {
+        private var index = 0
+        private var currentValue: SettingValue? = null
+
+        override fun decodeElementIndex(descriptor: SerialDescriptor): Int =
+            if (index < items.size) {
+                currentValue = items[index]
+                index++
+            } else {
+                CompositeDecoder.DECODE_DONE
+            }
+
+        override fun beginStructure(descriptor: SerialDescriptor): CompositeDecoder =
+            AtomicValueDecoder(currentValue, serializersModule)
+
+        override fun decodeBoolean(): Boolean = (currentValue as SettingValue.Bool).value
+
+        override fun decodeByte(): Byte = (currentValue as SettingValue.IntVal).value.toByte()
+
+        override fun decodeShort(): Short = (currentValue as SettingValue.IntVal).value.toShort()
+
+        override fun decodeInt(): Int = (currentValue as SettingValue.IntVal).value
+
+        override fun decodeLong(): Long = (currentValue as SettingValue.LongVal).value
+
+        override fun decodeFloat(): Float = (currentValue as SettingValue.DoubleVal).value.toFloat()
+
+        override fun decodeDouble(): Double = (currentValue as SettingValue.DoubleVal).value
+
+        override fun decodeChar(): Char = (currentValue as SettingValue.Str).value.first()
+
+        override fun decodeString(): String = (currentValue as SettingValue.Str).value
+
+        override fun decodeEnum(enumDescriptor: SerialDescriptor): Int =
+            enumDescriptor.getElementIndex((currentValue as SettingValue.Str).value)
+
+        override fun decodeNotNullMark(): Boolean = currentValue !is SettingValue.Null
+
+        override fun decodeNull(): Nothing? = null
+    }
+
+    @Suppress("TooManyFunctions")
+    private class MapTreeDecoder(
+        private val keys: List<String>,
+        private val reader: RawSettingsReader,
+        private val defaultEncoded: EncodedSettings?,
+        private val basePath: List<String>,
+        private val forceLocalOnly: Boolean,
+        override val serializersModule: SerializersModule = EmptySerializersModule(),
+    ) : AbstractDecoder() {
+        private var index = 0
+        private var expectingKey = true
+        private var currentKey: String = ""
+
+        override fun decodeElementIndex(descriptor: SerialDescriptor): Int {
+            if (index >= keys.size * 2) return CompositeDecoder.DECODE_DONE
+            val entryIndex = index / 2
+            expectingKey = (index % 2 == 0)
+            currentKey = keys[entryIndex]
+            return index++
+        }
+
+        private fun valueLeaf(): SettingValue? =
+            reader.getLeaf(basePath + currentKey, forceLocalOnly)
+                ?: if (forceLocalOnly) {
+                    defaultEncoded?.localOnly?.get(basePath + currentKey)
+                } else {
+                    defaultEncoded?.replicated?.get(basePath + currentKey)
+                }
+
+        override fun decodeBoolean(): Boolean =
+            if (expectingKey) currentKey.toBooleanStrict()
+            else (valueLeaf() as SettingValue.Bool).value
+
+        override fun decodeByte(): Byte =
+            if (expectingKey) currentKey.toByte()
+            else (valueLeaf() as SettingValue.IntVal).value.toByte()
+
+        override fun decodeShort(): Short =
+            if (expectingKey) currentKey.toShort()
+            else (valueLeaf() as SettingValue.IntVal).value.toShort()
+
+        override fun decodeInt(): Int =
+            if (expectingKey) currentKey.toInt() else (valueLeaf() as SettingValue.IntVal).value
+
+        override fun decodeLong(): Long =
+            if (expectingKey) currentKey.toLong() else (valueLeaf() as SettingValue.LongVal).value
+
+        override fun decodeFloat(): Float =
+            if (expectingKey) currentKey.toFloat()
+            else (valueLeaf() as SettingValue.DoubleVal).value.toFloat()
+
+        override fun decodeDouble(): Double =
+            if (expectingKey) currentKey.toDouble()
+            else (valueLeaf() as SettingValue.DoubleVal).value
+
+        override fun decodeChar(): Char =
+            if (expectingKey) currentKey.first()
+            else (valueLeaf() as SettingValue.Str).value.first()
+
+        override fun decodeString(): String =
+            if (expectingKey) currentKey else (valueLeaf() as SettingValue.Str).value
+
+        override fun decodeEnum(enumDescriptor: SerialDescriptor): Int {
+            val name = if (expectingKey) currentKey else (valueLeaf() as SettingValue.Str).value
+            return enumDescriptor.getElementIndex(name)
+        }
+
+        override fun decodeInline(
+            descriptor: SerialDescriptor,
+        ): kotlinx.serialization.encoding.Decoder =
+            if (expectingKey) {
+                ScalarKeyDecoder(currentKey, serializersModule)
+            } else {
+                super.decodeInline(descriptor)
+            }
+
+        override fun decodeNotNullMark(): Boolean = valueLeaf() !is SettingValue.Null
+
+        override fun decodeNull(): Nothing? = null
+
+        override fun beginStructure(descriptor: SerialDescriptor): CompositeDecoder =
+            when {
+                descriptor.kind == StructureKind.MAP -> {
+                    val nestedPath = basePath + currentKey
+                    val present =
+                        reader.getLeaf(nestedPath + PRESENT_KEY, forceLocalOnly) ==
+                            SettingValue.Bool(true)
+                    val itemsPath = nestedPath + ITEMS_KEY
+                    val keysPath = nestedPath + KEYS_KEY
+                    val rawKeys =
+                        if (present || reader.getSet(keysPath, forceLocalOnly) != null) {
+                            reader
+                                .getSet(keysPath, forceLocalOnly)
+                                .orEmpty()
+                                .filterIsInstance<SettingValue.Str>()
+                                .map { it.value }
+                        } else {
+                            reader.getObjectKeys(itemsPath, forceLocalOnly).orEmpty().toList()
+                        }
+                    MapTreeDecoder(
+                        keys = rawKeys.distinct().sorted(),
+                        reader = reader,
+                        defaultEncoded = defaultEncoded,
+                        basePath = itemsPath,
+                        forceLocalOnly = forceLocalOnly,
+                        serializersModule = serializersModule,
+                    )
+                }
+                isSetDescriptor(descriptor) -> {
+                    val nestedPath = basePath + currentKey
+                    val items = reader.getSet(nestedPath + ITEMS_KEY, forceLocalOnly).orEmpty()
+                    SetTreeDecoder(items.toList(), serializersModule)
+                }
+                else ->
+                    SettingsTreeDecoder(
+                        reader = reader,
+                        defaultEncoded = defaultEncoded,
+                        basePath = basePath + currentKey,
+                        forceLocalOnly = forceLocalOnly,
+                        descriptor = descriptor,
+                        serializersModule = serializersModule,
+                    )
+            }
+    }
+
+    @Suppress("TooManyFunctions")
     private class AtomicValueDecoder(
         private val rootValue: SettingValue?,
         override val serializersModule: SerializersModule,
@@ -748,6 +1431,18 @@ internal object SettingsCodec {
                         ?: return CompositeDecoder.DECODE_DONE
                 return if (index < list.size) {
                     currentValue = list[index]
+                    index++
+                } else {
+                    CompositeDecoder.DECODE_DONE
+                }
+            }
+            if (descriptor.kind == StructureKind.MAP) {
+                val entries =
+                    (rootValue as? SettingValue.ObjVal)?.value?.entries?.sortedBy { it.key }
+                        ?: return CompositeDecoder.DECODE_DONE
+                return if (index < entries.size * 2) {
+                    val entry = entries[index / 2]
+                    currentValue = if (index % 2 == 0) SettingValue.Str(entry.key) else entry.value
                     index++
                 } else {
                     CompositeDecoder.DECODE_DONE
@@ -776,7 +1471,9 @@ internal object SettingsCodec {
 
         override fun beginStructure(descriptor: SerialDescriptor): CompositeDecoder =
             when {
-                descriptor.kind == StructureKind.LIST || isNestedObject(descriptor) ->
+                descriptor.kind == StructureKind.LIST ||
+                    descriptor.kind == StructureKind.MAP ||
+                    isNestedObject(descriptor) ->
                     if (currentValue === rootValue && index == 0) {
                         this
                     } else {
@@ -785,19 +1482,33 @@ internal object SettingsCodec {
                 else -> this
             }
 
-        override fun decodeBoolean(): Boolean = (currentValue as SettingValue.Bool).value
+        override fun decodeBoolean(): Boolean =
+            (currentValue as? SettingValue.Bool)?.value
+                ?: (currentValue as SettingValue.Str).value.toBooleanStrict()
 
-        override fun decodeByte(): Byte = (currentValue as SettingValue.IntVal).value.toByte()
+        override fun decodeByte(): Byte =
+            (currentValue as? SettingValue.IntVal)?.value?.toByte()
+                ?: (currentValue as SettingValue.Str).value.toByte()
 
-        override fun decodeShort(): Short = (currentValue as SettingValue.IntVal).value.toShort()
+        override fun decodeShort(): Short =
+            (currentValue as? SettingValue.IntVal)?.value?.toShort()
+                ?: (currentValue as SettingValue.Str).value.toShort()
 
-        override fun decodeInt(): Int = (currentValue as SettingValue.IntVal).value
+        override fun decodeInt(): Int =
+            (currentValue as? SettingValue.IntVal)?.value
+                ?: (currentValue as SettingValue.Str).value.toInt()
 
-        override fun decodeLong(): Long = (currentValue as SettingValue.LongVal).value
+        override fun decodeLong(): Long =
+            (currentValue as? SettingValue.LongVal)?.value
+                ?: (currentValue as SettingValue.Str).value.toLong()
 
-        override fun decodeFloat(): Float = (currentValue as SettingValue.DoubleVal).value.toFloat()
+        override fun decodeFloat(): Float =
+            (currentValue as? SettingValue.DoubleVal)?.value?.toFloat()
+                ?: (currentValue as SettingValue.Str).value.toFloat()
 
-        override fun decodeDouble(): Double = (currentValue as SettingValue.DoubleVal).value
+        override fun decodeDouble(): Double =
+            (currentValue as? SettingValue.DoubleVal)?.value
+                ?: (currentValue as SettingValue.Str).value.toDouble()
 
         override fun decodeChar(): Char = (currentValue as SettingValue.Str).value.first()
 
