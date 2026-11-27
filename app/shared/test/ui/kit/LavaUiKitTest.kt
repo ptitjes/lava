@@ -292,5 +292,48 @@ val LavaUiKitTest by testSuite {
                 assertEquals("Light", selectedSegment)
             }
         }
+
+        test("LavaIconButton, LavaSelectableIconButton, and LavaToggleableIconButton handle clicks and state.") {
+            var iconClicks = 0
+            var selected = false
+            var checked = false
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme(themeMode = ThemeMode.DARK) {
+                        Column {
+                            io.github.ptitjes.lava.ui.kit.LavaIconButton(
+                                onClick = { iconClicks++ },
+                                modifier = Modifier.testTag("icon_button"),
+                            ) {
+                                LavaIcon(EditorIcons.undo, contentDescription = "Undo")
+                            }
+                            io.github.ptitjes.lava.ui.kit.LavaSelectableIconButton(
+                                selected = selected,
+                                onClick = { selected = !selected },
+                                modifier = Modifier.testTag("selectable_icon_button"),
+                            ) {
+                                LavaIcon(EditorIcons.redo, contentDescription = "Redo")
+                            }
+                            io.github.ptitjes.lava.ui.kit.LavaToggleableIconButton(
+                                checked = checked,
+                                onCheckedChange = { checked = it },
+                                modifier = Modifier.testTag("toggleable_icon_button"),
+                            ) {
+                                LavaIcon(EditorIcons.undo, contentDescription = "Cut")
+                            }
+                        }
+                    }
+                }
+
+                onNodeWithTag("icon_button").performClick()
+                onNodeWithTag("selectable_icon_button").performClick()
+                onNodeWithTag("toggleable_icon_button").performClick()
+
+                assertEquals(1, iconClicks)
+                assertEquals(true, selected)
+                assertEquals(true, checked)
+            }
+        }
     }
 }

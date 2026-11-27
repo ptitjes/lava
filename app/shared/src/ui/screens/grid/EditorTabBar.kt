@@ -8,7 +8,6 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -32,6 +31,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.kit.LavaIconButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.tree.TreeDocumentIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreeMarkdownDocumentIcon
@@ -93,12 +93,9 @@ public fun EditorTabBar(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 // Tear off tab to detached desktop window
-                Box(
-                    modifier =
-                        Modifier.size(24.dp).clip(RoundedCornerShape(4.dp)).clickable {
-                            eventSink(EditorGridScreen.Event.TearOffTab(activeTab.id))
-                        },
-                    contentAlignment = Alignment.Center,
+                LavaIconButton(
+                    onClick = { eventSink(EditorGridScreen.Event.TearOffTab(activeTab.id)) },
+                    modifier = Modifier.size(24.dp),
                 ) {
                     TearOffIcon(tint = colors.textSecondary, size = 13.dp)
                 }
@@ -248,18 +245,16 @@ public fun EditorTabItem(
         // Pin Indicator (overrides Close Button when pinned) or Close Button (when hovered or
         // active)
         if (tab.isPinned) {
-            Box(
-                modifier =
-                    Modifier.size(18.dp).clip(RoundedCornerShape(3.dp)).clickable { onUnpin() },
-                contentAlignment = Alignment.Center,
+            LavaIconButton(
+                onClick = onUnpin,
+                modifier = Modifier.size(18.dp),
             ) {
                 PinIcon(tint = colors.textSecondary, size = 16.dp)
             }
         } else if (isHovered || isActive) {
-            Box(
-                modifier =
-                    Modifier.size(18.dp).clip(RoundedCornerShape(3.dp)).clickable { onClose() },
-                contentAlignment = Alignment.Center,
+            LavaIconButton(
+                onClick = onClose,
+                modifier = Modifier.size(18.dp),
             ) {
                 CloseIcon(tint = colors.textSecondary, size = 14.dp)
             }
