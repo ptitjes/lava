@@ -103,12 +103,16 @@ val LavaUiKitTest by testSuite {
                 setContent {
                     LavaTheme(themeMode = ThemeMode.LIGHT) {
                         var text by remember { mutableStateOf("") }
+                        val textFieldState =
+                            rememberSyncedTextFieldState(
+                                value = text,
+                                onValueChange = {
+                                    text = it
+                                    latestValue = it
+                                },
+                            )
                         LavaTextField(
-                            value = text,
-                            onValueChange = {
-                                text = it
-                                latestValue = it
-                            },
+                            state = textFieldState,
                             modifier = Modifier.testTag("text_field"),
                             placeholder = { LavaText("Enter name") },
                         )

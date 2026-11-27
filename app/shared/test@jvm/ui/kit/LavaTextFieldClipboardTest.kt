@@ -37,19 +37,25 @@ val LavaTextFieldClipboardTest by testSuite {
                 LavaTheme(themeMode = ThemeMode.DARK) {
                     Column {
                         LavaTextField(
-                            value = "lava:pair?k=test123",
-                            onValueChange = {},
+                            state =
+                                rememberSyncedTextFieldState(
+                                    value = "lava:pair?k=test123",
+                                    onValueChange = {},
+                                ),
                             readOnly = true,
                             singleLine = true,
                             modifier = Modifier.testTag("source_field"),
                         )
                         var target by remember { mutableStateOf("") }
                         LavaTextField(
-                            value = target,
-                            onValueChange = {
-                                target = it
-                                targetValue = it
-                            },
+                            state =
+                                rememberSyncedTextFieldState(
+                                    value = target,
+                                    onValueChange = {
+                                        target = it
+                                        targetValue = it
+                                    },
+                                ),
                             singleLine = true,
                             modifier = Modifier.testTag("target_field"),
                         )

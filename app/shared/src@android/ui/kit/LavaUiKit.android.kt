@@ -49,17 +49,6 @@ public actual fun LavaTextButton(
     content: @Composable RowScope.() -> Unit,
 ) = MaterialLavaTextButton(onClick, modifier, enabled, content)
 
-@Deprecated("Use LavaTextField with TextFieldState")
-@Composable
-public actual fun LavaTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    modifier: Modifier,
-    enabled: Boolean,
-    readOnly: Boolean,
-    placeholder: @Composable (() -> Unit)?,
-    singleLine: Boolean,
-) = MaterialLavaTextField(value, onValueChange, modifier, enabled, readOnly, placeholder, singleLine)
 
 @Composable
 public actual fun LavaTextField(
