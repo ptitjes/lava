@@ -265,7 +265,7 @@ The `@SingleIn(AppScope::class)` coordinator owning `WorkbenchGeometry`, debounc
 _Avoid_: Window manager, layout controller
 
 **LavaUiKit**:
-The multiplatform `expect`/`actual` UI primitive library (`LavaText`, `LavaButton`, `LavaTextField`, `LavaSurface`, etc.) in `io.github.ptitjes.lava.ui.kit`, backed by JetBrains Jewel in `src@jvm` and Material 3 / Foundation on other targets.
+The multiplatform `expect`/`actual` UI primitive library (`LavaText`, `LavaButton`, `LavaTextField`, `LavaTextArea`, `LavaIconButton`, `LavaCheckbox`, `LavaSwitch`, `LavaSegmentedControl`, `LavaDropdownMenu`, `LavaDialog`, `LavaSurface`, etc.) in `io.github.ptitjes.lava.ui.kit`, backed by JetBrains Jewel and Nucleus on Desktop JVM and Material 3 / Foundation on other targets.
 _Avoid_: Widget library, Material wrappers
 
 **Editor Grid**:
@@ -277,7 +277,7 @@ The serializable UI layout snapshot capturing the Editor Grid's pane split tree,
 _Avoid_: Workspace geometry, window layout config
 
 **LavaTheme**:
-A platform-agnostic design token system mapping semantic typography, spacing, and color palettes to `LavaUiKit` and JetBrains Jewel on Desktop JVM and Compose Foundation / Material 3 across other targets.
+A platform-agnostic design token system defining unified Islands Light/Dark color palettes, semantic typography, and spacing, mapped directly to JetBrains Jewel on Desktop JVM and Compose Foundation / Material 3 across other targets.
 _Avoid_: UI styles, app skin, theme config
 
 **Tree Item Row**:
