@@ -3,6 +3,8 @@ package io.github.ptitjes.lava.ui.kit
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Modifier
@@ -47,6 +49,7 @@ public actual fun LavaTextButton(
     content: @Composable RowScope.() -> Unit,
 ) = MaterialLavaTextButton(onClick, modifier, enabled, content)
 
+@Deprecated("Use LavaTextField with TextFieldState")
 @Composable
 public actual fun LavaTextField(
     value: String,
@@ -57,6 +60,44 @@ public actual fun LavaTextField(
     placeholder: @Composable (() -> Unit)?,
     singleLine: Boolean,
 ) = MaterialLavaTextField(value, onValueChange, modifier, enabled, readOnly, placeholder, singleLine)
+
+@Composable
+public actual fun LavaTextField(
+    state: TextFieldState,
+    modifier: Modifier,
+    enabled: Boolean,
+    readOnly: Boolean,
+    placeholder: @Composable (() -> Unit)?,
+    leadingIcon: @Composable (() -> Unit)?,
+    trailingIcon: @Composable (() -> Unit)?,
+    outline: LavaInputOutline,
+    undecorated: Boolean,
+    singleLine: Boolean,
+    onKeyboardAction: KeyboardActionHandler?,
+) = MaterialLavaTextField(
+    state,
+    modifier,
+    enabled,
+    readOnly,
+    placeholder,
+    leadingIcon,
+    trailingIcon,
+    outline,
+    undecorated,
+    singleLine,
+    onKeyboardAction,
+)
+
+@Composable
+public actual fun LavaTextArea(
+    state: TextFieldState,
+    modifier: Modifier,
+    enabled: Boolean,
+    readOnly: Boolean,
+    placeholder: @Composable (() -> Unit)?,
+    outline: LavaInputOutline,
+    onKeyboardAction: KeyboardActionHandler?,
+) = MaterialLavaTextArea(state, modifier, enabled, readOnly, placeholder, outline, onKeyboardAction)
 
 @Composable
 public actual fun LavaDropdownMenu(

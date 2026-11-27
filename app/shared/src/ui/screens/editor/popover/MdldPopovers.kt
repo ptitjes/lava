@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -28,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -55,6 +52,7 @@ import io.github.ptitjes.lava.core.editor.model.MdLdQuadInspectorState
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.screens.editor.layout.EditorOverlayPositionProvider
 import io.github.ptitjes.lava.ui.screens.editor.layout.OverlayPreferredPlacement
 import io.github.ptitjes.lava.ui.screens.editor.layout.toIntRect
@@ -452,18 +450,10 @@ public fun QuadInspectorPopover(
                             )
                         }
                     }
-                    BasicTextField(
+                    LavaTextField(
                         state = iriState,
-                        lineLimits = TextFieldLineLimits.SingleLine,
-                        textStyle = typography.codeMono.copy(color = colors.textPrimary),
-                        cursorBrush = SolidColor(colors.accentPrimary),
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(colors.surface)
-                                .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
-                                .padding(horizontal = spacing.sm, vertical = spacing.xs)
-                                .testTag("inspector_iri_input"),
+                        modifier = Modifier.fillMaxWidth().testTag("inspector_iri_input"),
+                        singleLine = true,
                     )
                 }
 
@@ -474,18 +464,10 @@ public fun QuadInspectorPopover(
                         style = typography.labelSmall,
                         color = colors.textSecondary,
                     )
-                    BasicTextField(
+                    LavaTextField(
                         state = classesInputState,
-                        lineLimits = TextFieldLineLimits.SingleLine,
-                        textStyle = typography.codeMono.copy(color = colors.textPrimary),
-                        cursorBrush = SolidColor(colors.accentPrimary),
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(colors.surface)
-                                .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
-                                .padding(horizontal = spacing.sm, vertical = spacing.xs)
-                                .testTag("inspector_classes_input"),
+                        modifier = Modifier.fillMaxWidth().testTag("inspector_classes_input"),
+                        singleLine = true,
                     )
                 }
 
@@ -496,18 +478,10 @@ public fun QuadInspectorPopover(
                         style = typography.labelSmall,
                         color = colors.textSecondary,
                     )
-                    BasicTextField(
+                    LavaTextField(
                         state = predicatesInputState,
-                        lineLimits = TextFieldLineLimits.SingleLine,
-                        textStyle = typography.codeMono.copy(color = colors.textPrimary),
-                        cursorBrush = SolidColor(colors.accentPrimary),
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(colors.surface)
-                                .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
-                                .padding(horizontal = spacing.sm, vertical = spacing.xs)
-                                .testTag("inspector_predicates_input"),
+                        modifier = Modifier.fillMaxWidth().testTag("inspector_predicates_input"),
+                        singleLine = true,
                     )
                 }
             }
