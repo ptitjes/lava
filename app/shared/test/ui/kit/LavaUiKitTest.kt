@@ -366,5 +366,67 @@ val LavaUiKitTest by testSuite {
                 assertTrue(switchChecked)
             }
         }
+
+        test("LavaDialog delegates to LocalLavaDialogHost when provided and falls back to modal Dialog when absent.") {
+            var hostedTitle: String? = null
+            var dismissedCount = 0
+
+            val customHost =
+                object : LavaDialogHost {
+                    @androidx.compose.runtime.Composable
+                    override fun Dialog(
+                        onDismissRequest: () -> Unit,
+                        title: String,
+                        subtitle: String?,
+                        width: androidx.compose.ui.unit.Dp,
+                        modifier: Modifier,
+                        content: @androidx.compose.runtime.Composable () -> Unit,
+                    ) {
+                        hostedTitle = title
+                        LavaSurface(modifier = modifier.testTag("hosted_dialog")) {
+                            content()
+                        }
+                    }
+                }
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme(themeMode = ThemeMode.DARK) {
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            LocalLavaDialogHost provides customHost,
+                        ) {
+                            LavaDialog(
+                                onDismissRequest = { dismissedCount++ },
+                                title = "Hosted Dialog",
+                            ) {
+                                LavaText("Hosted Body", modifier = Modifier.testTag("hosted_body"))
+                            }
+                        }
+                    }
+                }
+
+                onNodeWithTag("hosted_dialog").assertIsDisplayed()
+                onNodeWithTag("hosted_body").assertIsDisplayed()
+                assertEquals("Hosted Dialog", hostedTitle)
+            }
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme(themeMode = ThemeMode.DARK) {
+                        LavaDialog(
+                            onDismissRequest = { dismissedCount++ },
+                            title = "Fallback Dialog",
+                            subtitle = "Fallback Subtitle",
+                            modifier = Modifier.testTag("fallback_dialog"),
+                        ) {
+                            LavaText("Fallback Body", modifier = Modifier.testTag("fallback_body"))
+                        }
+                    }
+                }
+
+                onNodeWithTag("fallback_dialog").assertIsDisplayed()
+                onNodeWithTag("fallback_body").assertIsDisplayed()
+            }
+        }
     }
 }
