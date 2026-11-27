@@ -48,7 +48,7 @@ public fun EditorPaneView(
 
     Column(
         modifier =
-            modifier.fillMaxSize().background(colors.surfaceContainer).onGloballyPositioned {
+            modifier.fillMaxSize().background(colors.surfaceSidebar).onGloballyPositioned {
                 coordinates ->
                 if (coordinates.isAttached) {
                     boundsRegistry?.updateBounds(leaf.id, coordinates.boundsInRoot())
@@ -64,12 +64,7 @@ public fun EditorPaneView(
 
         // Main Document Editor Content Area
         Box(
-            modifier =
-                Modifier.weight(1f)
-                    .fillMaxSize()
-                    .background(
-                        if (leaf.activeTab != null) colors.surface else colors.surfaceContainer,
-                    ),
+            modifier = Modifier.weight(1f).fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
             val activeTab = leaf.activeTab
