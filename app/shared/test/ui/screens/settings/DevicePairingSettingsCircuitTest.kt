@@ -1,0 +1,62 @@
+package io.github.ptitjes.lava.ui.screens.settings
+
+import com.slack.circuit.test.FakeNavigator
+import de.infix.testBalloon.framework.core.testSuite
+import dev.zacsweers.metro.createGraphFactory
+import io.github.ptitjes.lava.core.di.CoreGraph
+import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
+import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.ui.di.AppGraph
+import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import us.tractat.kuilt.core.PeerId
+
+val DevicePairingSettingsCircuitTest by testSuite {
+    testSuite("Circuit DI resolution for Device Pairing as SettingsPanel") {
+        test("AppGraph.circuit resolves DevicePairingPresenter and DevicePairingUi") {
+            val coreGraph =
+                createGraphFactory<CoreGraph.Factory>()
+                    .create(
+                        store = InMemoryDurableStore(),
+                        projectionDriver = null,
+                        peerId = "peer-pairing-settings-test",
+                        loom = InMemoryMeshLoom(selfPeerId = PeerId("peer-pairing-settings-test")),
+                        dispatcher = Dispatchers.Default,
+                    )
+            val appGraph =
+                createGraphFactory<AppGraph.Factory>()
+                    .create(
+                        coreGraph = coreGraph,
+                    )
+            coreGraph.start()
+            try {
+                val circuit = appGraph.circuit
+                assertNotNull(circuit)
+
+                val screen = DevicePairingScreen()
+                val presenter = circuit.presenter(screen, FakeNavigator(screen))
+                assertNotNull(presenter, "DevicePairingPresenter should be registered in Circuit")
+
+                val ui = circuit.ui(screen)
+                assertNotNull(ui, "DevicePairingUi should be registered in Circuit")
+            } finally {
+                appGraph.close()
+                coreGraph.close()
+            }
+        }
+
+        test("SettingsGraphModule multi-binding contains Device Pairing SettingsNode and SettingsPanel") {
+            val node = DevicePairingSettingsModule.provideDevicePairingSettingsNode()
+            assertEquals(SettingsNodeId("devices"), node.id)
+            assertEquals("Devices", node.titleKey)
+
+            val panel = DevicePairingSettingsModule.provideDevicePairingSettingsPanel()
+            assertEquals(SettingsPanelId("devices.pairing"), panel.id)
+            assertEquals(SettingsNodeId("devices"), panel.nodeId)
+            assertTrue(panel.screen is DevicePairingScreen)
+        }
+    }
+}
