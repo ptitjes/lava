@@ -147,7 +147,7 @@ public class RestoreRecoveryPhrasePresenter(
             )
             .onSuccess {
                 updateDraft { it.copy(isSubmitting = false) }
-                navigator.resetRoot(WorkbenchScreen())
+                navigator.resetRoot(WorkbenchScreen(showUsageTourPrompt = true))
             }
             .onFailure { error ->
                 updateDraft {

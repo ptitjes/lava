@@ -227,7 +227,7 @@ public class DevicePairingPresenter(
                                     ?.slice(DeviceProfileSettings.Key, SettingsScope.CurrentDevice)
                                     ?.set(DeviceProfileSettings(deviceName = currentDeviceName))
                                 onStartCore()
-                                navigator?.resetRoot(WorkbenchScreen())
+                                navigator?.resetRoot(WorkbenchScreen(showUsageTourPrompt = true))
                             }
                         }
                         is DevicePairingState.Failed -> {

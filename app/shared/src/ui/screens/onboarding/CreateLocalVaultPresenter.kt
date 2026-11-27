@@ -111,7 +111,7 @@ public class CreateLocalVaultPresenter(
                                 )
                                 .onSuccess {
                                     draft = draft.copy(isSubmitting = false)
-                                    navigator.resetRoot(WorkbenchScreen())
+                                    navigator.resetRoot(WorkbenchScreen(showUsageTourPrompt = true))
                                 }
                                 .onFailure { error ->
                                     draft =

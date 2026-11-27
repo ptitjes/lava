@@ -23,6 +23,7 @@ public enum class InspectorSection {
 public data class WorkbenchScreen(
     val initialRootId: String? = null,
     val initialDocId: String? = null,
+    val showUsageTourPrompt: Boolean = false,
 ) : Screen {
 
     public sealed interface Event : CircuitUiEvent {
@@ -79,6 +80,10 @@ public data class WorkbenchScreen(
         public data class UpdateCursorPosition(val position: CursorPosition?) : Event
 
         public data class UpdateWordCount(val count: Int) : Event
+
+        public data object StartUsageTour : Event
+
+        public data object SkipUsageTour : Event
     }
 
     public data class State(
@@ -111,6 +116,8 @@ public data class WorkbenchScreen(
             inspectorState.semanticAssertions,
         val unlinkedMentions: List<UnlinkedMentionItemState> = inspectorState.unlinkedMentions,
         val collaborators: List<CollaboratorRosterItem> = inspectorState.collaborators,
+        val isUsageTourPromptVisible: Boolean = false,
+        val isUsageTourActive: Boolean = false,
         val eventSink: (Event) -> Unit = {},
     ) : CircuitUiState {
         public val isQuickSwitcherOpen: Boolean

@@ -93,7 +93,7 @@ val RestoreRecoveryPhraseTest by testSuite {
             assertFalse(doneState.isSubmitting)
 
             val resetEvent = navigator.awaitResetRoot()
-            assertEquals(WorkbenchScreen(), resetEvent.newRoot)
+            assertEquals(WorkbenchScreen(showUsageTourPrompt = true), resetEvent.newRoot)
             assertTrue(coreStarted)
 
             // Verify restored identity matches original User Master Identity

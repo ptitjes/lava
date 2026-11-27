@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.ui.screens.workbench
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -36,6 +40,7 @@ import com.slack.circuit.foundation.NavEvent
 import com.slack.circuit.runtime.screen.Screen
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.ui.components.DrawerCard
+import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsScreen
@@ -102,6 +107,14 @@ public fun WorkbenchUi(
             )
         }
 
+        if (state.isUsageTourPromptVisible) {
+            UsageTourPromptCard(
+                onStartTour = { state.eventSink(WorkbenchScreen.Event.StartUsageTour) },
+                onSkip = { state.eventSink(WorkbenchScreen.Event.SkipUsageTour) },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(24.dp),
+            )
+        }
+
         // Unified Overlay Host (Desktop native dialogs vs Web/Mobile in-window scrims & sheets)
         shellHost.OverlayHost(
             overlay = state.overlay,
@@ -149,6 +162,54 @@ public fun WorkbenchUi(
                             state.eventSink(WorkbenchScreen.Event.DismissOverlay)
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UsageTourPromptCard(
+    onStartTour: () -> Unit,
+    onSkip: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        modifier =
+            modifier
+                .widthIn(max = 360.dp)
+                .clip(shape)
+                .background(colors.surfaceElevated, shape)
+                .border(BorderStroke(1.dp, colors.borderDefault), shape)
+                .padding(16.dp),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            LavaText(
+                text = "Welcome to Lava",
+                style = typography.titleSmall,
+                color = colors.textPrimary,
+            )
+            LavaText(
+                text = "Your personal workspace is ready. Take a quick tour of the main workbench?",
+                style = typography.bodySmall,
+                color = colors.textSecondary,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LavaButton(onClick = onSkip) {
+                    LavaText(text = "Skip", style = typography.labelMedium)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                LavaButton(onClick = onStartTour) {
+                    LavaText(text = "Start Usage Tour", style = typography.labelMedium)
                 }
             }
         }

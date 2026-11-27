@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.retained.collectAsRetainedState
 import com.slack.circuit.runtime.presenter.Presenter
@@ -740,6 +741,111 @@ val WorkbenchCircuitTest by testSuite {
             onNode(androidx.compose.ui.test.hasContentDescription("KEYRING")).assertExists()
             onNode(androidx.compose.ui.test.hasContentDescription("SETTINGS")).assertExists()
         }
+    }
+
+    test("shows usage tour prompt after onboarding and activates tour hook on start") {
+        val treeStore = mockTreeStore(
+            initialRoots = listOf(RootItemState(RootId("personal"), "Personal")),
+        )
+        val presenter = WorkbenchPresenter(
+            treeStore = treeStore,
+            documentStore = mockDocumentStore(),
+            searchQueryService = mockSearchQueryService(),
+            networkDiagnosticsService = mockNetworkDiagnosticsService(),
+            screen = WorkbenchScreen(showUsageTourPrompt = true),
+        )
+
+        presenter.test {
+            var state = awaitItem()
+            while (!state.isUsageTourPromptVisible) {
+                state = awaitItem()
+            }
+            assertTrue(state.isUsageTourPromptVisible)
+            assertFalse(state.isUsageTourActive)
+
+            state.eventSink(WorkbenchScreen.Event.StartUsageTour)
+            state = awaitItem()
+            while (state.isUsageTourPromptVisible || !state.isUsageTourActive) {
+                state = awaitItem()
+            }
+            assertFalse(state.isUsageTourPromptVisible)
+            assertTrue(state.isUsageTourActive)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    test("skips usage tour prompt cleanly without activating tour") {
+        val treeStore = mockTreeStore(
+            initialRoots = listOf(RootItemState(RootId("personal"), "Personal")),
+        )
+        val presenter = WorkbenchPresenter(
+            treeStore = treeStore,
+            documentStore = mockDocumentStore(),
+            searchQueryService = mockSearchQueryService(),
+            networkDiagnosticsService = mockNetworkDiagnosticsService(),
+            screen = WorkbenchScreen(showUsageTourPrompt = true),
+        )
+
+        presenter.test {
+            var state = awaitItem()
+            while (!state.isUsageTourPromptVisible) {
+                state = awaitItem()
+            }
+
+            state.eventSink(WorkbenchScreen.Event.SkipUsageTour)
+            state = awaitItem()
+            while (state.isUsageTourPromptVisible) {
+                state = awaitItem()
+            }
+            assertFalse(state.isUsageTourPromptVisible)
+            assertFalse(state.isUsageTourActive)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    test("does not show usage tour prompt on returning launches") {
+        val treeStore = mockTreeStore(
+            initialRoots = listOf(RootItemState(RootId("personal"), "Personal")),
+        )
+        val presenter = WorkbenchPresenter(
+            treeStore = treeStore,
+            documentStore = mockDocumentStore(),
+            searchQueryService = mockSearchQueryService(),
+            networkDiagnosticsService = mockNetworkDiagnosticsService(),
+            screen = WorkbenchScreen(),
+        )
+
+        presenter.test {
+            val state = awaitItem()
+            assertFalse(state.isUsageTourPromptVisible)
+            assertFalse(state.isUsageTourActive)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    test("renders usage tour prompt with Start Usage Tour and Skip actions in Compose") {
+        val events = mutableListOf<WorkbenchScreen.Event>()
+        runComposeUiTest {
+            setContent {
+                LavaTheme {
+                    WorkbenchUi(
+                        state = WorkbenchScreen.State(
+                            activeRootId = "vault-1",
+                            isUsageTourPromptVisible = true,
+                            eventSink = { events.add(it) },
+                        ),
+                        childContent = { _, _, _ -> },
+                    )
+                }
+            }
+
+            onNode(androidx.compose.ui.test.hasText("Start Usage Tour")).assertExists()
+            onNode(androidx.compose.ui.test.hasText("Skip")).assertExists()
+            onNode(androidx.compose.ui.test.hasText("Start Usage Tour")).performClick()
+            onNode(androidx.compose.ui.test.hasText("Skip")).performClick()
+        }
+        assertTrue(events.contains(WorkbenchScreen.Event.StartUsageTour))
+        assertTrue(events.contains(WorkbenchScreen.Event.SkipUsageTour))
     }
 }
 
