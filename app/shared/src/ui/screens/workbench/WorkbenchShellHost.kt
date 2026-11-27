@@ -85,6 +85,12 @@ public object DefaultWorkbenchShellHost : WorkbenchShellHost {
             is WorkbenchOverlay.ShareRoot -> {
                 content(overlay)
             }
+
+            is WorkbenchOverlay.Settings -> {
+                DrawerCard(onDismissRequest = onDismiss) {
+                    content(overlay)
+                }
+            }
         }
     }
 }

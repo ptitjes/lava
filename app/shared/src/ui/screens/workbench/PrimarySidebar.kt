@@ -35,7 +35,6 @@ public fun PrimarySidebar(
             ActivityItem.SEARCH -> "SEARCH"
             ActivityItem.KEYRING -> "KEYRING & PEERS"
             ActivityItem.BACKLINKS -> "BACKLINKS"
-            ActivityItem.SETTINGS -> "SETTINGS"
         }
 
     ToolWindow(
@@ -127,13 +126,6 @@ private fun DefaultSidebarContent(
             ActivityItem.BACKLINKS -> {
                 LavaText(
                     text = "Linked References",
-                    style = typography.bodySmall,
-                    color = colors.textSecondary,
-                )
-            }
-            ActivityItem.SETTINGS -> {
-                LavaText(
-                    text = "Workbench Preferences",
                     style = typography.bodySmall,
                     color = colors.textSecondary,
                 )

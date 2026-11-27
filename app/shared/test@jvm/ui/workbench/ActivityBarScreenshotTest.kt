@@ -44,24 +44,6 @@ val ActivityBarScreenshotTest by testSuite {
         }
     }
 
-    test("renders rail icon buttons with settings selected.") {
-        runDesktopScreenshotTest(
-            name = "workbench/activity_bar_settings_dark",
-            width = 64,
-            height = 360,
-            paddingDp = 0,
-            themeMode = ThemeMode.DARK,
-        ) {
-            ActivityBar(
-                state =
-                    WorkbenchScreen.State(
-                        activeActivity = ActivityItem.SETTINGS,
-                        isSidebarVisible = true,
-                    ),
-            )
-        }
-    }
-
     test("renders rail icon buttons with sidebar collapsed.") {
         runDesktopScreenshotTest(
             name = "workbench/activity_bar_collapsed_dark",

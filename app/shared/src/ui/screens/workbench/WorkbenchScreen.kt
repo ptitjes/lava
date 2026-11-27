@@ -73,6 +73,8 @@ public data class WorkbenchScreen(
 
         public data object DismissShareRoot : Event
 
+        public data object OpenSettings : Event
+
         public data class ShowOverlay(val overlay: WorkbenchOverlay) : Event
 
         public data object DismissOverlay : Event
@@ -126,6 +128,9 @@ public data class WorkbenchScreen(
         public val isDiagnosticsDrawerOpen: Boolean
             get() = overlay is WorkbenchOverlay.DiagnosticsDrawer
 
+        public val isSettingsOpen: Boolean
+            get() = overlay is WorkbenchOverlay.Settings
+
         public val activeShareRootId: String?
             get() = (overlay as? WorkbenchOverlay.ShareRoot)?.rootId
 
@@ -140,7 +145,6 @@ public enum class ActivityItem {
     SEARCH,
     KEYRING,
     BACKLINKS,
-    SETTINGS,
 }
 
 @Serializable

@@ -342,6 +342,9 @@ public class WorkbenchPresenter(
                             overlay = null
                         }
                     }
+                    is WorkbenchScreen.Event.OpenSettings -> {
+                        overlay = WorkbenchOverlay.Settings
+                    }
                     is WorkbenchScreen.Event.ShowOverlay -> {
                         overlay = event.overlay
                     }

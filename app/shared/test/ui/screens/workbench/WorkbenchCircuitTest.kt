@@ -345,6 +345,45 @@ val WorkbenchCircuitTest by testSuite {
         }
     }
 
+    test("opens and dismisses settings dialog overlay") {
+        val treeStore = mockTreeStore(
+            initialRoots = listOf(RootItemState(RootId("root-1"), "root-1")),
+        )
+
+        val presenter = WorkbenchPresenter(
+            treeStore = treeStore,
+            documentStore = mockDocumentStore(),
+            searchQueryService = mockSearchQueryService(),
+            networkDiagnosticsService = mockNetworkDiagnosticsService(),
+            screen = WorkbenchScreen(),
+        )
+
+        presenter.test {
+            var state = awaitItem()
+            assertFalse(state.isSettingsOpen)
+
+            // Open settings
+            state.eventSink(WorkbenchScreen.Event.OpenSettings)
+            state = awaitItem()
+            while (!state.isSettingsOpen) {
+                state = awaitItem()
+            }
+            assertTrue(state.isSettingsOpen)
+            assertEquals(WorkbenchOverlay.Settings, state.overlay)
+
+            // Dismiss settings
+            state.eventSink(WorkbenchScreen.Event.DismissOverlay)
+            state = awaitItem()
+            while (state.isSettingsOpen) {
+                state = awaitItem()
+            }
+            assertFalse(state.isSettingsOpen)
+            assertEquals(null, state.overlay)
+
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     test("renders full workbench UI shell in Compose") {
         runComposeUiTest {
             val state = WorkbenchScreen.State(
@@ -739,7 +778,34 @@ val WorkbenchCircuitTest by testSuite {
             onNode(androidx.compose.ui.test.hasContentDescription("EDITOR")).assertExists()
             onNode(androidx.compose.ui.test.hasContentDescription("SEARCH")).assertExists()
             onNode(androidx.compose.ui.test.hasContentDescription("KEYRING")).assertExists()
-            onNode(androidx.compose.ui.test.hasContentDescription("SETTINGS")).assertExists()
+            onNode(androidx.compose.ui.test.hasContentDescription("SETTINGS")).assertDoesNotExist()
+            onNode(androidx.compose.ui.test.hasContentDescription("Settings")).assertExists()
+        }
+    }
+
+    test("clicking Settings button in top bar triggers OpenSettings event") {
+        runComposeUiTest {
+            var openSettingsFired = false
+            setContent {
+                LavaTheme {
+                    WorkbenchTopBarContent(
+                        state =
+                            WorkbenchScreen.State(
+                                activeRootId = "vault-1",
+                                activeDocId = "doc-1",
+                                eventSink = { event ->
+                                    if (event is WorkbenchScreen.Event.OpenSettings) {
+                                        openSettingsFired = true
+                                    }
+                                },
+                            ),
+                    )
+                }
+            }
+
+            onNode(androidx.compose.ui.test.hasContentDescription("Settings")).assertExists()
+            onNode(androidx.compose.ui.test.hasContentDescription("Settings")).performClick()
+            assertTrue(openSettingsFired)
         }
     }
 

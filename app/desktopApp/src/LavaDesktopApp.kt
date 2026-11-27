@@ -43,6 +43,7 @@ import io.github.ptitjes.lava.ui.screens.onboarding.SplashUi
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchTopBarLeading
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchTopBarOmnibar
+import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchTopBarTrailing
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchUi
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.theme.ThemeMode
@@ -292,6 +293,10 @@ private fun NucleusApplicationScope.MainWorkbenchWindow(
                                 WorkbenchTopBarOmnibar(
                                     state = state,
                                     modifier = Modifier.align(Alignment.CenterHorizontally),
+                                )
+                                WorkbenchTopBarTrailing(
+                                    state = state,
+                                    modifier = Modifier.align(Alignment.End).padding(end = 8.dp),
                                 )
                             }
 
