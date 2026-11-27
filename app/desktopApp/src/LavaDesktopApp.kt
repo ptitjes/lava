@@ -23,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPosition
-import androidx.compose.ui.window.rememberDialogState
 import androidx.compose.ui.window.rememberWindowState
 import com.slack.circuit.backstack.rememberSaveableBackStack
 import com.slack.circuit.foundation.CircuitCompositionLocals
@@ -146,17 +145,11 @@ private class DesktopLavaDialogHost(
     ) {
         val parentBounds = mainWindowBounds()
         val dialogState =
-            rememberDialogState(
-                position = centeredDialogPosition(width, Dp.Unspecified, parentBounds),
+            rememberCenteredDialogState(
                 width = width,
                 height = Dp.Unspecified,
+                parentBounds = parentBounds,
             )
-        LaunchedEffect(dialogState.size.height, parentBounds) {
-            if (dialogState.size.height != Dp.Unspecified) {
-                dialogState.position =
-                    centeredDialogPosition(width, dialogState.size.height, parentBounds)
-            }
-        }
         val colors = LavaTheme.colors
         val typography = LavaTheme.typography
         val spacing = LavaTheme.spacing
@@ -166,7 +159,6 @@ private class DesktopLavaDialogHost(
                 state = dialogState,
                 title = title,
             ) {
-                CenterDialogOnParent(parentBounds, dialogState)
                 JewelDialogTitleBar {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp),

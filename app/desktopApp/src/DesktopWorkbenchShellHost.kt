@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogState
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.rememberDialogState
 import dev.nucleusframework.application.NucleusApplicationScope
@@ -87,12 +89,11 @@ public class DesktopWorkbenchShellHost(
             }
 
             is WorkbenchOverlay.ShareRoot -> {
-                val size = DpSize(560.dp, 520.dp)
                 val dialogState =
-                    rememberDialogState(
-                        position =
-                            centeredDialogPosition(size.width, size.height, mainWindowBounds()),
-                        size = size,
+                    rememberCenteredDialogState(
+                        width = 560.dp,
+                        height = 520.dp,
+                        parentBounds = mainWindowBounds(),
                     )
                 with(applicationScope) {
                     JewelDecoratedDialog(
@@ -100,7 +101,6 @@ public class DesktopWorkbenchShellHost(
                         state = dialogState,
                         title = "Share Root",
                     ) {
-                        CenterDialogOnParent(mainWindowBounds(), dialogState)
                         JewelDialogTitleBar {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp),
@@ -117,12 +117,11 @@ public class DesktopWorkbenchShellHost(
             }
 
             is WorkbenchOverlay.DiagnosticsDrawer -> {
-                val size = DpSize(640.dp, 560.dp)
                 val dialogState =
-                    rememberDialogState(
-                        position =
-                            centeredDialogPosition(size.width, size.height, mainWindowBounds()),
-                        size = size,
+                    rememberCenteredDialogState(
+                        width = 640.dp,
+                        height = 560.dp,
+                        parentBounds = mainWindowBounds(),
                     )
                 with(applicationScope) {
                     JewelDecoratedDialog(
@@ -130,7 +129,6 @@ public class DesktopWorkbenchShellHost(
                         state = dialogState,
                         title = "Network Diagnostics",
                     ) {
-                        CenterDialogOnParent(mainWindowBounds(), dialogState)
                         JewelDialogTitleBar {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp),
@@ -147,12 +145,11 @@ public class DesktopWorkbenchShellHost(
             }
 
             is WorkbenchOverlay.Settings -> {
-                val size = DpSize(720.dp, 560.dp)
                 val dialogState =
-                    rememberDialogState(
-                        position =
-                            centeredDialogPosition(size.width, size.height, mainWindowBounds()),
-                        size = size,
+                    rememberCenteredDialogState(
+                        width = 720.dp,
+                        height = 560.dp,
+                        parentBounds = mainWindowBounds(),
                     )
                 var selectedTitle by remember { mutableStateOf("Settings") }
                 val typography = LavaTheme.typography
@@ -162,7 +159,6 @@ public class DesktopWorkbenchShellHost(
                         state = dialogState,
                         title = "Settings",
                     ) {
-                        CenterDialogOnParent(mainWindowBounds(), dialogState)
                         val baseTitleBarStyle = rememberJewelTitleBarStyle()
                         val titleBarBg = colors.surfaceTitleBar
                         val titleBarStyle =
@@ -242,18 +238,22 @@ internal fun centeredDialogPosition(
 }
 
 @Composable
-internal fun dev.nucleusframework.application.NucleusDecoratedDialogScope.CenterDialogOnParent(
+internal fun rememberCenteredDialogState(
+    width: Dp,
+    height: Dp,
     parentBounds: WindowBounds?,
-    dialogState: androidx.compose.ui.window.DialogState,
-) {
-    androidx.compose.runtime.LaunchedEffect(nucleusWindow, parentBounds, dialogState.size) {
-        val pos =
-            centeredDialogPosition(dialogState.size.width, dialogState.size.height, parentBounds)
-        if (pos is WindowPosition.Absolute) {
-            nucleusWindow.unsafe.taoWindow?.setOuterPosition(
-                pos.x.value.toDouble(),
-                pos.y.value.toDouble(),
-            )
-        }
+): DialogState {
+    val dialogState =
+        rememberDialogState(
+            position = centeredDialogPosition(width, height, parentBounds),
+            size = DpSize(width, height),
+        )
+    LaunchedEffect(dialogState.size, parentBounds) {
+        val resolvedWidth =
+            if (dialogState.size.width != Dp.Unspecified) dialogState.size.width else width
+        val resolvedHeight =
+            if (dialogState.size.height != Dp.Unspecified) dialogState.size.height else height
+        dialogState.position = centeredDialogPosition(resolvedWidth, resolvedHeight, parentBounds)
     }
+    return dialogState
 }
