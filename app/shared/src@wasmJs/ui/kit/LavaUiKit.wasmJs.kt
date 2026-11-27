@@ -154,3 +154,29 @@ public actual fun <T> LavaSegmentedControl(
     modifier: Modifier,
     enabled: Boolean,
 ) = MaterialLavaSegmentedControl(segments, selected, onSelect, modifier, enabled)
+
+@Composable
+public actual fun LavaIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    content: @Composable () -> Unit,
+) = MaterialLavaIconButton(onClick, modifier, enabled, content)
+
+@Composable
+public actual fun LavaSelectableIconButton(
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    content: @Composable () -> Unit,
+) = MaterialLavaSelectableIconButton(selected, onClick, modifier, enabled, content)
+
+@Composable
+public actual fun LavaToggleableIconButton(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    content: @Composable () -> Unit,
+) = MaterialLavaToggleableIconButton(checked, onCheckedChange, modifier, enabled, content)

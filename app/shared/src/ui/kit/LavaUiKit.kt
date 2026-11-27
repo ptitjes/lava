@@ -19,6 +19,9 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -210,6 +213,32 @@ public expect fun <T> LavaSegmentedControl(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+)
+
+@Composable
+public expect fun LavaIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+)
+
+@Composable
+public expect fun LavaSelectableIconButton(
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+)
+
+@Composable
+public expect fun LavaToggleableIconButton(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
 )
 
 @Composable
@@ -602,4 +631,61 @@ internal fun <T> MaterialLavaSegmentedControl(
             }
         }
     }
+}
+
+@Composable
+internal fun MaterialLavaIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    content: @Composable () -> Unit,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        content = content,
+    )
+}
+
+@Composable
+internal fun MaterialLavaSelectableIconButton(
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    content: @Composable () -> Unit,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        colors =
+            if (selected) {
+                IconButtonDefaults.iconButtonColors(
+                    containerColor = LavaTheme.colors.accentSelected,
+                    contentColor = LavaTheme.colors.textPrimary,
+                )
+            } else {
+                IconButtonDefaults.iconButtonColors()
+            },
+        content = content,
+    )
+}
+
+@Composable
+internal fun MaterialLavaToggleableIconButton(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    content: @Composable () -> Unit,
+) {
+    IconToggleButton(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = modifier,
+        enabled = enabled,
+        content = content,
+    )
 }

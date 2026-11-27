@@ -1,11 +1,9 @@
 package io.github.ptitjes.lava
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -16,7 +14,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.rememberWindowState
@@ -357,21 +354,17 @@ private fun NucleusApplicationScope.DetachedEditorWindowHost(
                 text = windowTitle,
                 modifier = Modifier.align(Alignment.Start).padding(start = 12.dp),
             )
-            Box(
-                modifier =
-                    Modifier.align(Alignment.End)
-                        .padding(end = 8.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(LavaTheme.colors.surfaceElevated)
-                        .clickable {
-                            coordinator.dockDetachedWindow(
-                                windowId = detachedWindow.id,
-                                targetLeafId = activeMainLeafId,
-                            )
-                        }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+            io.github.ptitjes.lava.ui.kit.LavaOutlinedButton(
+                onClick = {
+                    coordinator.dockDetachedWindow(
+                        windowId = detachedWindow.id,
+                        targetLeafId = activeMainLeafId,
+                    )
+                },
+                compact = true,
+                modifier = Modifier.align(Alignment.End).padding(end = 8.dp),
             ) {
-                Text("Re-dock")
+                io.github.ptitjes.lava.ui.kit.LavaText("Re-dock")
             }
         }
 

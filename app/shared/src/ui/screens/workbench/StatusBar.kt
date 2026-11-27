@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LavaToggleableIconButton
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
@@ -114,20 +115,14 @@ public fun StatusBar(
             }
 
             // Diagnostics Button
-            Box(
-                modifier =
-                    Modifier.clip(RoundedCornerShape(3.dp))
-                        .background(
-                            if (state.isDiagnosticsDrawerOpen) colors.surfaceElevated
-                            else androidx.compose.ui.graphics.Color.Transparent,
-                        )
-                        .clickable {
-                            state.eventSink(WorkbenchScreen.Event.ToggleDiagnosticsDrawer)
-                        }
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                contentAlignment = Alignment.Center,
+            LavaToggleableIconButton(
+                checked = state.isDiagnosticsDrawerOpen,
+                onCheckedChange = {
+                    state.eventSink(WorkbenchScreen.Event.ToggleDiagnosticsDrawer)
+                },
             ) {
                 Row(
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {

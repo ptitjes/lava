@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.ui.kit.LavaDropdownMenu
+import io.github.ptitjes.lava.ui.kit.LavaIconButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
@@ -99,15 +100,10 @@ public fun WorkbenchTopBarLeading(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier =
-                    Modifier.size(22.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .clickable(enabled = state.canGoBack) {
-                            state.eventSink(WorkbenchScreen.Event.NavigateBack)
-                        }
-                        .padding(horizontal = 2.dp),
-                contentAlignment = Alignment.Center,
+            LavaIconButton(
+                onClick = { state.eventSink(WorkbenchScreen.Event.NavigateBack) },
+                enabled = state.canGoBack,
+                modifier = Modifier.size(22.dp),
             ) {
                 LavaText(
                     text = "‹",
@@ -118,15 +114,10 @@ public fun WorkbenchTopBarLeading(
                 )
             }
 
-            Box(
-                modifier =
-                    Modifier.size(22.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .clickable(enabled = state.canGoForward) {
-                            state.eventSink(WorkbenchScreen.Event.NavigateForward)
-                        }
-                        .padding(horizontal = 2.dp),
-                contentAlignment = Alignment.Center,
+            LavaIconButton(
+                onClick = { state.eventSink(WorkbenchScreen.Event.NavigateForward) },
+                enabled = state.canGoForward,
+                modifier = Modifier.size(22.dp),
             ) {
                 LavaText(
                     text = "›",
@@ -249,13 +240,9 @@ public fun WorkbenchTopBarTrailing(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
-        Box(
-            modifier =
-                Modifier.size(24.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .clickable { state.eventSink(WorkbenchScreen.Event.OpenSettings) }
-                    .semantics { contentDescription = "Settings" },
-            contentAlignment = Alignment.Center,
+        LavaIconButton(
+            onClick = { state.eventSink(WorkbenchScreen.Event.OpenSettings) },
+            modifier = Modifier.size(24.dp).semantics { contentDescription = "Settings" },
         ) {
             SettingsIcon(tint = colors.textSecondary, size = 16.dp)
         }
