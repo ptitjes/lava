@@ -21,8 +21,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.rememberDialogState
 import dev.nucleusframework.application.NucleusApplicationScope
 import dev.nucleusframework.window.jewel.JewelDecoratedDialog
@@ -33,10 +35,12 @@ import io.github.ptitjes.lava.ui.screens.settings.LocalOnSettingsTitleChanged
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchOverlay
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchShellHost
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.ui.workbench.WindowBounds
 import org.jetbrains.jewel.ui.component.Text
 
 public class DesktopWorkbenchShellHost(
     private val applicationScope: NucleusApplicationScope,
+    private val mainWindowBounds: () -> WindowBounds,
 ) : WorkbenchShellHost {
     override val embedsTopBarInWindowContent: Boolean = false
     override val supportsNativeDetachedWindows: Boolean = true
@@ -83,7 +87,13 @@ public class DesktopWorkbenchShellHost(
             }
 
             is WorkbenchOverlay.ShareRoot -> {
-                val dialogState = rememberDialogState(size = DpSize(560.dp, 520.dp))
+                val size = DpSize(560.dp, 520.dp)
+                val dialogState =
+                    rememberDialogState(
+                        position =
+                            centeredDialogPosition(size.width, size.height, mainWindowBounds()),
+                        size = size,
+                    )
                 with(applicationScope) {
                     JewelDecoratedDialog(
                         onCloseRequest = onDismiss,
@@ -106,7 +116,13 @@ public class DesktopWorkbenchShellHost(
             }
 
             is WorkbenchOverlay.DiagnosticsDrawer -> {
-                val dialogState = rememberDialogState(size = DpSize(640.dp, 560.dp))
+                val size = DpSize(640.dp, 560.dp)
+                val dialogState =
+                    rememberDialogState(
+                        position =
+                            centeredDialogPosition(size.width, size.height, mainWindowBounds()),
+                        size = size,
+                    )
                 with(applicationScope) {
                     JewelDecoratedDialog(
                         onCloseRequest = onDismiss,
@@ -129,7 +145,13 @@ public class DesktopWorkbenchShellHost(
             }
 
             is WorkbenchOverlay.Settings -> {
-                val dialogState = rememberDialogState(size = DpSize(720.dp, 560.dp))
+                val size = DpSize(720.dp, 560.dp)
+                val dialogState =
+                    rememberDialogState(
+                        position =
+                            centeredDialogPosition(size.width, size.height, mainWindowBounds()),
+                        size = size,
+                    )
                 var selectedTitle by remember { mutableStateOf("Settings") }
                 val typography = LavaTheme.typography
                 with(applicationScope) {
@@ -198,4 +220,21 @@ public class DesktopWorkbenchShellHost(
             }
         }
     }
+}
+
+internal fun centeredDialogPosition(
+    dialogWidth: Dp,
+    dialogHeight: Dp,
+    parentBounds: WindowBounds?,
+): WindowPosition {
+    if (parentBounds != null && parentBounds.x != null && parentBounds.y != null) {
+        val px = parentBounds.x.dp
+        val py = parentBounds.y.dp
+        val pw = parentBounds.width.dp
+        val ph = parentBounds.height.dp
+        val x = if (dialogWidth != Dp.Unspecified) px + (pw - dialogWidth) / 2f else px + pw / 2f
+        val y = if (dialogHeight != Dp.Unspecified) py + (ph - dialogHeight) / 2f else py + ph / 2f
+        return WindowPosition.Absolute(x = x, y = y)
+    }
+    return WindowPosition.Aligned(Alignment.Center)
 }
