@@ -23,10 +23,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
+import io.github.ptitjes.lava.ui.kit.LavaInputOutline
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextArea
-import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.ui.util.rememberSyncedTextFieldState
 
 @CircuitInject(RestoreRecoveryPhraseScreen::class, AppScope::class)
 @Composable
@@ -152,7 +153,7 @@ private fun PhraseInputField(
                         ),
                 )
             },
-            isError = phraseError != null,
+            outline = if (phraseError != null) LavaInputOutline.Error else LavaInputOutline.Normal,
         )
         if (phraseError != null) {
             BasicText(
