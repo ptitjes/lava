@@ -1,8 +1,6 @@
 package io.github.ptitjes.lava.ui.screens.tree
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,12 +13,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -31,10 +27,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
@@ -42,16 +36,18 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.ui.kit.LavaButton
+import io.github.ptitjes.lava.ui.kit.LavaDialog
 import io.github.ptitjes.lava.ui.kit.LavaDropdownMenu
+import io.github.ptitjes.lava.ui.kit.LavaInputOutline
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
+import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
 import io.github.ptitjes.lava.ui.screens.workbench.LocalToolWindowHeaderActions
 import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowActionButton
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -293,90 +289,72 @@ private fun JoinSharedRootDialog(
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
 
-    Box(
-        modifier =
-            modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.5f))
-                .clickable { eventSink(TreeNavigatorScreen.Event.DismissJoinRootDialog) }
-                .testTag("join_shared_root_dialog"),
-        contentAlignment = Alignment.Center,
+    val uriTextState =
+        rememberSyncedTextFieldState(
+            value = dialogState.uriInput,
+            onValueChange = { eventSink(TreeNavigatorScreen.Event.UpdateJoinRootUriInput(it)) },
+        )
+
+    LavaDialog(
+        onDismissRequest = { eventSink(TreeNavigatorScreen.Event.DismissJoinRootDialog) },
+        title = "Join Shared Root",
+        subtitle =
+            "Paste a lava:root?... invite link to mount the shared workspace and connect live sync.",
+        modifier = modifier.testTag("join_shared_root_dialog"),
     ) {
-        Column(
-            modifier =
-                Modifier.width(440.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surface)
-                    .border(1.dp, colors.borderDefault, RoundedCornerShape(12.dp))
-                    .clickable(enabled = false) {}
-                    .padding(spacing.xl),
-        ) {
-            LavaText(
-                text = "Join Shared Root",
-                style =
-                    typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary,
-                    ),
-            )
+        LavaTextField(
+            state = uriTextState,
+            placeholder = {
+                LavaText(
+                    "lava:root?id=...&name=...&addr=...&key=...",
+                    style = typography.bodySmall,
+                )
+            },
+            outline =
+                if (dialogState.errorMessage != null) LavaInputOutline.Error
+                else LavaInputOutline.Normal,
+            onKeyboardAction = {
+                eventSink(TreeNavigatorScreen.Event.SubmitJoinRoot(dialogState.uriInput))
+            },
+            modifier = Modifier.fillMaxWidth().testTag("join_root_input_field"),
+        )
+
+        dialogState.errorMessage?.let { err ->
             Spacer(modifier = Modifier.height(spacing.xs))
             LavaText(
-                text =
-                    "Paste a lava:root?... invite link to mount the shared workspace and connect live sync.",
-                style = typography.bodySmall.copy(color = colors.textSecondary),
+                text = err,
+                style = typography.bodySmall.copy(color = colors.error, fontSize = 12.sp),
+                modifier = Modifier.testTag("join_root_error_message"),
             )
+        }
 
-            Spacer(modifier = Modifier.height(spacing.md))
+        Spacer(modifier = Modifier.height(spacing.lg))
 
-            LavaTextField(
-                value = dialogState.uriInput,
-                onValueChange = { eventSink(TreeNavigatorScreen.Event.UpdateJoinRootUriInput(it)) },
-                placeholder = {
-                    LavaText(
-                        "lava:root?id=...&name=...&addr=...&key=...",
-                        style = typography.bodySmall,
-                    )
-                },
-                modifier = Modifier.fillMaxWidth().testTag("join_root_input_field"),
-            )
-
-            dialogState.errorMessage?.let { err ->
-                Spacer(modifier = Modifier.height(spacing.xs))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LavaOutlinedButton(
+                onClick = { eventSink(TreeNavigatorScreen.Event.DismissJoinRootDialog) },
+                modifier = Modifier.padding(end = spacing.sm),
+            ) {
                 LavaText(
-                    text = err,
-                    style = typography.bodySmall.copy(color = colors.error, fontSize = 12.sp),
-                    modifier = Modifier.testTag("join_root_error_message"),
+                    text = "Cancel",
+                    style = typography.bodyMedium.copy(color = colors.textPrimary),
                 )
             }
 
-            Spacer(modifier = Modifier.height(spacing.lg))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
+            LavaButton(
+                onClick = {
+                    eventSink(TreeNavigatorScreen.Event.SubmitJoinRoot(dialogState.uriInput))
+                },
+                modifier = Modifier.testTag("btn_submit_join_root"),
             ) {
-                LavaOutlinedButton(
-                    onClick = { eventSink(TreeNavigatorScreen.Event.DismissJoinRootDialog) },
-                    modifier = Modifier.padding(end = spacing.sm),
-                ) {
-                    LavaText(
-                        text = "Cancel",
-                        style = typography.bodyMedium.copy(color = colors.textPrimary),
-                    )
-                }
-
-                LavaButton(
-                    onClick = {
-                        eventSink(TreeNavigatorScreen.Event.SubmitJoinRoot(dialogState.uriInput))
-                    },
-                    modifier = Modifier.testTag("btn_submit_join_root"),
-                ) {
-                    LavaText(
-                        text = "Join Root",
-                        style = typography.bodyMedium.copy(color = colors.textOnAccent),
-                    )
-                }
+                LavaText(
+                    text = "Join Root",
+                    style = typography.bodyMedium.copy(color = colors.textOnAccent),
+                )
             }
         }
     }
