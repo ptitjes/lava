@@ -1,0 +1,44 @@
+package io.github.ptitjes.lava.ui.screens.onboarding
+
+import androidx.compose.runtime.Composable
+import com.slack.circuit.codegen.annotations.CircuitInject
+import com.slack.circuit.runtime.Navigator
+import com.slack.circuit.runtime.presenter.Presenter
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
+import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen
+
+@AssistedInject
+public class OnboardingHubPresenter(
+    @Assisted private val navigator: Navigator,
+) : Presenter<OnboardingHubScreen.State> {
+
+    @CircuitInject(OnboardingHubScreen::class, AppScope::class)
+    @AssistedFactory
+    public fun interface Factory {
+        public fun create(navigator: Navigator): OnboardingHubPresenter
+    }
+
+    @Composable
+    override fun present(): OnboardingHubScreen.State {
+        return OnboardingHubScreen.State { event ->
+            when (event) {
+                OnboardingHubScreen.Event.PairExistingDevice -> {
+                    navigator.goTo(
+                        DevicePairingScreen(
+                            initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE,
+                        ),
+                    )
+                }
+                OnboardingHubScreen.Event.CreateLocalVault -> {
+                    navigator.goTo(CreateLocalVaultScreen)
+                }
+                OnboardingHubScreen.Event.RestoreFromRecoveryPhrase -> {
+                    navigator.goTo(RestoreRecoveryPhraseScreen)
+                }
+            }
+        }
+    }
+}

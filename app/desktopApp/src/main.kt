@@ -33,7 +33,6 @@ fun main(args: Array<String>) {
         val (coreGraph, appGraph) =
             remember {
                 val (core, app) = JvmAppGraphs.create(args = args)
-                core.start()
                 activeGraphsRef.set(core to app)
                 core to app
             }
@@ -55,6 +54,7 @@ fun main(args: Array<String>) {
 
         LavaDesktopApp(
             args = args,
+            coreGraph = coreGraph,
             appGraph = appGraph,
             focusTrigger = focusTrigger,
             onExit = {

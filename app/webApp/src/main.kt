@@ -13,9 +13,7 @@ import kotlinx.coroutines.launch
 fun main() {
     ComposeViewport {
         val (coreGraph, appGraph) = remember {
-            val (core, app) = WasmJsAppGraphs.createDefault()
-            core.start()
-            core to app
+            WasmJsAppGraphs.createDefault()
         }
         val scope = rememberCoroutineScope()
         DisposableEffect(coreGraph, appGraph) {
