@@ -265,5 +265,51 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                 diagService.close()
             }
         }
+
+        test("populates peerMetrics, connectedPeerCount, and channelMetrics from live room rosters and traffic.") {
+            InMemoryMeshLoom.reset()
+            val loomA = InMemoryMeshLoom(PeerId("peer-diag-a"))
+            val loomB = InMemoryMeshLoom(PeerId("peer-diag-b"))
+            val wsA = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-diag-a", loom = loomA)
+            val wsB = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-diag-b", loom = loomB)
+
+            try {
+                val rootId = RootId("root-diag-mesh")
+                val channelId = NetworkRoomManager.rootChannelId(rootId)
+                wsA.treeStore.createRoot("Shared Diag", rootId = rootId)
+                wsA.treeStore.setRootShared(rootId, true)
+                wsB.treeStore.createRoot("Shared Diag", rootId = rootId)
+                wsB.treeStore.setRootShared(rootId, true)
+
+                withClue("Both peers observe each other in peerMetrics, connectedPeerCount, and channelMetrics") {
+                    until(10.seconds) {
+                        val stateA = wsA.networkDiagnosticsService.syncState.value
+                        val stateB = wsB.networkDiagnosticsService.syncState.value
+                        val peersA = wsA.networkDiagnosticsService.peerMetrics.value
+                        val peersB = wsB.networkDiagnosticsService.peerMetrics.value
+                        val chanA = stateA.channelMetrics.find { it.channelId == channelId }
+                        val chanB = stateB.channelMetrics.find { it.channelId == channelId }
+
+                        peersA.containsKey(ReplicaId("peer-diag-b")) &&
+                            peersA[ReplicaId("peer-diag-b")]?.isConnected == true &&
+                            peersA[ReplicaId("peer-diag-b")]?.activeChannels?.contains(channelId) == true &&
+                            peersB.containsKey(ReplicaId("peer-diag-a")) &&
+                            peersB[ReplicaId("peer-diag-a")]?.isConnected == true &&
+                            peersB[ReplicaId("peer-diag-a")]?.activeChannels?.contains(channelId) == true &&
+                            stateA.connectedPeerCount == 1 &&
+                            stateB.connectedPeerCount == 1 &&
+                            chanA?.syncStatus == "Synced (1 peer)" &&
+                            chanB?.syncStatus == "Synced (1 peer)" &&
+                            chanA.messagesSent > 0L &&
+                            chanA.messagesReceived > 0L &&
+                            chanB.messagesSent > 0L &&
+                            chanB.messagesReceived > 0L
+                    }
+                }
+            } finally {
+                wsA.close()
+                wsB.close()
+            }
+        }
     }
 }

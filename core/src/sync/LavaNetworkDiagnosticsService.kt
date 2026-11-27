@@ -15,16 +15,21 @@ import io.github.ptitjes.lava.core.tree.TreeStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.session.Liveness
 
 /**
  * Concrete implementation of [NetworkDiagnosticsService] tracking active rooms, peer metrics, and
@@ -55,45 +60,101 @@ public class LavaNetworkDiagnosticsService(
         )
     override val syncState: StateFlow<NetworkSyncState> = _syncState.asStateFlow()
 
+    private val _manualPeerMetrics = MutableStateFlow<Map<ReplicaId, PeerMetricsState>>(emptyMap())
     private val _peerMetrics = MutableStateFlow<Map<ReplicaId, PeerMetricsState>>(emptyMap())
     override val peerMetrics: StateFlow<Map<ReplicaId, PeerMetricsState>> =
         _peerMetrics.asStateFlow()
 
     init {
+        @OptIn(ExperimentalCoroutinesApi::class)
         scope.launch {
-            combine(syncCoordinator.syncState, networkRoomManager.activeRooms) { scState, rooms ->
-                    scState to rooms
+            val roomsWithRosters =
+                networkRoomManager.activeRooms.flatMapLatest { rooms ->
+                    if (rooms.isEmpty()) {
+                        flowOf(emptyMap())
+                    } else {
+                        val roomFlows =
+                            rooms.entries.map { (channelId, room) ->
+                                room.roster.map { roster -> channelId to (room to roster) }
+                            }
+                        combine(roomFlows) { pairs -> pairs.toMap() }
+                    }
                 }
-                .collect { (scState, rooms) ->
+
+            @Suppress("USELESS_ELVIS")
+            val channelTrafficFlow =
+                networkRoomManager.channelTraffic ?: MutableStateFlow(emptyMap())
+
+            combine(
+                    syncCoordinator.syncState,
+                    roomsWithRosters,
+                    channelTrafficFlow,
+                    _manualPeerMetrics,
+                ) { scState, rooms, traffic, manualPeers ->
                     val activeRoomIds = (rooms.keys + scState.activeRooms).distinct()
                     val isConnected = scState.isConnected || rooms.isNotEmpty()
                     val mode =
                         if (isConnected) NetworkTransportMode.DirectP2P
                         else NetworkTransportMode.Offline
 
-                    val rosterPeerCount =
-                        rooms.values
-                            .flatMap { it.roster.value.map { peer -> peer.id } }
-                            .distinct()
-                            .size
-                    val metricPeerCount = _peerMetrics.value.values.count { it.isConnected }
+                    val peerEntriesByReplica =
+                        rooms.entries
+                            .flatMap { (channelId, pair) ->
+                                val (_, roster) = pair
+                                roster.map { member -> channelId to member }
+                            }
+                            .groupBy { (_, member) -> ReplicaId(member.id.value) }
+
+                    val derivedPeers = peerEntriesByReplica.mapValues { (replicaId, entries) ->
+                        val channels = entries.map { (channelId, _) -> channelId }.distinct()
+                        val isPeerConnected = entries.any { (_, member) ->
+                            member.liveness is Liveness.Connected
+                        }
+                        val displayName =
+                            entries.firstNotNullOfOrNull { (_, member) ->
+                                member.identity.displayName.takeIf { it.isNotBlank() }
+                            } ?: replicaId.value
+                        PeerMetricsState(
+                            peerId = replicaId,
+                            displayName = displayName,
+                            isConnected = isPeerConnected,
+                            transportMode = NetworkTransportMode.DirectP2P,
+                            activeChannels = channels,
+                        )
+                    }
+
+                    val mergedPeers = derivedPeers + manualPeers
+                    _peerMetrics.value = mergedPeers
+
                     val connectedPeerCount =
-                        maxOf(scState.connectedPeerCount, rosterPeerCount, metricPeerCount)
+                        maxOf(
+                            scState.connectedPeerCount,
+                            mergedPeers.values.count { it.isConnected },
+                        )
 
                     val derivedChannelMetrics =
-                        rooms.entries.map { (channelId, room) ->
+                        rooms.entries.map { (channelId, pair) ->
+                            val (_, roster) = pair
                             val channelType =
                                 when {
                                     channelId.startsWith("lava:user:") -> "User"
                                     channelId.startsWith("lava:root:") -> "Root"
                                     else -> "Document"
                                 }
-                            val peerCount = room.roster.value.size
+                            val peerCount = roster.count { it.liveness is Liveness.Connected }
                             val status =
-                                if (peerCount > 0) "Synced ($peerCount peers)" else "Active"
+                                if (peerCount > 0) {
+                                    val suffix = if (peerCount == 1) "peer" else "peers"
+                                    "Synced ($peerCount $suffix)"
+                                } else {
+                                    "Active"
+                                }
+                            val channelStats = traffic[channelId]
                             ChannelSyncMetricsState(
                                 channelId = channelId,
                                 channelType = channelType,
+                                messagesSent = channelStats?.messagesSent ?: 0L,
+                                messagesReceived = channelStats?.messagesReceived ?: 0L,
                                 syncStatus = status,
                             )
                         }
@@ -105,11 +166,12 @@ public class LavaNetworkDiagnosticsService(
                             connectedPeerCount = connectedPeerCount,
                             transportMode = mode,
                             channelMetrics =
-                                if (derivedChannelMetrics.isNotEmpty()) derivedChannelMetrics
+                                if (rooms.isNotEmpty()) derivedChannelMetrics
                                 else current.channelMetrics,
                         )
                     }
                 }
+                .collect {}
         }
     }
 
@@ -132,9 +194,8 @@ public class LavaNetworkDiagnosticsService(
 
     override suspend fun updatePeerMetrics(peerId: ReplicaId, metrics: PeerMetricsState): Unit =
         withContext(dispatcher) {
-            _peerMetrics.update { current ->
-                current + (peerId to metrics)
-            }
+            _manualPeerMetrics.update { current -> current + (peerId to metrics) }
+            _peerMetrics.update { current -> current + (peerId to metrics) }
             val peerCount = _peerMetrics.value.values.count { it.isConnected }
             _syncState.update { current ->
                 current.copy(connectedPeerCount = peerCount)
@@ -143,9 +204,8 @@ public class LavaNetworkDiagnosticsService(
 
     override suspend fun removePeerMetrics(peerId: ReplicaId): Unit =
         withContext(dispatcher) {
-            _peerMetrics.update { current ->
-                current - peerId
-            }
+            _manualPeerMetrics.update { current -> current - peerId }
+            _peerMetrics.update { current -> current - peerId }
             val peerCount = _peerMetrics.value.values.count { it.isConnected }
             _syncState.update { current ->
                 current.copy(connectedPeerCount = peerCount)

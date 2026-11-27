@@ -33,6 +33,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.BufferOverflow
@@ -40,7 +41,11 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -48,6 +53,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.builtins.serializer
 import us.tractat.kuilt.crdt.LWWMap
+import us.tractat.kuilt.session.Liveness
+import us.tractat.kuilt.session.Member
+import us.tractat.kuilt.session.Room
 
 /**
  * Concrete implementation of [SyncCoordinator] coordinating replication services reactively over
@@ -111,23 +119,48 @@ public class LavaSyncCoordinator(
         observeEpochRotations()
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeRooms() {
         scope.launch {
-            networkRoomManager.activeRooms.collect { rooms ->
-                updateSyncState(rooms.keys)
-            }
+            networkRoomManager.activeRooms
+                .flatMapLatest { rooms ->
+                    if (rooms.isEmpty()) {
+                        flowOf(emptyMap())
+                    } else {
+                        val roomFlows =
+                            rooms.entries.map { (channelId, room) ->
+                                room.roster.map { roster -> channelId to (room to roster) }
+                            }
+                        combine(roomFlows) { pairs -> pairs.toMap() }
+                    }
+                }
+                .collect { roomsWithRosters ->
+                    updateSyncState(roomsWithRosters)
+                }
         }
     }
 
-    private fun updateSyncState(networkRooms: Set<String> = emptySet()) {
+    private fun updateSyncState(
+        roomsWithRosters: Map<String, Pair<Room, Set<Member>>> =
+            networkRoomManager.activeRooms.value.mapValues { (_, room) ->
+                room to room.roster.value
+            },
+    ) {
         val rootRooms = rootKeyedQuilters.keys.map { NetworkRoomManager.rootChannelId(it) }
         val userRooms = userKeyedQuilters.keys.map { NetworkRoomManager.userChannelId(it) }
-        val allActive = (networkRooms + rootRooms + userRooms).toList()
+        val allActive = (roomsWithRosters.keys + rootRooms + userRooms).distinct()
+        val remotePeerCount =
+            roomsWithRosters.values
+                .flatMap { (_, roster) ->
+                    roster.filter { it.liveness is Liveness.Connected }.map { it.id }
+                }
+                .distinct()
+                .size
         _syncState.value =
             _syncState.value.copy(
                 activeRooms = allActive,
                 isConnected = allActive.isNotEmpty(),
-                connectedPeerCount = allActive.size,
+                connectedPeerCount = remotePeerCount,
             )
     }
 
@@ -137,7 +170,13 @@ public class LavaSyncCoordinator(
             identityStore.identityState.collect { identity ->
                 if (identity != null) {
                     val userId = identity.userId
-                    mutex.withLock {
+                    val staleUserIds = mutex.withLock {
+                        val stale = userKeyedQuilters.keys.filter { it != userId }
+                        for (oldUserId in stale) {
+                            userKeyedQuilters.remove(oldUserId)?.close()
+                            userPresenceReplicators.remove(oldUserId)?.close()
+                            userProviders.remove(oldUserId)
+                        }
                         if (!userKeyedQuilters.containsKey(userId)) {
                             val muxSeam =
                                 networkRoomManager.getOrCreateMuxSeam(
@@ -171,10 +210,13 @@ public class LavaSyncCoordinator(
                                     presenceService = presenceService,
                                     scope = scope,
                                 )
-
-                            updateSyncState()
                         }
+                        stale
                     }
+                    for (oldUserId in staleUserIds) {
+                        networkRoomManager.closeRoom(NetworkRoomManager.userChannelId(oldUserId))
+                    }
+                    updateSyncState()
                 }
             }
         }
