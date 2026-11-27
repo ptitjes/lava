@@ -71,6 +71,7 @@ public fun NucleusApplicationScope.LavaDesktopApp(
     val coordinator = appGraph.workbenchWindowCoordinator
     var launchState by remember { mutableStateOf(DesktopLaunchState.Checking) }
     var showSplashDuringCheck by remember { mutableStateOf(false) }
+    var workbenchScreen by remember { mutableStateOf(WorkbenchScreen()) }
 
     LaunchedEffect(Unit) {
         delay(150.milliseconds)
@@ -104,10 +105,15 @@ public fun NucleusApplicationScope.LavaDesktopApp(
             DesktopLaunchContent(
                 launchState = launchState,
                 showSplashDuringCheck = showSplashDuringCheck,
+                workbenchScreen = workbenchScreen,
                 appGraph = appGraph,
                 coordinator = coordinator,
                 geometry = geometry,
                 focusTrigger = focusTrigger,
+                onOnboardingComplete = { screen ->
+                    workbenchScreen = screen
+                    launchState = DesktopLaunchState.Workbench
+                },
                 onExit = onExit,
             )
         }
@@ -118,10 +124,12 @@ public fun NucleusApplicationScope.LavaDesktopApp(
 private fun NucleusApplicationScope.DesktopLaunchContent(
     launchState: DesktopLaunchState,
     showSplashDuringCheck: Boolean,
+    workbenchScreen: WorkbenchScreen,
     appGraph: AppGraph,
     coordinator: WorkbenchWindowCoordinator,
     geometry: io.github.ptitjes.lava.ui.workbench.WorkbenchGeometry,
     focusTrigger: Int,
+    onOnboardingComplete: (WorkbenchScreen) -> Unit,
     onExit: () -> Unit,
 ) {
     when (launchState) {
@@ -130,6 +138,7 @@ private fun NucleusApplicationScope.DesktopLaunchContent(
                 SplashOnboardingWindow(
                     appGraph = appGraph,
                     isOnboarding = false,
+                    onOnboardingComplete = onOnboardingComplete,
                     onExit = onExit,
                 )
             }
@@ -138,11 +147,13 @@ private fun NucleusApplicationScope.DesktopLaunchContent(
             SplashOnboardingWindow(
                 appGraph = appGraph,
                 isOnboarding = true,
+                onOnboardingComplete = onOnboardingComplete,
                 onExit = onExit,
             )
         }
         DesktopLaunchState.Workbench -> {
             MainWorkbenchWindow(
+                workbenchScreen = workbenchScreen,
                 appGraph = appGraph,
                 coordinator = coordinator,
                 focusTrigger = focusTrigger,
@@ -166,6 +177,7 @@ private fun NucleusApplicationScope.DesktopLaunchContent(
 private fun NucleusApplicationScope.SplashOnboardingWindow(
     appGraph: AppGraph,
     isOnboarding: Boolean,
+    onOnboardingComplete: (WorkbenchScreen) -> Unit,
     onExit: () -> Unit,
 ) {
     val windowState =
@@ -193,10 +205,18 @@ private fun NucleusApplicationScope.SplashOnboardingWindow(
             if (isOnboarding) {
                 val backStack = rememberSaveableBackStack(root = OnboardingHubScreen)
                 val navigator = rememberCircuitNavigator(backStack) {}
-                NavigableCircuitContent(
-                    navigator = navigator,
-                    backStack = backStack,
-                )
+                val topScreen = backStack.topRecord?.screen
+                LaunchedEffect(topScreen) {
+                    if (topScreen is WorkbenchScreen) {
+                        onOnboardingComplete(topScreen)
+                    }
+                }
+                if (topScreen !is WorkbenchScreen) {
+                    NavigableCircuitContent(
+                        navigator = navigator,
+                        backStack = backStack,
+                    )
+                }
             } else {
                 SplashUi(state = SplashScreen.State(isChecking = true))
             }
@@ -206,6 +226,7 @@ private fun NucleusApplicationScope.SplashOnboardingWindow(
 
 @Composable
 private fun NucleusApplicationScope.MainWorkbenchWindow(
+    workbenchScreen: WorkbenchScreen,
     appGraph: AppGraph,
     coordinator: WorkbenchWindowCoordinator,
     focusTrigger: Int,
@@ -250,13 +271,13 @@ private fun NucleusApplicationScope.MainWorkbenchWindow(
 
             @Suppress("UNCHECKED_CAST")
             val presenter =
-                remember(appGraph.circuit) {
-                    appGraph.circuit.presenter(WorkbenchScreen(), Navigator.NoOp)
+                remember(appGraph.circuit, workbenchScreen) {
+                    appGraph.circuit.presenter(workbenchScreen, Navigator.NoOp)
                         as? Presenter<WorkbenchScreen.State>
                 }
             if (presenter != null) {
                 CircuitContent(
-                    screen = WorkbenchScreen(),
+                    screen = workbenchScreen,
                     presenter = presenter,
                     ui =
                         ui<WorkbenchScreen.State> { state, _ ->
@@ -298,7 +319,7 @@ private fun NucleusApplicationScope.MainWorkbenchWindow(
                         },
                 )
             } else {
-                CircuitContent(screen = WorkbenchScreen())
+                CircuitContent(screen = workbenchScreen)
             }
         }
     }
