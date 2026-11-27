@@ -343,6 +343,33 @@ public class LavaSettingsStore(
                                 treeChanged = true
                             }
                         }
+                        for ((path, newSet) in newEncoded.replicatedSets) {
+                            val oldSet = oldEncoded.replicatedSets[path].orEmpty()
+                            for (elem in newSet) {
+                                if (elem !in oldSet) {
+                                    val patch = tree.addToSet(replicaId, path, elem)
+                                    tree = tree.piece(patch.delta)
+                                    emittedPatches.add(patch)
+                                    treeChanged = true
+                                }
+                            }
+                            for (elem in oldSet) {
+                                if (elem !in newSet) {
+                                    val patch = tree.removeFromSet(replicaId, path, elem)
+                                    tree = tree.piece(patch.delta)
+                                    emittedPatches.add(patch)
+                                    treeChanged = true
+                                }
+                            }
+                        }
+                        for (path in oldEncoded.replicatedSets.keys) {
+                            if (path !in newEncoded.replicatedSets) {
+                                val patch = tree.removeKey(replicaId, path)
+                                tree = tree.piece(patch.delta)
+                                emittedPatches.add(patch)
+                                treeChanged = true
+                            }
+                        }
 
                         var localChanged = false
                         for ((path, value) in newEncoded.localOnly) {
@@ -353,6 +380,27 @@ public class LavaSettingsStore(
                         }
                         for (path in oldEncoded.localOnly.keys) {
                             if (path !in newEncoded.localOnly) {
+                                localTree.removeKey(path)
+                                localChanged = true
+                            }
+                        }
+                        for ((path, newSet) in newEncoded.localOnlySets) {
+                            val oldSet = oldEncoded.localOnlySets[path].orEmpty()
+                            for (elem in newSet) {
+                                if (elem !in oldSet) {
+                                    localTree.addToSet(path, elem)
+                                    localChanged = true
+                                }
+                            }
+                            for (elem in oldSet) {
+                                if (elem !in newSet) {
+                                    localTree.removeFromSet(path, elem)
+                                    localChanged = true
+                                }
+                            }
+                        }
+                        for (path in oldEncoded.localOnlySets.keys) {
+                            if (path !in newEncoded.localOnlySets) {
                                 localTree.removeKey(path)
                                 localChanged = true
                             }
