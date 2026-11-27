@@ -49,7 +49,6 @@ import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaDropdownMenu
-import io.github.ptitjes.lava.ui.kit.LavaDropdownMenuItem
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
@@ -419,23 +418,8 @@ private fun TreeNavigatorHeaderActions(
             onDismissRequest = { isNewMenuOpen = false },
             modifier = Modifier.background(colors.surfaceElevated).testTag("menu_new_items"),
         ) {
-            LavaDropdownMenuItem(
-                text = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    ) {
-                        TreePersonalRootIcon(
-                            tint = colors.accentPrimary,
-                            size = 14.dp,
-                        )
-                        LavaText(
-                            "New personal root",
-                            style = typography.bodySmall,
-                            color = colors.textPrimary,
-                        )
-                    }
-                },
+            item(
+                modifier = Modifier.testTag("menu_item_new_personal_root"),
                 onClick = {
                     isNewMenuOpen = false
                     state.eventSink(
@@ -445,25 +429,24 @@ private fun TreeNavigatorHeaderActions(
                         ),
                     )
                 },
-                modifier = Modifier.testTag("menu_item_new_personal_root"),
-            )
-            LavaDropdownMenuItem(
-                text = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    ) {
-                        TreeSharedRootIcon(
-                            tint = colors.accentPrimary,
-                            size = 14.dp,
-                        )
-                        LavaText(
-                            "New shared root",
-                            style = typography.bodySmall,
-                            color = colors.textPrimary,
-                        )
-                    }
-                },
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    TreePersonalRootIcon(
+                        tint = colors.accentPrimary,
+                        size = 14.dp,
+                    )
+                    LavaText(
+                        "New personal root",
+                        style = typography.bodySmall,
+                        color = colors.textPrimary,
+                    )
+                }
+            }
+            item(
+                modifier = Modifier.testTag("menu_item_new_shared_root"),
                 onClick = {
                     isNewMenuOpen = false
                     state.eventSink(
@@ -473,36 +456,25 @@ private fun TreeNavigatorHeaderActions(
                         ),
                     )
                 },
-                modifier = Modifier.testTag("menu_item_new_shared_root"),
-            )
-            Box(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .padding(vertical = spacing.xxs)
-                        .height(1.dp)
-                        .background(colors.borderSubtle),
-            )
-            LavaDropdownMenuItem(
-                text = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    ) {
-                        TreeFolderIcon(
-                            tint =
-                                if (activeRootId.isNotBlank()) colors.accentPrimary
-                                else colors.textMuted,
-                            size = 14.dp,
-                        )
-                        LavaText(
-                            "New folder",
-                            style = typography.bodySmall,
-                            color =
-                                if (activeRootId.isNotBlank()) colors.textPrimary
-                                else colors.textMuted,
-                        )
-                    }
-                },
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    TreeSharedRootIcon(
+                        tint = colors.accentPrimary,
+                        size = 14.dp,
+                    )
+                    LavaText(
+                        "New shared root",
+                        style = typography.bodySmall,
+                        color = colors.textPrimary,
+                    )
+                }
+            }
+            separator()
+            item(
+                modifier = Modifier.testTag("menu_item_new_folder"),
                 enabled = activeRootId.isNotBlank(),
                 onClick = {
                     isNewMenuOpen = false
@@ -513,30 +485,28 @@ private fun TreeNavigatorHeaderActions(
                         ),
                     )
                 },
-                modifier = Modifier.testTag("menu_item_new_folder"),
-            )
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    TreeFolderIcon(
+                        tint =
+                            if (activeRootId.isNotBlank()) colors.accentPrimary
+                            else colors.textMuted,
+                        size = 14.dp,
+                    )
+                    LavaText(
+                        "New folder",
+                        style = typography.bodySmall,
+                        color =
+                            if (activeRootId.isNotBlank()) colors.textPrimary else colors.textMuted,
+                    )
+                }
+            }
             for (adapter in state.stageAdapters) {
-                LavaDropdownMenuItem(
-                    text = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                        ) {
-                            adapter.RenderIcon(
-                                tint =
-                                    if (activeRootId.isNotBlank()) colors.accentPrimary
-                                    else colors.textMuted,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            LavaText(
-                                adapter.displayName,
-                                style = typography.bodySmall,
-                                color =
-                                    if (activeRootId.isNotBlank()) colors.textPrimary
-                                    else colors.textMuted,
-                            )
-                        }
-                    },
+                item(
+                    modifier = Modifier.testTag(adapter.menuItemTestTag),
                     enabled = activeRootId.isNotBlank(),
                     onClick = {
                         isNewMenuOpen = false
@@ -549,8 +519,26 @@ private fun TreeNavigatorHeaderActions(
                             ),
                         )
                     },
-                    modifier = Modifier.testTag(adapter.menuItemTestTag),
-                )
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        adapter.RenderIcon(
+                            tint =
+                                if (activeRootId.isNotBlank()) colors.accentPrimary
+                                else colors.textMuted,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        LavaText(
+                            adapter.displayName,
+                            style = typography.bodySmall,
+                            color =
+                                if (activeRootId.isNotBlank()) colors.textPrimary
+                                else colors.textMuted,
+                        )
+                    }
+                }
             }
         }
     }

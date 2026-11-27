@@ -9,7 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -104,16 +104,9 @@ public actual fun LavaDropdownMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     modifier: Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) = MaterialLavaDropdownMenu(expanded, onDismissRequest, modifier, content)
-
-@Composable
-public actual fun LavaDropdownMenuItem(
-    text: @Composable () -> Unit,
-    onClick: () -> Unit,
-    modifier: Modifier,
-    enabled: Boolean,
-) = MaterialLavaDropdownMenuItem(text, onClick, modifier, enabled)
+    maxHeight: Dp,
+    content: LavaMenuScope.() -> Unit,
+) = MaterialLavaDropdownMenu(expanded, onDismissRequest, modifier, maxHeight, content)
 
 @Composable
 public actual fun LavaProgressIndicator(modifier: Modifier) = MaterialLavaProgressIndicator(modifier)

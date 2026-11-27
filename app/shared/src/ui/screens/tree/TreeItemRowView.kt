@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.ui.components.StatusBadge
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
@@ -336,20 +337,17 @@ public fun TreeItemRowView(
                 }
 
                 if (row is TreeItemRow.RootRow) {
-                    Box(
-                        modifier =
-                            Modifier.clip(RoundedCornerShape(3.dp))
-                                .background(colors.surfaceContainer)
-                                .clickable { onShareRoot() }
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                                .testTag("btn_share_root_${row.rootId}"),
-                    ) {
-                        LavaText(
-                            text = "Share",
-                            style = typography.labelSmall.copy(fontSize = 9.sp),
-                            color = colors.accentPrimary,
-                        )
-                    }
+                    StatusBadge(
+                        text = "Share",
+                        modifier = Modifier.testTag("btn_share_root_${row.rootId}"),
+                        textColor = colors.accentPrimary,
+                        backgroundColor = colors.surfaceContainer,
+                        style = typography.labelSmall.copy(fontSize = 9.sp),
+                        cornerRadius = 3.dp,
+                        horizontalPadding = 4.dp,
+                        verticalPadding = 1.dp,
+                        onClick = onShareRoot,
+                    )
                 }
 
                 if (row is TreeItemRow.FolderRow && row.childCount > 0) {
@@ -378,32 +376,26 @@ public fun TreeItemRowView(
                             color = colors.warning,
                         )
                     }
-                    Box(
-                        modifier =
-                            Modifier.clip(RoundedCornerShape(3.dp))
-                                .background(colors.surfaceContainer)
-                                .clickable { onRelinkAlias("") }
-                                .padding(horizontal = 4.dp, vertical = 1.dp),
-                    ) {
-                        LavaText(
-                            text = "Relink",
-                            style = typography.labelSmall.copy(fontSize = 9.sp),
-                            color = colors.accentPrimary,
-                        )
-                    }
-                    Box(
-                        modifier =
-                            Modifier.clip(RoundedCornerShape(3.dp))
-                                .background(colors.surfaceContainer)
-                                .clickable { onRemoveAlias() }
-                                .padding(horizontal = 4.dp, vertical = 1.dp),
-                    ) {
-                        LavaText(
-                            text = "Remove",
-                            style = typography.labelSmall.copy(fontSize = 9.sp),
-                            color = colors.error,
-                        )
-                    }
+                    StatusBadge(
+                        text = "Relink",
+                        textColor = colors.accentPrimary,
+                        backgroundColor = colors.surfaceContainer,
+                        style = typography.labelSmall.copy(fontSize = 9.sp),
+                        cornerRadius = 3.dp,
+                        horizontalPadding = 4.dp,
+                        verticalPadding = 1.dp,
+                        onClick = { onRelinkAlias("") },
+                    )
+                    StatusBadge(
+                        text = "Remove",
+                        textColor = colors.error,
+                        backgroundColor = colors.surfaceContainer,
+                        style = typography.labelSmall.copy(fontSize = 9.sp),
+                        cornerRadius = 3.dp,
+                        horizontalPadding = 4.dp,
+                        verticalPadding = 1.dp,
+                        onClick = onRemoveAlias,
+                    )
                 }
             }
         }
