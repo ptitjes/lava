@@ -8,6 +8,7 @@ import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.settings.ThemeMode
+import io.github.ptitjes.lava.ui.di.AppLifecycle
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +35,12 @@ public class WorkbenchWindowCoordinator(
     private val documentStore: DocumentStore,
     private val storage: WorkbenchGeometryStorage,
     coroutineContext: CoroutineContext = Dispatchers.Default,
+    lifecycle: AppLifecycle = AppLifecycle(),
 ) : AutoCloseable {
+
+    init {
+        lifecycle.registerCloseable { close() }
+    }
 
     private val scope = CoroutineScope(coroutineContext + SupervisorJob())
     private val leaseMutex = Mutex()

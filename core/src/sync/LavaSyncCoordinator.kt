@@ -8,6 +8,7 @@ import io.github.ptitjes.lava.core.access.AccessPolicyEvent
 import io.github.ptitjes.lava.core.access.AccessPolicyStore
 import io.github.ptitjes.lava.core.access.KeyManagementService
 import io.github.ptitjes.lava.core.access.RootAccessPolicy
+import io.github.ptitjes.lava.core.di.CoreLifecycle
 import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.document.Document
 import io.github.ptitjes.lava.core.document.DocumentStore
@@ -78,6 +79,7 @@ public class LavaSyncCoordinator(
     private val typeRegistry: io.github.ptitjes.lava.core.document.DocumentTypeRegistry =
         DocumentTypeRegistry.INSTANCE,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    lifecycle: CoreLifecycle = CoreLifecycle(),
 ) : SyncCoordinator, AutoCloseable {
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -103,6 +105,7 @@ public class LavaSyncCoordinator(
         mutableMapOf<String, MutableSharedFlow<KeyedDelta<RootSyncKey>>>()
 
     init {
+        lifecycle.registerCloseable { close() }
         start()
     }
 

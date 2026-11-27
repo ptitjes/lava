@@ -5,6 +5,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.di.CoreLifecycle
 import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.document.DocumentMetadata
 import io.github.ptitjes.lava.core.repository.DocId
@@ -172,18 +173,25 @@ public class LavaTreeStore(
     public val peerId: ReplicaId = ReplicaId("peer-default"),
     public val userId: String = peerId.value,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    lifecycle: CoreLifecycle = CoreLifecycle(),
 ) : TreeStore {
+
+    init {
+        lifecycle.registerCloseable { close() }
+    }
 
     @Inject
     public constructor(
         store: DurableStore,
         peerId: ReplicaId,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
+        lifecycle: CoreLifecycle = CoreLifecycle(),
     ) : this(
         store = store,
         peerId = peerId,
         userId = peerId.value,
         dispatcher = dispatcher,
+        lifecycle = lifecycle,
     )
 
     internal val openRootsRef = AtomicReference<Map<RootId, LavaRoot>>(emptyMap())

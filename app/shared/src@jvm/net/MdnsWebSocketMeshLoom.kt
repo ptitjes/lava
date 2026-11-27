@@ -85,32 +85,38 @@ public class MdnsWebSocketMeshLoom(
     private val activeSeams = CopyOnWriteArrayList<MdnsWebSocketMeshSeam>()
     private val closed = AtomicBoolean(false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val jmdns: JmDNS? = createJmDns(selfPeerId)
+    private val initialPort = port
+    private val jmdnsLazy: Lazy<JmDNS?> = lazy { createJmDns(selfPeerId) }
 
-    private val server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration> =
-        embeddedServer(CIO, host = host, port = port) {
-                install(WebSockets)
-                routing {
-                    webSocket(wsPath) {
-                        handleIncomingClient(this)
+    private val serverLazy:
+        Lazy<EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>> =
+        lazy {
+            embeddedServer(CIO, host = host, port = initialPort) {
+                    install(WebSockets)
+                    routing {
+                        webSocket(wsPath) {
+                            handleIncomingClient(this)
+                        }
                     }
                 }
-            }
-            .start(wait = false)
+                .start(wait = false)
+        }
 
     @Volatile private var resolvedBoundPort: Int = port
 
     public val boundPort: Int
         get() = resolvedBoundPort
 
-    private val boundPortDeferred = scope.async {
-        val p = server.engine.resolvedConnectors().first().port
-        resolvedBoundPort = p
-        p
-    }
+    private val boundPortDeferred =
+        scope.async(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            val p = serverLazy.value.engine.resolvedConnectors().first().port
+            resolvedBoundPort = p
+            p
+        }
 
     private suspend fun ensureBoundPort(): Int {
-        if (resolvedBoundPort > 0) return resolvedBoundPort
+        val _ = jmdnsLazy.value
+        if (resolvedBoundPort > 0 && serverLazy.isInitialized()) return resolvedBoundPort
         return boundPortDeferred.await()
     }
 
@@ -166,7 +172,7 @@ public class MdnsWebSocketMeshLoom(
                 boundPort = bp,
                 wsPath = wsPath,
                 httpClient = httpClient,
-                jmdns = jmdns,
+                jmdns = jmdnsLazy.value,
                 useLoopbackRegistry = useLoopbackRegistry,
                 onClosed = { activeSeams.remove(it) },
             )
@@ -216,12 +222,19 @@ public class MdnsWebSocketMeshLoom(
                 seam.closeSync(CloseReason.Normal)
             }
             scope.cancel()
-            if (jmdns != null) {
-                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                    val _ = runCatching { jmdns.close() }
+            if (jmdnsLazy.isInitialized()) {
+                val jmdnsInstance = jmdnsLazy.value
+                if (jmdnsInstance != null) {
+                    CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                        val _ = runCatching { jmdnsInstance.close() }
+                    }
                 }
             }
-            val _ = runCatching { server.stop(gracePeriodMillis = 10, timeoutMillis = 100) }
+            if (serverLazy.isInitialized()) {
+                val _ = runCatching {
+                    serverLazy.value.stop(gracePeriodMillis = 10, timeoutMillis = 100)
+                }
+            }
         }
     }
 }

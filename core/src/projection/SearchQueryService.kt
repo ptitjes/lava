@@ -5,6 +5,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.coalescing.debounceQuery
+import io.github.ptitjes.lava.core.di.CoreLifecycle
 import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.document.text.MdLdRichTextRope
 import io.github.ptitjes.lava.core.format.mdld.FragmentResolution
@@ -263,7 +264,12 @@ public class LavaSearchQueryService(
     public val projectionPipeline: io.github.ptitjes.lava.core.repository.ProjectionService,
     public val peerId: String = "peer-default",
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    lifecycle: CoreLifecycle = CoreLifecycle(),
 ) : SearchQueryService {
+
+    init {
+        lifecycle.registerCloseable { close() }
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 

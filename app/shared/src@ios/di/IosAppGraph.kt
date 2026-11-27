@@ -2,7 +2,7 @@ package io.github.ptitjes.lava.ui.di
 
 import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.createGraphFactory
-import io.github.ptitjes.lava.core.identity.IdentityStore
+import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
@@ -40,8 +40,9 @@ public object IosAppGraphs {
     ): Pair<CoreGraph, AppGraph> {
         val store: DurableStore =
             if (driver != null) SqliteDurableStore(driver) else InMemoryDurableStore()
-        val storedIdentity = runBlocking { IdentityStore.bootstrap(store) }
-        val peerId = storedIdentity.peerId
+        val peerId = runBlocking {
+            store.read(LavaIdentityStore.Companion.SelfIdentityKey)?.peerId?.value
+        } ?: "peer-${kotlin.random.Random.nextInt(100000, 999999)}"
         val activeLoom = loom ?: createDefaultLoom(peerId)
 
         val coreGraph = createGraphFactory<CoreGraph.Factory>().create(

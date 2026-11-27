@@ -7,6 +7,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.ui.di.AppLifecycle
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
@@ -150,16 +151,23 @@ public class SqliteTreeExpansionStorage(
 @ContributesBinding(AppScope::class, binding = binding<TreeViewStateStore>())
 public class LavaTreeViewStateStore(
     public val expansionStorage: TreeExpansionStorage = InMemoryTreeExpansionStorage(),
+    lifecycle: AppLifecycle = AppLifecycle(),
 ) : TreeViewStateStore {
+
+    init {
+        lifecycle.registerCloseable { close() }
+    }
 
     @Inject
     public constructor(
         driver: SqlDriver? = null,
         sqliteDispatcher: CoroutineDispatcher = defaultTreeExpansionDispatcher,
+        lifecycle: AppLifecycle = AppLifecycle(),
     ) : this(
         expansionStorage =
             driver?.let { SqliteTreeExpansionStorage(it, sqliteDispatcher) }
                 ?: InMemoryTreeExpansionStorage(),
+        lifecycle = lifecycle,
     )
 
     public constructor() :
