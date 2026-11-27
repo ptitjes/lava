@@ -1,0 +1,261 @@
+package io.github.ptitjes.lava.ui.screens.onboarding
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.v2.runComposeUiTest
+import com.slack.circuit.test.FakeNavigator
+import com.slack.circuit.test.test
+import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.app.di.createTestCoreGraph
+import io.github.ptitjes.lava.core.identity.UserIdentity
+import io.github.ptitjes.lava.core.settings.DeviceProfileSettings
+import io.github.ptitjes.lava.core.settings.SecuritySettings
+import io.github.ptitjes.lava.core.settings.SettingsScope
+import io.github.ptitjes.lava.core.settings.UserProfileSettings
+import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
+import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalTestApi::class)
+val RestoreRecoveryPhraseTest by testSuite {
+
+    test("RestoreRecoveryPhrasePresenter validates phrase, re-derives exact UserIdentity, persists settings, starts CoreGraph, and opens Workbench") {
+        val (originalIdentity, originalPhrase) = UserIdentity.generateWithRecoveryPhrase()
+        val store = InMemoryDurableStore()
+        val coreGraph = createTestCoreGraph(store = store, autoStart = false)
+        val navigator = FakeNavigator(RestoreRecoveryPhraseScreen)
+        var coreStarted = false
+
+        val presenter =
+            RestoreRecoveryPhrasePresenter(
+                identityStore = coreGraph.identityStore,
+                deviceRegistryStore = coreGraph.deviceRegistryStore,
+                settingsStore = coreGraph.settingsStore,
+                treeStore = coreGraph.treeStore,
+                onStartCore = { coreStarted = true },
+                defaultDeviceNameProvider = { "restored-host" },
+                navigator = navigator,
+            )
+
+        presenter.test {
+            var state = awaitItem()
+            assertEquals(RestoreRecoveryPhraseScreen.Step.RECOVERY_PHRASE, state.step)
+            assertEquals("restored-host", state.deviceName)
+            assertFalse(state.canAdvanceFromPhrase)
+
+            // Enter valid 24-word recovery phrase
+            state.eventSink(RestoreRecoveryPhraseScreen.Event.UpdatePhraseInput(originalPhrase.phrase))
+            state = awaitItem()
+            assertTrue(state.canAdvanceFromPhrase)
+
+            state.eventSink(RestoreRecoveryPhraseScreen.Event.NextFromPhrase)
+            // Validated -> advances to Step 2 (NAMES)
+            do {
+                state = awaitItem()
+            } while (state.isValidatingPhrase)
+            assertFalse(state.isValidatingPhrase)
+            assertNull(state.phraseError)
+            assertEquals(RestoreRecoveryPhraseScreen.Step.NAMES, state.step)
+
+            // Update display name and device name
+            state.eventSink(RestoreRecoveryPhraseScreen.Event.UpdateDisplayName("Alice"))
+            state = awaitItem()
+            assertEquals("Alice", state.displayName)
+
+            state.eventSink(RestoreRecoveryPhraseScreen.Event.UpdateDeviceName("Alice Restored"))
+            state = awaitItem()
+            assertEquals("Alice Restored", state.deviceName)
+
+            state.eventSink(RestoreRecoveryPhraseScreen.Event.NextFromNames)
+            state = awaitItem()
+            assertEquals(RestoreRecoveryPhraseScreen.Step.BIOMETRIC_PREFERENCE, state.step)
+            assertFalse(state.biometricLockEnabled)
+
+            // Enable biometric lock and complete
+            state.eventSink(RestoreRecoveryPhraseScreen.Event.ToggleBiometricLock(true))
+            state = awaitItem()
+            assertTrue(state.biometricLockEnabled)
+
+            state.eventSink(RestoreRecoveryPhraseScreen.Event.Complete)
+            val submittingState = awaitItem()
+            assertTrue(submittingState.isSubmitting)
+
+            val doneState = awaitItem()
+            assertFalse(doneState.isSubmitting)
+
+            val resetEvent = navigator.awaitResetRoot()
+            assertEquals(WorkbenchScreen(), resetEvent.newRoot)
+            assertTrue(coreStarted)
+
+            // Verify restored identity matches original User Master Identity
+            val identityState = coreGraph.identityStore.identityState.value
+            assertNotNull(identityState)
+            assertEquals(originalIdentity.userId, identityState.userId)
+            assertNotNull(identityState.masterPublicKeyHex)
+
+            // Verify User Settings (Display Name)
+            val userProfile =
+                coreGraph.settingsStore
+                    .slice(UserProfileSettings.Key, SettingsScope.User)
+                    .state
+                    .value
+            assertEquals("Alice", userProfile.displayName)
+
+            // Verify Device Settings & DeviceRegistryStore (Device Name)
+            val deviceProfile =
+                coreGraph.settingsStore
+                    .slice(DeviceProfileSettings.Key, SettingsScope.CurrentDevice)
+                    .state
+                    .value
+            assertEquals("Alice Restored", deviceProfile.deviceName)
+            assertEquals("Alice Restored", coreGraph.deviceRegistryStore.getCurrentDeviceName())
+
+            // Verify Local-Only Settings (Biometric Lock Preference)
+            val securitySettings =
+                coreGraph.settingsStore
+                    .slice(SecuritySettings.Key, SettingsScope.LocalOnly)
+                    .state
+                    .value
+            assertTrue(securitySettings.biometricLockEnabled)
+
+            // Verify default personal Root exists
+            assertTrue(coreGraph.treeStore.roots.value.isNotEmpty())
+            assertEquals("Personal", coreGraph.treeStore.roots.value.first().name)
+
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        coreGraph.close()
+    }
+
+    test("RestoreRecoveryPhrasePresenter shows clear validation errors on invalid word count, unknown words, and checksum failure") {
+        val (_, validPhrase) = UserIdentity.generateWithRecoveryPhrase()
+        val store = InMemoryDurableStore()
+        val coreGraph = createTestCoreGraph(store = store, autoStart = false)
+        val navigator = FakeNavigator(RestoreRecoveryPhraseScreen)
+
+        val presenter =
+            RestoreRecoveryPhrasePresenter(
+                identityStore = coreGraph.identityStore,
+                deviceRegistryStore = coreGraph.deviceRegistryStore,
+                settingsStore = coreGraph.settingsStore,
+                treeStore = coreGraph.treeStore,
+                onStartCore = {},
+                defaultDeviceNameProvider = { "test-host" },
+                navigator = navigator,
+            )
+
+        presenter.test {
+            var state = awaitItem()
+
+            // 1. Invalid word count
+            state.eventSink(RestoreRecoveryPhraseScreen.Event.UpdatePhraseInput("abandon ability able"))
+            state = awaitItem()
+            state.eventSink(RestoreRecoveryPhraseScreen.Event.NextFromPhrase)
+            do {
+                state = awaitItem()
+            } while (state.isValidatingPhrase) // error
+            assertEquals(RestoreRecoveryPhraseScreen.Step.RECOVERY_PHRASE, state.step)
+            assertTrue(state.phraseError?.contains("24") == true)
+
+            // 2. Unknown word
+            val unknownWords = validPhrase.words.dropLast(1) + "notawordxyz"
+            state.eventSink(
+                RestoreRecoveryPhraseScreen.Event.UpdatePhraseInput(unknownWords.joinToString(" ")),
+            )
+            state = awaitItem()
+            assertNull(state.phraseError)
+            state.eventSink(RestoreRecoveryPhraseScreen.Event.NextFromPhrase)
+            do {
+                state = awaitItem()
+            } while (state.isValidatingPhrase) // error
+            assertEquals(RestoreRecoveryPhraseScreen.Step.RECOVERY_PHRASE, state.step)
+            assertTrue(state.phraseError?.contains("notawordxyz") == true)
+
+            // 3. Checksum failure (swap two different words or replace last word with another valid word)
+            val replacement = if (validPhrase.words.last() == "abandon") "ability" else "abandon"
+            val badChecksumWords = validPhrase.words.dropLast(1) + replacement
+            state.eventSink(
+                RestoreRecoveryPhraseScreen.Event.UpdatePhraseInput(
+                    badChecksumWords.joinToString(" "),
+                ),
+            )
+            state = awaitItem()
+            state.eventSink(RestoreRecoveryPhraseScreen.Event.NextFromPhrase)
+            do {
+                state = awaitItem()
+            } while (state.isValidatingPhrase) // error
+            assertEquals(RestoreRecoveryPhraseScreen.Step.RECOVERY_PHRASE, state.step)
+            assertTrue(state.phraseError?.contains("checksum", ignoreCase = true) == true)
+
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        coreGraph.close()
+    }
+
+    test("RestoreRecoveryPhraseUi renders Step 1 with phrase input and error, and dispatches events") {
+        val events = mutableListOf<RestoreRecoveryPhraseScreen.Event>()
+
+        runComposeUiTest {
+            setContent {
+                LavaTheme {
+                    RestoreRecoveryPhraseUi(
+                        state =
+                            RestoreRecoveryPhraseScreen.State(
+                                step = RestoreRecoveryPhraseScreen.Step.RECOVERY_PHRASE,
+                                phraseInput = "",
+                                phraseError = "Invalid recovery phrase checksum",
+                                eventSink = { events.add(it) },
+                            ),
+                    )
+                }
+            }
+
+            onNodeWithText("Step 1 of 3").assertIsDisplayed()
+            onNodeWithText("Invalid recovery phrase checksum").assertIsDisplayed()
+
+            onNode(hasSetTextAction()).performTextInput("abandon ability")
+            assertTrue(
+                events.contains(RestoreRecoveryPhraseScreen.Event.UpdatePhraseInput("abandon ability")),
+            )
+        }
+    }
+
+    test("RestoreRecoveryPhraseUi renders Step 3 and dispatches Complete") {
+        val events = mutableListOf<RestoreRecoveryPhraseScreen.Event>()
+
+        runComposeUiTest {
+            setContent {
+                LavaTheme {
+                    RestoreRecoveryPhraseUi(
+                        state =
+                            RestoreRecoveryPhraseScreen.State(
+                                step = RestoreRecoveryPhraseScreen.Step.BIOMETRIC_PREFERENCE,
+                                biometricLockEnabled = false,
+                                eventSink = { events.add(it) },
+                            ),
+                    )
+                }
+            }
+
+            onNodeWithText("Step 3 of 3").assertIsDisplayed()
+            onNodeWithText("Enable biometric lock").performClick()
+            onNodeWithText("Restore Vault").performClick()
+
+            assertTrue(
+                events.contains(RestoreRecoveryPhraseScreen.Event.ToggleBiometricLock(true)),
+            )
+            assertTrue(events.contains(RestoreRecoveryPhraseScreen.Event.Complete))
+        }
+    }
+}
