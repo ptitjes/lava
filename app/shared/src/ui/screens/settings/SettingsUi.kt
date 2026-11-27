@@ -19,6 +19,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,18 +38,32 @@ import io.github.ptitjes.lava.ui.screens.workbench.CloseIcon
 import io.github.ptitjes.lava.ui.screens.workbench.LavaIcons
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
+public val LocalOnSettingsTitleChanged: ProvidableCompositionLocal<((String) -> Unit)?> =
+    staticCompositionLocalOf {
+        null
+    }
+
 @CircuitInject(SettingsScreen::class, AppScope::class)
 @Composable
 public fun SettingsUi(state: SettingsScreen.State, modifier: Modifier = Modifier) {
+    val onTitleChanged = LocalOnSettingsTitleChanged.current
+    val selectedTitle = state.selectedNode?.node?.titleKey ?: "Settings"
+    LaunchedEffect(onTitleChanged, selectedTitle) {
+        onTitleChanged?.invoke(selectedTitle)
+    }
+
     BoxWithConstraints(
-        modifier = modifier.fillMaxSize().background(LavaTheme.colors.surface),
+        modifier = modifier.fillMaxSize().background(LavaTheme.colors.surfaceTitleBar),
     ) {
         val isCompact = maxWidth < 600.dp
 
         if (isCompact) {
             CompactSettingsView(state = state)
         } else {
-            ExpandedSettingsView(state = state)
+            ExpandedSettingsView(
+                state = state,
+                showHeader = onTitleChanged == null,
+            )
         }
     }
 }
@@ -54,6 +71,7 @@ public fun SettingsUi(state: SettingsScreen.State, modifier: Modifier = Modifier
 @Composable
 private fun ExpandedSettingsView(
     state: SettingsScreen.State,
+    showHeader: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = LavaTheme.colors
@@ -61,6 +79,7 @@ private fun ExpandedSettingsView(
     Row(modifier = modifier.fillMaxSize()) {
         SettingsTreeSidebar(
             state = state,
+            showHeader = showHeader,
             modifier = Modifier.width(260.dp).fillMaxHeight(),
         )
 
@@ -68,6 +87,7 @@ private fun ExpandedSettingsView(
 
         SettingsDetailPane(
             state = state,
+            showHeader = showHeader,
             modifier = Modifier.weight(1f).fillMaxHeight(),
         )
     }
@@ -76,6 +96,7 @@ private fun ExpandedSettingsView(
 @Composable
 private fun SettingsTreeSidebar(
     state: SettingsScreen.State,
+    showHeader: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = LavaTheme.colors
@@ -83,21 +104,23 @@ private fun SettingsTreeSidebar(
     val typography = LavaTheme.typography
 
     Column(
-        modifier = modifier.background(colors.surfaceElevated).padding(vertical = spacing.md),
+        modifier = modifier.background(colors.surfaceTitleBar).padding(vertical = spacing.md),
     ) {
-        Row(
-            modifier =
-                Modifier.fillMaxWidth().padding(horizontal = spacing.md, vertical = spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LavaText(
-                text = "Settings",
-                style = typography.titleMedium,
-                color = colors.textPrimary,
-            )
-        }
+        if (showHeader) {
+            Row(
+                modifier =
+                    Modifier.fillMaxWidth().padding(horizontal = spacing.md, vertical = spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LavaText(
+                    text = "Settings",
+                    style = typography.titleMedium,
+                    color = colors.textPrimary,
+                )
+            }
 
-        Spacer(modifier = Modifier.height(spacing.sm))
+            Spacer(modifier = Modifier.height(spacing.sm))
+        }
 
         Column(
             modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
@@ -120,33 +143,36 @@ private fun SettingsTreeSidebar(
 @Composable
 private fun SettingsDetailPane(
     state: SettingsScreen.State,
+    showHeader: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
 
-    Column(modifier = modifier) {
-        Row(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .background(colors.surface)
-                    .padding(horizontal = spacing.lg, vertical = spacing.md),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LavaText(
-                text = state.selectedNode?.node?.titleKey ?: "Settings",
-                style = typography.titleMedium,
-                color = colors.textPrimary,
-            )
+    Column(modifier = modifier.background(colors.surfaceTitleBar)) {
+        if (showHeader) {
+            Row(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .background(colors.surfaceTitleBar)
+                        .padding(horizontal = spacing.lg, vertical = spacing.md),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LavaText(
+                    text = state.selectedNode?.node?.titleKey ?: "Settings",
+                    style = typography.titleMedium,
+                    color = colors.textPrimary,
+                )
 
-            LavaTextButton(onClick = { state.eventSink(SettingsScreen.Event.Close) }) {
-                CloseIcon(tint = colors.textMuted)
+                LavaTextButton(onClick = { state.eventSink(SettingsScreen.Event.Close) }) {
+                    CloseIcon(tint = colors.textMuted)
+                }
             }
-        }
 
-        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(colors.borderSubtle))
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(colors.borderSubtle))
+        }
 
         SettingsPanelList(
             selectedNode = state.selectedNode,
