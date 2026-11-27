@@ -60,6 +60,20 @@ public annotation class DeleteWins
 @Retention(AnnotationRetention.RUNTIME)
 public annotation class AddWins
 
+/** Marks a `List<T>` property as an ordered list using fractional indexing instead of `@Atomic`. */
+@OptIn(ExperimentalSerializationApi::class)
+@SerialInfo
+@Target(AnnotationTarget.PROPERTY)
+@Retention(AnnotationRetention.RUNTIME)
+public annotation class FractionalOrder
+
+/** Marks the unique identity property of an element inside a `@FractionalOrder` list. */
+@OptIn(ExperimentalSerializationApi::class)
+@SerialInfo
+@Target(AnnotationTarget.PROPERTY)
+@Retention(AnnotationRetention.RUNTIME)
+public annotation class ItemId
+
 /**
  * Abstraction for reading raw [SettingValue]s from either replicated [SettingsTree] or local-only
  * storage.
@@ -141,7 +155,7 @@ internal object SettingsDescriptorValidator {
                         serializersModule = serializersModule,
                         path = path + "[]",
                         inLocalOnly = inLocalOnly,
-                        inAtomic = true,
+                        inAtomic = inAtomic,
                         visited = visited,
                     )
                 StructureKind.MAP ->
@@ -230,6 +244,7 @@ internal object SettingsDescriptorValidator {
         val hasAtomic = annotations.any { it is Atomic }
         val hasDeleteWins = annotations.any { it is DeleteWins }
         val hasAddWins = annotations.any { it is AddWins }
+        val hasFractionalOrder = annotations.any { it is FractionalOrder }
         val effectiveLocalOnly = inLocalOnly || hasLocalOnly
 
         if (inAtomic && !inLocalOnly && hasLocalOnly) {
@@ -242,9 +257,24 @@ internal object SettingsDescriptorValidator {
         if (hasAtomic) {
             validateAtomicAnnotation(resolved, path)
         }
-        validateCollectionAnnotations(resolved, hasAtomic, hasDeleteWins, hasAddWins, path)
+        validateCollectionAnnotations(
+            resolved = resolved,
+            hasAtomic = hasAtomic,
+            hasDeleteWins = hasDeleteWins,
+            hasAddWins = hasAddWins,
+            hasFractionalOrder = hasFractionalOrder,
+            path = path,
+        )
+        if (hasFractionalOrder) {
+            validateFractionalOrderElement(
+                elemDesc = resolved.getElementDescriptor(0),
+                serializersModule = serializersModule,
+                path = path,
+            )
+        }
 
-        val effectiveAtomic = inAtomic || hasAtomic || resolved.kind == StructureKind.LIST
+        val effectiveAtomic =
+            inAtomic || hasAtomic || (resolved.kind == StructureKind.LIST && !hasFractionalOrder)
         validateNode(
             descriptor = resolved,
             serializersModule = serializersModule,
@@ -277,6 +307,7 @@ internal object SettingsDescriptorValidator {
         hasAtomic: Boolean,
         hasDeleteWins: Boolean,
         hasAddWins: Boolean,
+        hasFractionalOrder: Boolean,
         path: List<String>,
     ) {
         require(!(hasDeleteWins && hasAddWins)) {
@@ -285,7 +316,11 @@ internal object SettingsDescriptorValidator {
         require(!(hasAtomic && (hasDeleteWins || hasAddWins))) {
             "@Atomic cannot be combined with @DeleteWins or @AddWins at ${path.joinToString(".")}"
         }
+        require(!(hasFractionalOrder && (hasAtomic || hasDeleteWins || hasAddWins))) {
+            "@FractionalOrder cannot be combined with @Atomic, @DeleteWins, or @AddWins at ${path.joinToString(".")}"
+        }
         val isSet = SettingsCodec.isSetDescriptor(resolved)
+        val isList = resolved.kind == StructureKind.LIST && !isSet
         val isMap = resolved.kind == StructureKind.MAP
         require(!hasDeleteWins || isMap) {
             "@DeleteWins can only be applied to Map properties at ${path.joinToString(".")}"
@@ -293,6 +328,66 @@ internal object SettingsDescriptorValidator {
         require(!hasAddWins || isMap || isSet) {
             "@AddWins can only be applied to Map or Set properties at ${path.joinToString(".")}"
         }
+        require(!hasFractionalOrder || isList) {
+            "@FractionalOrder can only be applied to List properties at ${path.joinToString(".")}"
+        }
+    }
+
+    private fun validateFractionalOrderElement(
+        elemDesc: SerialDescriptor,
+        serializersModule: SerializersModule,
+        path: List<String>,
+    ) {
+        require(!elemDesc.isNullable) {
+            "@FractionalOrder list element cannot be nullable at ${path.joinToString(".")}"
+        }
+        val resolved =
+            if (elemDesc.kind == SerialKind.CONTEXTUAL) {
+                serializersModule.getContextualDescriptor(elemDesc) ?: elemDesc
+            } else {
+                elemDesc
+            }
+        if (isScalarDescriptor(resolved, serializersModule)) {
+            return
+        }
+        val isNestedObj =
+            (resolved.kind == StructureKind.CLASS || resolved.kind == StructureKind.OBJECT) &&
+                !resolved.isInline
+        require(isNestedObj) {
+            "@FractionalOrder list element must be a stringifiable scalar or data class with @ItemId, " +
+                "found ${resolved.serialName} at ${path.joinToString(".")}"
+        }
+        val itemIdIndices =
+            (0 until resolved.elementsCount).filter { idx ->
+                resolved.getElementAnnotations(idx).any { it is ItemId }
+            }
+        require(itemIdIndices.size == 1) {
+            "@FractionalOrder element ${resolved.serialName} must have exactly one @ItemId property, " +
+                "found ${itemIdIndices.size} at ${path.joinToString(".")}"
+        }
+        val idIdx = itemIdIndices.single()
+        val idDesc = resolved.getElementDescriptor(idIdx)
+        require(!idDesc.isNullable && isScalarDescriptor(idDesc, serializersModule)) {
+            "@ItemId property '${resolved.getElementName(idIdx)}' must be a non-nullable stringifiable scalar " +
+                "at ${path.joinToString(".")}"
+        }
+    }
+
+    private fun isScalarDescriptor(
+        descriptor: SerialDescriptor,
+        serializersModule: SerializersModule,
+    ): Boolean {
+        var current =
+            if (descriptor.kind == SerialKind.CONTEXTUAL) {
+                serializersModule.getContextualDescriptor(descriptor) ?: descriptor
+            } else {
+                descriptor
+            }
+        while (current.isInline) {
+            current = current.getElementDescriptor(0)
+        }
+        return current.kind is kotlinx.serialization.descriptors.PrimitiveKind ||
+            current.kind == SerialKind.ENUM
     }
 
     private fun validateMapKey(
@@ -333,6 +428,7 @@ internal object SettingsCodec {
     private const val VARIANTS_KEY = "\$variants"
     private const val KEYS_KEY = "\$keys"
     private const val ITEMS_KEY = "\$items"
+    internal const val ORDER_KEY = "\$order"
 
     internal fun isSetDescriptor(descriptor: SerialDescriptor): Boolean =
         descriptor.kind == StructureKind.LIST &&
@@ -352,6 +448,8 @@ internal object SettingsCodec {
         basePath: List<String>,
         forceLocalOnly: Boolean = false,
         serializersModule: SerializersModule = EmptySerializersModule(),
+        previousEncoded: EncodedSettings? = null,
+        previousReader: RawSettingsReader? = null,
     ): EncodedSettings {
         val replicated = LinkedHashMap<List<String>, SettingValue>()
         val localOnly = LinkedHashMap<List<String>, SettingValue>()
@@ -366,6 +464,8 @@ internal object SettingsCodec {
                 replicatedSets = replicatedSets,
                 localOnlySets = localOnlySets,
                 serializersModule = serializersModule,
+                previousEncoded = previousEncoded,
+                previousReader = previousReader,
             )
         encoder.encodeSerializableValue(strategy, value)
         return EncodedSettings(
@@ -405,12 +505,15 @@ internal object SettingsCodec {
         private val replicatedSets: MutableMap<List<String>, Set<SettingValue>>,
         private val localOnlySets: MutableMap<List<String>, Set<SettingValue>>,
         override val serializersModule: SerializersModule = EmptySerializersModule(),
+        private val previousEncoded: EncodedSettings? = null,
+        private val previousReader: RawSettingsReader? = null,
     ) : AbstractEncoder() {
 
         private var pendingPath: List<String> = basePath
         private var pendingLocalOnly: Boolean = forceLocalOnly
         private var pendingAtomic: Boolean = false
         private var pendingAddWins: Boolean = false
+        private var pendingFractionalOrder: Boolean = false
         private var pendingElemDesc: SerialDescriptor? = null
 
         private fun putValueAt(path: List<String>, value: SettingValue, isLocal: Boolean) {
@@ -439,6 +542,7 @@ internal object SettingsCodec {
             pendingLocalOnly = forceLocalOnly || annotations.any { it is LocalOnly }
             pendingAtomic = annotations.any { it is Atomic }
             pendingAddWins = annotations.any { it is AddWins }
+            pendingFractionalOrder = annotations.any { it is FractionalOrder }
             pendingPath = basePath + name
             pendingElemDesc = descriptor.getElementDescriptor(index)
             return true
@@ -468,6 +572,7 @@ internal object SettingsCodec {
             }
         }
 
+        @Suppress("LongMethod")
         override fun beginStructure(descriptor: SerialDescriptor) =
             when {
                 pendingAtomic -> AtomicValueEncoder(serializersModule) { value -> putValue(value) }
@@ -492,6 +597,18 @@ internal object SettingsCodec {
                         localOnlySets = localOnlySets,
                         serializersModule = serializersModule,
                     )
+                descriptor.kind == StructureKind.LIST && pendingFractionalOrder ->
+                    FractionalOrderListEncoder(
+                        basePath = pendingPath,
+                        forceLocalOnly = pendingLocalOnly,
+                        replicated = replicated,
+                        localOnly = localOnly,
+                        replicatedSets = replicatedSets,
+                        localOnlySets = localOnlySets,
+                        serializersModule = serializersModule,
+                        previousEncoded = previousEncoded,
+                        previousReader = previousReader,
+                    )
                 descriptor.kind == StructureKind.LIST ->
                     AtomicValueEncoder(serializersModule) { value -> putValue(value) }
                 isSealed(descriptor) ->
@@ -513,6 +630,8 @@ internal object SettingsCodec {
                         replicatedSets = replicatedSets,
                         localOnlySets = localOnlySets,
                         serializersModule = serializersModule,
+                        previousEncoded = previousEncoded,
+                        previousReader = previousReader,
                     )
                 else -> this
             }
@@ -665,6 +784,258 @@ internal object SettingsCodec {
             val targetSets = if (forceLocalOnly) localOnlySets else replicatedSets
             targetSets[basePath + ITEMS_KEY] = items
         }
+    }
+
+    @Suppress("TooManyFunctions")
+    private class FractionalOrderListEncoder(
+        private val basePath: List<String>,
+        private val forceLocalOnly: Boolean,
+        private val replicated: MutableMap<List<String>, SettingValue>,
+        private val localOnly: MutableMap<List<String>, SettingValue>,
+        private val replicatedSets: MutableMap<List<String>, Set<SettingValue>>,
+        private val localOnlySets: MutableMap<List<String>, Set<SettingValue>>,
+        override val serializersModule: SerializersModule = EmptySerializersModule(),
+        private val previousEncoded: EncodedSettings? = null,
+        private val previousReader: RawSettingsReader? = null,
+    ) : AbstractEncoder() {
+
+        private data class CapturedItem(
+            val id: String,
+            val replicated: Map<List<String>, SettingValue>,
+            val localOnly: Map<List<String>, SettingValue>,
+            val replicatedSets: Map<List<String>, Set<SettingValue>>,
+            val localOnlySets: Map<List<String>, Set<SettingValue>>,
+        )
+
+        private val items = mutableListOf<CapturedItem>()
+
+        override fun encodeElement(descriptor: SerialDescriptor, index: Int): Boolean = true
+
+        override fun beginStructure(
+            descriptor: SerialDescriptor,
+        ): kotlinx.serialization.encoding.CompositeEncoder {
+            val idIndex =
+                (0 until descriptor.elementsCount).single { idx ->
+                    descriptor.getElementAnnotations(idx).any { it is ItemId }
+                }
+            val idFieldName = descriptor.getElementName(idIndex)
+            val itemReplicated = LinkedHashMap<List<String>, SettingValue>()
+            val itemLocalOnly = LinkedHashMap<List<String>, SettingValue>()
+            val itemReplicatedSets = LinkedHashMap<List<String>, Set<SettingValue>>()
+            val itemLocalOnlySets = LinkedHashMap<List<String>, Set<SettingValue>>()
+            val delegate =
+                SettingsTreeEncoder(
+                    basePath = emptyList(),
+                    forceLocalOnly = forceLocalOnly,
+                    replicated = itemReplicated,
+                    localOnly = itemLocalOnly,
+                    replicatedSets = itemReplicatedSets,
+                    localOnlySets = itemLocalOnlySets,
+                    serializersModule = serializersModule,
+                )
+            return object : kotlinx.serialization.encoding.CompositeEncoder by delegate {
+                override fun endStructure(descriptor: SerialDescriptor) {
+                    delegate.endStructure(descriptor)
+                    val idVal =
+                        itemReplicated[listOf(idFieldName)]
+                            ?: itemLocalOnly[listOf(idFieldName)]
+                            ?: error("Missing @ItemId '$idFieldName' in ${descriptor.serialName}")
+                    items.add(
+                        CapturedItem(
+                            id = settingValueToKeyString(idVal),
+                            replicated = itemReplicated,
+                            localOnly = itemLocalOnly,
+                            replicatedSets = itemReplicatedSets,
+                            localOnlySets = itemLocalOnlySets,
+                        ),
+                    )
+                }
+            }
+        }
+
+        private fun addScalar(id: String) {
+            items.add(
+                CapturedItem(
+                    id = id,
+                    replicated = emptyMap(),
+                    localOnly = emptyMap(),
+                    replicatedSets = emptyMap(),
+                    localOnlySets = emptyMap(),
+                ),
+            )
+        }
+
+        override fun encodeBoolean(value: Boolean) = addScalar(value.toString())
+
+        override fun encodeByte(value: Byte) = addScalar(value.toString())
+
+        override fun encodeShort(value: Short) = addScalar(value.toString())
+
+        override fun encodeInt(value: Int) = addScalar(value.toString())
+
+        override fun encodeLong(value: Long) = addScalar(value.toString())
+
+        override fun encodeFloat(value: Float) = addScalar(value.toString())
+
+        override fun encodeDouble(value: Double) = addScalar(value.toString())
+
+        override fun encodeChar(value: Char) = addScalar(value.toString())
+
+        override fun encodeString(value: String) = addScalar(value)
+
+        override fun encodeEnum(enumDescriptor: SerialDescriptor, index: Int) =
+            addScalar(enumDescriptor.getElementName(index))
+
+        override fun endStructure(descriptor: SerialDescriptor) {
+            val seen = HashSet<String>(items.size)
+            for (item in items) {
+                if (!seen.add(item.id)) {
+                    throw IllegalArgumentException(
+                        "Duplicate identity '${item.id}' in @FractionalOrder list at ${basePath.joinToString(".")}",
+                    )
+                }
+            }
+
+            val ids = items.map { it.id }
+            val oldOrder = resolvePreviousOrder(ids)
+            val orderKeys = computeOrderKeys(ids, oldOrder)
+
+            val targetLeaves = if (forceLocalOnly) localOnly else replicated
+            targetLeaves[basePath + PRESENT_KEY] = SettingValue.Bool(true)
+            val targetSets = if (forceLocalOnly) localOnlySets else replicatedSets
+            targetSets[basePath + KEYS_KEY] = ids.map { SettingValue.Str(it) }.toSet()
+
+            for (item in items) {
+                val itemId = item.id
+                targetLeaves[basePath + ORDER_KEY + itemId] =
+                    SettingValue.Str(orderKeys.getValue(itemId))
+                val itemPrefix = basePath + ITEMS_KEY + itemId
+                for ((k, v) in item.replicated) replicated[itemPrefix + k] = v
+                for ((k, v) in item.localOnly) localOnly[itemPrefix + k] = v
+                for ((k, v) in item.replicatedSets) replicatedSets[itemPrefix + k] = v
+                for ((k, v) in item.localOnlySets) localOnlySets[itemPrefix + k] = v
+            }
+        }
+
+        private fun resolvePreviousOrder(ids: List<String>): Map<String, String> {
+            val result = LinkedHashMap<String, String>()
+            for (id in ids) {
+                val orderPath = basePath + ORDER_KEY + id
+                val fromReader =
+                    (previousReader?.getLeaf(orderPath, forceLocalOnly) as? SettingValue.Str)?.value
+                val fromEncoded =
+                    if (forceLocalOnly) {
+                        (previousEncoded?.localOnly?.get(orderPath) as? SettingValue.Str)?.value
+                    } else {
+                        (previousEncoded?.replicated?.get(orderPath) as? SettingValue.Str)?.value
+                    }
+                val key = fromReader ?: fromEncoded
+                if (key != null) {
+                    result[id] = key
+                }
+            }
+            return result
+        }
+
+        private fun computeOrderKeys(
+            ids: List<String>,
+            oldOrder: Map<String, String>,
+        ): Map<String, String> {
+            if (ids.isEmpty()) return emptyMap()
+
+            // Find indices of retained items that form the Longest Increasing Subsequence (LIS)
+            // of their oldOrder keys. Those items remain anchored at their existing keys.
+            val retainedIndices = ids.indices.filter { ids[it] in oldOrder }
+            val anchors = BooleanArray(ids.size)
+            if (retainedIndices.isNotEmpty()) {
+                val lisIndices =
+                    longestIncreasingSubsequence(retainedIndices) { idx ->
+                        oldOrder.getValue(ids[idx])
+                    }
+                for (idx in lisIndices) {
+                    anchors[idx] = true
+                }
+            }
+
+            val result = LinkedHashMap<String, String>(ids.size)
+            for (i in ids.indices) {
+                if (anchors[i]) {
+                    result[ids[i]] = oldOrder.getValue(ids[i])
+                }
+            }
+
+            // Fill in non-anchor items between consecutive anchors.
+            var i = 0
+            while (i < ids.size) {
+                if (anchors[i]) {
+                    i++
+                    continue
+                }
+                val leftKey = if (i > 0) result.getValue(ids[i - 1]) else null
+                var j = i
+                while (j < ids.size && !anchors[j]) {
+                    j++
+                }
+                val rightKey = if (j < ids.size) result.getValue(ids[j]) else null
+                var prevKey = leftKey
+                for (k in i until j) {
+                    val newKey = FractionalIndex.between(prevKey, rightKey)
+                    result[ids[k]] = newKey
+                    prevKey = newKey
+                }
+                i = j
+            }
+            return result
+        }
+
+        private fun longestIncreasingSubsequence(
+            indices: List<Int>,
+            keyOf: (Int) -> String,
+        ): List<Int> {
+            val n = indices.size
+            if (n == 0) return emptyList()
+            val tails = IntArray(n)
+            val prev = IntArray(n) { -1 }
+            var length = 0
+            for (i in 0 until n) {
+                val key = keyOf(indices[i])
+                var lo = 0
+                var hi = length
+                while (lo < hi) {
+                    val mid = (lo + hi) ushr 1
+                    if (keyOf(indices[tails[mid]]) < key) {
+                        lo = mid + 1
+                    } else {
+                        hi = mid
+                    }
+                }
+                tails[lo] = i
+                if (lo > 0) {
+                    prev[i] = tails[lo - 1]
+                }
+                if (lo + 1 > length) {
+                    length = lo + 1
+                }
+            }
+            val lis = ArrayList<Int>(length)
+            var cur = tails[length - 1]
+            while (cur != -1) {
+                lis.add(indices[cur])
+                cur = prev[cur]
+            }
+            lis.reverse()
+            return lis
+        }
+
+        private fun settingValueToKeyString(value: SettingValue): String =
+            when (value) {
+                is SettingValue.Str -> value.value
+                is SettingValue.IntVal -> value.value.toString()
+                is SettingValue.LongVal -> value.value.toString()
+                is SettingValue.DoubleVal -> value.value.toString()
+                is SettingValue.Bool -> value.value.toString()
+                else -> error("Unsupported @ItemId value: $value")
+            }
     }
 
     @Suppress("TooManyFunctions")
@@ -905,6 +1276,7 @@ internal object SettingsCodec {
         private var currentLocalOnly: Boolean = forceLocalOnly
         private var currentAtomic: Boolean = false
         private var currentAddWins: Boolean = false
+        private var currentFractionalOrder: Boolean = false
         private var currentValue: SettingValue? = null
         private var resolvedSealedType: String? = null
 
@@ -969,6 +1341,7 @@ internal object SettingsCodec {
                 val isLocal = forceLocalOnly || annotations.any { it is LocalOnly }
                 val isAtomic = annotations.any { it is Atomic }
                 val isAddWins = annotations.any { it is AddWins }
+                val isFractionalOrder = annotations.any { it is FractionalOrder }
                 val elemDesc = descriptor.getElementDescriptor(idx)
                 val primaryPath = basePath + name
 
@@ -977,9 +1350,11 @@ internal object SettingsCodec {
                         (isNestedObject(elemDesc) ||
                             isSealed(elemDesc) ||
                             isSetDescriptor(elemDesc) ||
-                            elemDesc.kind == StructureKind.MAP)
+                            elemDesc.kind == StructureKind.MAP ||
+                            (elemDesc.kind == StructureKind.LIST && isFractionalOrder))
                 ) {
                     currentAddWins = isAddWins
+                    currentFractionalOrder = isFractionalOrder
                     return decodeSubtreeElement(idx, primaryPath, elemDesc, annotations, isLocal)
                 }
 
@@ -1121,6 +1496,44 @@ internal object SettingsCodec {
             return rawKeys.distinct().sorted()
         }
 
+        private fun resolveFractionalOrderIds(
+            listPath: List<String>,
+            isLocal: Boolean,
+        ): List<String> {
+            val present =
+                reader.getLeaf(listPath + PRESENT_KEY, isLocal) == SettingValue.Bool(true) ||
+                    reader.getSet(listPath + KEYS_KEY, isLocal) != null
+            val keysPath = listPath + KEYS_KEY
+            val orderPath = listPath + ORDER_KEY
+            val rawIds: List<String>
+            val orderOf: (String) -> String
+            if (present) {
+                rawIds =
+                    reader
+                        .getSet(keysPath, isLocal)
+                        .orEmpty()
+                        .filterIsInstance<SettingValue.Str>()
+                        .map { it.value }
+                orderOf = { id ->
+                    (reader.getLeaf(orderPath + id, isLocal) as? SettingValue.Str)?.value ?: ""
+                }
+            } else {
+                val defaultSet =
+                    if (isLocal) {
+                        defaultEncoded?.localOnlySets?.get(keysPath)
+                    } else {
+                        defaultEncoded?.replicatedSets?.get(keysPath)
+                    }
+                rawIds = defaultSet.orEmpty().filterIsInstance<SettingValue.Str>().map { it.value }
+                orderOf = { id ->
+                    val defaultMap =
+                        if (isLocal) defaultEncoded?.localOnly else defaultEncoded?.replicated
+                    (defaultMap?.get(orderPath + id) as? SettingValue.Str)?.value ?: ""
+                }
+            }
+            return rawIds.distinct().sortedWith(compareBy({ orderOf(it) }, { it }))
+        }
+
         private fun isUnknownEnum(elemDesc: SerialDescriptor, value: SettingValue): Boolean =
             elemDesc.kind == SerialKind.ENUM &&
                 value is SettingValue.Str &&
@@ -1154,6 +1567,17 @@ internal object SettingsCodec {
                     val sortedKeys = resolveMapKeys(currentPath, currentLocalOnly, currentAddWins)
                     MapTreeDecoder(
                         keys = sortedKeys,
+                        reader = reader,
+                        defaultEncoded = defaultEncoded,
+                        basePath = currentPath + ITEMS_KEY,
+                        forceLocalOnly = currentLocalOnly,
+                        serializersModule = serializersModule,
+                    )
+                }
+                descriptor.kind == StructureKind.LIST && currentFractionalOrder -> {
+                    val sortedIds = resolveFractionalOrderIds(currentPath, currentLocalOnly)
+                    FractionalOrderListDecoder(
+                        ids = sortedIds,
                         reader = reader,
                         defaultEncoded = defaultEncoded,
                         basePath = currentPath + ITEMS_KEY,
@@ -1289,6 +1713,62 @@ internal object SettingsCodec {
         override fun decodeNotNullMark(): Boolean = currentValue !is SettingValue.Null
 
         override fun decodeNull(): Nothing? = null
+    }
+
+    @Suppress("TooManyFunctions")
+    private class FractionalOrderListDecoder(
+        private val ids: List<String>,
+        private val reader: RawSettingsReader,
+        private val defaultEncoded: EncodedSettings?,
+        private val basePath: List<String>,
+        private val forceLocalOnly: Boolean,
+        override val serializersModule: SerializersModule = EmptySerializersModule(),
+    ) : AbstractDecoder() {
+        private var index = 0
+        private var currentId: String = ""
+
+        override fun decodeCollectionSize(descriptor: SerialDescriptor): Int = ids.size
+
+        override fun decodeElementIndex(descriptor: SerialDescriptor): Int {
+            if (index >= ids.size) return CompositeDecoder.DECODE_DONE
+            currentId = ids[index]
+            return index++
+        }
+
+        override fun decodeBoolean(): Boolean = currentId.toBooleanStrict()
+
+        override fun decodeByte(): Byte = currentId.toByte()
+
+        override fun decodeShort(): Short = currentId.toShort()
+
+        override fun decodeInt(): Int = currentId.toInt()
+
+        override fun decodeLong(): Long = currentId.toLong()
+
+        override fun decodeFloat(): Float = currentId.toFloat()
+
+        override fun decodeDouble(): Double = currentId.toDouble()
+
+        override fun decodeChar(): Char = currentId.first()
+
+        override fun decodeString(): String = currentId
+
+        override fun decodeEnum(enumDescriptor: SerialDescriptor): Int =
+            enumDescriptor.getElementIndex(currentId)
+
+        override fun decodeInline(
+            descriptor: SerialDescriptor,
+        ): kotlinx.serialization.encoding.Decoder = ScalarKeyDecoder(currentId, serializersModule)
+
+        override fun beginStructure(descriptor: SerialDescriptor): CompositeDecoder =
+            SettingsTreeDecoder(
+                reader = reader,
+                defaultEncoded = defaultEncoded,
+                basePath = basePath + currentId,
+                forceLocalOnly = forceLocalOnly,
+                descriptor = descriptor,
+                serializersModule = serializersModule,
+            )
     }
 
     @Suppress("TooManyFunctions")
