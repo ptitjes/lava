@@ -130,11 +130,15 @@ public fun TreeNavigatorUi(
             // Search / Filter Input Field
             if (state.searchQuery.isNotEmpty() || state.linearizedItems.size > 15) {
                 Box(modifier = Modifier.padding(horizontal = spacing.sm, vertical = spacing.xxs)) {
+                    val searchFilterState =
+                        rememberSyncedTextFieldState(
+                            value = state.searchQuery,
+                            onValueChange = {
+                                state.eventSink(TreeNavigatorScreen.Event.UpdateSearchFilter(it))
+                            },
+                        )
                     LavaTextField(
-                        value = state.searchQuery,
-                        onValueChange = {
-                            state.eventSink(TreeNavigatorScreen.Event.UpdateSearchFilter(it))
-                        },
+                        state = searchFilterState,
                         placeholder = {
                             LavaText(
                                 "Filter files...",

@@ -95,18 +95,6 @@ public enum class LavaInputOutline {
     Error,
 }
 
-@Deprecated("Use LavaTextField with TextFieldState")
-@Composable
-public expect fun LavaTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    readOnly: Boolean = false,
-    placeholder: @Composable (() -> Unit)? = null,
-    singleLine: Boolean = true,
-)
-
 public interface LavaMenuScope {
     public fun item(
         modifier: Modifier = Modifier,

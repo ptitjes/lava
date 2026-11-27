@@ -40,6 +40,7 @@ import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaSwitch
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
+import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @CircuitInject(CreateLocalVaultScreen::class, AppScope::class)
@@ -347,9 +348,13 @@ internal fun WizardTextField(
                     fontWeight = FontWeight.Medium,
                 ),
         )
+        val textFieldState =
+            rememberSyncedTextFieldState(
+                value = value,
+                onValueChange = onValueChange,
+            )
         LavaTextField(
-            value = value,
-            onValueChange = onValueChange,
+            state = textFieldState,
             modifier = Modifier.fillMaxWidth(),
             placeholder = {
                 LavaText(
