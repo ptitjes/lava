@@ -22,6 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,6 +77,10 @@ public fun WorkbenchTopBarContent(
             WorkbenchTopBarOmnibar(
                 state = state,
                 modifier = Modifier.align(Alignment.Center),
+            )
+            WorkbenchTopBarTrailing(
+                state = state,
+                modifier = Modifier.align(Alignment.CenterEnd),
             )
         }
     }
@@ -239,6 +245,35 @@ public fun WorkbenchTopBarOmnibar(
                         color = colors.textMuted,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+public fun WorkbenchTopBarTrailing(
+    state: WorkbenchScreen.State,
+    modifier: Modifier = Modifier,
+) {
+    val baseColors = LavaTheme.colors
+    val colors = if (baseColors.isDark) IslandsDarkLavaColors else baseColors
+    val spacing = LavaTheme.spacing
+
+    CompositionLocalProvider(LocalLavaColors provides colors) {
+        Row(
+            modifier = modifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+        ) {
+            Box(
+                modifier =
+                    Modifier.size(24.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable { state.eventSink(WorkbenchScreen.Event.OpenSettings) }
+                        .semantics { contentDescription = "Settings" },
+                contentAlignment = Alignment.Center,
+            ) {
+                SettingsIcon(tint = colors.textSecondary, size = 16.dp)
             }
         }
     }

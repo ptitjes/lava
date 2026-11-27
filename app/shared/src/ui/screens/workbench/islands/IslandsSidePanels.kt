@@ -107,7 +107,6 @@ private fun leftActivityTitle(activity: ActivityItem): String =
         ActivityItem.SEARCH -> "Search"
         ActivityItem.KEYRING -> "Keyring & Peers"
         ActivityItem.BACKLINKS -> "Knowledge Graph"
-        ActivityItem.SETTINGS -> "Preferences"
     }
 
 @Composable

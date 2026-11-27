@@ -10,4 +10,6 @@ public sealed interface WorkbenchOverlay {
     @Serializable public data object DiagnosticsDrawer : WorkbenchOverlay
 
     @Serializable public data class ShareRoot(val rootId: String) : WorkbenchOverlay
+
+    @Serializable public data object Settings : WorkbenchOverlay
 }

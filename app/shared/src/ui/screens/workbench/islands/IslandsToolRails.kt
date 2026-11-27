@@ -35,7 +35,6 @@ import io.github.ptitjes.lava.ui.screens.workbench.InspectorTab
 import io.github.ptitjes.lava.ui.screens.workbench.KeyringIcon
 import io.github.ptitjes.lava.ui.screens.workbench.NetworkIcon
 import io.github.ptitjes.lava.ui.screens.workbench.SearchIcon
-import io.github.ptitjes.lava.ui.screens.workbench.SettingsIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 private val RailDividerWidth = 16.dp
@@ -74,20 +73,12 @@ internal fun IslandsLeftRail(
                 .background(IslandsTokens.OuterCanvas)
                 .padding(vertical = spacing.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween,
     ) {
         LeftRailTopIcons(
             activeActivity = activeActivity,
             isLeftIslandVisible = isLeftIslandVisible,
             onSelectActivity = onSelectActivity,
         )
-
-        IslandsRailButton(
-            isSelected = isLeftIslandVisible && activeActivity == ActivityItem.SETTINGS,
-            onClick = { onSelectActivity(ActivityItem.SETTINGS) },
-        ) { tint ->
-            SettingsIcon(tint = tint, size = 18.dp)
-        }
     }
 }
 

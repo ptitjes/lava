@@ -100,26 +100,6 @@ public fun ActivityBar(
                 BacklinksIcon(tint = tint, size = 18.dp)
             }
         }
-
-        // Bottom section: Settings
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(spacing.xs),
-        ) {
-            ActivityBarItem(
-                isSelected =
-                    state.activeActivity == ActivityItem.SETTINGS && state.isSidebarVisible,
-                onClick = {
-                    if (state.activeActivity == ActivityItem.SETTINGS && state.isSidebarVisible) {
-                        state.eventSink(WorkbenchScreen.Event.ToggleSidebar)
-                    } else {
-                        state.eventSink(WorkbenchScreen.Event.SelectActivity(ActivityItem.SETTINGS))
-                    }
-                },
-            ) { tint ->
-                SettingsIcon(tint = tint, size = 18.dp)
-            }
-        }
     }
 }
 

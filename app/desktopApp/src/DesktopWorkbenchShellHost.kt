@@ -119,6 +119,29 @@ public class DesktopWorkbenchShellHost(
                     }
                 }
             }
+
+            is WorkbenchOverlay.Settings -> {
+                val dialogState = rememberDialogState(size = DpSize(720.dp, 560.dp))
+                with(applicationScope) {
+                    JewelDecoratedDialog(
+                        onCloseRequest = onDismiss,
+                        state = dialogState,
+                        title = "Settings",
+                    ) {
+                        JewelDialogTitleBar {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Settings")
+                            }
+                        }
+                        Box(modifier = Modifier.fillMaxSize().background(colors.surface)) {
+                            content(overlay)
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -163,6 +163,17 @@ public fun WorkbenchUi(
                         }
                     }
                 }
+
+                is WorkbenchOverlay.Settings -> {
+                    childContent(
+                        AppearanceSettingsScreen,
+                        null,
+                    ) { navEvent ->
+                        if (navEvent is NavEvent.Pop) {
+                            state.eventSink(WorkbenchScreen.Event.DismissOverlay)
+                        }
+                    }
+                }
             }
         }
     }
@@ -419,7 +430,6 @@ private fun CompactBottomNavigationBar(
             "EDITOR" to null,
             "SEARCH" to ActivityItem.SEARCH,
             "KEYRING" to ActivityItem.KEYRING,
-            "SETTINGS" to ActivityItem.SETTINGS,
         )
 
     Row(
@@ -558,10 +568,6 @@ private fun ActivitySidebarContent(
 
         ActivityItem.BACKLINKS -> {
             childContent(DevicePairingScreen(), null, {})
-        }
-
-        ActivityItem.SETTINGS -> {
-            childContent(AppearanceSettingsScreen, null, {})
         }
     }
 }
