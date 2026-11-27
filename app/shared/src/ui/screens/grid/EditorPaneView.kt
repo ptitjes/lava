@@ -64,7 +64,12 @@ public fun EditorPaneView(
 
         // Main Document Editor Content Area
         Box(
-            modifier = Modifier.weight(1f).fillMaxSize().background(colors.surface),
+            modifier =
+                Modifier.weight(1f)
+                    .fillMaxSize()
+                    .background(
+                        if (leaf.activeTab != null) colors.surface else colors.surfaceContainer,
+                    ),
             contentAlignment = Alignment.Center,
         ) {
             val activeTab = leaf.activeTab
