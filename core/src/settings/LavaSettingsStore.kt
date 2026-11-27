@@ -314,6 +314,7 @@ public class LavaSettingsStore(
                                 basePath = basePath,
                                 forceLocalOnly = forceLocalOnly,
                                 serializersModule = key.serializersModule,
+                                previousReader = rawReader,
                             )
                         val newEncoded =
                             SettingsCodec.encode(
@@ -322,6 +323,7 @@ public class LavaSettingsStore(
                                 basePath = basePath,
                                 forceLocalOnly = forceLocalOnly,
                                 serializersModule = key.serializersModule,
+                                previousEncoded = oldEncoded,
                             )
 
                         val replicaId = resolveReplicaId()
@@ -330,7 +332,10 @@ public class LavaSettingsStore(
                             if (
                                 oldEncoded.replicated[path] != value ||
                                     (path.lastOrNull() == SettingsCodec.PRESENT_KEY &&
-                                        tree.getLeaf(path) != value)
+                                        tree.getLeaf(path) != value) ||
+                                    (path.size >= 2 &&
+                                        path[path.size - 2] == SettingsCodec.ORDER_KEY &&
+                                        tree.getLeaf(path) == null)
                             ) {
                                 val ts = tree.nextHlc(clock.now().toEpochMilliseconds())
                                 val patch = tree.setLeaf(replicaId, path, value, ts)
@@ -349,8 +354,9 @@ public class LavaSettingsStore(
                         }
                         for ((path, newSet) in newEncoded.replicatedSets) {
                             val oldSet = oldEncoded.replicatedSets[path].orEmpty()
+                            val currentTreeSet = tree.getSet(path).orEmpty()
                             for (elem in newSet) {
-                                if (elem !in oldSet) {
+                                if (elem !in oldSet || elem !in currentTreeSet) {
                                     val patch = tree.addToSet(replicaId, path, elem)
                                     tree = tree.piece(patch.delta)
                                     emittedPatches.add(patch)
@@ -380,7 +386,10 @@ public class LavaSettingsStore(
                             if (
                                 oldEncoded.localOnly[path] != value ||
                                     (path.lastOrNull() == SettingsCodec.PRESENT_KEY &&
-                                        localTree.getLeaf(path) != value)
+                                        localTree.getLeaf(path) != value) ||
+                                    (path.size >= 2 &&
+                                        path[path.size - 2] == SettingsCodec.ORDER_KEY &&
+                                        localTree.getLeaf(path) == null)
                             ) {
                                 localTree.setLeaf(path, value)
                                 localChanged = true
@@ -394,8 +403,9 @@ public class LavaSettingsStore(
                         }
                         for ((path, newSet) in newEncoded.localOnlySets) {
                             val oldSet = oldEncoded.localOnlySets[path].orEmpty()
+                            val currentLocalSet = localTree.getSet(path).orEmpty()
                             for (elem in newSet) {
-                                if (elem !in oldSet) {
+                                if (elem !in oldSet || elem !in currentLocalSet) {
                                     localTree.addToSet(path, elem)
                                     localChanged = true
                                 }
