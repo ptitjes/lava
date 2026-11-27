@@ -1,14 +1,21 @@
 package io.github.ptitjes.lava.ui.components
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertPositionInRootIsEqualTo
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -174,6 +181,79 @@ val SharedComponentsTest by testSuite {
 
                 onNodeWithTag("status_badge").assertIsDisplayed()
                 onNodeWithText("Direct P2P Mesh").assertIsDisplayed()
+            }
+        }
+    }
+
+    testSuite("SettingBox component") {
+        test("renders label and optional description.") {
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        SettingBox(
+                            labelKey = "Theme Mode",
+                            descriptionKey = "Select your preferred color theme",
+                            modifier = Modifier.testTag("setting_box"),
+                        ) {
+                            LavaText("Control", modifier = Modifier.testTag("setting_control"))
+                        }
+                    }
+                }
+
+                onNodeWithTag("setting_box").assertIsDisplayed()
+                onNodeWithText("Theme Mode").assertIsDisplayed()
+                onNodeWithText("Select your preferred color theme").assertIsDisplayed()
+                onNodeWithTag("setting_control").assertIsDisplayed()
+            }
+        }
+
+        test("renders narrow content inline to the right of label.") {
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        Box(modifier = Modifier.width(400.dp)) {
+                            SettingBox(
+                                labelKey = "Auto Sync",
+                                descriptionKey = "Keep data synced across peers",
+                            ) {
+                                Box(modifier = Modifier.size(50.dp).testTag("narrow_control"))
+                            }
+                        }
+                    }
+                }
+
+                val labelBounds = onNodeWithText("Auto Sync").getUnclippedBoundsInRoot()
+                val controlBounds = onNodeWithTag("narrow_control").getUnclippedBoundsInRoot()
+
+                // Narrow control should be positioned to the right of the label (inline)
+                assertTrue(controlBounds.left >= labelBounds.right)
+            }
+        }
+
+        test("renders wide content wrapped below label.") {
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        Box(modifier = Modifier.width(300.dp)) {
+                            SettingBox(
+                                labelKey = "Storage Path",
+                                descriptionKey = "Location where local vault files are saved",
+                            ) {
+                                Box(modifier = Modifier.fillMaxWidth().testTag("wide_control"))
+                            }
+                        }
+                    }
+                }
+
+                val descBounds =
+                    onNodeWithText("Location where local vault files are saved").getUnclippedBoundsInRoot()
+                val controlBounds = onNodeWithTag("wide_control").getUnclippedBoundsInRoot()
+
+                // Wide fillMaxWidth control should wrap below the label and description
+                assertTrue(controlBounds.top >= descBounds.bottom)
             }
         }
     }
