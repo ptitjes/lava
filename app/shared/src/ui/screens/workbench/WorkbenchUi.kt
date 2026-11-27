@@ -49,7 +49,7 @@ import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen
 import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen
 import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen
-import io.github.ptitjes.lava.ui.screens.settings.AppearanceSettingsScreen
+import io.github.ptitjes.lava.ui.screens.settings.SettingsScreen
 import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen
 import io.github.ptitjes.lava.ui.screens.workbench.islands.IslandsDarkLavaColors
 import io.github.ptitjes.lava.ui.screens.workbench.islands.IslandsRightRail
@@ -166,7 +166,7 @@ public fun WorkbenchUi(
 
                 is WorkbenchOverlay.Settings -> {
                     childContent(
-                        AppearanceSettingsScreen,
+                        SettingsScreen(),
                         null,
                     ) { navEvent ->
                         if (navEvent is NavEvent.Pop) {

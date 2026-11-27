@@ -1,5 +1,9 @@
 package io.github.ptitjes.lava.ui.screens.settings
 
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
@@ -15,6 +19,7 @@ import io.github.ptitjes.lava.core.settings.SettingsTree
 import io.github.ptitjes.lava.core.settings.ThemeMode
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.ui.di.AppGraph
+import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +33,7 @@ import kotlinx.coroutines.flow.update
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.Patch
 
+@OptIn(ExperimentalTestApi::class)
 val AppearanceSettingsCircuitTest by testSuite {
     testSuite("Circuit DI resolution") {
         test("AppGraph.circuit resolves AppearanceSettingsPresenter and AppearanceSettingsUi") {
@@ -59,6 +65,27 @@ val AppearanceSettingsCircuitTest by testSuite {
 
                 val ui = circuit.ui(AppearanceSettingsScreen)
                 assertNotNull(ui)
+
+                val settingsPresenter =
+                    circuit.presenter(
+                        SettingsScreen(),
+                        FakeNavigator(SettingsScreen()),
+                    )
+                assertNotNull(settingsPresenter)
+
+                settingsPresenter.test {
+                    val state = awaitItem() as SettingsScreen.State
+                    val appearanceNode =
+                        state.rootNodes.find { it.node.id == SettingsNodeId("appearance") }
+                    assertNotNull(appearanceNode, "Appearance node should be in settings tree")
+                    assertEquals("Appearance", appearanceNode.node.titleKey)
+
+                    val themePanel =
+                        appearanceNode.panels.find { it.id == SettingsPanelId("appearance.theme") }
+                    assertNotNull(themePanel, "Theme panel should be in appearance node")
+                    assertEquals(AppearanceSettingsScreen, themePanel.screen)
+                    cancelAndIgnoreRemainingEvents()
+                }
             } finally {
                 appGraph.close()
                 coreGraph.close()
@@ -116,6 +143,35 @@ val AppearanceSettingsCircuitTest by testSuite {
                 assertEquals(ThemeMode.LIGHT, replicated.themeMode)
 
                 cancelAndIgnoreRemainingEvents()
+            }
+        }
+    }
+
+    testSuite("AppearanceSettingsUi Compose rendering") {
+        test("renders SectionCard, SettingBox, and triggers SelectThemeMode event") {
+            var selectedMode: ThemeMode? = null
+            val state =
+                AppearanceSettingsScreen.State(
+                    themeMode = ThemeMode.SYSTEM,
+                    eventSink = { event ->
+                        if (event is AppearanceSettingsScreen.Event.SelectThemeMode) {
+                            selectedMode = event.themeMode
+                        }
+                    },
+                )
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        AppearanceSettingsUi(state)
+                    }
+                }
+
+                onNodeWithText("Appearance").assertExists()
+                onNodeWithText("Theme").assertExists()
+                onNodeWithText("Dark").assertExists()
+                onNodeWithText("Dark").performClick()
+                assertEquals(ThemeMode.DARK, selectedMode)
             }
         }
     }

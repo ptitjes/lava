@@ -3,6 +3,11 @@ package io.github.ptitjes.lava.ui.screens.settings
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.BindingContainer
+import dev.zacsweers.metro.ContributesTo
+import dev.zacsweers.metro.IntoSet
+import dev.zacsweers.metro.Provides
 import io.github.ptitjes.lava.core.settings.ThemeMode
 import kotlinx.serialization.Serializable
 
@@ -16,4 +21,28 @@ public data object AppearanceSettingsScreen : Screen {
         val themeMode: ThemeMode,
         val eventSink: (Event) -> Unit,
     ) : CircuitUiState
+}
+
+@ContributesTo(AppScope::class)
+@BindingContainer
+public object AppearanceSettingsGraphModule {
+    @Provides
+    @IntoSet
+    public fun provideAppearanceSettingsNode(): SettingsNode =
+        SettingsNode(
+            id = SettingsNodeId("appearance"),
+            parentId = null,
+            order = 10,
+            titleKey = "Appearance",
+        )
+
+    @Provides
+    @IntoSet
+    public fun provideAppearanceSettingsPanel(): SettingsPanel =
+        SettingsPanel(
+            id = SettingsPanelId("appearance.theme"),
+            nodeId = SettingsNodeId("appearance"),
+            order = 0,
+            screen = AppearanceSettingsScreen,
+        )
 }
