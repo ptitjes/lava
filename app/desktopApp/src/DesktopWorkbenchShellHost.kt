@@ -175,7 +175,7 @@ public class DesktopWorkbenchShellHost(
                             }
                         JewelDialogTitleBar(style = titleBarStyle) {
                             Row(
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier.fillMaxHeight(),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Box(
@@ -195,8 +195,8 @@ public class DesktopWorkbenchShellHost(
                                             .background(colors.borderSubtle),
                                 )
                                 Box(
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.fillMaxHeight().padding(horizontal = 16.dp),
+                                    contentAlignment = Alignment.CenterStart,
                                 ) {
                                     LavaText(
                                         text = selectedTitle,
