@@ -5,12 +5,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -22,6 +27,9 @@ import androidx.compose.ui.window.rememberDialogState
 import dev.nucleusframework.application.NucleusApplicationScope
 import dev.nucleusframework.window.jewel.JewelDecoratedDialog
 import dev.nucleusframework.window.jewel.JewelDialogTitleBar
+import dev.nucleusframework.window.jewel.rememberJewelTitleBarStyle
+import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.screens.settings.LocalOnSettingsTitleChanged
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchOverlay
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchShellHost
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -122,22 +130,68 @@ public class DesktopWorkbenchShellHost(
 
             is WorkbenchOverlay.Settings -> {
                 val dialogState = rememberDialogState(size = DpSize(720.dp, 560.dp))
+                var selectedTitle by remember { mutableStateOf("Settings") }
+                val typography = LavaTheme.typography
                 with(applicationScope) {
                     JewelDecoratedDialog(
                         onCloseRequest = onDismiss,
                         state = dialogState,
                         title = "Settings",
                     ) {
-                        JewelDialogTitleBar {
+                        val baseTitleBarStyle = rememberJewelTitleBarStyle()
+                        val titleBarBg = colors.surfaceTitleBar
+                        val titleBarStyle =
+                            remember(baseTitleBarStyle, titleBarBg) {
+                                baseTitleBarStyle.copy(
+                                    colors =
+                                        baseTitleBarStyle.colors.copy(
+                                            background = titleBarBg,
+                                            inactiveBackground = titleBarBg,
+                                            border = titleBarBg,
+                                        ),
+                                )
+                            }
+                        JewelDialogTitleBar(style = titleBarStyle) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp),
+                                modifier = Modifier.fillMaxSize(),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("Settings")
+                                Box(
+                                    modifier = Modifier.width(260.dp).fillMaxHeight(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    LavaText(
+                                        text = "Settings",
+                                        style = typography.titleSmall,
+                                        color = colors.textPrimary,
+                                    )
+                                }
+                                Box(
+                                    modifier =
+                                        Modifier.width(1.dp)
+                                            .fillMaxHeight()
+                                            .background(colors.borderSubtle),
+                                )
+                                Box(
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    LavaText(
+                                        text = selectedTitle,
+                                        style = typography.titleSmall,
+                                        color = colors.textPrimary,
+                                    )
+                                }
                             }
                         }
-                        Box(modifier = Modifier.fillMaxSize().background(colors.surface)) {
-                            content(overlay)
+                        Box(
+                            modifier = Modifier.fillMaxSize().background(colors.surfaceTitleBar),
+                        ) {
+                            CompositionLocalProvider(
+                                LocalOnSettingsTitleChanged provides { selectedTitle = it },
+                            ) {
+                                content(overlay)
+                            }
                         }
                     }
                 }
