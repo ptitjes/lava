@@ -585,7 +585,6 @@ public actual fun <T> LavaSegmentedControl(
 }
 
 @Composable
-<<<<<<< HEAD
 public actual fun LavaIconButton(
     onClick: () -> Unit,
     modifier: Modifier,
@@ -702,6 +701,5 @@ public actual fun LavaSwitch(
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = if (enabled) 1f else 0.7f)),
         )
->>>>>>> 1e4aa8f (feat(ui): add LavaCheckbox, LavaSwitch, LavaTextArea and migrate onboarding)
     }
 }
