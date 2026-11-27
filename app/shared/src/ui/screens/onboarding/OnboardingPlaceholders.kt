@@ -30,48 +30,6 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.serialization.Serializable
 
 @Serializable
-public data object CreateLocalVaultScreen : Screen {
-    public data class State(
-        val eventSink: (Event) -> Unit,
-    ) : CircuitUiState
-
-    public sealed interface Event : CircuitUiEvent {
-        public data object Back : Event
-    }
-}
-
-@AssistedInject
-public class CreateLocalVaultPresenter(
-    @Assisted private val navigator: Navigator,
-) : Presenter<CreateLocalVaultScreen.State> {
-    @CircuitInject(CreateLocalVaultScreen::class, AppScope::class)
-    @AssistedFactory
-    public fun interface Factory {
-        public fun create(navigator: Navigator): CreateLocalVaultPresenter
-    }
-
-    @Composable
-    override fun present(): CreateLocalVaultScreen.State = CreateLocalVaultScreen.State { event ->
-        when (event) {
-            CreateLocalVaultScreen.Event.Back -> navigator.pop()
-        }
-    }
-}
-
-@CircuitInject(CreateLocalVaultScreen::class, AppScope::class)
-@Composable
-public fun CreateLocalVaultUi(
-    state: CreateLocalVaultScreen.State,
-    modifier: Modifier = Modifier,
-) {
-    PlaceholderOnboardingScreen(
-        title = "Create Local Vault",
-        onBack = { state.eventSink(CreateLocalVaultScreen.Event.Back) },
-        modifier = modifier,
-    )
-}
-
-@Serializable
 public data object RestoreRecoveryPhraseScreen : Screen {
     public data class State(
         val eventSink: (Event) -> Unit,
