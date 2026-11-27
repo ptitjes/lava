@@ -225,6 +225,7 @@ val RestoreRecoveryPhraseTest by testSuite {
             onNodeWithText("Invalid recovery phrase checksum").assertIsDisplayed()
 
             onNode(hasSetTextAction()).performTextInput("abandon ability")
+            waitForIdle()
             assertTrue(
                 events.contains(RestoreRecoveryPhraseScreen.Event.UpdatePhraseInput("abandon ability")),
             )
