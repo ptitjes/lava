@@ -2,9 +2,15 @@ package io.github.ptitjes.lava
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -14,8 +20,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPosition
+import androidx.compose.ui.window.rememberDialogState
 import androidx.compose.ui.window.rememberWindowState
 import com.slack.circuit.backstack.rememberSaveableBackStack
 import com.slack.circuit.foundation.CircuitCompositionLocals
@@ -27,11 +35,16 @@ import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.runtime.ui.ui
 import dev.nucleusframework.application.NucleusApplicationScope
 import dev.nucleusframework.darkmodedetector.isSystemInDarkMode
+import dev.nucleusframework.window.jewel.JewelDecoratedDialog
 import dev.nucleusframework.window.jewel.JewelDecoratedWindow
+import dev.nucleusframework.window.jewel.JewelDialogTitleBar
 import dev.nucleusframework.window.jewel.JewelTitleBar
 import dev.nucleusframework.window.jewel.rememberJewelTitleBarStyle
 import io.github.ptitjes.lava.core.di.CoreGraph
 import io.github.ptitjes.lava.ui.di.AppGraph
+import io.github.ptitjes.lava.ui.kit.LavaDialogHost
+import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LocalLavaDialogHost
 import io.github.ptitjes.lava.ui.screens.grid.DetachedEditorWindowScreen
 import io.github.ptitjes.lava.ui.screens.onboarding.OnboardingHubScreen
 import io.github.ptitjes.lava.ui.screens.onboarding.SplashScreen
@@ -96,21 +109,74 @@ public fun NucleusApplicationScope.LavaDesktopApp(
             ThemeMode.LIGHT -> false
         }
 
+    val dialogHost = remember(this) { DesktopLavaDialogHost(this) }
+
     LavaTheme(isDark = isDark) {
-        DesktopLaunchContent(
-            launchState = launchState,
-            showSplashDuringCheck = showSplashDuringCheck,
-            workbenchScreen = workbenchScreen,
-            appGraph = appGraph,
-            coordinator = coordinator,
-            geometry = geometry,
-            focusTrigger = focusTrigger,
-            onOnboardingComplete = { screen ->
-                workbenchScreen = screen
-                launchState = DesktopLaunchState.Workbench
-            },
-            onExit = onExit,
-        )
+        CompositionLocalProvider(LocalLavaDialogHost provides dialogHost) {
+            DesktopLaunchContent(
+                launchState = launchState,
+                showSplashDuringCheck = showSplashDuringCheck,
+                workbenchScreen = workbenchScreen,
+                appGraph = appGraph,
+                coordinator = coordinator,
+                geometry = geometry,
+                focusTrigger = focusTrigger,
+                onOnboardingComplete = { screen ->
+                    workbenchScreen = screen
+                    launchState = DesktopLaunchState.Workbench
+                },
+                onExit = onExit,
+            )
+        }
+    }
+}
+
+private class DesktopLavaDialogHost(
+    private val applicationScope: NucleusApplicationScope,
+) : LavaDialogHost {
+    @Composable
+    override fun Dialog(
+        onDismissRequest: () -> Unit,
+        title: String,
+        subtitle: String?,
+        width: Dp,
+        modifier: Modifier,
+        content: @Composable () -> Unit,
+    ) {
+        val dialogState = rememberDialogState(width = width, height = Dp.Unspecified)
+        val colors = LavaTheme.colors
+        val typography = LavaTheme.typography
+        val spacing = LavaTheme.spacing
+        with(applicationScope) {
+            JewelDecoratedDialog(
+                onCloseRequest = onDismissRequest,
+                state = dialogState,
+                title = title,
+            ) {
+                JewelDialogTitleBar {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(title)
+                    }
+                }
+                Column(
+                    modifier =
+                        modifier.fillMaxWidth().background(colors.surface).padding(spacing.xl),
+                ) {
+                    if (subtitle != null) {
+                        LavaText(
+                            text = subtitle,
+                            style = typography.bodySmall,
+                            color = colors.textSecondary,
+                        )
+                        Spacer(modifier = Modifier.height(spacing.md))
+                    }
+                    content()
+                }
+            }
+        }
     }
 }
 

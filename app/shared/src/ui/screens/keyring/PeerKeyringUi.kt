@@ -39,9 +39,14 @@ import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.ui.kit.LavaButton
+import io.github.ptitjes.lava.ui.kit.LavaDialog
+import io.github.ptitjes.lava.ui.kit.LavaIconButton
+import io.github.ptitjes.lava.ui.kit.LavaInputOutline
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LavaTextArea
 import io.github.ptitjes.lava.ui.kit.LavaTextField
+import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
 import io.github.ptitjes.lava.ui.screens.workbench.KeyringIcon
 import io.github.ptitjes.lava.ui.screens.workbench.ShieldCheckIcon
 import io.github.ptitjes.lava.ui.screens.workbench.TrashIcon
@@ -183,14 +188,17 @@ public fun PeerKeyringUi(
         Spacer(modifier = Modifier.height(spacing.lg))
 
         // Search & Filter Bar
+        val searchState =
+            rememberSyncedTextFieldState(
+                value = state.searchQuery,
+                onValueChange = { state.eventSink(PeerKeyringScreen.Event.UpdateSearchQuery(it)) },
+            )
         LavaTextField(
-            value = state.searchQuery,
-            onValueChange = { state.eventSink(PeerKeyringScreen.Event.UpdateSearchQuery(it)) },
+            state = searchState,
             placeholder = {
                 LavaText("Filter contacts by name or fingerprint...", style = typography.bodyMedium)
             },
             modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
         )
 
         Spacer(modifier = Modifier.height(spacing.md))
@@ -370,12 +378,10 @@ private fun ContactRowItem(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
+                LavaIconButton(
+                    onClick = onRemove,
                     modifier =
-                        Modifier.clip(RoundedCornerShape(4.dp))
-                            .clickable { onRemove() }
-                            .semantics { contentDescription = "Remove ${contact.displayName}" }
-                            .padding(6.dp),
+                        Modifier.semantics { contentDescription = "Remove ${contact.displayName}" },
                 ) {
                     TrashIcon(tint = colors.textSecondary, size = 16.dp)
                 }
@@ -398,107 +404,80 @@ private fun ShareContactCardDialog(
     val coroutineScope = rememberCoroutineScope()
     var isCopied by remember { mutableStateOf(false) }
 
-    Box(
-        modifier =
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable {
-                onDismiss()
-            },
-        contentAlignment = Alignment.Center,
+    val uriState = rememberSyncedTextFieldState(value = uri, onValueChange = {})
+
+    LavaDialog(
+        onDismissRequest = onDismiss,
+        title = "Your Contact Card",
+        subtitle = "Share this link with peers to establish end-to-end cryptographic trust.",
     ) {
-        Column(
-            modifier =
-                Modifier.width(440.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surface)
-                    .border(1.dp, colors.borderDefault, RoundedCornerShape(12.dp))
-                    .clickable(enabled = false) {}
-                    .padding(spacing.xl),
+        LavaText(
+            text = "Fingerprint",
+            style =
+                typography.bodySmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textSecondary,
+                ),
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        LavaText(
+            text = fingerprint,
+            style =
+                typography.bodyMedium.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.accentPrimary,
+                ),
+        )
+
+        Spacer(modifier = Modifier.height(spacing.md))
+
+        LavaText(
+            text = "Contact Card Link",
+            style =
+                typography.bodySmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textSecondary,
+                ),
+        )
+        Spacer(modifier = Modifier.height(spacing.xs))
+        LavaTextField(
+            state = uriState,
+            readOnly = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Spacer(modifier = Modifier.height(spacing.lg))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
         ) {
-            LavaText(
-                text = "Your Contact Card",
-                style =
-                    typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary,
-                    ),
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            LavaText(
-                text = "Share this link with peers to establish end-to-end cryptographic trust.",
-                style = typography.bodySmall.copy(color = colors.textSecondary),
-            )
-
-            Spacer(modifier = Modifier.height(spacing.md))
-
-            LavaText(
-                text = "Fingerprint",
-                style =
-                    typography.bodySmall.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textSecondary,
-                    ),
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            LavaText(
-                text = fingerprint,
-                style =
-                    typography.bodyMedium.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.accentPrimary,
-                    ),
-            )
-
-            Spacer(modifier = Modifier.height(spacing.md))
-
-            LavaText(
-                text = "Contact Card Link",
-                style =
-                    typography.bodySmall.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textSecondary,
-                    ),
-            )
-            Spacer(modifier = Modifier.height(spacing.xs))
-            LavaTextField(
-                value = uri,
-                onValueChange = {},
-                readOnly = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Spacer(modifier = Modifier.height(spacing.lg))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+            LavaOutlinedButton(
+                onClick = onDismiss,
             ) {
-                LavaOutlinedButton(
-                    onClick = onDismiss,
-                ) {
-                    LavaText(
-                        text = "Close",
-                        style = typography.bodyMedium.copy(color = colors.textPrimary),
-                    )
-                }
+                LavaText(
+                    text = "Close",
+                    style = typography.bodyMedium.copy(color = colors.textPrimary),
+                )
+            }
 
-                Spacer(modifier = Modifier.width(spacing.sm))
+            Spacer(modifier = Modifier.width(spacing.sm))
 
-                LavaButton(
-                    onClick = {
-                        if (uri.isNotBlank()) {
-                            coroutineScope.launch {
-                                clipboard.setClipEntry(createClipEntry(uri))
-                            }
+            LavaButton(
+                onClick = {
+                    if (uri.isNotBlank()) {
+                        coroutineScope.launch {
+                            clipboard.setClipEntry(createClipEntry(uri))
                         }
-                        isCopied = true
-                    },
-                ) {
-                    LavaText(
-                        text = if (isCopied) "Copied!" else "Copy Link",
-                        style = typography.bodyMedium.copy(color = colors.textOnAccent),
-                    )
-                }
+                    }
+                    isCopied = true
+                },
+            ) {
+                LavaText(
+                    text = if (isCopied) "Copied!" else "Copy Link",
+                    style = typography.bodyMedium.copy(color = colors.textOnAccent),
+                )
             }
         }
     }
@@ -516,86 +495,65 @@ private fun ImportContactCardDialog(
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
 
-    Box(
-        modifier =
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable {
-                onDismiss()
-            },
-        contentAlignment = Alignment.Center,
+    val importState =
+        rememberSyncedTextFieldState(
+            value = inputText,
+            onValueChange = onInputChange,
+        )
+
+    LavaDialog(
+        onDismissRequest = onDismiss,
+        title = "Import Contact Card",
+        subtitle =
+            "Paste a 'lava:user?...' contact link or JSON payload to verify and add peer keys.",
     ) {
-        Column(
-            modifier =
-                Modifier.width(440.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surface)
-                    .border(1.dp, colors.borderDefault, RoundedCornerShape(12.dp))
-                    .clickable(enabled = false) {}
-                    .padding(spacing.xl),
-        ) {
-            LavaText(
-                text = "Import Contact Card",
-                style =
-                    typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary,
-                    ),
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            LavaText(
-                text =
-                    "Paste a 'lava:user?...' contact link or JSON payload to verify and add peer keys.",
-                style = typography.bodySmall.copy(color = colors.textSecondary),
-            )
-
-            Spacer(modifier = Modifier.height(spacing.md))
-
-            LavaTextField(
-                value = inputText,
-                onValueChange = onInputChange,
-                placeholder = {
-                    LavaText(
-                        "lava:user?id=...&name=...&key=...",
-                        style = typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    )
-                },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = false,
-            )
-
-            if (!errorMessage.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(spacing.xs))
+        LavaTextArea(
+            state = importState,
+            placeholder = {
                 LavaText(
-                    text = errorMessage,
-                    style = typography.bodySmall.copy(color = Color(0xFFEF5350), fontSize = 11.sp),
+                    "lava:user?id=...&name=...&key=...",
+                    style = typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                )
+            },
+            outline =
+                if (!errorMessage.isNullOrBlank()) LavaInputOutline.Error
+                else LavaInputOutline.Normal,
+            modifier = Modifier.fillMaxWidth().height(96.dp),
+        )
+
+        if (!errorMessage.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(spacing.xs))
+            LavaText(
+                text = errorMessage,
+                style = typography.bodySmall.copy(color = colors.error, fontSize = 11.sp),
+            )
+        }
+
+        Spacer(modifier = Modifier.height(spacing.lg))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            LavaOutlinedButton(
+                onClick = onDismiss,
+            ) {
+                LavaText(
+                    text = "Cancel",
+                    style = typography.bodyMedium.copy(color = colors.textPrimary),
                 )
             }
 
-            Spacer(modifier = Modifier.height(spacing.lg))
+            Spacer(modifier = Modifier.width(spacing.sm))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+            LavaButton(
+                onClick = { onImport(inputText) },
+                enabled = inputText.isNotBlank(),
             ) {
-                LavaOutlinedButton(
-                    onClick = onDismiss,
-                ) {
-                    LavaText(
-                        text = "Cancel",
-                        style = typography.bodyMedium.copy(color = colors.textPrimary),
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(spacing.sm))
-
-                LavaButton(
-                    onClick = { onImport(inputText) },
-                    enabled = inputText.isNotBlank(),
-                ) {
-                    LavaText(
-                        text = "Import & Verify",
-                        style = typography.bodyMedium.copy(color = colors.textOnAccent),
-                    )
-                }
+                LavaText(
+                    text = "Import & Verify",
+                    style = typography.bodyMedium.copy(color = colors.textOnAccent),
+                )
             }
         }
     }

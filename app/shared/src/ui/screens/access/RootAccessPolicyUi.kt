@@ -36,10 +36,14 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.ui.kit.LavaButton
+import io.github.ptitjes.lava.ui.kit.LavaDialog
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaProgressIndicator
+import io.github.ptitjes.lava.ui.kit.LavaSegment
+import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
+import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
 import io.github.ptitjes.lava.ui.screens.keyring.ContactCardItemState
 import io.github.ptitjes.lava.ui.screens.workbench.TrashIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -146,9 +150,10 @@ public fun RootAccessPolicyContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
+                val inviteUriState =
+                    rememberSyncedTextFieldState(value = state.inviteUri, onValueChange = {})
                 LavaTextField(
-                    value = state.inviteUri,
-                    onValueChange = {},
+                    state = inviteUriState,
                     readOnly = true,
                     modifier = Modifier.weight(1f),
                 )
@@ -470,105 +475,22 @@ private fun AddCollaboratorDialog(
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
 
-    Box(
-        modifier =
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable {
-                onDismiss()
-            },
-        contentAlignment = Alignment.Center,
+    val userIdState =
+        rememberSyncedTextFieldState(
+            value = userIdInput,
+            onValueChange = onUserIdChange,
+        )
+
+    LavaDialog(
+        onDismissRequest = onDismiss,
+        title = "Add Collaborator",
+        subtitle =
+            "Select from trusted contacts or enter a user ID to grant root access permissions.",
     ) {
-        Column(
-            modifier =
-                Modifier.width(440.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surface)
-                    .border(1.dp, colors.borderDefault, RoundedCornerShape(12.dp))
-                    .clickable(enabled = false) {}
-                    .padding(spacing.xl),
-        ) {
+        // Contact Picker List (if available)
+        if (contacts.isNotEmpty()) {
             LavaText(
-                text = "Add Collaborator",
-                style =
-                    typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary,
-                    ),
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            LavaText(
-                text =
-                    "Select from trusted contacts or enter a user ID to grant root access permissions.",
-                style = typography.bodySmall.copy(color = colors.textSecondary),
-            )
-
-            Spacer(modifier = Modifier.height(spacing.md))
-
-            // Contact Picker List (if available)
-            if (contacts.isNotEmpty()) {
-                LavaText(
-                    text = "Pick from Keyring",
-                    style =
-                        typography.bodySmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.textSecondary,
-                        ),
-                )
-                Spacer(modifier = Modifier.height(spacing.xs))
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().height(100.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    items(contacts, key = { it.userId }) { contact ->
-                        val isSelected = selectedContact?.userId == contact.userId
-                        Box(
-                            modifier =
-                                Modifier.fillMaxWidth()
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(
-                                        if (isSelected) colors.accentSelected
-                                        else colors.surfaceContainer,
-                                    )
-                                    .clickable {
-                                        onSelectContact(if (isSelected) null else contact)
-                                    }
-                                    .padding(horizontal = spacing.sm, vertical = 6.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                LavaText(
-                                    text = "${contact.displayName} (${contact.userId})",
-                                    style =
-                                        typography.bodySmall.copy(
-                                            color =
-                                                if (isSelected) colors.accentPrimary
-                                                else colors.textPrimary,
-                                            fontWeight =
-                                                if (isSelected) FontWeight.Bold
-                                                else FontWeight.Normal,
-                                        ),
-                                )
-                                LavaText(
-                                    text = contact.formattedFingerprint,
-                                    style =
-                                        typography.bodySmall.copy(
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 10.sp,
-                                            color = colors.textSecondary,
-                                        ),
-                                )
-                            }
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(spacing.md))
-            }
-
-            // User ID Input
-            LavaText(
-                text = "User ID",
+                text = "Pick from Keyring",
                 style =
                     typography.bodySmall.copy(
                         fontWeight = FontWeight.SemiBold,
@@ -576,86 +498,122 @@ private fun AddCollaboratorDialog(
                     ),
             )
             Spacer(modifier = Modifier.height(spacing.xs))
-            LavaTextField(
-                value = userIdInput,
-                onValueChange = onUserIdChange,
-                placeholder = { LavaText("e.g. user-alice-123", style = typography.bodySmall) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-            )
-
-            Spacer(modifier = Modifier.height(spacing.md))
-
-            // Role Picker
-            LavaText(
-                text = "Role",
-                style =
-                    typography.bodySmall.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textSecondary,
-                    ),
-            )
-            Spacer(modifier = Modifier.height(spacing.xs))
-            Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                listOf(AccessRole.Editor, AccessRole.Viewer, AccessRole.Owner).forEach {
-                    candidateRole ->
-                    val isSelected = role == candidateRole
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().height(100.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                items(contacts, key = { it.userId }) { contact ->
+                    val isSelected = selectedContact?.userId == contact.userId
                     Box(
                         modifier =
-                            Modifier.clip(RoundedCornerShape(6.dp))
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(6.dp))
                                 .background(
                                     if (isSelected) colors.accentSelected
                                     else colors.surfaceContainer,
                                 )
-                                .border(
-                                    1.dp,
-                                    if (isSelected) colors.accentPrimary else colors.borderDefault,
-                                    RoundedCornerShape(6.dp),
-                                )
-                                .clickable { onRoleChange(candidateRole) }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .clickable {
+                                    onSelectContact(if (isSelected) null else contact)
+                                }
+                                .padding(horizontal = spacing.sm, vertical = 6.dp),
                     ) {
-                        LavaText(
-                            text = candidateRole.name,
-                            style =
-                                typography.bodySmall.copy(
-                                    fontWeight =
-                                        if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    color =
-                                        if (isSelected) colors.accentPrimary
-                                        else colors.textPrimary,
-                                ),
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            LavaText(
+                                text = "${contact.displayName} (${contact.userId})",
+                                style =
+                                    typography.bodySmall.copy(
+                                        color =
+                                            if (isSelected) colors.accentPrimary
+                                            else colors.textPrimary,
+                                        fontWeight =
+                                            if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    ),
+                            )
+                            LavaText(
+                                text = contact.formattedFingerprint,
+                                style =
+                                    typography.bodySmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 10.sp,
+                                        color = colors.textSecondary,
+                                    ),
+                            )
+                        }
                     }
                 }
             }
+            Spacer(modifier = Modifier.height(spacing.md))
+        }
 
-            Spacer(modifier = Modifier.height(spacing.lg))
+        // User ID Input
+        LavaText(
+            text = "User ID",
+            style =
+                typography.bodySmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textSecondary,
+                ),
+        )
+        Spacer(modifier = Modifier.height(spacing.xs))
+        LavaTextField(
+            state = userIdState,
+            placeholder = { LavaText("e.g. user-alice-123", style = typography.bodySmall) },
+            onKeyboardAction = {
+                if (userIdInput.isNotBlank()) {
+                    onSubmit(userIdInput.trim(), role)
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+        Spacer(modifier = Modifier.height(spacing.md))
+
+        // Role Picker
+        LavaText(
+            text = "Role",
+            style =
+                typography.bodySmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textSecondary,
+                ),
+        )
+        Spacer(modifier = Modifier.height(spacing.xs))
+        val roles = listOf(AccessRole.Editor, AccessRole.Viewer, AccessRole.Owner)
+        LavaSegmentedControl(
+            segments = roles.map { LavaSegment(value = it, label = it.name) },
+            selected = role,
+            onSelect = onRoleChange,
+        )
+
+        Spacer(modifier = Modifier.height(spacing.lg))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            LavaOutlinedButton(
+                onClick = onDismiss,
             ) {
-                LavaOutlinedButton(
-                    onClick = onDismiss,
-                ) {
-                    LavaText(
-                        text = "Cancel",
-                        style = typography.bodyMedium.copy(color = colors.textPrimary),
-                    )
-                }
+                LavaText(
+                    text = "Cancel",
+                    style = typography.bodyMedium.copy(color = colors.textPrimary),
+                )
+            }
 
-                Spacer(modifier = Modifier.width(spacing.sm))
+            Spacer(modifier = Modifier.width(spacing.sm))
 
-                LavaButton(
-                    onClick = { onSubmit(userIdInput.trim(), role) },
-                    enabled = userIdInput.isNotBlank(),
-                ) {
-                    LavaText(
-                        text = "Grant Access",
-                        style = typography.bodyMedium.copy(color = colors.textOnAccent),
-                    )
-                }
+            LavaButton(
+                onClick = { onSubmit(userIdInput.trim(), role) },
+                enabled = userIdInput.isNotBlank(),
+            ) {
+                LavaText(
+                    text = "Grant Access",
+                    style = typography.bodyMedium.copy(color = colors.textOnAccent),
+                )
             }
         }
     }
@@ -673,115 +631,82 @@ private fun RevocationConfirmationDialog(
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
 
-    Box(
-        modifier =
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).clickable(
+    LavaDialog(
+        onDismissRequest = { if (!isRevoking) onDismiss() },
+        title = "Revoke Collaborator Access",
+        subtitle = "Are you sure you want to remove ${target.displayName} (${target.userId})?",
+        width = 460.dp,
+    ) {
+        // Forward secrecy security explanation callout
+        Box(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFFEF5350).copy(alpha = 0.08f))
+                    .border(
+                        1.dp,
+                        Color(0xFFEF5350).copy(alpha = 0.2f),
+                        RoundedCornerShape(8.dp),
+                    )
+                    .padding(spacing.md),
+        ) {
+            Column {
+                LavaText(
+                    text = "🔒 Cryptographic Forward Secrecy",
+                    style =
+                        typography.bodySmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFEF5350),
+                        ),
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                LavaText(
+                    text = explanation,
+                    style =
+                        typography.bodySmall.copy(
+                            color = colors.textSecondary,
+                            fontSize = 11.sp,
+                        ),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(spacing.lg))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LavaOutlinedButton(
+                onClick = onDismiss,
                 enabled = !isRevoking,
             ) {
-                onDismiss()
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier =
-                Modifier.width(460.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surface)
-                    .border(1.dp, Color(0xFFEF5350).copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                    .clickable(enabled = false) {}
-                    .padding(spacing.xl),
-        ) {
-            LavaText(
-                text = "Revoke Collaborator Access",
-                style =
-                    typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFEF5350),
-                    ),
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            LavaText(
-                text = "Are you sure you want to remove ${target.displayName} (${target.userId})?",
-                style =
-                    typography.bodyMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textPrimary,
-                    ),
-            )
-
-            Spacer(modifier = Modifier.height(spacing.md))
-
-            // Forward secrecy security explanation callout
-            Box(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFFEF5350).copy(alpha = 0.08f))
-                        .border(
-                            1.dp,
-                            Color(0xFFEF5350).copy(alpha = 0.2f),
-                            RoundedCornerShape(8.dp),
-                        )
-                        .padding(spacing.md),
-            ) {
-                Column {
-                    LavaText(
-                        text = "🔒 Cryptographic Forward Secrecy",
-                        style =
-                            typography.bodySmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFEF5350),
-                            ),
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    LavaText(
-                        text = explanation,
-                        style =
-                            typography.bodySmall.copy(
-                                color = colors.textSecondary,
-                                fontSize = 11.sp,
-                            ),
-                    )
-                }
+                LavaText(
+                    text = "Cancel",
+                    style = typography.bodyMedium.copy(color = colors.textPrimary),
+                )
             }
 
-            Spacer(modifier = Modifier.height(spacing.lg))
+            Spacer(modifier = Modifier.width(spacing.sm))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
+            LavaButton(
+                onClick = onConfirm,
+                enabled = !isRevoking,
             ) {
-                LavaOutlinedButton(
-                    onClick = onDismiss,
-                    enabled = !isRevoking,
-                ) {
-                    LavaText(
-                        text = "Cancel",
-                        style = typography.bodyMedium.copy(color = colors.textPrimary),
+                if (isRevoking) {
+                    LavaProgressIndicator(
+                        modifier = Modifier.size(14.dp).padding(end = 6.dp),
                     )
-                }
-
-                Spacer(modifier = Modifier.width(spacing.sm))
-
-                LavaButton(
-                    onClick = onConfirm,
-                    enabled = !isRevoking,
-                ) {
-                    if (isRevoking) {
-                        LavaProgressIndicator(
-                            modifier = Modifier.size(14.dp).padding(end = 6.dp),
-                        )
-                        LavaText(
-                            text = "Rotating Keys...",
-                            style = typography.bodyMedium.copy(color = Color.White),
-                        )
-                    } else {
-                        LavaText(
-                            text = "Revoke & Rotate Keys",
-                            style = typography.bodyMedium.copy(color = Color.White),
-                        )
-                    }
+                    LavaText(
+                        text = "Rotating Keys...",
+                        style = typography.bodyMedium.copy(color = Color.White),
+                    )
+                } else {
+                    LavaText(
+                        text = "Revoke & Rotate Keys",
+                        style = typography.bodyMedium.copy(color = Color.White),
+                    )
                 }
             }
         }
