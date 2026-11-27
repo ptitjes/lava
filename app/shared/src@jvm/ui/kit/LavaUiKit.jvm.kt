@@ -13,17 +13,14 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.selectAll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -51,6 +48,7 @@ import androidx.compose.ui.window.Popup
 import io.github.ptitjes.lava.ui.screens.editor.shortcutKey
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.util.createClipEntry
+import io.github.ptitjes.lava.ui.util.rememberSyncedTextFieldState
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.Transferable
 import java.awt.datatransfer.UnsupportedFlavorException
@@ -59,12 +57,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.foundation.theme.LocalContentColor
+import org.jetbrains.jewel.ui.Outline
 import org.jetbrains.jewel.ui.component.CircularProgressIndicator
 import org.jetbrains.jewel.ui.component.DefaultButton
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.OutlinedSlimButton
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.TextArea
 import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.component.styling.ButtonColors
@@ -176,6 +176,7 @@ public actual fun LavaTextButton(
     }
 }
 
+@Deprecated("Use LavaTextField with TextFieldState")
 @Composable
 public actual fun LavaTextField(
     value: String,
@@ -186,61 +187,129 @@ public actual fun LavaTextField(
     placeholder: @Composable (() -> Unit)?,
     singleLine: Boolean,
 ) {
-    val state = rememberTextFieldState(value)
-    val currentValue by rememberUpdatedState(value)
-    val currentOnValueChange by rememberUpdatedState(onValueChange)
+    val state = rememberSyncedTextFieldState(value, onValueChange)
+    LavaTextField(
+        state = state,
+        modifier = modifier,
+        enabled = enabled,
+        readOnly = readOnly,
+        placeholder = placeholder,
+        singleLine = singleLine,
+    )
+}
+
+@Composable
+public actual fun LavaTextField(
+    state: TextFieldState,
+    modifier: Modifier,
+    enabled: Boolean,
+    readOnly: Boolean,
+    placeholder: @Composable (() -> Unit)?,
+    leadingIcon: @Composable (() -> Unit)?,
+    trailingIcon: @Composable (() -> Unit)?,
+    outline: LavaInputOutline,
+    undecorated: Boolean,
+    singleLine: Boolean,
+    onKeyboardAction: KeyboardActionHandler?,
+) {
     val clipboard = LocalClipboard.current
     val coroutineScope = rememberCoroutineScope()
-
-    LaunchedEffect(value) {
-        if (state.text.toString() != value) {
-            state.edit { replace(0, length, value) }
-        }
-    }
-
-    LaunchedEffect(state) {
-        snapshotFlow { state.text.toString() }
-            .collect { newValue ->
-                if (newValue != currentValue) {
-                    currentOnValueChange(newValue)
-                }
-            }
-    }
-
-    val canEdit = !readOnly && enabled
 
     TextField(
         state = state,
         modifier =
-            modifier.onPreviewKeyEvent { event ->
-                when (event.toTextFieldAction()) {
-                    TextFieldKeyAction.SelectAll -> {
-                        state.edit { selectAll() }
-                        true
-                    }
-
-                    TextFieldKeyAction.Copy -> {
-                        state.copySelection(clipboard, coroutineScope)
-                        true
-                    }
-
-                    TextFieldKeyAction.Cut -> {
-                        if (canEdit) state.cutSelection(clipboard, coroutineScope)
-                        canEdit
-                    }
-
-                    TextFieldKeyAction.Paste -> {
-                        if (canEdit) state.pasteFromClipboard(clipboard, coroutineScope, singleLine)
-                        canEdit
-                    }
-
-                    null -> false
-                }
-            },
+            modifier.lavaTextFieldClipboard(
+                state,
+                enabled,
+                readOnly,
+                singleLine,
+                clipboard,
+                coroutineScope,
+            ),
         enabled = enabled,
         readOnly = readOnly,
+        onKeyboardAction = onKeyboardAction,
+        outline = outline.toJewelOutline(),
+        placeholder = placeholder,
+        leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
+        undecorated = undecorated,
+    )
+}
+
+@Composable
+public actual fun LavaTextArea(
+    state: TextFieldState,
+    modifier: Modifier,
+    enabled: Boolean,
+    readOnly: Boolean,
+    placeholder: @Composable (() -> Unit)?,
+    outline: LavaInputOutline,
+    onKeyboardAction: KeyboardActionHandler?,
+) {
+    val clipboard = LocalClipboard.current
+    val coroutineScope = rememberCoroutineScope()
+
+    TextArea(
+        state = state,
+        modifier =
+            modifier.lavaTextFieldClipboard(
+                state,
+                enabled,
+                readOnly,
+                singleLine = false,
+                clipboard,
+                coroutineScope,
+            ),
+        enabled = enabled,
+        readOnly = readOnly,
+        onKeyboardAction = onKeyboardAction,
+        outline = outline.toJewelOutline(),
         placeholder = placeholder,
     )
+}
+
+private fun LavaInputOutline.toJewelOutline(): Outline =
+    when (this) {
+        LavaInputOutline.Normal -> Outline.None
+        LavaInputOutline.Warning -> Outline.Warning
+        LavaInputOutline.Error -> Outline.Error
+    }
+
+private fun Modifier.lavaTextFieldClipboard(
+    state: TextFieldState,
+    enabled: Boolean,
+    readOnly: Boolean,
+    singleLine: Boolean,
+    clipboard: Clipboard,
+    coroutineScope: CoroutineScope,
+): Modifier {
+    val canEdit = !readOnly && enabled
+    return onPreviewKeyEvent { event ->
+        when (event.toTextFieldAction()) {
+            TextFieldKeyAction.SelectAll -> {
+                state.edit { selectAll() }
+                true
+            }
+
+            TextFieldKeyAction.Copy -> {
+                state.copySelection(clipboard, coroutineScope)
+                true
+            }
+
+            TextFieldKeyAction.Cut -> {
+                if (canEdit) state.cutSelection(clipboard, coroutineScope)
+                canEdit
+            }
+
+            TextFieldKeyAction.Paste -> {
+                if (canEdit) state.pasteFromClipboard(clipboard, coroutineScope, singleLine)
+                canEdit
+            }
+
+            null -> false
+        }
+    }
 }
 
 private enum class TextFieldKeyAction {

@@ -20,23 +20,16 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -57,10 +50,11 @@ import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.core.repository.SearchResultItemState
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.screens.workbench.CloseIcon
 import io.github.ptitjes.lava.ui.screens.workbench.SearchIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import kotlinx.coroutines.flow.drop
+import io.github.ptitjes.lava.ui.util.rememberSyncedTextFieldState
 
 public fun buildHighlightedAnnotatedString(
     text: String,
@@ -173,82 +167,59 @@ public fun OmnisearchUi(
                     .padding(spacing.md),
         ) {
             // Search Input Header
-            Row(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.surfaceContainer)
-                        .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
-                        .padding(horizontal = spacing.md, vertical = spacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (state.mode is OmnisearchMode.CommandPalette) {
+            val queryState =
+                rememberSyncedTextFieldState(state.query) { text ->
+                    state.eventSink(OmnisearchScreen.Event.UpdateQuery(text))
+                }
+
+            LavaTextField(
+                state = queryState,
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                placeholder = {
                     LavaText(
-                        text = ">",
-                        style =
-                            typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = colors.accentPrimary,
-                                fontFamily = FontFamily.Monospace,
-                            ),
-                        modifier = Modifier.padding(end = spacing.xs),
+                        text = "Search documents, actions, or type '>' for commands…",
+                        style = typography.bodyMedium.copy(color = colors.textMuted),
                     )
-                } else {
-                    SearchIcon(
-                        tint = colors.textSecondary,
-                        size = 18.dp,
-                    )
-                    Spacer(modifier = Modifier.width(spacing.sm))
-                }
-
-                val queryState = rememberTextFieldState(state.query)
-                val currentEventSink by rememberUpdatedState(state.eventSink)
-                LaunchedEffect(state.query) {
-                    if (queryState.text.toString() != state.query) {
-                        queryState.setTextAndPlaceCursorAtEnd(state.query)
+                },
+                leadingIcon = {
+                    if (state.mode is OmnisearchMode.CommandPalette) {
+                        LavaText(
+                            text = ">",
+                            style =
+                                typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.accentPrimary,
+                                    fontFamily = FontFamily.Monospace,
+                                ),
+                            modifier = Modifier.padding(end = spacing.xs),
+                        )
+                    } else {
+                        SearchIcon(
+                            tint = colors.textSecondary,
+                            size = 18.dp,
+                        )
                     }
-                }
-                LaunchedEffect(queryState) {
-                    snapshotFlow { queryState.text.toString() }
-                        .drop(1)
-                        .collect { text ->
-                            if (text != state.query) {
-                                currentEventSink(OmnisearchScreen.Event.UpdateQuery(text))
+                },
+                trailingIcon =
+                    if (state.query.isNotEmpty()) {
+                        {
+                            Box(
+                                modifier =
+                                    Modifier.clip(RoundedCornerShape(4.dp))
+                                        .clickable {
+                                            state.eventSink(OmnisearchScreen.Event.ClearQuery)
+                                        }
+                                        .semantics { contentDescription = "Clear search query" }
+                                        .padding(4.dp),
+                            ) {
+                                CloseIcon(tint = colors.textSecondary, size = 14.dp)
                             }
                         }
-                }
-
-                BasicTextField(
-                    state = queryState,
-                    modifier = Modifier.weight(1f).focusRequester(focusRequester),
-                    textStyle = typography.bodyMedium.copy(color = colors.textPrimary),
-                    cursorBrush = SolidColor(colors.accentPrimary),
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    decorator = { innerTextField ->
-                        Box(contentAlignment = Alignment.CenterStart) {
-                            if (queryState.text.isEmpty()) {
-                                LavaText(
-                                    text = "Search documents, actions, or type '>' for commands…",
-                                    style = typography.bodyMedium.copy(color = colors.textMuted),
-                                )
-                            }
-                            innerTextField()
-                        }
+                    } else {
+                        null
                     },
-                )
-
-                if (state.query.isNotEmpty()) {
-                    Box(
-                        modifier =
-                            Modifier.clip(RoundedCornerShape(4.dp))
-                                .clickable { state.eventSink(OmnisearchScreen.Event.ClearQuery) }
-                                .semantics { contentDescription = "Clear search query" }
-                                .padding(4.dp),
-                    ) {
-                        CloseIcon(tint = colors.textSecondary, size = 14.dp)
-                    }
-                }
-            }
+                singleLine = true,
+            )
 
             Spacer(modifier = Modifier.height(spacing.sm))
 

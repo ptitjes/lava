@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -29,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -46,6 +43,7 @@ import io.github.ptitjes.lava.core.editor.model.EditorSlashCommandItem
 import io.github.ptitjes.lava.core.editor.model.LinkPopoverState
 import io.github.ptitjes.lava.core.editor.model.SlashCommandState
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.screens.editor.layout.EditorOverlayPositionProvider
 import io.github.ptitjes.lava.ui.screens.editor.layout.OverlayPreferredPlacement
 import io.github.ptitjes.lava.ui.screens.editor.layout.toIntRect
@@ -239,18 +237,10 @@ public fun LinkEditorPopover(
                         style = typography.labelSmall,
                         color = colors.textSecondary,
                     )
-                    BasicTextField(
+                    LavaTextField(
                         state = carrierState,
-                        lineLimits = TextFieldLineLimits.SingleLine,
-                        textStyle = typography.bodyMedium.copy(color = colors.textPrimary),
-                        cursorBrush = SolidColor(colors.accentPrimary),
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(colors.surface)
-                                .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
-                                .padding(horizontal = spacing.sm, vertical = spacing.xs)
-                                .testTag("link_carrier_input"),
+                        modifier = Modifier.fillMaxWidth().testTag("link_carrier_input"),
+                        singleLine = true,
                     )
                 }
             }
@@ -261,18 +251,10 @@ public fun LinkEditorPopover(
                     style = typography.labelSmall,
                     color = colors.textSecondary,
                 )
-                BasicTextField(
+                LavaTextField(
                     state = urlState,
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    textStyle = typography.bodyMedium.copy(color = colors.textPrimary),
-                    cursorBrush = SolidColor(colors.accentPrimary),
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(colors.surface)
-                            .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
-                            .padding(horizontal = spacing.sm, vertical = spacing.xs)
-                            .testTag("link_url_input"),
+                    modifier = Modifier.fillMaxWidth().testTag("link_url_input"),
+                    singleLine = true,
                 )
             }
 

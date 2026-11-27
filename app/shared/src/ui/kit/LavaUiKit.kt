@@ -4,9 +4,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -26,10 +31,12 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +78,13 @@ public expect fun LavaTextButton(
     content: @Composable RowScope.() -> Unit,
 )
 
+public enum class LavaInputOutline {
+    Normal,
+    Warning,
+    Error,
+}
+
+@Deprecated("Use LavaTextField with TextFieldState")
 @Composable
 public expect fun LavaTextField(
     value: String,
@@ -80,6 +94,32 @@ public expect fun LavaTextField(
     readOnly: Boolean = false,
     placeholder: @Composable (() -> Unit)? = null,
     singleLine: Boolean = true,
+)
+
+@Composable
+public expect fun LavaTextField(
+    state: TextFieldState,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    placeholder: @Composable (() -> Unit)? = null,
+    leadingIcon: @Composable (() -> Unit)? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
+    outline: LavaInputOutline = LavaInputOutline.Normal,
+    undecorated: Boolean = false,
+    singleLine: Boolean = true,
+    onKeyboardAction: KeyboardActionHandler? = null,
+)
+
+@Composable
+public expect fun LavaTextArea(
+    state: TextFieldState,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    placeholder: @Composable (() -> Unit)? = null,
+    outline: LavaInputOutline = LavaInputOutline.Normal,
+    onKeyboardAction: KeyboardActionHandler? = null,
 )
 
 @Composable
@@ -229,6 +269,84 @@ internal fun MaterialLavaTextField(
         readOnly = readOnly,
         placeholder = placeholder,
         singleLine = singleLine,
+    )
+}
+
+@Composable
+internal fun MaterialLavaTextField(
+    state: TextFieldState,
+    modifier: Modifier,
+    enabled: Boolean,
+    readOnly: Boolean,
+    placeholder: @Composable (() -> Unit)?,
+    leadingIcon: @Composable (() -> Unit)?,
+    trailingIcon: @Composable (() -> Unit)?,
+    outline: LavaInputOutline,
+    undecorated: Boolean,
+    singleLine: Boolean,
+    onKeyboardAction: KeyboardActionHandler?,
+) {
+    val lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.Default
+    if (undecorated) {
+        Row(
+            modifier = modifier,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            leadingIcon?.invoke()
+            BasicTextField(
+                state = state,
+                modifier = Modifier.weight(1f),
+                enabled = enabled,
+                readOnly = readOnly,
+                textStyle =
+                    LavaTheme.typography.bodyMedium.copy(color = LavaTheme.colors.textPrimary),
+                lineLimits = lineLimits,
+                onKeyboardAction = onKeyboardAction,
+                cursorBrush = SolidColor(LavaTheme.colors.accentPrimary),
+                decorator = { innerTextField ->
+                    if (state.text.isEmpty() && placeholder != null) {
+                        placeholder()
+                    }
+                    innerTextField()
+                },
+            )
+            trailingIcon?.invoke()
+        }
+    } else {
+        OutlinedTextField(
+            state = state,
+            modifier = modifier,
+            enabled = enabled,
+            readOnly = readOnly,
+            placeholder = placeholder,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+            isError = outline == LavaInputOutline.Error,
+            lineLimits = lineLimits,
+            onKeyboardAction = onKeyboardAction,
+        )
+    }
+}
+
+@Composable
+internal fun MaterialLavaTextArea(
+    state: TextFieldState,
+    modifier: Modifier,
+    enabled: Boolean,
+    readOnly: Boolean,
+    placeholder: @Composable (() -> Unit)?,
+    outline: LavaInputOutline,
+    onKeyboardAction: KeyboardActionHandler?,
+) {
+    OutlinedTextField(
+        state = state,
+        modifier = modifier,
+        enabled = enabled,
+        readOnly = readOnly,
+        placeholder = placeholder,
+        isError = outline == LavaInputOutline.Error,
+        lineLimits = TextFieldLineLimits.MultiLine(),
+        onKeyboardAction = onKeyboardAction,
     )
 }
 

@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -27,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -46,6 +43,7 @@ import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.editor.syntax.CodeSyntaxHighlighter
 import io.github.ptitjes.lava.core.editor.syntax.SyntaxLanguageDescriptor
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.screens.editor.layout.EditorOverlayPositionProvider
 import io.github.ptitjes.lava.ui.screens.editor.layout.OverlayPreferredPlacement
 import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayoutRegistry
@@ -216,18 +214,10 @@ public fun CodeLanguagePickerPopover(
                     .testTag("code_language_picker_popover"),
             verticalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
-            BasicTextField(
+            LavaTextField(
                 state = queryState,
-                lineLimits = TextFieldLineLimits.SingleLine,
-                textStyle = typography.bodyMedium.copy(color = colors.textPrimary),
-                cursorBrush = SolidColor(colors.accentPrimary),
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(colors.surface)
-                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
-                        .padding(horizontal = spacing.sm, vertical = spacing.xs)
-                        .testTag("code_language_search_input"),
+                modifier = Modifier.fillMaxWidth().testTag("code_language_search_input"),
+                singleLine = true,
             )
 
             Column(
