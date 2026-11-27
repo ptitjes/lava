@@ -335,5 +335,35 @@ val LavaUiKitTest by testSuite {
                 assertEquals(true, checked)
             }
         }
+
+        test("LavaCheckbox and LavaSwitch toggle checked state on click.") {
+            var checkboxChecked = false
+            var switchChecked = false
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme(themeMode = ThemeMode.DARK) {
+                        Column {
+                            LavaCheckbox(
+                                checked = checkboxChecked,
+                                onCheckedChange = { checkboxChecked = it },
+                                modifier = Modifier.testTag("lava_checkbox"),
+                            )
+                            LavaSwitch(
+                                checked = switchChecked,
+                                onCheckedChange = { switchChecked = it },
+                                modifier = Modifier.testTag("lava_switch"),
+                            )
+                        }
+                    }
+                }
+
+                onNodeWithTag("lava_checkbox").performClick()
+                onNodeWithTag("lava_switch").performClick()
+
+                assertTrue(checkboxChecked)
+                assertTrue(switchChecked)
+            }
+        }
     }
 }
