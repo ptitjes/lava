@@ -50,23 +50,54 @@ public fun CreateLocalVaultUi(
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            modifier =
-                Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState()),
+            modifier = Modifier.widthIn(max = 560.dp).fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            StepHeader(step = state.step)
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                StepHeader(step = state.step)
 
-            when (state.step) {
-                CreateLocalVaultScreen.Step.RECOVERY_PHRASE -> RecoveryPhraseStep(state)
-                CreateLocalVaultScreen.Step.NAMES -> NamesStep(state)
-                CreateLocalVaultScreen.Step.BIOMETRIC_PREFERENCE -> BiometricStep(state)
+                when (state.step) {
+                    CreateLocalVaultScreen.Step.RECOVERY_PHRASE -> RecoveryPhraseStep(state)
+                    CreateLocalVaultScreen.Step.NAMES -> NamesStep(state)
+                    CreateLocalVaultScreen.Step.BIOMETRIC_PREFERENCE -> BiometricStep(state)
+                }
+
+                if (state.errorMessage != null) {
+                    BasicText(
+                        text = state.errorMessage,
+                        style = TextStyle(color = LavaTheme.colors.error, fontSize = 13.sp),
+                    )
+                }
             }
 
-            if (state.errorMessage != null) {
-                BasicText(
-                    text = state.errorMessage,
-                    style = TextStyle(color = LavaTheme.colors.error, fontSize = 13.sp),
-                )
+            when (state.step) {
+                CreateLocalVaultScreen.Step.RECOVERY_PHRASE ->
+                    WizardNavigationRow(
+                        backLabel = "Back",
+                        onBack = { state.eventSink(CreateLocalVaultScreen.Event.Back) },
+                        nextLabel = "Continue",
+                        nextEnabled = state.canAdvanceFromPhrase,
+                        onNext = { state.eventSink(CreateLocalVaultScreen.Event.NextFromPhrase) },
+                    )
+                CreateLocalVaultScreen.Step.NAMES ->
+                    WizardNavigationRow(
+                        backLabel = "Back",
+                        onBack = { state.eventSink(CreateLocalVaultScreen.Event.Back) },
+                        nextLabel = "Continue",
+                        nextEnabled = state.canAdvanceFromNames,
+                        onNext = { state.eventSink(CreateLocalVaultScreen.Event.NextFromNames) },
+                    )
+                CreateLocalVaultScreen.Step.BIOMETRIC_PREFERENCE ->
+                    WizardNavigationRow(
+                        backLabel = "Back",
+                        onBack = { state.eventSink(CreateLocalVaultScreen.Event.Back) },
+                        nextLabel = if (state.isSubmitting) "Creating..." else "Create Vault",
+                        nextEnabled = !state.isSubmitting,
+                        onNext = { state.eventSink(CreateLocalVaultScreen.Event.Complete) },
+                    )
             }
         }
     }
@@ -137,14 +168,6 @@ private fun RecoveryPhraseStep(state: CreateLocalVaultScreen.State) {
         onToggle = {
             state.eventSink(CreateLocalVaultScreen.Event.ToggleSavedPhrase(!state.hasSavedPhrase))
         },
-    )
-
-    WizardNavigationRow(
-        backLabel = "Back",
-        onBack = { state.eventSink(CreateLocalVaultScreen.Event.Back) },
-        nextLabel = "Continue",
-        nextEnabled = state.canAdvanceFromPhrase,
-        onNext = { state.eventSink(CreateLocalVaultScreen.Event.NextFromPhrase) },
     )
 }
 
@@ -263,14 +286,6 @@ private fun NamesStep(state: CreateLocalVaultScreen.State) {
         error = state.deviceNameError,
         onValueChange = { state.eventSink(CreateLocalVaultScreen.Event.UpdateDeviceName(it)) },
     )
-
-    WizardNavigationRow(
-        backLabel = "Back",
-        onBack = { state.eventSink(CreateLocalVaultScreen.Event.Back) },
-        nextLabel = "Continue",
-        nextEnabled = state.canAdvanceFromNames,
-        onNext = { state.eventSink(CreateLocalVaultScreen.Event.NextFromNames) },
-    )
 }
 
 @Composable
@@ -288,14 +303,6 @@ private fun BiometricStep(state: CreateLocalVaultScreen.State) {
                 CreateLocalVaultScreen.Event.ToggleBiometricLock(!state.biometricLockEnabled),
             )
         },
-    )
-
-    WizardNavigationRow(
-        backLabel = "Back",
-        onBack = { state.eventSink(CreateLocalVaultScreen.Event.Back) },
-        nextLabel = if (state.isSubmitting) "Creating..." else "Create Vault",
-        nextEnabled = !state.isSubmitting,
-        onNext = { state.eventSink(CreateLocalVaultScreen.Event.Complete) },
     )
 }
 
