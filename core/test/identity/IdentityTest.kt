@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.core.identity
 
 import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -34,6 +35,95 @@ val IdentityTest by testSuite {
             assertEquals(original.userId, restored.userId)
             assertTrue(original.publicKeyBytes.contentEquals(restored.publicKeyBytes))
             assertTrue(original.privateKeyBytes.contentEquals(restored.privateKeyBytes))
+        }
+    }
+
+    testSuite("Recovery Phrase") {
+        test("generates a new UserIdentity with a valid 24-word recovery phrase.") {
+            val (identity, recoveryPhrase) = UserIdentity.generateWithRecoveryPhrase()
+
+            assertEquals(24, recoveryPhrase.words.size)
+            assertEquals(32, identity.publicKeyBytes.size)
+            assertEquals(32, identity.privateKeyBytes.size)
+
+            val parsed = RecoveryPhrase.parse(recoveryPhrase.phrase)
+            assertEquals(recoveryPhrase, parsed)
+        }
+
+        test("deterministically restores bit-identical UserIdentity from the same recovery phrase.") {
+            val (original, recoveryPhrase) = UserIdentity.generateWithRecoveryPhrase()
+
+            val restored1 = UserIdentity.fromRecoveryPhrase(recoveryPhrase)
+            val restored2 = UserIdentity.fromRecoveryPhrase(recoveryPhrase.phrase)
+
+            assertEquals(original.userId, restored1.userId)
+            assertTrue(original.publicKeyBytes.contentEquals(restored1.publicKeyBytes))
+            assertTrue(original.privateKeyBytes.contentEquals(restored1.privateKeyBytes))
+
+            assertEquals(original.userId, restored2.userId)
+            assertTrue(original.publicKeyBytes.contentEquals(restored2.publicKeyBytes))
+            assertTrue(original.privateKeyBytes.contentEquals(restored2.privateKeyBytes))
+        }
+
+        test("round-trips 32-byte entropy through RecoveryPhrase.") {
+            val entropy = ByteArray(32) { (it * 7 + 3).toByte() }
+            val phrase = RecoveryPhrase.fromEntropy(entropy)
+            assertTrue(entropy.contentEquals(phrase.toEntropy()))
+        }
+
+        test("derives RFC 8032 test vector 1 Ed25519 public key from seed.") {
+            val seed = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
+                .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            val expectedPk = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+            val actualPk = Ed25519PublicKeyDerivation.derivePublicKey(seed)
+                .joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+            assertEquals(expectedPk, actualPk)
+        }
+
+        test("normalizes whitespace and case when parsing recovery phrase.") {
+            val (_, recoveryPhrase) = UserIdentity.generateWithRecoveryPhrase()
+            val messy = "  " + recoveryPhrase.words.joinToString("   ") { it.uppercase() } + "\n"
+            val parsed = RecoveryPhrase.parse(messy)
+            assertEquals(recoveryPhrase, parsed)
+        }
+
+        test("rejects invalid word counts with RecoveryPhraseException.") {
+            val (_, recoveryPhrase) = UserIdentity.generateWithRecoveryPhrase()
+
+            assertFailsWith<RecoveryPhraseException> { RecoveryPhrase.parse("") }
+            assertFailsWith<RecoveryPhraseException> {
+                RecoveryPhrase.parse(recoveryPhrase.words.take(12).joinToString(" "))
+            }
+            assertFailsWith<RecoveryPhraseException> {
+                RecoveryPhrase.parse(recoveryPhrase.words.take(23).joinToString(" "))
+            }
+            assertFailsWith<RecoveryPhraseException> {
+                RecoveryPhrase.parse((recoveryPhrase.words + "abandon").joinToString(" "))
+            }
+        }
+
+        test("rejects unknown words with RecoveryPhraseException.") {
+            val (_, recoveryPhrase) = UserIdentity.generateWithRecoveryPhrase()
+            val badWords = recoveryPhrase.words.toMutableList()
+            badWords[5] = "notabip39word"
+
+            val ex =
+                assertFailsWith<RecoveryPhraseException> {
+                    RecoveryPhrase.parse(badWords.joinToString(" "))
+                }
+            assertTrue(ex.message!!.contains("notabip39word"))
+        }
+
+        test("rejects checksum mismatches with RecoveryPhraseException.") {
+            val (_, recoveryPhrase) = UserIdentity.generateWithRecoveryPhrase()
+            val badWords = recoveryPhrase.words.toMutableList()
+            badWords[23] = if (badWords[23] == "abandon") "ability" else "abandon"
+
+            val ex =
+                assertFailsWith<RecoveryPhraseException> {
+                    RecoveryPhrase.parse(badWords.joinToString(" "))
+                }
+            assertTrue(ex.message!!.contains("checksum", ignoreCase = true))
         }
     }
 
