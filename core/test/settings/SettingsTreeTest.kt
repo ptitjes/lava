@@ -116,15 +116,10 @@ val SettingsTreeTest by testSuite {
             tree = tree.piece(tree.setLeaf(repA, listOf("long"), SettingValue.LongVal(123456789L), 3L))
             tree = tree.piece(tree.setLeaf(repA, listOf("double"), SettingValue.DoubleVal(3.14), 4L))
             tree = tree.piece(tree.setLeaf(repA, listOf("str"), SettingValue.Str("hello"), 5L))
-            tree =
-                tree.piece(
-                    tree.setLeaf(
-                        repA,
-                        listOf("list"),
-                        SettingValue.StrList(listOf("a", "b")),
-                        6L,
-                    )
-                )
+            val listVal = SettingValue.ListVal(listOf(SettingValue.Str("a"), SettingValue.Str("b")))
+            val objVal = SettingValue.ObjVal(mapOf("nested" to SettingValue.IntVal(7), "items" to listVal))
+            tree = tree.piece(tree.setLeaf(repA, listOf("list"), listVal, 6L))
+            tree = tree.piece(tree.setLeaf(repA, listOf("obj"), objVal, 6L))
             tree = tree.piece(tree.setLeaf(repA, listOf("null"), SettingValue.Null, 7L))
             tree = tree.piece(tree.addToSet(repA, listOf("set"), SettingValue.Str("item1")))
             tree = tree.piece(tree.setLeaf(repA, listOf("nested", "key"), SettingValue.Str("v"), 8L))
@@ -138,7 +133,8 @@ val SettingsTreeTest by testSuite {
             assertEquals(SettingValue.LongVal(123456789L), decoded.getLeaf(listOf("long")))
             assertEquals(SettingValue.DoubleVal(3.14), decoded.getLeaf(listOf("double")))
             assertEquals(SettingValue.Str("hello"), decoded.getLeaf(listOf("str")))
-            assertEquals(SettingValue.StrList(listOf("a", "b")), decoded.getLeaf(listOf("list")))
+            assertEquals(listVal, decoded.getLeaf(listOf("list")))
+            assertEquals(objVal, decoded.getLeaf(listOf("obj")))
             assertEquals(SettingValue.Null, decoded.getLeaf(listOf("null")))
             assertEquals(setOf(SettingValue.Str("item1")), decoded.getSet(listOf("set")))
             assertEquals(SettingValue.Str("v"), decoded.getLeaf(listOf("nested", "key")))

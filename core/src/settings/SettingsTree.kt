@@ -23,7 +23,10 @@ public sealed interface SettingValue {
 
     @Serializable public data class Str(public val value: String) : SettingValue
 
-    @Serializable public data class StrList(public val value: List<String>) : SettingValue
+    @Serializable public data class ListVal(public val value: List<SettingValue>) : SettingValue
+
+    @Serializable
+    public data class ObjVal(public val value: Map<String, SettingValue>) : SettingValue
 
     @Serializable public data object Null : SettingValue
 }

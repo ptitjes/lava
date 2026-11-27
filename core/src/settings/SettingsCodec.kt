@@ -36,7 +36,13 @@ public annotation class FallbackKeys(public vararg val keys: String)
  * storage.
  */
 public interface RawSettingsReader {
-    public fun getLeaf(path: List<String>, isLocalOnly: Boolean): SettingValue?
+    public fun getLeaf(path: List<String>, isLocalOnly: Boolean = false): SettingValue?
+
+    public fun getSet(path: List<String>, isLocalOnly: Boolean = false): Set<SettingValue>?
+
+    public fun getObjectKeys(path: List<String>, isLocalOnly: Boolean = false): Set<String>?
+
+    public fun hasSubtree(path: List<String>, isLocalOnly: Boolean = false): Boolean
 }
 
 internal data class EncodedSettings(
@@ -53,6 +59,7 @@ internal object SettingsCodec {
         value: T,
         basePath: List<String>,
         forceLocalOnly: Boolean = false,
+        serializersModule: SerializersModule = EmptySerializersModule(),
     ): EncodedSettings {
         val replicated = LinkedHashMap<List<String>, SettingValue>()
         val localOnly = LinkedHashMap<List<String>, SettingValue>()
@@ -62,6 +69,7 @@ internal object SettingsCodec {
                 forceLocalOnly = forceLocalOnly,
                 replicated = replicated,
                 localOnly = localOnly,
+                serializersModule = serializersModule,
             )
         encoder.encodeSerializableValue(strategy, value)
         return EncodedSettings(replicated = replicated, localOnly = localOnly)
@@ -72,6 +80,7 @@ internal object SettingsCodec {
         reader: RawSettingsReader,
         basePath: List<String>,
         forceLocalOnly: Boolean = false,
+        serializersModule: SerializersModule = EmptySerializersModule(),
     ): T {
         val decoder =
             SettingsTreeDecoder(
@@ -79,6 +88,7 @@ internal object SettingsCodec {
                 basePath = basePath,
                 forceLocalOnly = forceLocalOnly,
                 descriptor = strategy.descriptor,
+                serializersModule = serializersModule,
             )
         return decoder.decodeSerializableValue(strategy)
     }
@@ -89,8 +99,8 @@ internal object SettingsCodec {
         private val forceLocalOnly: Boolean,
         private val replicated: MutableMap<List<String>, SettingValue>,
         private val localOnly: MutableMap<List<String>, SettingValue>,
+        override val serializersModule: SerializersModule = EmptySerializersModule(),
     ) : AbstractEncoder() {
-        override val serializersModule: SerializersModule = EmptySerializersModule()
 
         private var pendingPath: List<String> = basePath
         private var pendingLocalOnly: Boolean = forceLocalOnly
@@ -127,6 +137,7 @@ internal object SettingsCodec {
                         forceLocalOnly = pendingLocalOnly,
                         replicated = replicated,
                         localOnly = localOnly,
+                        serializersModule = serializersModule,
                     )
                 else -> this
             }
@@ -135,7 +146,7 @@ internal object SettingsCodec {
             val list = collectingList
             if (descriptor.kind == StructureKind.LIST && list != null) {
                 collectingList = null
-                putValue(SettingValue.StrList(list))
+                putValue(SettingValue.ListVal(list.map { SettingValue.Str(it) }))
             }
         }
 
@@ -171,8 +182,8 @@ internal object SettingsCodec {
         private val basePath: List<String>,
         private val forceLocalOnly: Boolean,
         private val descriptor: SerialDescriptor,
+        override val serializersModule: SerializersModule = EmptySerializersModule(),
     ) : AbstractDecoder() {
-        override val serializersModule: SerializersModule = EmptySerializersModule()
 
         private var elementIndex: Int = 0
         private var currentPath: List<String> = basePath
@@ -236,10 +247,18 @@ internal object SettingsCodec {
         override fun beginStructure(descriptor: SerialDescriptor): CompositeDecoder =
             when (descriptor.kind) {
                 StructureKind.LIST -> {
-                    val items = (currentValue as? SettingValue.StrList)?.value ?: emptyList()
-                    SettingsTreeDecoder(reader, currentPath, forceLocalOnly, descriptor).apply {
-                        listItems = items
-                    }
+                    val items =
+                        (currentValue as? SettingValue.ListVal)?.value?.mapNotNull {
+                            (it as? SettingValue.Str)?.value
+                        } ?: emptyList()
+                    SettingsTreeDecoder(
+                            reader,
+                            currentPath,
+                            forceLocalOnly,
+                            descriptor,
+                            serializersModule,
+                        )
+                        .apply { listItems = items }
                 }
                 StructureKind.CLASS,
                 StructureKind.OBJECT ->

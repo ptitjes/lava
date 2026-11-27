@@ -14,4 +14,14 @@ public enum class ThemeMode {
 @Serializable
 public data class AppearanceSettings(
     public val themeMode: ThemeMode = ThemeMode.SYSTEM,
-)
+) {
+    public companion object {
+        public val Key: SettingsKey<AppearanceSettings> =
+            SettingsKey(
+                name = "appearance",
+                serializer = serializer(),
+                defaultValue = AppearanceSettings(),
+                scopePolicy = SettingsScopePolicy.User,
+            )
+    }
+}

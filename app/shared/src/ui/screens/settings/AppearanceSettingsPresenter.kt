@@ -9,14 +9,16 @@ import com.slack.circuit.runtime.presenter.Presenter
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.settings.AppearanceSettings
-import io.github.ptitjes.lava.core.settings.SettingsSlice
+import io.github.ptitjes.lava.core.settings.SettingsStore
 import kotlinx.coroutines.launch
 
 @CircuitInject(AppearanceSettingsScreen::class, AppScope::class)
 @Inject
 public class AppearanceSettingsPresenter(
-    private val appearanceSettings: SettingsSlice<AppearanceSettings>,
+    private val settingsStore: SettingsStore,
 ) : Presenter<AppearanceSettingsScreen.State> {
+
+    private val appearanceSettings = settingsStore.slice(AppearanceSettings.Key)
 
     @Composable
     override fun present(): AppearanceSettingsScreen.State {
