@@ -1,7 +1,6 @@
 package io.github.ptitjes.lava.ui.screens.onboarding
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,18 +8,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -28,6 +23,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
+import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LavaTextArea
+import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @CircuitInject(RestoreRecoveryPhraseScreen::class, AppScope::class)
@@ -139,22 +137,12 @@ private fun PhraseInputField(
                     fontWeight = FontWeight.Medium,
                 ),
         )
-        val shape = RoundedCornerShape(8.dp)
-        Box(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .heightIn(min = 120.dp)
-                    .background(LavaTheme.colors.surfaceElevated, shape)
-                    .border(
-                        1.dp,
-                        if (phraseError != null) LavaTheme.colors.error
-                        else LavaTheme.colors.borderSubtle,
-                        shape,
-                    )
-                    .padding(12.dp),
-        ) {
-            if (phraseInput.isEmpty()) {
-                BasicText(
+        val textFieldState = rememberSyncedTextFieldState(phraseInput, onValueChange)
+        LavaTextArea(
+            state = textFieldState,
+            modifier = Modifier.fillMaxWidth().height(140.dp),
+            placeholder = {
+                LavaText(
                     text = "word1 word2 word3 ... word24",
                     style =
                         TextStyle(
@@ -163,20 +151,9 @@ private fun PhraseInputField(
                             fontFamily = FontFamily.Monospace,
                         ),
                 )
-            }
-            BasicTextField(
-                value = phraseInput,
-                onValueChange = onValueChange,
-                textStyle =
-                    TextStyle(
-                        color = LavaTheme.colors.textPrimary,
-                        fontSize = 14.sp,
-                        fontFamily = FontFamily.Monospace,
-                    ),
-                cursorBrush = SolidColor(LavaTheme.colors.accentPrimary),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
-            )
-        }
+            },
+            isError = phraseError != null,
+        )
         if (phraseError != null) {
             BasicText(
                 text = phraseError,

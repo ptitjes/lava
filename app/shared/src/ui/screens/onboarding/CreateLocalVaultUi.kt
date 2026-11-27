@@ -12,18 +12,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -37,6 +34,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
+import io.github.ptitjes.lava.ui.kit.LavaButton
+import io.github.ptitjes.lava.ui.kit.LavaCheckbox
+import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
+import io.github.ptitjes.lava.ui.kit.LavaSwitch
+import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @CircuitInject(CreateLocalVaultScreen::class, AppScope::class)
@@ -153,15 +156,15 @@ private fun RecoveryPhraseStep(state: CreateLocalVaultScreen.State) {
     val gridShape = RoundedCornerShape(10.dp)
     RecoveryPhraseGrid(words = state.recoveryWords, shape = gridShape)
 
-    WizardButton(
-        text = if (state.isPhraseCopied) "Copied!" else "Copy recovery phrase",
-        primary = false,
-        enabled = state.recoveryWords.isNotEmpty(),
+    LavaOutlinedButton(
         onClick = {
             clipboardManager.setText(AnnotatedString(state.recoveryWords.joinToString(" ")))
             state.eventSink(CreateLocalVaultScreen.Event.CopyPhrase)
         },
-    )
+        enabled = state.recoveryWords.isNotEmpty(),
+    ) {
+        LavaText(if (state.isPhraseCopied) "Copied!" else "Copy recovery phrase")
+    }
 
     SavedPhraseCheckbox(
         checked = state.hasSavedPhrase,
@@ -230,34 +233,10 @@ private fun SavedPhraseCheckbox(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier =
-                Modifier.size(18.dp)
-                    .background(
-                        if (checked) LavaTheme.colors.accentPrimary
-                        else LavaTheme.colors.surfaceElevated,
-                        RoundedCornerShape(4.dp),
-                    )
-                    .border(
-                        1.dp,
-                        if (checked) LavaTheme.colors.accentPrimary
-                        else LavaTheme.colors.borderSubtle,
-                        RoundedCornerShape(4.dp),
-                    ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (checked) {
-                BasicText(
-                    text = "✓",
-                    style =
-                        TextStyle(
-                            color = LavaTheme.colors.surface,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                )
-            }
-        }
+        LavaCheckbox(
+            checked = checked,
+            onCheckedChange = null,
+        )
         BasicText(
             text = "I have saved my recovery phrase",
             style = TextStyle(color = LavaTheme.colors.textPrimary, fontSize = 14.sp),
@@ -343,16 +322,9 @@ internal fun BiometricToggleCard(
                 style = TextStyle(color = LavaTheme.colors.textSecondary, fontSize = 12.sp),
             )
         }
-        BasicText(
-            text = if (enabled) "ON" else "OFF",
-            style =
-                TextStyle(
-                    color =
-                        if (enabled) LavaTheme.colors.accentPrimary
-                        else LavaTheme.colors.textSecondary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
+        LavaSwitch(
+            checked = enabled,
+            onCheckedChange = null,
         )
     }
 }
@@ -375,34 +347,18 @@ internal fun WizardTextField(
                     fontWeight = FontWeight.Medium,
                 ),
         )
-        val shape = RoundedCornerShape(8.dp)
-        Box(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .background(LavaTheme.colors.surfaceElevated, shape)
-                    .border(
-                        1.dp,
-                        if (error != null) LavaTheme.colors.error
-                        else LavaTheme.colors.borderSubtle,
-                        shape,
-                    )
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-        ) {
-            if (value.isEmpty()) {
-                BasicText(
+        LavaTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = {
+                LavaText(
                     text = placeholder,
                     style = TextStyle(color = LavaTheme.colors.textSecondary, fontSize = 14.sp),
                 )
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                textStyle = TextStyle(color = LavaTheme.colors.textPrimary, fontSize = 14.sp),
-                cursorBrush = SolidColor(LavaTheme.colors.accentPrimary),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+            },
+            singleLine = true,
+        )
         if (error != null) {
             BasicText(
                 text = error,
@@ -426,49 +382,11 @@ internal fun WizardNavigationRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        WizardButton(text = backLabel, primary = false, enabled = true, onClick = onBack)
-        WizardButton(text = nextLabel, primary = true, enabled = nextEnabled, onClick = onNext)
-    }
-}
-
-@Composable
-private fun WizardButton(
-    text: String,
-    primary: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(8.dp)
-    val bgColor =
-        if (primary && enabled) LavaTheme.colors.accentPrimary else LavaTheme.colors.surfaceElevated
-    val textColor =
-        when {
-            primary && enabled -> LavaTheme.colors.surface
-            enabled -> LavaTheme.colors.textPrimary
-            else -> LavaTheme.colors.textSecondary
+        LavaOutlinedButton(onClick = onBack) {
+            LavaText(backLabel)
         }
-    Box(
-        modifier =
-            Modifier.clip(shape)
-                .background(bgColor, shape)
-                .then(
-                    if (!primary) Modifier.border(1.dp, LavaTheme.colors.borderSubtle, shape)
-                    else Modifier,
-                )
-                .then(
-                    if (enabled) Modifier.clickable(role = Role.Button, onClick = onClick)
-                    else Modifier,
-                )
-                .padding(horizontal = if (primary) 18.dp else 14.dp, vertical = 10.dp),
-    ) {
-        BasicText(
-            text = text,
-            style =
-                TextStyle(
-                    color = textColor,
-                    fontSize = if (primary) 14.sp else 13.sp,
-                    fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium,
-                ),
-        )
+        LavaButton(onClick = onNext, enabled = nextEnabled) {
+            LavaText(nextLabel)
+        }
     }
 }

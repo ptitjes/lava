@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.ui.kit
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -8,6 +9,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.selectAll
 import androidx.compose.runtime.Composable
@@ -36,6 +43,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -52,6 +60,7 @@ import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.foundation.theme.LocalContentColor
 import org.jetbrains.jewel.ui.Outline
+import org.jetbrains.jewel.ui.component.Checkbox
 import org.jetbrains.jewel.ui.component.CircularProgressIndicator
 import org.jetbrains.jewel.ui.component.DefaultButton
 import org.jetbrains.jewel.ui.component.Icon
@@ -576,6 +585,7 @@ public actual fun <T> LavaSegmentedControl(
 }
 
 @Composable
+<<<<<<< HEAD
 public actual fun LavaIconButton(
     onClick: () -> Unit,
     modifier: Modifier,
@@ -624,5 +634,74 @@ public actual fun LavaToggleableIconButton(
         enabled = enabled,
     ) {
         content()
+    }
+}
+
+@Composable
+public actual fun LavaCheckbox(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier,
+    enabled: Boolean,
+) {
+    Checkbox(
+        checked = checked,
+        onCheckedChange = onCheckedChange ?: {},
+        modifier = modifier,
+        enabled = enabled,
+    )
+}
+
+@Composable
+public actual fun LavaSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier,
+    enabled: Boolean,
+) {
+    val colors = LavaTheme.colors
+    val trackColor =
+        when {
+            !enabled && checked -> colors.accentPrimary.copy(alpha = 0.45f)
+            !enabled -> colors.surfaceElevated.copy(alpha = 0.45f)
+            checked -> colors.accentPrimary
+            else -> colors.surfaceElevated
+        }
+    val thumbOffset by animateDpAsState(targetValue = if (checked) 16.dp else 2.dp)
+    val clickModifier =
+        if (onCheckedChange != null) {
+            Modifier.clickable(
+                enabled = enabled,
+                role = Role.Switch,
+                onClick = { onCheckedChange(!checked) },
+            )
+        } else {
+            Modifier
+        }
+
+    Box(
+        modifier =
+            modifier
+                .size(width = 36.dp, height = 20.dp)
+                .clip(RoundedCornerShape(50))
+                .background(trackColor)
+                .then(
+                    if (!checked) {
+                        Modifier.border(1.dp, colors.borderDefault, RoundedCornerShape(50))
+                    } else {
+                        Modifier
+                    },
+                )
+                .then(clickModifier),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier =
+                Modifier.offset(x = thumbOffset)
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = if (enabled) 1f else 0.7f)),
+        )
+>>>>>>> 1e4aa8f (feat(ui): add LavaCheckbox, LavaSwitch, LavaTextArea and migrate onboarding)
     }
 }
