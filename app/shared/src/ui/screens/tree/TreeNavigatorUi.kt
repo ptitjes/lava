@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -50,6 +51,11 @@ import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
 import io.github.ptitjes.lava.ui.screens.workbench.LocalToolWindowHeaderActions
 import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowActionButton
+import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowAddIcon
+import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowCollapseAllIcon
+import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowExpandAllIcon
+import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowJoinRootIcon
+import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowRevealIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @CircuitInject(TreeNavigatorScreen::class, AppScope::class)
@@ -376,14 +382,6 @@ private fun TreeNavigatorHeaderActions(
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
-    // Join Shared Root
-    ToolWindowActionButton(
-        onClick = { state.eventSink(TreeNavigatorScreen.Event.OpenJoinRootDialog) },
-        modifier = Modifier.testTag("btn_join_shared_root"),
-    ) { tint ->
-        TreeShareIcon(tint = tint, size = 14.dp)
-    }
-
     // New Menu (All "new" items in a dropdown)
     var isNewMenuOpen by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(isNewMenuOpen) {
@@ -396,8 +394,9 @@ private fun TreeNavigatorHeaderActions(
         ToolWindowActionButton(
             onClick = { isNewMenuOpen = true },
             modifier = Modifier.testTag("btn_new_menu"),
+            tooltip = "New...",
         ) { tint ->
-            TreeAddIcon(tint = tint, size = 14.dp)
+            ToolWindowAddIcon(tint = tint, size = 16.dp)
         }
 
         LavaDropdownMenu(
@@ -530,19 +529,43 @@ private fun TreeNavigatorHeaderActions(
         }
     }
 
+    // Join Shared Root
+    ToolWindowActionButton(
+        onClick = { state.eventSink(TreeNavigatorScreen.Event.OpenJoinRootDialog) },
+        modifier = Modifier.testTag("btn_join_shared_root"),
+        tooltip = "Join Shared Root",
+    ) { tint ->
+        ToolWindowJoinRootIcon(tint = tint, size = 16.dp)
+    }
+
+    Box(
+        modifier = Modifier.width(1.dp).height(16.dp).background(colors.borderSubtle),
+    )
+
+    // Reveal Opened File
+    ToolWindowActionButton(
+        onClick = { state.eventSink(TreeNavigatorScreen.Event.RevealActiveDocument) },
+        modifier = Modifier.testTag("btn_reveal_active_document"),
+        tooltip = "Select Opened File",
+    ) { tint ->
+        ToolWindowRevealIcon(tint = tint, size = 16.dp)
+    }
+
     // Expand All
     ToolWindowActionButton(
         onClick = { state.eventSink(TreeNavigatorScreen.Event.ExpandAll) },
         modifier = Modifier.testTag("btn_expand_all"),
+        tooltip = "Expand All",
     ) { tint ->
-        ChevronDownIcon(tint = tint, size = 12.dp)
+        ToolWindowExpandAllIcon(tint = tint, size = 16.dp)
     }
 
     // Collapse All
     ToolWindowActionButton(
         onClick = { state.eventSink(TreeNavigatorScreen.Event.CollapseAll) },
         modifier = Modifier.testTag("btn_collapse_all"),
+        tooltip = "Collapse All",
     ) { tint ->
-        ChevronRightIcon(tint = tint, size = 12.dp)
+        ToolWindowCollapseAllIcon(tint = tint, size = 16.dp)
     }
 }
