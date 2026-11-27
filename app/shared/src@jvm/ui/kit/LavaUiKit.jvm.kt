@@ -50,7 +50,6 @@ import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.ui.screens.editor.shortcutKey
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.util.createClipEntry
-import io.github.ptitjes.lava.ui.util.rememberSyncedTextFieldState
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.Transferable
 import java.awt.datatransfer.UnsupportedFlavorException
@@ -184,28 +183,6 @@ public actual fun LavaTextButton(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, content = content)
     }
-}
-
-@Deprecated("Use LavaTextField with TextFieldState")
-@Composable
-public actual fun LavaTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    modifier: Modifier,
-    enabled: Boolean,
-    readOnly: Boolean,
-    placeholder: @Composable (() -> Unit)?,
-    singleLine: Boolean,
-) {
-    val state = rememberSyncedTextFieldState(value, onValueChange)
-    LavaTextField(
-        state = state,
-        modifier = modifier,
-        enabled = enabled,
-        readOnly = readOnly,
-        placeholder = placeholder,
-        singleLine = singleLine,
-    )
 }
 
 @Composable

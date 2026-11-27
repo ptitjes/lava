@@ -14,6 +14,7 @@ import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
 import io.github.ptitjes.lava.ui.kit.LavaSelectableIconButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
+import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
 import io.github.ptitjes.lava.ui.kit.LavaToggleableIconButton
 import io.github.ptitjes.lava.ui.runDesktopScreenshotTest
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorIcons
@@ -59,13 +60,15 @@ val LavaUiKitScreenshotTest by testSuite {
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 LavaTextField(
-                    value = "",
-                    onValueChange = {},
+                    state = rememberSyncedTextFieldState(value = "", onValueChange = {}),
                     placeholder = { LavaText("Enter workspace name") },
                 )
                 LavaTextField(
-                    value = "Lava Workspace",
-                    onValueChange = {},
+                    state =
+                        rememberSyncedTextFieldState(
+                            value = "Lava Workspace",
+                            onValueChange = {},
+                        ),
                 )
             }
         }

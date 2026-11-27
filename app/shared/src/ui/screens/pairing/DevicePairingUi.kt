@@ -55,8 +55,12 @@ import io.github.ptitjes.lava.core.repository.EnrolledDeviceState
 import io.github.ptitjes.lava.ui.components.SectionCard
 import io.github.ptitjes.lava.ui.components.SettingBox
 import io.github.ptitjes.lava.ui.kit.LavaButton
+import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
+import io.github.ptitjes.lava.ui.kit.LavaSegment
+import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
+import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
 import io.github.ptitjes.lava.ui.screens.workbench.DeviceLaptopIcon
 import io.github.ptitjes.lava.ui.screens.workbench.DevicePhoneIcon
 import io.github.ptitjes.lava.ui.screens.workbench.ShieldCheckIcon
@@ -160,9 +164,13 @@ public fun CurrentDeviceNameHeaderCard(
 
         if (isEditing) {
             Spacer(modifier = Modifier.height(spacing.sm))
+            val deviceNameState =
+                rememberSyncedTextFieldState(
+                    value = textInput,
+                    onValueChange = { textInput = it },
+                )
             LavaTextField(
-                value = textInput,
-                onValueChange = { textInput = it },
+                state = deviceNameState,
                 placeholder = { LavaText("Lava Device", style = typography.bodySmall) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -175,77 +183,28 @@ public fun CurrentDeviceNameHeaderCard(
 private fun PairingModeHeader(
     state: DevicePairingScreen.State,
 ) {
-    val colors = LavaTheme.colors
-
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.surfaceContainer)
-                .padding(4.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-    ) {
-        ModeTabButton(
-            title = "Pair New Device",
-            isSelected = state.mode == DevicePairingScreen.Mode.HOST_ENROLL,
-            onClick = {
-                state.eventSink(
-                    DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.HOST_ENROLL),
-                )
-            },
-            modifier = Modifier.weight(1f),
-        )
-        ModeTabButton(
-            title = "Authorize Device",
-            isSelected = state.mode == DevicePairingScreen.Mode.SCANNER_AUTHORIZE,
-            onClick = {
-                state.eventSink(
-                    DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.SCANNER_AUTHORIZE),
-                )
-            },
-            modifier = Modifier.weight(1f),
-        )
-        ModeTabButton(
-            title = "Enrolled Devices",
-            isSelected = state.mode == DevicePairingScreen.Mode.DEVICE_MANAGEMENT,
-            onClick = {
-                state.eventSink(
-                    DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.DEVICE_MANAGEMENT),
-                )
-            },
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-@Composable
-private fun ModeTabButton(
-    title: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-
-    Box(
-        modifier =
-            modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(if (isSelected) colors.accentSelected else Color.Transparent)
-                .clickable(onClick = onClick)
-                .padding(vertical = 8.dp, horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        LavaText(
-            text = title,
-            style =
-                typography.bodySmall.copy(
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (isSelected) colors.textPrimary else colors.textSecondary,
+    LavaSegmentedControl(
+        segments =
+            listOf(
+                LavaSegment(
+                    value = DevicePairingScreen.Mode.HOST_ENROLL,
+                    label = "Pair New Device",
                 ),
-        )
-    }
+                LavaSegment(
+                    value = DevicePairingScreen.Mode.SCANNER_AUTHORIZE,
+                    label = "Authorize Device",
+                ),
+                LavaSegment(
+                    value = DevicePairingScreen.Mode.DEVICE_MANAGEMENT,
+                    label = "Enrolled Devices",
+                ),
+            ),
+        selected = state.mode,
+        onSelect = { mode ->
+            state.eventSink(DevicePairingScreen.Event.SetMode(mode))
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable
@@ -259,30 +218,24 @@ private fun HostEnrollmentPanel(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Sub-tabs: QR Code vs SAS Code
-        Row(
+        LavaSegmentedControl(
+            segments =
+                listOf(
+                    LavaSegment(
+                        value = DevicePairingScreen.Tab.QR_CODE,
+                        label = "Pairing QR",
+                    ),
+                    LavaSegment(
+                        value = DevicePairingScreen.Tab.SAS_CODE,
+                        label = "Short Auth Code (SAS)",
+                    ),
+                ),
+            selected = state.selectedTab,
+            onSelect = { tab ->
+                state.eventSink(DevicePairingScreen.Event.SelectTab(tab))
+            },
             modifier = Modifier.padding(vertical = spacing.xs),
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            SubTabButton(
-                title = "Pairing QR",
-                isSelected = state.selectedTab == DevicePairingScreen.Tab.QR_CODE,
-                onClick = {
-                    state.eventSink(
-                        DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.QR_CODE),
-                    )
-                },
-            )
-            Spacer(modifier = Modifier.width(spacing.md))
-            SubTabButton(
-                title = "Short Auth Code (SAS)",
-                isSelected = state.selectedTab == DevicePairingScreen.Tab.SAS_CODE,
-                onClick = {
-                    state.eventSink(
-                        DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.SAS_CODE),
-                    )
-                },
-            )
-        }
+        )
 
         Spacer(modifier = Modifier.height(spacing.md))
 
@@ -388,9 +341,10 @@ private fun PairingQrWithCountdown(
         } else if (pairingUri.isNotEmpty()) {
             Spacer(modifier = Modifier.height(spacing.md))
 
+            val pairingUriState =
+                rememberSyncedTextFieldState(value = pairingUri, onValueChange = {})
             LavaTextField(
-                value = pairingUri,
-                onValueChange = {},
+                state = pairingUriState,
                 readOnly = true,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -533,9 +487,9 @@ private fun SasCodeFallbackView(
         if (sasCode.isNotEmpty() && !state.isExpired) {
             Spacer(modifier = Modifier.height(spacing.md))
 
+            val sasCodeState = rememberSyncedTextFieldState(value = sasCode, onValueChange = {})
             LavaTextField(
-                value = sasCode,
-                onValueChange = {},
+                state = sasCodeState,
                 readOnly = true,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -575,30 +529,24 @@ private fun ScannerAuthorizationPanel(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Sub-tabs: Camera Viewfinder vs Manual SAS Entry
-        Row(
+        LavaSegmentedControl(
+            segments =
+                listOf(
+                    LavaSegment(
+                        value = DevicePairingScreen.Tab.CAMERA_SCANNER,
+                        label = "Camera Scanner",
+                    ),
+                    LavaSegment(
+                        value = DevicePairingScreen.Tab.MANUAL_ENTRY,
+                        label = "Manual SAS Code",
+                    ),
+                ),
+            selected = state.selectedTab,
+            onSelect = { tab ->
+                state.eventSink(DevicePairingScreen.Event.SelectTab(tab))
+            },
             modifier = Modifier.padding(vertical = spacing.xs),
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            SubTabButton(
-                title = "Camera Scanner",
-                isSelected = state.selectedTab == DevicePairingScreen.Tab.CAMERA_SCANNER,
-                onClick = {
-                    state.eventSink(
-                        DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.CAMERA_SCANNER),
-                    )
-                },
-            )
-            Spacer(modifier = Modifier.width(spacing.md))
-            SubTabButton(
-                title = "Manual SAS Code",
-                isSelected = state.selectedTab == DevicePairingScreen.Tab.MANUAL_ENTRY,
-                onClick = {
-                    state.eventSink(
-                        DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.MANUAL_ENTRY),
-                    )
-                },
-            )
-        }
+        )
 
         Spacer(modifier = Modifier.height(spacing.md))
 
@@ -614,9 +562,13 @@ private fun ScannerAuthorizationPanel(
         Spacer(modifier = Modifier.height(spacing.md))
 
         // Simulated QR scan payload input field
+        val qrUriState =
+            rememberSyncedTextFieldState(
+                value = qrUriInput,
+                onValueChange = { qrUriInput = it },
+            )
         LavaTextField(
-            value = qrUriInput,
-            onValueChange = { qrUriInput = it },
+            state = qrUriState,
             placeholder = {
                 LavaText(
                     "Paste 'lava:pair?...' QR URI to simulate camera scan",
@@ -804,9 +756,13 @@ private fun ManualSasEntryView(
 
         Spacer(modifier = Modifier.height(spacing.xs))
 
+        val sasInputState =
+            rememberSyncedTextFieldState(
+                value = state.sasInput,
+                onValueChange = { state.eventSink(DevicePairingScreen.Event.UpdateSasInput(it)) },
+            )
         LavaTextField(
-            value = state.sasInput,
-            onValueChange = { state.eventSink(DevicePairingScreen.Event.UpdateSasInput(it)) },
+            state = sasInputState,
             placeholder = { LavaText("e.g. 8A3F-2C9B", style = typography.codeMono) },
             singleLine = true,
             modifier = Modifier.width(220.dp),
@@ -1081,63 +1037,22 @@ private fun EnrolledDeviceRow(
         }
 
         if (!device.isCurrentDevice && !device.isRevoked) {
-            Box(
-                modifier =
-                    Modifier.clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFFD32F2F).copy(alpha = 0.1f))
-                        .clickable(onClick = onRevoke)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center,
+            LavaOutlinedButton(
+                onClick = onRevoke,
+                compact = true,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TrashIcon(tint = Color(0xFFD32F2F), size = 14.dp)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    LavaText(
-                        text = "Revoke",
-                        style =
-                            typography.bodySmall.copy(
-                                color = Color(0xFFD32F2F),
-                                fontWeight = FontWeight.Medium,
-                            ),
-                    )
-                }
+                TrashIcon(tint = colors.error, size = 14.dp)
+                Spacer(modifier = Modifier.width(4.dp))
+                LavaText(
+                    text = "Revoke",
+                    style =
+                        typography.bodySmall.copy(
+                            color = colors.error,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                )
             }
         }
-    }
-}
-
-@Composable
-private fun SubTabButton(
-    title: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-
-    Box(
-        modifier =
-            modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(if (isSelected) colors.surfaceContainer else Color.Transparent)
-                .border(
-                    1.dp,
-                    if (isSelected) colors.accentPrimary else Color.Transparent,
-                    RoundedCornerShape(6.dp),
-                )
-                .clickable(onClick = onClick)
-                .padding(vertical = 6.dp, horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        LavaText(
-            text = title,
-            style =
-                typography.bodySmall.copy(
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (isSelected) colors.accentPrimary else colors.textSecondary,
-                ),
-        )
     }
 }
 
