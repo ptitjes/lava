@@ -30,6 +30,8 @@ import io.github.ptitjes.lava.core.repository.OutgoingReferenceKind
 import io.github.ptitjes.lava.core.repository.OutgoingReferenceState
 import io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState
 import io.github.ptitjes.lava.core.repository.UnlinkedMentionItemState
+import io.github.ptitjes.lava.ui.kit.LavaSegment
+import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
@@ -45,47 +47,19 @@ public fun SecondaryInspectorPanel(
         width = state.inspectorWidthDp.dp,
         onClose = { state.eventSink(WorkbenchScreen.Event.ToggleInspector) },
         headerContent = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
-            ) {
-                InspectorTabButton(
-                    label = "Info",
-                    isSelected = state.activeInspectorTab == InspectorTab.METADATA,
-                    onClick = {
-                        state.eventSink(
-                            WorkbenchScreen.Event.SelectInspectorTab(InspectorTab.METADATA),
-                        )
-                    },
-                )
-                InspectorTabButton(
-                    label = "Outline",
-                    isSelected = state.activeInspectorTab == InspectorTab.OUTLINE,
-                    onClick = {
-                        state.eventSink(
-                            WorkbenchScreen.Event.SelectInspectorTab(InspectorTab.OUTLINE),
-                        )
-                    },
-                )
-                InspectorTabButton(
-                    label = "Peers",
-                    isSelected = state.activeInspectorTab == InspectorTab.ROSTER,
-                    onClick = {
-                        state.eventSink(
-                            WorkbenchScreen.Event.SelectInspectorTab(InspectorTab.ROSTER),
-                        )
-                    },
-                )
-                InspectorTabButton(
-                    label = "Links",
-                    isSelected = state.activeInspectorTab == InspectorTab.BACKLINKS,
-                    onClick = {
-                        state.eventSink(
-                            WorkbenchScreen.Event.SelectInspectorTab(InspectorTab.BACKLINKS),
-                        )
-                    },
-                )
-            }
+            LavaSegmentedControl(
+                segments =
+                    listOf(
+                        LavaSegment(value = InspectorTab.METADATA, label = "Info"),
+                        LavaSegment(value = InspectorTab.OUTLINE, label = "Outline"),
+                        LavaSegment(value = InspectorTab.ROSTER, label = "Peers"),
+                        LavaSegment(value = InspectorTab.BACKLINKS, label = "Links"),
+                    ),
+                selected = state.activeInspectorTab,
+                onSelect = { tab ->
+                    state.eventSink(WorkbenchScreen.Event.SelectInspectorTab(tab))
+                },
+            )
         },
         modifier = modifier,
         headerHorizontalPadding = spacing.sm,
@@ -95,40 +69,6 @@ public fun SecondaryInspectorPanel(
         } else {
             DefaultInspectorContent(state = state)
         }
-    }
-}
-
-@Composable
-private fun InspectorTabButton(
-    label: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-    val spacing = LavaTheme.spacing
-
-    Box(
-        modifier =
-            modifier
-                .clip(RoundedCornerShape(4.dp))
-                .background(
-                    if (isSelected) colors.surfaceElevated
-                    else androidx.compose.ui.graphics.Color.Transparent,
-                )
-                .clickable(onClick = onClick)
-                .padding(horizontal = spacing.xs, vertical = spacing.xxs),
-        contentAlignment = Alignment.Center,
-    ) {
-        LavaText(
-            text = label,
-            style =
-                typography.labelSmall.copy(
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                ),
-            color = if (isSelected) colors.textPrimary else colors.textMuted,
-        )
     }
 }
 

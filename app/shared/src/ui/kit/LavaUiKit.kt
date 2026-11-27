@@ -22,6 +22,9 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,6 +41,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -174,6 +178,24 @@ public expect fun LavaTooltip(
     tooltip: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
+)
+
+public data class LavaSegment<T>(
+    val value: T,
+    val label: String? = null,
+    val tooltip: String? = null,
+    val testTag: String? = null,
+    val enabled: Boolean = true,
+    val content: (@Composable () -> Unit)? = null,
+)
+
+@Composable
+public expect fun <T> LavaSegmentedControl(
+    segments: List<LavaSegment<T>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 )
 
 @Composable
@@ -456,4 +478,48 @@ internal fun MaterialLavaTooltip(
         modifier = modifier,
         content = content,
     )
+}
+
+@Composable
+internal fun <T> MaterialLavaSegmentedControl(
+    segments: List<LavaSegment<T>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+) {
+    SingleChoiceSegmentedButtonRow(modifier = modifier) {
+        segments.forEachIndexed { index, segment ->
+            val buttonModifier =
+                if (segment.testTag != null) {
+                    Modifier.testTag(segment.testTag)
+                } else {
+                    Modifier
+                }
+            val labelContent: @Composable () -> Unit = {
+                if (segment.content != null) {
+                    segment.content.invoke()
+                } else if (segment.label != null) {
+                    Text(segment.label)
+                }
+            }
+            val button: @Composable () -> Unit = {
+                SegmentedButton(
+                    selected = segment.value == selected,
+                    onClick = { onSelect(segment.value) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = segments.size),
+                    modifier = buttonModifier,
+                    enabled = enabled && segment.enabled,
+                    label = labelContent,
+                )
+            }
+            if (segment.tooltip != null) {
+                LavaTooltip(tooltip = { LavaText(segment.tooltip) }) {
+                    button()
+                }
+            } else {
+                button()
+            }
+        }
+    }
 }

@@ -152,3 +152,12 @@ public actual fun LavaTooltip(
     modifier: Modifier,
     content: @Composable () -> Unit,
 ) = MaterialLavaTooltip(tooltip, modifier, content)
+
+@Composable
+public actual fun <T> LavaSegmentedControl(
+    segments: List<LavaSegment<T>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+) = MaterialLavaSegmentedControl(segments, selected, onSelect, modifier, enabled)

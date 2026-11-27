@@ -76,13 +76,13 @@ val EditorToolbarVisualAndContextualTest by testSuite {
                 onNodeWithTag("toolbar_bold").assertIsDisplayed()
                 onNodeWithTag("toolbar_code_block").assertIsDisplayed()
                 onNodeWithTag("trailing_marker").assertIsDisplayed()
-                onNodeWithTag("toolbar_mode_edit").assertIsDisplayed()
-                onNodeWithTag("toolbar_mode_view").assertIsDisplayed()
+                onNodeWithTag("toolbar_mode_edit", useUnmergedTree = true).assertIsDisplayed()
+                onNodeWithTag("toolbar_mode_view", useUnmergedTree = true).assertIsDisplayed()
 
                 onNodeWithTag("toolbar_undo").performClick()
                 assertEquals(1, undoCount)
 
-                onNodeWithTag("toolbar_mode_view").performClick()
+                onNodeWithTag("toolbar_mode_view", useUnmergedTree = true).performClick()
                 assertEquals(EditorMode.View, mode)
             }
         }

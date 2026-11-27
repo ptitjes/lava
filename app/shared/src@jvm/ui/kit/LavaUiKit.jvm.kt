@@ -41,6 +41,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,6 +64,8 @@ import org.jetbrains.jewel.ui.component.DefaultButton
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.OutlinedSlimButton
+import org.jetbrains.jewel.ui.component.SegmentedControl
+import org.jetbrains.jewel.ui.component.SegmentedControlButtonData
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextArea
 import org.jetbrains.jewel.ui.component.TextField
@@ -503,5 +506,50 @@ public actual fun LavaTooltip(
         tooltip = tooltip,
         modifier = modifier,
         content = content,
+    )
+}
+
+@Composable
+public actual fun <T> LavaSegmentedControl(
+    segments: List<LavaSegment<T>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+) {
+    val buttons = segments.map { segment ->
+        SegmentedControlButtonData(
+            selected = segment.value == selected,
+            content = {
+                val segmentModifier =
+                    if (segment.testTag != null) {
+                        Modifier.testTag(segment.testTag)
+                    } else {
+                        Modifier
+                    }
+                val innerContent: @Composable () -> Unit = {
+                    Box(modifier = segmentModifier) {
+                        if (segment.content != null) {
+                            segment.content.invoke()
+                        } else if (segment.label != null) {
+                            Text(segment.label)
+                        }
+                    }
+                }
+                if (segment.tooltip != null) {
+                    LavaTooltip(tooltip = { LavaText(segment.tooltip) }) {
+                        innerContent()
+                    }
+                } else {
+                    innerContent()
+                }
+            },
+            onSelect = { onSelect(segment.value) },
+        )
+    }
+    SegmentedControl(
+        buttons = buttons,
+        modifier = modifier,
+        enabled = enabled,
     )
 }
