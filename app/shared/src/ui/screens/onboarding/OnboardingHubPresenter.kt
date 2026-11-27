@@ -28,7 +28,8 @@ public class OnboardingHubPresenter(
                 OnboardingHubScreen.Event.PairExistingDevice -> {
                     navigator.goTo(
                         DevicePairingScreen(
-                            initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE,
+                            initialMode = DevicePairingScreen.Mode.HOST_ENROLL,
+                            enrollOnly = true,
                         ),
                     )
                 }

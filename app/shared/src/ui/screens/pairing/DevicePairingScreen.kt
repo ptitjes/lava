@@ -11,6 +11,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 public data class DevicePairingScreen(
     val initialMode: Mode = Mode.HOST_ENROLL,
+    val enrollOnly: Boolean = false,
 ) : Screen {
 
     @Serializable
@@ -60,6 +61,9 @@ public data class DevicePairingScreen(
         public val currentDeviceName: String
         public val localUser: UserIdentityState?
         public val mode: Mode
+        public val enrollOnly: Boolean
+            get() = false
+
         public val isPairingSuccessful: Boolean
             get() = false
 
@@ -119,6 +123,7 @@ public data class DevicePairingScreen(
         public data class HostEnroll(
             override val currentDeviceName: String = "Lava Device",
             override val localUser: UserIdentityState? = null,
+            override val enrollOnly: Boolean = false,
             override val selectedTab: Tab = Tab.QR_CODE,
             override val pairingPayload: PairingPayloadState? = null,
             override val remainingSeconds: Int = 180,

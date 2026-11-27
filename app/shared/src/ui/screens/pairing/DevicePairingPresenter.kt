@@ -8,11 +8,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.slack.circuit.codegen.annotations.CircuitInject
 import com.slack.circuit.retained.collectAsRetainedState
+import com.slack.circuit.runtime.Navigator
 import com.slack.circuit.runtime.presenter.Presenter
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
+import io.github.ptitjes.lava.core.di.CoreGraph
 import io.github.ptitjes.lava.core.identity.DevicePairingCoordinator
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
@@ -21,6 +23,12 @@ import io.github.ptitjes.lava.core.repository.DevicePairingState
 import io.github.ptitjes.lava.core.repository.EnrolledDeviceState
 import io.github.ptitjes.lava.core.repository.PairingPayloadState
 import io.github.ptitjes.lava.core.repository.UserIdentityState
+import io.github.ptitjes.lava.core.settings.DeviceProfileSettings
+import io.github.ptitjes.lava.core.settings.SettingsScope
+import io.github.ptitjes.lava.core.settings.SettingsStore
+import io.github.ptitjes.lava.core.settings.set
+import io.github.ptitjes.lava.ui.screens.onboarding.defaultDeviceName
+import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.CoroutineScope
@@ -29,18 +37,35 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-@AssistedInject
 public class DevicePairingPresenter(
     private val identityStore: IdentityStore,
     private val deviceRegistryStore: DeviceRegistryStore,
     private val devicePairingCoordinator: DevicePairingCoordinator,
-    @Assisted private val screen: DevicePairingScreen,
+    private val screen: DevicePairingScreen,
+    private val settingsStore: SettingsStore? = null,
+    private val onStartCore: () -> Unit = {},
+    private val navigator: Navigator? = null,
 ) : Presenter<DevicePairingScreen.State> {
+
+    @AssistedInject
+    public constructor(
+        coreGraph: CoreGraph,
+        @Assisted navigator: Navigator,
+        @Assisted screen: DevicePairingScreen,
+    ) : this(
+        identityStore = coreGraph.identityStore,
+        deviceRegistryStore = coreGraph.deviceRegistryStore,
+        devicePairingCoordinator = coreGraph.devicePairingCoordinator,
+        screen = screen,
+        settingsStore = coreGraph.settingsStore,
+        onStartCore = { coreGraph.start() },
+        navigator = navigator,
+    )
 
     @CircuitInject(DevicePairingScreen::class, AppScope::class)
     @AssistedFactory
     public fun interface Factory {
-        public fun create(screen: DevicePairingScreen): DevicePairingPresenter
+        public fun create(navigator: Navigator, screen: DevicePairingScreen): DevicePairingPresenter
     }
 
     @Composable
@@ -52,12 +77,20 @@ public class DevicePairingPresenter(
         val enrolledDevices by
             deviceRegistryStore.enrolledDevices.collectAsRetainedState(emptyList())
         val currentDeviceName =
-            enrolledDevices.firstOrNull { it.isCurrentDevice }?.deviceName ?: "Lava Device"
-
-        val onSetMode: (DevicePairingScreen.Mode) -> Unit = { mode = it }
+            rememberSyncedDeviceName(
+                enrolledDevices = enrolledDevices,
+            )
+        val onSetMode: (DevicePairingScreen.Mode) -> Unit = {
+            if (!screen.enrollOnly) {
+                mode = it
+            }
+        }
         val onUpdateCurrentDeviceName: (String) -> Unit = { name ->
             scope.launch {
                 deviceRegistryStore.updateCurrentDeviceName(name)
+                settingsStore
+                    ?.slice(DeviceProfileSettings.Key, SettingsScope.CurrentDevice)
+                    ?.set(DeviceProfileSettings(deviceName = name))
             }
         }
         val onRevokeDevice: (String) -> Unit = { deviceId ->
@@ -94,6 +127,51 @@ public class DevicePairingPresenter(
                     onRevokeDevice = onRevokeDevice,
                 )
         }
+    }
+
+    @Composable
+    private fun rememberSyncedDeviceName(
+        enrolledDevices: List<EnrolledDeviceState>,
+    ): String {
+        val deviceProfileSlice =
+            remember(settingsStore) {
+                settingsStore?.slice(DeviceProfileSettings.Key, SettingsScope.CurrentDevice)
+            }
+        val deviceProfile = deviceProfileSlice?.state?.collectAsRetainedState()?.value
+        val registryDeviceName = enrolledDevices.firstOrNull { it.isCurrentDevice }?.deviceName
+        var localDeviceName by retain {
+            mutableStateOf(
+                if (screen.enrollOnly) {
+                    deviceProfile?.deviceName?.takeIf { it.isNotBlank() }
+                        ?: registryDeviceName?.takeIf { it.isNotBlank() && it != "Lava Device" }
+                        ?: defaultDeviceName()
+                } else {
+                    registryDeviceName ?: "Lava Device"
+                },
+            )
+        }
+
+        LaunchedEffect(screen.enrollOnly) {
+            if (screen.enrollOnly) {
+                val initialName = localDeviceName
+                deviceRegistryStore.updateCurrentDeviceName(initialName)
+                if (deviceProfile?.deviceName.isNullOrBlank()) {
+                    deviceProfileSlice?.set(DeviceProfileSettings(deviceName = initialName))
+                }
+            }
+        }
+
+        LaunchedEffect(registryDeviceName) {
+            if (
+                screen.enrollOnly &&
+                    !registryDeviceName.isNullOrBlank() &&
+                    registryDeviceName != "Lava Device"
+            ) {
+                localDeviceName = registryDeviceName
+            }
+        }
+
+        return if (screen.enrollOnly) localDeviceName else (registryDeviceName ?: "Lava Device")
     }
 
     @Composable
@@ -143,6 +221,14 @@ public class DevicePairingPresenter(
                         is DevicePairingState.Completed -> {
                             isPairingSuccessful = true
                             errorMessage = null
+                            if (screen.enrollOnly) {
+                                deviceRegistryStore.updateCurrentDeviceName(currentDeviceName)
+                                settingsStore
+                                    ?.slice(DeviceProfileSettings.Key, SettingsScope.CurrentDevice)
+                                    ?.set(DeviceProfileSettings(deviceName = currentDeviceName))
+                                onStartCore()
+                                navigator?.resetRoot(WorkbenchScreen())
+                            }
                         }
                         is DevicePairingState.Failed -> {
                             errorMessage = sessionState.message
@@ -162,6 +248,7 @@ public class DevicePairingPresenter(
         return DevicePairingScreen.State.HostEnroll(
             currentDeviceName = currentDeviceName,
             localUser = localUser,
+            enrollOnly = screen.enrollOnly,
             selectedTab = selectedTab,
             pairingPayload = pairingPayload,
             remainingSeconds = remainingSeconds,

@@ -89,9 +89,11 @@ public fun DevicePairingUi(
         Spacer(modifier = Modifier.height(spacing.md))
 
         // Mode Header Navigation
-        PairingModeHeader(state = state)
+        if (!state.enrollOnly) {
+            PairingModeHeader(state = state)
 
-        Spacer(modifier = Modifier.height(spacing.md))
+            Spacer(modifier = Modifier.height(spacing.md))
+        }
 
         when (state) {
             is DevicePairingScreen.State.HostEnroll -> {
