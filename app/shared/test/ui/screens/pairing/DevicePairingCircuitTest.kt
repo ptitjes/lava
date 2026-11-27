@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runComposeUiTest
+import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
@@ -26,6 +27,10 @@ import io.github.ptitjes.lava.core.repository.DevicePairingState
 import io.github.ptitjes.lava.core.repository.EnrolledDeviceState
 import io.github.ptitjes.lava.core.repository.PairingPayloadState
 import io.github.ptitjes.lava.core.repository.UserIdentityState
+import io.github.ptitjes.lava.core.settings.DeviceProfileSettings
+import io.github.ptitjes.lava.core.settings.SettingsScope
+import io.github.ptitjes.lava.ui.screens.onboarding.defaultDeviceName
+import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import us.tractat.kuilt.crdt.ReplicaId
@@ -704,6 +709,99 @@ val DevicePairingCircuitTest by testSuite {
                 wsAuthorizing.close()
             }
         }
+
+        test("enroll-only onboarding flow prefills OS hostname, mirrors Device Name, starts CoreGraph, and opens Workbench.") {
+            val wsAuthorizing = createTestCoreGraph(peerId = "authorizing-peer-enroll-only")
+            val identityAuthorizing = wsAuthorizing.identityStore
+            val coordinatorAuthorizing = wsAuthorizing.devicePairingCoordinator
+            identityAuthorizing.getOrCreateIdentity()
+
+            val wsEnrolling = createTestCoreGraph(peerId = "enrolling-peer-enroll-only", autoStart = false)
+            val identityEnrolling = wsEnrolling.identityStore
+            val registryEnrolling = wsEnrolling.deviceRegistryStore
+            val settingsEnrolling = wsEnrolling.settingsStore
+            val coordinatorEnrolling = wsEnrolling.devicePairingCoordinator
+
+            val navigator = FakeNavigator(
+                DevicePairingScreen(
+                    initialMode = DevicePairingScreen.Mode.HOST_ENROLL,
+                    enrollOnly = true,
+                ),
+            )
+            var coreStarted = false
+
+            val presenterEnrolling = DevicePairingPresenter(
+                identityStore = identityEnrolling,
+                deviceRegistryStore = registryEnrolling,
+                devicePairingCoordinator = coordinatorEnrolling,
+                screen = DevicePairingScreen(
+                    initialMode = DevicePairingScreen.Mode.HOST_ENROLL,
+                    enrollOnly = true,
+                ),
+                settingsStore = settingsEnrolling,
+                onStartCore = { coreStarted = true },
+                navigator = navigator,
+            )
+
+            val presenterAuthorizing = DevicePairingPresenter(
+                identityStore = identityAuthorizing,
+                deviceRegistryStore = wsAuthorizing.deviceRegistryStore,
+                devicePairingCoordinator = coordinatorAuthorizing,
+                screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE),
+            )
+
+            try {
+                presenterEnrolling.test(timeout = 30.seconds) {
+                    var enrollingState = awaitItem()
+                    assertEquals(defaultDeviceName(), enrollingState.currentDeviceName)
+                    assertTrue(enrollingState.enrollOnly)
+
+                    enrollingState.eventSink(DevicePairingScreen.Event.UpdateCurrentDeviceName("My New Laptop"))
+
+                    while (enrollingState.pairingPayload == null || enrollingState.currentDeviceName != "My New Laptop") {
+                        enrollingState = awaitItem()
+                    }
+                    io.kotest.assertions.nondeterministic.until(5.seconds) {
+                        settingsEnrolling.slice(DeviceProfileSettings.Key, SettingsScope.CurrentDevice).state.value.deviceName == "My New Laptop" &&
+                            registryEnrolling.enrolledDevices.value.any { it.isCurrentDevice && it.deviceName == "My New Laptop" }
+                    }
+
+                    val payload = enrollingState.pairingPayload
+                    assertNotNull(payload)
+
+                    presenterAuthorizing.test(timeout = 30.seconds) {
+                        var authState = awaitItem()
+                        while (authState.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
+                            authState = awaitItem()
+                        }
+
+                        authState.eventSink(DevicePairingScreen.Event.ScanQrPayload(payload.pairingUri))
+
+                        var authScannedState = awaitItem()
+                        while (authScannedState.scannedPayload == null) {
+                            authScannedState = awaitItem()
+                        }
+
+                        authScannedState.eventSink(DevicePairingScreen.Event.ConfirmAuthorization("My New Laptop"))
+
+                        var authCompleteState = awaitItem()
+                        while (!authCompleteState.isPairingSuccessful) {
+                            authCompleteState = awaitItem()
+                        }
+                        cancelAndIgnoreRemainingEvents()
+                    }
+
+                    val resetEvent = navigator.awaitResetRoot()
+                    assertEquals(WorkbenchScreen(), resetEvent.newRoot)
+                    assertTrue(coreStarted)
+                    assertNotNull(identityEnrolling.identityState.value)
+                    cancelAndIgnoreRemainingEvents()
+                }
+            } finally {
+                wsEnrolling.close()
+                wsAuthorizing.close()
+            }
+        }
     }
 
     testSuite("Stateless UI event sink") {
@@ -969,6 +1067,28 @@ val DevicePairingCircuitTest by testSuite {
 
                 onNodeWithText("Authorize & Issue Certificate").performClick()
                 events.assertEvent(DevicePairingScreen.Event.ConfirmAuthorization("Bob Pixel Tablet"))
+            }
+        }
+
+        test("omits mode header tabs including Authorize another device when enrollOnly is true.") {
+            val events = TestEventSink<DevicePairingScreen.Event>()
+            val state = DevicePairingScreen.State.HostEnroll(
+                currentDeviceName = "My Laptop",
+                enrollOnly = true,
+                eventSink = events::invoke,
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        DevicePairingUi(state = state)
+                    }
+                }
+
+                onNodeWithText("This Device Name").assertExists()
+                onNodeWithText("My Laptop").assertExists()
+                onNodeWithText("Authorize another device").assertDoesNotExist()
             }
         }
     }

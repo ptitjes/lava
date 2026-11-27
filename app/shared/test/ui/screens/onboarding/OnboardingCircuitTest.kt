@@ -107,7 +107,10 @@ val OnboardingCircuitTest by testSuite {
 
             state.eventSink(OnboardingHubScreen.Event.PairExistingDevice)
             assertEquals(
-                DevicePairingScreen(initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE),
+                DevicePairingScreen(
+                    initialMode = DevicePairingScreen.Mode.HOST_ENROLL,
+                    enrollOnly = true,
+                ),
                 navigator.awaitNextScreen(),
             )
 
