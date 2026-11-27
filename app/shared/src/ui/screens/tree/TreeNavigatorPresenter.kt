@@ -230,6 +230,7 @@ public class TreeNavigatorPresenter(
                     is TreeNavigatorScreen.Event.CollapseAll -> {
                         expandedNodeIds = emptySet()
                     }
+                    is TreeNavigatorScreen.Event.RevealActiveDocument -> {}
                     is TreeNavigatorScreen.Event.NavigateDown -> {
                         selectionState.navigateDown(linearizedItems, event.extendSelection)
                     }
