@@ -76,6 +76,14 @@ _Avoid_: Hash tag, sub-anchor, section ref
 The permanent, root cryptographic identity of a user represented by a long-lived Ed25519 public key.
 _Avoid_: Account name, username, user UUID
 
+**Recovery Phrase**:
+A 24-word mnemonic secret from which a User Master Identity's root cryptographic keypair is deterministically derived, enabling identity reconstruction without another online device.
+_Avoid_: Backup password, master password, seed string
+
+**Local Vault**:
+The device-scoped, optionally encrypted on-disk persistence container holding the local User Master Identity, Device Key, and replicated Roots and Documents—distinct from an individual Root.
+_Avoid_: Root, workspace, account database
+
 **Device Key**:
 A local cryptographic keypair generated and held exclusively by a single physical device for signing and encryption.
 _Avoid_: User key, session token, client secret
@@ -380,6 +388,10 @@ _Avoid_: SettingsRepository, PreferencesManager, ConfigDatabase
 The recursive `Quilted` CRDT (`ORMap<String, SettingsNode>` with `Leaf(LWWRegister<SettingValue>)`, `Object`, and `Set(ORSet<SettingValue>)` nodes) backing replicated settings over `UserSyncKey.Settings` with HLC timestamps and `Object > Set > Leaf` conflict precedence.
 _Avoid_: JsonCrdt, SettingsBlob, ConfigMap
 
-**SettingsSlice / EntityCollectionSlice**:
-The typed `@Serializable` schema handles exposed by `SettingsStore`—`SettingsSlice<T>` for diff-based scalar/group updates and `EntityCollectionSlice<T>` for named collections backed by `ORSet<String>` `activeIds` + `ORMap` item fields—supporting `@LocalOnly`, `@FallbackKeys`, and lazy read-time migration.
-_Avoid_: SettingsDto, ConfigPojo, RawCrdtSettings
+**SettingsKey**:
+A typed descriptor object identifying a named settings slice, its `@Serializable` schema, default value, scope policy, and optional read-time migration.
+_Avoid_: SettingKey, SliceDescriptor, SettingsSpec
+
+**SettingsSlice**:
+A typed, composable reactive handle (including derived typed lenses) returned by `Settings Store` for reading and diff-updating hierarchical settings without exposing `SettingsTree` internals.
+_Avoid_: EntityCollectionSlice, SettingKey, SettingsDto, ConfigPojo, RawCrdtSettings
