@@ -37,6 +37,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 @Stable
 public class ToolWindowHeaderActionsState {
     public var actions: (@Composable RowScope.() -> Unit)? by mutableStateOf(null)
+    public var keepActionsVisible: Boolean by mutableStateOf(false)
 }
 
 public val LocalToolWindowHeaderActions: ProvidableCompositionLocal<ToolWindowHeaderActionsState?> =
@@ -75,8 +76,8 @@ public fun ToolWindow(
     val hoverInteractionSource = remember { MutableInteractionSource() }
     val isHovered by hoverInteractionSource.collectIsHoveredAsState()
     var isFocused by remember { mutableStateOf(false) }
-    val showActions = isHovered || isFocused
     val headerActionsState = remember { ToolWindowHeaderActionsState() }
+    val showActions = isHovered || isFocused || headerActionsState.keepActionsVisible
 
     Row(
         modifier =

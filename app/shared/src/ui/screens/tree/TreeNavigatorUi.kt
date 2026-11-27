@@ -94,6 +94,7 @@ public fun TreeNavigatorUi(
                     state = state,
                     activeRootId = activeRootId,
                     activeFolderId = activeFolderId,
+                    onMenuOpenChange = { isOpen -> headerActionsState.keepActionsVisible = isOpen },
                 )
             }
         }
@@ -369,6 +370,7 @@ private fun TreeNavigatorHeaderActions(
     state: TreeNavigatorScreen.State,
     activeRootId: String,
     activeFolderId: String?,
+    onMenuOpenChange: (Boolean) -> Unit = {},
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -384,6 +386,9 @@ private fun TreeNavigatorHeaderActions(
 
     // New Menu (All "new" items in a dropdown)
     var isNewMenuOpen by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(isNewMenuOpen) {
+        onMenuOpenChange(isNewMenuOpen)
+    }
 
     Box(
         modifier = Modifier.wrapContentSize(Alignment.TopStart),
