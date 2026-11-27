@@ -6,7 +6,9 @@ import io.github.ptitjes.lava.core.identity.LavaDeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.settings.LavaSettingsStore
 import io.github.ptitjes.lava.core.settings.LocalOnly
+import io.github.ptitjes.lava.core.settings.SettingsKey
 import io.github.ptitjes.lava.core.settings.SettingsScope
+import io.github.ptitjes.lava.core.settings.SettingsScopePolicy
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.tree.LavaTreeStore
 import kotlin.test.assertEquals
@@ -21,6 +23,30 @@ private data class SyncedEditorPrefs(
     val wordWrap: Boolean = true,
     @LocalOnly val localSecret: String = "",
 )
+
+private val SyncedEditorUserKey =
+    SettingsKey(
+        name = "editor",
+        serializer = SyncedEditorPrefs.serializer(),
+        defaultValue = SyncedEditorPrefs(),
+        scopePolicy = SettingsScopePolicy.User,
+    )
+
+private val SyncedEditorDeviceKey =
+    SettingsKey(
+        name = "editor",
+        serializer = SyncedEditorPrefs.serializer(),
+        defaultValue = SyncedEditorPrefs(),
+        scopePolicy = SettingsScopePolicy.Device,
+    )
+
+private val SyncedEditorLocalKey =
+    SettingsKey(
+        name = "editor",
+        serializer = SyncedEditorPrefs.serializer(),
+        defaultValue = SyncedEditorPrefs(),
+        scopePolicy = SettingsScopePolicy.LocalOnly,
+    )
 
 val SettingsSyncTest by testSuite {
     test("syncs UserSyncKey.Settings between two UserSyncEntityProviders.") {
@@ -42,8 +68,8 @@ val SettingsSyncTest by testSuite {
                 settingsStore = settingsB,
             )
 
-        val sliceA = settingsA.slice("editor", SyncedEditorPrefs.serializer(), SettingsScope.User)
-        val sliceB = settingsB.slice("editor", SyncedEditorPrefs.serializer(), SettingsScope.User)
+        val sliceA = settingsA.slice(SyncedEditorUserKey)
+        val sliceB = settingsB.slice(SyncedEditorUserKey)
 
         sliceA.update { it.copy(tabSize = 2, wordWrap = false) }
         providerA.refreshSummaries()
@@ -55,7 +81,7 @@ val SettingsSyncTest by testSuite {
         val outcome = bindingB.decodeAndMerge(payload)
         assertTrue(outcome.changed)
 
-        assertEquals(2, sliceB.state.value.tabSize)
+        assertEquals(2, sliceB.state.first { it.tabSize == 2 }.tabSize)
         assertEquals(false, sliceB.state.value.wordWrap)
 
         settingsA.close()
@@ -81,12 +107,12 @@ val SettingsSyncTest by testSuite {
                 settingsStore = settingsB,
             )
 
-        val devASliceOnA = settingsA.slice("editor", SyncedEditorPrefs.serializer(), SettingsScope.Device("dev-a"))
-        val localOnA = settingsA.slice("editor", SyncedEditorPrefs.serializer(), SettingsScope.LocalOnly)
+        val devASliceOnA = settingsA.slice(SyncedEditorDeviceKey, SettingsScope.Device("dev-a"))
+        val localOnA = settingsA.slice(SyncedEditorLocalKey)
         devASliceOnA.update { it.copy(tabSize = 8, localSecret = "token-a") }
         localOnA.update { it.copy(tabSize = 12, wordWrap = false) }
 
-        val devBSliceOnB = settingsB.slice("editor", SyncedEditorPrefs.serializer(), SettingsScope.Device("dev-b"))
+        val devBSliceOnB = settingsB.slice(SyncedEditorDeviceKey, SettingsScope.Device("dev-b"))
         devBSliceOnB.update { it.copy(tabSize = 2) }
 
         providerA.refreshSummaries()
@@ -100,11 +126,11 @@ val SettingsSyncTest by testSuite {
         assertEquals(2, devBSliceOnB.state.value.tabSize)
 
         // Device A's Device Settings are readable on Device B
-        val devASliceOnB = settingsB.slice("editor", SyncedEditorPrefs.serializer(), SettingsScope.Device("dev-a"))
-        assertEquals(8, devASliceOnB.state.value.tabSize)
+        val devASliceOnB = settingsB.slice(SyncedEditorDeviceKey, SettingsScope.Device("dev-a"))
+        assertEquals(8, devASliceOnB.state.first { it.tabSize == 8 }.tabSize)
         // @LocalOnly field and LocalOnly scope never traverse UserSyncKey.Settings
         assertEquals("", devASliceOnB.state.value.localSecret)
-        val localOnB = settingsB.slice("editor", SyncedEditorPrefs.serializer(), SettingsScope.LocalOnly)
+        val localOnB = settingsB.slice(SyncedEditorLocalKey)
         assertEquals(4, localOnB.state.value.tabSize)
         assertEquals(true, localOnB.state.value.wordWrap)
 
@@ -146,7 +172,7 @@ val SettingsSyncTest by testSuite {
             )
         val revokedId = enrolled.deviceId
 
-        val revokedSliceA = settingsA.slice("editor", SyncedEditorPrefs.serializer(), SettingsScope.Device(revokedId))
+        val revokedSliceA = settingsA.slice(SyncedEditorDeviceKey, SettingsScope.Device(revokedId))
         revokedSliceA.update { it.copy(tabSize = 6) }
 
         providerA.refreshSummaries()
@@ -154,8 +180,8 @@ val SettingsSyncTest by testSuite {
         val bindingB = assertNotNull(providerB.openBinding(UserSyncKey.Settings))
         bindingB.decodeAndMerge(bindingA.encodeFullState())
 
-        val revokedSliceB = settingsB.slice("editor", SyncedEditorPrefs.serializer(), SettingsScope.Device(revokedId))
-        assertEquals(6, revokedSliceB.state.value.tabSize)
+        val revokedSliceB = settingsB.slice(SyncedEditorDeviceKey, SettingsScope.Device(revokedId))
+        assertEquals(6, revokedSliceB.state.first { it.tabSize == 6 }.tabSize)
 
         // Revoke device on A; LavaSettingsStore observes DeviceRegistryStore and prunes its settings
         registryA.revokeDevice(revokedId)
@@ -165,7 +191,7 @@ val SettingsSyncTest by testSuite {
         providerA.refreshSummaries()
         val outcome = bindingB.decodeAndMerge(bindingA.encodeFullState())
         assertTrue(outcome.changed)
-        assertEquals(4, revokedSliceB.state.value.tabSize)
+        assertEquals(4, revokedSliceB.state.first { it.tabSize == 4 }.tabSize)
 
         settingsA.close()
         settingsB.close()

@@ -7,19 +7,26 @@ import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.di.CoreGraph
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.settings.AppearanceSettings
+import io.github.ptitjes.lava.core.settings.SettingsKey
+import io.github.ptitjes.lava.core.settings.SettingsScope
 import io.github.ptitjes.lava.core.settings.SettingsSlice
+import io.github.ptitjes.lava.core.settings.SettingsStore
+import io.github.ptitjes.lava.core.settings.SettingsTree
 import io.github.ptitjes.lava.core.settings.ThemeMode
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.ui.di.AppGraph
-import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.crdt.Patch
 
 val AppearanceSettingsCircuitTest by testSuite {
     testSuite("Circuit DI resolution") {
@@ -72,7 +79,26 @@ val AppearanceSettingsCircuitTest by testSuite {
                         stateFlow.update(transform)
                     }
                 }
-            val presenter = AppearanceSettingsPresenter(slice)
+            val fakeStore =
+                object : SettingsStore {
+                    override val patches: SharedFlow<Patch<SettingsTree>> =
+                        MutableSharedFlow<Patch<SettingsTree>>().asSharedFlow()
+
+                    @Suppress("UNCHECKED_CAST")
+                    override fun <T : Any> slice(
+                        key: SettingsKey<T>,
+                        scope: SettingsScope?,
+                    ): SettingsSlice<T> = slice as SettingsSlice<T>
+
+                    override suspend fun encodeState(): ByteArray = byteArrayOf()
+
+                    override suspend fun applyRemoteState(bytes: ByteArray) {}
+
+                    override suspend fun applyPatch(patch: Patch<SettingsTree>) {}
+
+                    override suspend fun pruneDevice(deviceId: String) {}
+                }
+            val presenter = AppearanceSettingsPresenter(fakeStore)
 
             presenter.test {
                 val initial = awaitItem()

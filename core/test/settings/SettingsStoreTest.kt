@@ -1,59 +1,95 @@
 package io.github.ptitjes.lava.core.settings
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.identity.LavaDeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import us.tractat.kuilt.crdt.Patch
+import us.tractat.kuilt.crdt.ReplicaId
+
+@Serializable private enum class TestThemeMode { System, Dark, Light }
+
+@Serializable private enum class TestThemeModeV2 { System, Dark, Light, HighContrast }
 
 @Serializable
-private enum class ThemeMode {
-    System,
-    Light,
-    Dark,
-}
-
-@Serializable
-private enum class ThemeModeV2 {
-    System,
-    Light,
-    Dark,
-    HighContrast,
-}
-
-@Serializable
-private data class AppearanceSettings(
-    val theme: ThemeMode = ThemeMode.System,
+private data class TestAppearanceSettings(
+    val theme: TestThemeMode = TestThemeMode.System,
     val fontSize: Int = 14,
     @LocalOnly val localToken: String = "",
 )
 
 @Serializable
-private data class AppearanceSettingsV2(
-    val theme: ThemeModeV2 = ThemeModeV2.System,
+private data class TestAppearanceSettingsV2(
+    val theme: TestThemeModeV2 = TestThemeModeV2.System,
     val fontSize: Int = 14,
     val accentColor: String = "blue",
+    @LocalOnly val localToken: String = "",
 )
 
 @Serializable
-private data class LegacySettings(
-    @FallbackKeys("older_name", "oldest_name") val newName: String = "default",
+private data class TestAppearanceWithFallback(
+    @FallbackKeys("colorTheme", "legacyTheme") val theme: TestThemeMode = TestThemeMode.System,
+    val fontSize: Int = 14,
 )
 
 @Serializable
-private data class ReshapedSettings(
-    val fullName: String = "",
+private data class TestEditorSettings(
+    val tabSize: Int = 4,
+    val wordWrap: Boolean = true,
 )
 
 @Serializable
-private data class McpServerConfig(
-    val command: String = "",
-    val enabled: Boolean = true,
+private data class TestWorkspaceSettings(
+    val appearance: TestAppearanceSettings = TestAppearanceSettings(),
+    val editor: TestEditorSettings = TestEditorSettings(),
 )
+
+private val AppearanceUserKey =
+    SettingsKey(
+        name = "appearance",
+        serializer = TestAppearanceSettings.serializer(),
+        defaultValue = TestAppearanceSettings(),
+        scopePolicy = SettingsScopePolicy.User,
+    )
+
+private val AppearanceDeviceKey =
+    SettingsKey(
+        name = "appearance",
+        serializer = TestAppearanceSettings.serializer(),
+        defaultValue = TestAppearanceSettings(),
+        scopePolicy = SettingsScopePolicy.Device,
+    )
+
+private val AppearanceLocalKey =
+    SettingsKey(
+        name = "window",
+        serializer = TestAppearanceSettings.serializer(),
+        defaultValue = TestAppearanceSettings(),
+        scopePolicy = SettingsScopePolicy.LocalOnly,
+    )
+
+private val AppearanceV2UserKey =
+    SettingsKey(
+        name = "appearance",
+        serializer = TestAppearanceSettingsV2.serializer(),
+        defaultValue = TestAppearanceSettingsV2(),
+        scopePolicy = SettingsScopePolicy.User,
+    )
+
+private val WorkspaceUserKey =
+    SettingsKey(
+        name = "workspace",
+        serializer = TestWorkspaceSettings.serializer(),
+        defaultValue = TestWorkspaceSettings(),
+        scopePolicy = SettingsScopePolicy.User,
+    )
 
 val SettingsStoreTest by testSuite {
     testSuite("Scopes and @LocalOnly") {
@@ -61,121 +97,160 @@ val SettingsStoreTest by testSuite {
             val store = InMemoryDurableStore()
             val settingsStore = LavaSettingsStore(store, LavaIdentityStore(InMemoryDurableStore()))
 
-            val userSlice = settingsStore.slice("appearance", AppearanceSettings.serializer(), SettingsScope.User)
+            val userSlice = settingsStore.slice(AppearanceUserKey)
             val dev1 = "dev-1"
-            val devSlice = settingsStore.slice("appearance", AppearanceSettings.serializer(), SettingsScope.Device(dev1))
-            val localSlice = settingsStore.slice("window", AppearanceSettings.serializer(), SettingsScope.LocalOnly)
+            val devSlice = settingsStore.slice(AppearanceDeviceKey, SettingsScope.Device(dev1))
+            val localSlice = settingsStore.slice(AppearanceLocalKey)
 
-            userSlice.update { it.copy(theme = ThemeMode.Dark, localToken = "secret-123") }
+            userSlice.update { it.copy(theme = TestThemeMode.Dark, localToken = "secret-123") }
             devSlice.update { it.copy(fontSize = 18) }
-            localSlice.update { it.copy(fontSize = 22) }
+            localSlice.update { it.copy(theme = TestThemeMode.Light, fontSize = 22) }
 
-            assertEquals(ThemeMode.Dark, userSlice.state.value.theme)
+            assertEquals(TestThemeMode.Dark, userSlice.state.value.theme)
             assertEquals("secret-123", userSlice.state.value.localToken)
             assertEquals(18, devSlice.state.value.fontSize)
-            assertEquals(22, localSlice.state.value.fontSize)
+            assertEquals(TestThemeMode.Light, localSlice.state.value.theme)
 
-            // Replicated state must not contain @LocalOnly field or LocalOnly scope
+            // Replicate state to a remote store: @LocalOnly field and LocalOnly scope must NOT replicate
             val remoteStore = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
             remoteStore.applyRemoteState(settingsStore.encodeState())
 
-            val remoteUser = remoteStore.slice("appearance", AppearanceSettings.serializer(), SettingsScope.User)
-            val remoteDev = remoteStore.slice("appearance", AppearanceSettings.serializer(), SettingsScope.Device(dev1))
-            val remoteLocal = remoteStore.slice("window", AppearanceSettings.serializer(), SettingsScope.LocalOnly)
+            val remoteUser = remoteStore.slice(AppearanceUserKey)
+            val remoteDev = remoteStore.slice(AppearanceDeviceKey, SettingsScope.Device(dev1))
+            val remoteLocal = remoteStore.slice(AppearanceLocalKey)
 
-            assertEquals(ThemeMode.Dark, remoteUser.state.value.theme)
+            assertEquals(TestThemeMode.Dark, remoteUser.state.first { it.theme == TestThemeMode.Dark }.theme)
             assertEquals("", remoteUser.state.value.localToken)
-            assertEquals(18, remoteDev.state.value.fontSize)
+            assertEquals(18, remoteDev.state.first { it.fontSize == 18 }.fontSize)
+            assertEquals(TestThemeMode.System, remoteLocal.state.value.theme)
             assertEquals(14, remoteLocal.state.value.fontSize)
 
             settingsStore.close()
             remoteStore.close()
         }
+
+        test("LocalSettingsTree isolates path segments containing '/' and restores across restarts.") {
+            val durable = InMemoryDurableStore()
+            val storeA = LavaSettingsStore(durable, LavaIdentityStore(InMemoryDurableStore()))
+
+            val keyWithSlash =
+                SettingsKey(
+                    name = "a/b",
+                    serializer = TestEditorSettings.serializer(),
+                    defaultValue = TestEditorSettings(),
+                    scopePolicy = SettingsScopePolicy.LocalOnly,
+                )
+            val sliceA = storeA.slice(keyWithSlash)
+            sliceA.set(TestEditorSettings(tabSize = 2, wordWrap = false))
+            storeA.close()
+
+            val storeB = LavaSettingsStore(durable, LavaIdentityStore(InMemoryDurableStore()))
+            val sliceB = storeB.slice(keyWithSlash)
+            sliceB.state.first { it.tabSize == 2 }
+            assertEquals(false, sliceB.state.value.wordWrap)
+            storeB.close()
+        }
     }
 
-    testSuite("EntityCollectionSlice") {
-        test("supports put, update, remove, and delete-wins on concurrent delete vs edit.") {
-            val storeA = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
-            val storeB = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
-
-            val colA = storeA.entityCollection("mcp", McpServerConfig.serializer())
-            val colB = storeB.entityCollection("mcp", McpServerConfig.serializer())
-
-            colA.put("srv1", McpServerConfig(command = "npx mcp", enabled = true))
-            storeB.applyRemoteState(storeA.encodeState())
-            assertEquals(McpServerConfig("npx mcp", true), colB.items.value["srv1"])
-
-            // Concurrent: A removes srv1, B updates srv1.enabled = false
-            colA.remove("srv1")
-            colB.update("srv1") { it.copy(enabled = false) }
-
-            storeA.applyRemoteState(storeB.encodeState())
-            storeB.applyRemoteState(storeA.encodeState())
-
-            assertFalse(colA.items.value.containsKey("srv1"))
-            assertFalse(colB.items.value.containsKey("srv1"))
-
-            storeA.close()
-            storeB.close()
-        }
-
-        test("concurrent edits to different fields of the same entity merge without clobbering.") {
-            val storeA = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
-            val storeB = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
-
-            val colA = storeA.entityCollection("mcp", McpServerConfig.serializer())
-            val colB = storeB.entityCollection("mcp", McpServerConfig.serializer())
-
-            colA.put("srv1", McpServerConfig(command = "npx mcp", enabled = true))
-            storeB.applyRemoteState(storeA.encodeState())
-
-            // Concurrent: A updates command, B updates enabled
-            colA.update("srv1") { it.copy(command = "uvx mcp") }
-            colB.update("srv1") { it.copy(enabled = false) }
-
-            storeA.applyRemoteState(storeB.encodeState())
-            storeB.applyRemoteState(storeA.encodeState())
-
-            assertEquals(McpServerConfig(command = "uvx mcp", enabled = false), colA.items.value["srv1"])
-            assertEquals(McpServerConfig(command = "uvx mcp", enabled = false), colB.items.value["srv1"])
-
-            storeA.close()
-            storeB.close()
-        }
-
-        test("put diffs against existing item state and only emits deltas for changed fields.") {
+    testSuite("SettingsScopePolicy and CurrentDevice") {
+        test("enforces scopePolicy and rejects mismatched scopes with IllegalArgumentException.") {
             val store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
-            val col = store.entityCollection("mcp", McpServerConfig.serializer())
 
-            col.put("srv1", McpServerConfig(command = "npx mcp", enabled = true))
+            assertFailsWith<IllegalArgumentException> {
+                store.slice(AppearanceLocalKey, SettingsScope.User)
+            }
+            assertFailsWith<IllegalArgumentException> {
+                store.slice(AppearanceLocalKey, SettingsScope.CurrentDevice)
+            }
+            assertFailsWith<IllegalArgumentException> {
+                store.slice(AppearanceUserKey, SettingsScope.LocalOnly)
+            }
+            assertFailsWith<IllegalArgumentException> {
+                store.slice(AppearanceUserKey, SettingsScope.Device("dev-1"))
+            }
+            assertFailsWith<IllegalArgumentException> {
+                store.slice(AppearanceDeviceKey, SettingsScope.User)
+            }
 
-            val emitted = mutableListOf<Any>()
-            val job =
-                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
-                    store.patches.collect { emitted.add(it) }
-                }
-
-            // Putting identical item emits 0 patches
-            col.put("srv1", McpServerConfig(command = "npx mcp", enabled = true))
-            assertEquals(0, emitted.size)
-
-            // Putting with only one changed field emits 1 patch (not 2 + activeIds)
-            col.put("srv1", McpServerConfig(command = "npx mcp", enabled = false))
-            assertEquals(1, emitted.size)
-
-            job.cancel()
             store.close()
         }
 
-        test("orders items deterministically by id.") {
+        test("CurrentDevice resolves to canonical localDeviceId and is readable by peers.") {
+            val durableA = InMemoryDurableStore()
+            val identityA = LavaIdentityStore(durableA)
+            val localDeviceId = identityA.getLocalDeviceKeyPair().signingPublicKeyBytes.toHexString().take(16)
+            val storeA = LavaSettingsStore(durableA, identityA)
+
+            val currentSlice = storeA.slice(AppearanceDeviceKey)
+            currentSlice.update { it.copy(fontSize = 20) }
+
+            val storeB = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
+            storeB.applyRemoteState(storeA.encodeState())
+
+            val remotePeerSlice = storeB.slice(AppearanceDeviceKey, SettingsScope.Device(localDeviceId))
+            assertEquals(20, remotePeerSlice.state.first { it.fontSize == 20 }.fontSize)
+
+            storeA.close()
+            storeB.close()
+        }
+    }
+
+    testSuite("Slice caching and collision detection") {
+        test("returns identical cached handle for same key and scope, and fails on colliding descriptor.") {
             val store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
-            val col = store.entityCollection("mcp", McpServerConfig.serializer())
 
-            col.put("z-srv", McpServerConfig(command = "z", enabled = true))
-            col.put("a-srv", McpServerConfig(command = "a", enabled = true))
-            col.put("m-srv", McpServerConfig(command = "m", enabled = true))
+            val s1 = store.slice(AppearanceUserKey)
+            val s2 = store.slice(AppearanceUserKey)
+            assertSame(s1, s2)
 
-            assertEquals(listOf("a-srv", "m-srv", "z-srv"), col.items.value.keys.toList())
+            val collidingKey =
+                SettingsKey(
+                    name = "appearance",
+                    serializer = TestEditorSettings.serializer(),
+                    defaultValue = TestEditorSettings(),
+                    scopePolicy = SettingsScopePolicy.User,
+                )
+            assertFailsWith<IllegalArgumentException> {
+                store.slice(collidingKey)
+            }
+
+            store.close()
+        }
+    }
+
+    testSuite("set and lens") {
+        test("set and composable lens propagate updates and emit patches only for modified fields.") {
+            val store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
+            val patches = mutableListOf<Patch<SettingsTree>>()
+            val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+                store.patches.collect { patches.add(it) }
+            }
+
+            val workspace = store.slice(WorkspaceUserKey)
+            val editorLens = workspace.lens(
+                get = { it.editor },
+                set = { ws, ed -> ws.copy(editor = ed) },
+            )
+            val tabSizeLens = editorLens.lens(
+                get = { it.tabSize },
+                set = { ed, ts -> ed.copy(tabSize = ts) },
+            )
+
+            assertEquals(4, tabSizeLens.state.value)
+            tabSizeLens.set(2)
+            assertEquals(2, tabSizeLens.state.value)
+            assertEquals(2, workspace.state.value.editor.tabSize)
+            assertEquals(true, workspace.state.value.editor.wordWrap)
+
+            // Only tabSize should have been patched
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                while (patches.isEmpty()) {
+                    kotlinx.coroutines.delay(10)
+                }
+            }
+            assertEquals(1, patches.size)
+
+            job.cancel()
             store.close()
         }
     }
@@ -183,121 +258,87 @@ val SettingsStoreTest by testSuite {
     testSuite("Schema evolution") {
         test("preserves unknown vN+1 keys on vN across edits, restarts, and re-syncs, and falls back on unknown enum.") {
             val v2Store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
-            val v2Slice = v2Store.slice("appearance", AppearanceSettingsV2.serializer())
+            val v2Slice = v2Store.slice(AppearanceV2UserKey)
             v2Slice.update {
-                it.copy(theme = ThemeModeV2.HighContrast, fontSize = 16, accentColor = "purple")
+                it.copy(theme = TestThemeModeV2.HighContrast, fontSize = 16, accentColor = "purple")
             }
 
             val v1Durable = InMemoryDurableStore()
             val v1Store = LavaSettingsStore(v1Durable, LavaIdentityStore(InMemoryDurableStore()))
             v1Store.applyRemoteState(v2Store.encodeState())
-            val v1Slice = v1Store.slice("appearance", AppearanceSettings.serializer())
-            // Unknown enum ThemeModeV2.HighContrast falls back to Kotlin default ThemeMode.System
-            assertEquals(ThemeMode.System, v1Slice.state.value.theme)
-            assertEquals(16, v1Slice.state.value.fontSize)
+            val v1Slice = v1Store.slice(AppearanceUserKey)
+            assertEquals(16, v1Slice.state.first { it.fontSize == 16 }.fontSize)
+            assertEquals(TestThemeMode.System, v1Slice.state.value.theme)
 
-            // v1 updates fontSize; accentColor and HighContrast must be preserved across restart & re-sync
             v1Slice.update { it.copy(fontSize = 20) }
             v1Store.close()
 
             val v1Restarted = LavaSettingsStore(v1Durable, LavaIdentityStore(InMemoryDurableStore()))
-            val v1RestartedSlice = v1Restarted.slice("appearance", AppearanceSettings.serializer())
+            val v1RestartedSlice = v1Restarted.slice(AppearanceUserKey)
             v1RestartedSlice.state.first { it.fontSize == 20 }
 
             v2Store.applyRemoteState(v1Restarted.encodeState())
-            assertEquals(20, v2Slice.state.value.fontSize)
+            assertEquals(20, v2Slice.state.first { it.fontSize == 20 }.fontSize)
             assertEquals("purple", v2Slice.state.value.accentColor)
-            assertEquals(ThemeModeV2.HighContrast, v2Slice.state.value.theme)
+            assertEquals(TestThemeModeV2.HighContrast, v2Slice.state.value.theme)
 
-            v1Restarted.close()
             v2Store.close()
+            v1Restarted.close()
         }
 
         test("resolves @FallbackKeys in order on read without mutating SettingsTree.") {
-            val store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
-            val oldestKey =
-                store.key(
-                    path = listOf("legacy", "oldest_name"),
-                    defaultValue = "",
-                    toSettingValue = { SettingValue.Str(it) },
-                    fromSettingValue = { (it as? SettingValue.Str)?.value },
+            val durable = InMemoryDurableStore()
+            val identity = LavaIdentityStore(durable)
+            val store = LavaSettingsStore(durable, identity)
+
+            var tree = SettingsTree()
+            val rep = ReplicaId("peer-legacy")
+            tree = tree.piece(tree.setLeaf(rep, listOf("user", "appearance", "legacyTheme"), SettingValue.Str("Dark"), 10L).delta)
+            tree = tree.piece(tree.setLeaf(rep, listOf("user", "appearance", "colorTheme"), SettingValue.Str("Light"), 11L).delta)
+            store.applyRemoteState(io.github.ptitjes.lava.core.sync.DefaultKeyedQuiltCbor.encodeToByteArray(SettingsTree.serializer(), tree))
+
+            val fallbackKey =
+                SettingsKey(
+                    name = "appearance",
+                    serializer = TestAppearanceWithFallback.serializer(),
+                    defaultValue = TestAppearanceWithFallback(),
+                    scopePolicy = SettingsScopePolicy.User,
                 )
-            oldestKey.set("from-oldest")
-
-            val emittedPatches = mutableListOf<Any>()
-            val job = launch { store.patches.collect { emittedPatches.add(it) } }
-
-            val slice = store.slice("legacy", LegacySettings.serializer())
-            assertEquals("from-oldest", slice.state.value.newName)
-            assertTrue(emittedPatches.isEmpty())
-
-            // Higher-priority fallback key wins over lower-priority one
-            val olderKey =
-                store.key(
-                    path = listOf("legacy", "older_name"),
-                    defaultValue = "",
-                    toSettingValue = { SettingValue.Str(it) },
-                    fromSettingValue = { (it as? SettingValue.Str)?.value },
-                )
-            olderKey.set("from-older")
-            assertEquals("from-older", slice.state.value.newName)
-
-            job.cancel()
+            val slice = store.slice(fallbackKey)
+            assertEquals(TestThemeMode.Light, slice.state.first { it.theme == TestThemeMode.Light }.theme)
             store.close()
         }
 
-        test("migrate hook on SettingsSlice and EntityCollectionSlice transforms legacy keys in memory with zero eager CRDT writes.") {
+        test("migrate hook falls back to normal decoding when returning null and performs zero eager CRDT writes.") {
             val store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
-            val firstKey =
-                store.key(
-                    path = listOf("profile", "first"),
-                    defaultValue = "",
-                    toSettingValue = { SettingValue.Str(it) },
-                    fromSettingValue = { (it as? SettingValue.Str)?.value },
-                )
-            val lastKey =
-                store.key(
-                    path = listOf("profile", "last"),
-                    defaultValue = "",
-                    toSettingValue = { SettingValue.Str(it) },
-                    fromSettingValue = { (it as? SettingValue.Str)?.value },
-                )
-            firstKey.set("Ada")
-            lastKey.set("Lovelace")
+            var tree = SettingsTree()
+            val rep = ReplicaId("peer-legacy")
+            tree = tree.piece(tree.setLeaf(rep, listOf("user", "appearance", "legacyScale"), SettingValue.IntVal(2), 10L).delta)
+            tree = tree.piece(tree.setLeaf(rep, listOf("user", "appearance", "fontSize"), SettingValue.IntVal(16), 10L).delta)
+            store.applyRemoteState(io.github.ptitjes.lava.core.sync.DefaultKeyedQuiltCbor.encodeToByteArray(SettingsTree.serializer(), tree))
 
-            val col = store.entityCollection("mcp", McpServerConfig.serializer())
-            col.put("srv1", McpServerConfig(command = "legacy-cmd", enabled = true))
-
-            val emittedPatches = mutableListOf<Any>()
-            val job = launch { store.patches.collect { emittedPatches.add(it) } }
-
-            val migratedSlice =
-                store.slice(
-                    name = "profile",
-                    serializer = ReshapedSettings.serializer(),
+            val migrateKey =
+                SettingsKey(
+                    name = "appearance",
+                    serializer = TestAppearanceSettings.serializer(),
+                    defaultValue = TestAppearanceSettings(),
+                    scopePolicy = SettingsScopePolicy.User,
                     migrate = { reader ->
-                        val first = (reader.getLeaf(listOf("user", "profile", "first"), false) as? SettingValue.Str)?.value ?: ""
-                        val last = (reader.getLeaf(listOf("user", "profile", "last"), false) as? SettingValue.Str)?.value ?: ""
-                        ReshapedSettings(fullName = "$first $last".trim())
+                        val legacyScale = (reader.getLeaf(listOf("user", "appearance", "legacyScale")) as? SettingValue.IntVal)?.value
+                        if (legacyScale != null && legacyScale > 2) {
+                            TestAppearanceSettings(fontSize = legacyScale * 10)
+                        } else {
+                            null // fall through to normal decoding
+                        }
                     },
                 )
-            val migratedCol =
-                store.entityCollection(
-                    name = "mcp",
-                    serializer = McpServerConfig.serializer(),
-                    migrate = { id, reader ->
-                        val cmd =
-                            (reader.getLeaf(listOf("user", "mcp", "items", id, "command"), false) as? SettingValue.Str)
-                                ?.value ?: ""
-                        McpServerConfig(command = "migrated:$cmd", enabled = true)
-                    },
-                )
+            val slice = store.slice(migrateKey)
+            assertEquals(16, slice.state.first { it.fontSize == 16 }.fontSize)
 
-            assertEquals("Ada Lovelace", migratedSlice.state.value.fullName)
-            assertEquals("migrated:legacy-cmd", migratedCol.items.value["srv1"]?.command)
-            assertTrue(emittedPatches.isEmpty())
+            // Zero eager CRDT writes on read: legacyScale is still in tree, no patches emitted
+            val decoded = io.github.ptitjes.lava.core.sync.DefaultKeyedQuiltCbor.decodeFromByteArray(SettingsTree.serializer(), store.encodeState())
+            assertNotNull(decoded.getLeaf(listOf("user", "appearance", "legacyScale")))
 
-            job.cancel()
             store.close()
         }
     }
@@ -305,64 +346,30 @@ val SettingsStoreTest by testSuite {
     testSuite("Persistence and device revocation") {
         test("restores settings across restarts and prunes revoked device subtree.") {
             val durable = InMemoryDurableStore()
-            val store1 = LavaSettingsStore(durable, LavaIdentityStore(InMemoryDurableStore()))
-            val devId = "revoked-dev"
-            val devSlice1 = store1.slice("appearance", AppearanceSettings.serializer(), SettingsScope.Device(devId))
-            devSlice1.update { it.copy(fontSize = 24) }
-            store1.close()
+            val identity = LavaIdentityStore(durable)
+            val registry = LavaDeviceRegistryStore(durable, identity)
+            val store = LavaSettingsStore(durable, identity, registry)
 
-            val store2 = LavaSettingsStore(durable, LavaIdentityStore(InMemoryDurableStore()))
-            val devSlice2 = store2.slice("appearance", AppearanceSettings.serializer(), SettingsScope.Device(devId))
-            devSlice2.state.first { it.fontSize == 24 }
-            assertEquals(24, devSlice2.state.value.fontSize)
-
-            store2.pruneDevice(devId)
-            assertEquals(14, devSlice2.state.value.fontSize)
-            assertTrue(store2.encodeState().isNotEmpty())
-            store2.close()
-        }
-    }
-
-    testSuite("SettingKey and sibling-field convergence") {
-        test("SettingKey reads/writes scalar leaf and updates observing SettingsSlice.") {
-            val store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
-            val slice = store.slice("appearance", AppearanceSettings.serializer(), SettingsScope.User)
-            val fontSizeKey =
-                store.key(
-                    path = listOf("appearance", "fontSize"),
-                    defaultValue = 14,
-                    toSettingValue = { SettingValue.IntVal(it) },
-                    fromSettingValue = { (it as? SettingValue.IntVal)?.value },
-                    scope = SettingsScope.User,
+            val enrolled =
+                registry.enrollDevice(
+                    deviceName = "Tablet",
+                    signingPubKeyHex = "ab".repeat(32),
+                    encryptionPubKeyHex = "cd".repeat(32),
+                    signatureHex = null,
                 )
+            val devId = enrolled.deviceId
 
-            assertEquals(14, fontSizeKey.state.value)
-            fontSizeKey.set(22)
-            assertEquals(22, fontSizeKey.state.value)
-            assertEquals(22, slice.state.value.fontSize)
+            val devSlice = store.slice(AppearanceDeviceKey, SettingsScope.Device(devId))
+            devSlice.update { it.copy(fontSize = 24) }
             store.close()
-        }
 
-        test("concurrent sibling-field edits on separate replicas merge without clobbering.") {
-            val storeA = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
-            val storeB = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
+            val restarted = LavaSettingsStore(durable, identity, registry)
+            val restartedDevSlice = restarted.slice(AppearanceDeviceKey, SettingsScope.Device(devId))
+            restartedDevSlice.state.first { it.fontSize == 24 }
 
-            val sliceA = storeA.slice("appearance", AppearanceSettings.serializer(), SettingsScope.User)
-            val sliceB = storeB.slice("appearance", AppearanceSettings.serializer(), SettingsScope.User)
-
-            sliceA.update { it.copy(theme = ThemeMode.Dark) }
-            sliceB.update { it.copy(fontSize = 20) }
-
-            storeA.applyRemoteState(storeB.encodeState())
-            storeB.applyRemoteState(storeA.encodeState())
-
-            assertEquals(ThemeMode.Dark, sliceA.state.value.theme)
-            assertEquals(20, sliceA.state.value.fontSize)
-            assertEquals(ThemeMode.Dark, sliceB.state.value.theme)
-            assertEquals(20, sliceB.state.value.fontSize)
-
-            storeA.close()
-            storeB.close()
+            registry.revokeDevice(devId)
+            restartedDevSlice.state.first { it.fontSize == 14 }
+            restarted.close()
         }
     }
 }

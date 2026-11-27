@@ -9,6 +9,7 @@ import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.StoreKey
+import io.github.ptitjes.lava.core.sync.DefaultKeyedQuiltCbor
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,10 +25,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.KSerializer
-import kotlinx.serialization.builtins.MapSerializer
-import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.piece
@@ -43,11 +40,6 @@ public class LavaSettingsStore(
     private val clock: Clock = Clock.System,
 ) : SettingsStore {
 
-    private val json = Json {
-        allowStructuredMapKeys = true
-        ignoreUnknownKeys = true
-    }
-
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutex = Mutex()
 
@@ -60,18 +52,50 @@ public class LavaSettingsStore(
     override val patches: SharedFlow<Patch<SettingsTree>> = _patches.asSharedFlow()
 
     private var tree: SettingsTree = SettingsTree()
-    private var localMap: MutableMap<String, SettingValue> = LinkedHashMap()
+    private var localTree: LocalSettingsTree = LocalSettingsTree()
     private val refreshCallbacks = mutableListOf<() -> Unit>()
     private var loaded = false
 
+    private var cachedLocalDeviceId: String? = null
     private var cachedReplicaId: ReplicaId? = null
+
+    private data class SliceCacheKey(val scope: SettingsScope, val name: String)
+
+    private data class CachedSlice(val key: SettingsKey<*>, val slice: SettingsSlice<*>)
+
+    private val sliceCache = LinkedHashMap<SliceCacheKey, CachedSlice>()
+
+    private suspend fun resolveLocalDeviceId(): String {
+        cachedLocalDeviceId?.let {
+            return it
+        }
+        val keyPair = identityStore.getLocalDeviceKeyPair()
+        val id = keyPair.signingPublicKeyBytes.toHexString().take(16)
+        cachedLocalDeviceId = id
+        coalesceCurrentDeviceCache(id)
+        return id
+    }
+
+    private fun coalesceCurrentDeviceCache(localDeviceId: String) {
+        val toCoalesce =
+            sliceCache.entries
+                .filter { it.key.scope is SettingsScope.CurrentDevice }
+                .map { it.key to it.value }
+        for ((oldKey, cached) in toCoalesce) {
+            val newKey = SliceCacheKey(SettingsScope.Device(localDeviceId), oldKey.name)
+            val existing = sliceCache[newKey]
+            if (existing == null) {
+                sliceCache.remove(oldKey)
+                sliceCache[newKey] = cached
+            }
+        }
+    }
 
     private suspend fun resolveReplicaId(): ReplicaId {
         cachedReplicaId?.let {
             return it
         }
-        val keyPair = identityStore.getLocalDeviceKeyPair()
-        val id = ReplicaId(keyPair.signingPublicKeyBytes.toHexString().take(16))
+        val id = ReplicaId(resolveLocalDeviceId())
         cachedReplicaId = id
         return id
     }
@@ -80,6 +104,7 @@ public class LavaSettingsStore(
         scope.launch {
             mutex.withLock {
                 ensureLoadedLocked()
+                resolveLocalDeviceId()
                 notifyListeners()
             }
         }
@@ -111,381 +136,273 @@ public class LavaSettingsStore(
         if (loadedTree != null) {
             tree = loadedTree
         }
-        val decoded = store.read(LocalStorageKey)
-        if (decoded != null) {
-            localMap = decoded.toMutableMap()
+        val loadedLocal = store.read(LocalTreeStorageKey)
+        if (loadedLocal != null) {
+            localTree = loadedLocal
         }
     }
 
-    private suspend fun persistTree() {
+    private suspend fun saveTree() {
         store.write(TreeStorageKey, tree)
     }
 
-    private suspend fun persistLocal() {
-        store.write(LocalStorageKey, localMap)
+    private suspend fun saveLocalTree() {
+        store.write(LocalTreeStorageKey, localTree)
     }
 
-    private fun scopePrefix(scope: SettingsScope): List<String> =
-        when (scope) {
-            is SettingsScope.User -> listOf("user")
-            is SettingsScope.Device -> listOf("device", scope.deviceId)
-            is SettingsScope.LocalOnly -> listOf("local")
-        }
-
-    private fun readerFor(scope: SettingsScope): RawSettingsReader =
-        object : RawSettingsReader {
-            override fun getLeaf(path: List<String>, isLocalOnly: Boolean): SettingValue? =
-                if (isLocalOnly || scope is SettingsScope.LocalOnly) {
-                    localMap[path.joinToString("/")]
-                } else {
-                    tree.getLeaf(path)
-                }
-        }
-
     private fun notifyListeners() {
-        for (cb in refreshCallbacks.toList()) {
+        for (cb in refreshCallbacks) {
             cb()
         }
     }
 
-    private fun emitPatch(patch: Patch<SettingsTree>) {
-        _patches.tryEmit(patch)
+    private val rawReader =
+        object : RawSettingsReader {
+            override fun getLeaf(path: List<String>, isLocalOnly: Boolean): SettingValue? =
+                if (isLocalOnly) {
+                    localTree.getLeaf(path)
+                } else {
+                    tree.getLeaf(path)
+                }
+
+            override fun getSet(path: List<String>, isLocalOnly: Boolean): Set<SettingValue>? =
+                if (isLocalOnly) {
+                    localTree.getSet(path)
+                } else {
+                    tree.getSet(path)
+                }
+
+            override fun getObjectKeys(path: List<String>, isLocalOnly: Boolean): Set<String>? =
+                if (isLocalOnly) {
+                    localTree.getObjectKeys(path)
+                } else {
+                    tree.getObject(path)?.keys
+                }
+
+            override fun hasSubtree(path: List<String>, isLocalOnly: Boolean): Boolean =
+                if (isLocalOnly) {
+                    localTree.hasSubtree(path)
+                } else {
+                    tree.getNode(path) != null
+                }
+        }
+
+    private suspend fun resolveScopePath(scope: SettingsScope): List<String> =
+        when (scope) {
+            is SettingsScope.User -> listOf("user")
+            is SettingsScope.Device -> listOf("device", scope.deviceId)
+            is SettingsScope.CurrentDevice -> listOf("device", resolveLocalDeviceId())
+            is SettingsScope.LocalOnly -> listOf("local")
+        }
+
+    private fun resolveEffectiveScope(
+        key: SettingsKey<*>,
+        requestedScope: SettingsScope?,
+    ): SettingsScope {
+        val effective =
+            requestedScope
+                ?: when (key.scopePolicy) {
+                    SettingsScopePolicy.User -> SettingsScope.User
+                    SettingsScopePolicy.Device -> SettingsScope.CurrentDevice
+                    SettingsScopePolicy.LocalOnly -> SettingsScope.LocalOnly
+                }
+        when (key.scopePolicy) {
+            SettingsScopePolicy.User ->
+                require(effective is SettingsScope.User) {
+                    "SettingsKey '${key.name}' requires User scope, got $effective"
+                }
+            SettingsScopePolicy.Device ->
+                require(
+                    effective is SettingsScope.CurrentDevice || effective is SettingsScope.Device,
+                ) {
+                    "SettingsKey '${key.name}' requires Device or CurrentDevice scope, got $effective"
+                }
+            SettingsScopePolicy.LocalOnly ->
+                require(effective is SettingsScope.LocalOnly) {
+                    "SettingsKey '${key.name}' requires LocalOnly scope, got $effective"
+                }
+        }
+        if (effective is SettingsScope.CurrentDevice) {
+            val localId = cachedLocalDeviceId
+            if (localId != null) {
+                return SettingsScope.Device(localId)
+            }
+        }
+        return effective
     }
 
-    override fun <T : Any> slice(
-        name: String,
-        serializer: KSerializer<T>,
-        scope: SettingsScope,
-        migrate: ((RawSettingsReader) -> T)?,
-    ): SettingsSlice<T> {
-        val basePath = scopePrefix(scope) + name
-        val forceLocal = scope is SettingsScope.LocalOnly
-        val reader = readerFor(scope)
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : Any> slice(key: SettingsKey<T>, scope: SettingsScope?): SettingsSlice<T> {
+        val resolvedScope = resolveEffectiveScope(key, scope)
+        val cacheKey = SliceCacheKey(resolvedScope, key.name)
+        val existing = sliceCache[cacheKey]
+        if (existing != null) {
+            require(existing.key == key) {
+                "Colliding SettingsKey descriptor for ($resolvedScope, '${key.name}')"
+            }
+            return existing.slice as SettingsSlice<T>
+        }
 
-        fun decodeCurrent(): T =
-            migrate?.invoke(reader)
-                ?: SettingsCodec.decode(serializer, reader, basePath, forceLocal)
+        val stateFlow = MutableStateFlow(key.defaultValue)
 
-        val stateFlow = MutableStateFlow(decodeCurrent())
-        refreshCallbacks.add { stateFlow.value = decodeCurrent() }
+        suspend fun readSliceLocked(): T {
+            val basePath = resolveScopePath(resolvedScope) + key.name
+            val forceLocalOnly = resolvedScope is SettingsScope.LocalOnly
+            key.migrate?.invoke(rawReader)?.let {
+                return it
+            }
+            val hasData =
+                rawReader.hasSubtree(basePath, isLocalOnly = forceLocalOnly) ||
+                    (!forceLocalOnly && rawReader.hasSubtree(basePath, isLocalOnly = true))
+            if (!hasData) {
+                return key.defaultValue
+            }
+            return SettingsCodec.decode(
+                strategy = key.serializer,
+                reader = rawReader,
+                basePath = basePath,
+                forceLocalOnly = forceLocalOnly,
+                serializersModule = key.serializersModule,
+            )
+        }
 
-        return object : SettingsSlice<T> {
-            override val state: StateFlow<T> = stateFlow.asStateFlow()
+        val refresh: () -> Unit = {
+            this@LavaSettingsStore.scope.launch {
+                val decoded = mutex.withLock { readSliceLocked() }
+                stateFlow.value = decoded
+            }
+        }
+        refreshCallbacks.add(refresh)
+        this@LavaSettingsStore.scope.launch {
+            mutex.withLock {
+                ensureLoadedLocked()
+                stateFlow.value = readSliceLocked()
+            }
+        }
 
-            override suspend fun update(transform: (T) -> T) {
-                mutex.withLock {
-                    ensureLoadedLocked()
-                    val old = decodeCurrent()
-                    val new = transform(old)
-                    if (old == new) return
+        val newSlice =
+            object : SettingsSlice<T> {
+                override val state: StateFlow<T> = stateFlow.asStateFlow()
 
-                    val oldEncoded = SettingsCodec.encode(serializer, old, basePath, forceLocal)
-                    val newEncoded = SettingsCodec.encode(serializer, new, basePath, forceLocal)
+                @Suppress("LongMethod")
+                override suspend fun update(transform: (T) -> T) {
+                    val emittedPatches = mutableListOf<Patch<SettingsTree>>()
+                    mutex.withLock {
+                        ensureLoadedLocked()
+                        val basePath = resolveScopePath(resolvedScope) + key.name
+                        val forceLocalOnly = resolvedScope is SettingsScope.LocalOnly
+                        val current = readSliceLocked()
+                        val updated = transform(current)
+                        val oldEncoded =
+                            SettingsCodec.encode(
+                                strategy = key.serializer,
+                                value = current,
+                                basePath = basePath,
+                                forceLocalOnly = forceLocalOnly,
+                                serializersModule = key.serializersModule,
+                            )
+                        val newEncoded =
+                            SettingsCodec.encode(
+                                strategy = key.serializer,
+                                value = updated,
+                                basePath = basePath,
+                                forceLocalOnly = forceLocalOnly,
+                                serializersModule = key.serializersModule,
+                            )
 
-                    var treeChanged = false
-                    var localChanged = false
-
-                    val replicaId = resolveReplicaId()
-                    val hlc = tree.nextHlc(clock.now().toEpochMilliseconds())
-                    for ((path, newVal) in newEncoded.replicated) {
-                        val oldVal = oldEncoded.replicated[path]
-                        if (oldVal != newVal) {
-                            val patch = tree.setLeaf(replicaId, path, newVal, hlc)
-                            tree = tree.piece(patch)
-                            emitPatch(patch)
-                            treeChanged = true
+                        val replicaId = resolveReplicaId()
+                        var treeChanged = false
+                        for ((path, value) in newEncoded.replicated) {
+                            if (oldEncoded.replicated[path] != value) {
+                                val ts = tree.nextHlc(clock.now().toEpochMilliseconds())
+                                val patch = tree.setLeaf(replicaId, path, value, ts)
+                                tree = tree.piece(patch.delta)
+                                emittedPatches.add(patch)
+                                treeChanged = true
+                            }
                         }
-                    }
-                    for (path in oldEncoded.replicated.keys) {
-                        if (path !in newEncoded.replicated) {
-                            val patch = tree.removeKey(replicaId, path)
-                            tree = tree.piece(patch)
-                            emitPatch(patch)
-                            treeChanged = true
+                        for (path in oldEncoded.replicated.keys) {
+                            if (path !in newEncoded.replicated) {
+                                val patch = tree.removeKey(replicaId, path)
+                                tree = tree.piece(patch.delta)
+                                emittedPatches.add(patch)
+                                treeChanged = true
+                            }
                         }
-                    }
 
-                    for ((path, newVal) in newEncoded.localOnly) {
-                        val key = path.joinToString("/")
-                        if (localMap[key] != newVal) {
-                            localMap[key] = newVal
-                            localChanged = true
-                        }
-                    }
-                    for (path in oldEncoded.localOnly.keys) {
-                        if (path !in newEncoded.localOnly) {
-                            if (localMap.remove(path.joinToString("/")) != null) {
+                        var localChanged = false
+                        for ((path, value) in newEncoded.localOnly) {
+                            if (oldEncoded.localOnly[path] != value) {
+                                localTree.setLeaf(path, value)
                                 localChanged = true
                             }
                         }
-                    }
-
-                    if (treeChanged) persistTree()
-                    if (localChanged) persistLocal()
-                    notifyListeners()
-                }
-            }
-        }
-    }
-
-    override fun <T : Any> entityCollection(
-        name: String,
-        serializer: KSerializer<T>,
-        scope: SettingsScope,
-        migrate: ((id: String, RawSettingsReader) -> T)?,
-    ): EntityCollectionSlice<T> {
-        val basePath = scopePrefix(scope) + name
-        val activeIdsPath = basePath + "activeIds"
-        val itemsPath = basePath + "items"
-        val forceLocal = scope is SettingsScope.LocalOnly
-        val reader = readerFor(scope)
-
-        fun decodeItem(id: String): T =
-            migrate?.invoke(id, reader)
-                ?: SettingsCodec.decode(serializer, reader, itemsPath + id, forceLocal)
-
-        fun decodeItems(): Map<String, T> {
-            val activeIds =
-                tree
-                    .getSet(activeIdsPath)
-                    ?.mapNotNull { (it as? SettingValue.Str)?.value }
-                    ?.sorted() ?: emptyList()
-            val result = LinkedHashMap<String, T>()
-            for (id in activeIds) {
-                result[id] = decodeItem(id)
-            }
-            return result
-        }
-
-        val itemsFlow = MutableStateFlow(decodeItems())
-        refreshCallbacks.add { itemsFlow.value = decodeItems() }
-
-        return object : EntityCollectionSlice<T> {
-            override val items: StateFlow<Map<String, T>> = itemsFlow.asStateFlow()
-
-            override suspend fun put(id: String, value: T) {
-                mutex.withLock {
-                    ensureLoadedLocked()
-                    val replicaId = resolveReplicaId()
-                    val activeIds =
-                        tree
-                            .getSet(activeIdsPath)
-                            ?.mapNotNull { (it as? SettingValue.Str)?.value }
-                            ?.toSet() ?: emptySet()
-                    val itemPath = itemsPath + id
-                    val oldEncoded =
-                        if (id in activeIds) {
-                            val old = decodeItem(id)
-                            SettingsCodec.encode(serializer, old, itemPath, forceLocal)
-                        } else {
-                            null
+                        for (path in oldEncoded.localOnly.keys) {
+                            if (path !in newEncoded.localOnly) {
+                                localTree.removeKey(path)
+                                localChanged = true
+                            }
                         }
 
-                    var treeChanged = false
-                    if (id !in activeIds) {
-                        val addPatch = tree.addToSet(replicaId, activeIdsPath, SettingValue.Str(id))
-                        tree = tree.piece(addPatch)
-                        emitPatch(addPatch)
-                        treeChanged = true
+                        if (treeChanged) saveTree()
+                        if (localChanged) saveLocalTree()
+                        stateFlow.value = updated
+                        notifyListeners()
                     }
-
-                    val newEncoded = SettingsCodec.encode(serializer, value, itemPath, forceLocal)
-                    val hlc = tree.nextHlc(clock.now().toEpochMilliseconds())
-                    for ((path, newVal) in newEncoded.replicated) {
-                        if (
-                            oldEncoded?.replicated?.get(path) != newVal ||
-                                tree.getLeaf(path) == null
-                        ) {
-                            val patch = tree.setLeaf(replicaId, path, newVal, hlc)
-                            tree = tree.piece(patch)
-                            emitPatch(patch)
-                            treeChanged = true
-                        }
+                    for (patch in emittedPatches) {
+                        _patches.emit(patch)
                     }
-                    var localChanged = false
-                    for ((path, newVal) in newEncoded.localOnly) {
-                        val key = path.joinToString("/")
-                        if (localMap[key] != newVal) {
-                            localMap[key] = newVal
-                            localChanged = true
-                        }
-                    }
-
-                    if (treeChanged) persistTree()
-                    if (localChanged) persistLocal()
-                    itemsFlow.value = decodeItems()
                 }
             }
 
-            override suspend fun update(id: String, transform: (T) -> T) {
-                mutex.withLock {
-                    ensureLoadedLocked()
-                    val activeIds =
-                        tree
-                            .getSet(activeIdsPath)
-                            ?.mapNotNull { (it as? SettingValue.Str)?.value }
-                            ?.toSet() ?: emptySet()
-                    if (id !in activeIds) return
-
-                    val itemPath = itemsPath + id
-                    val old = decodeItem(id)
-                    val new = transform(old)
-                    if (old == new) return
-
-                    val oldEncoded = SettingsCodec.encode(serializer, old, itemPath, forceLocal)
-                    val newEncoded = SettingsCodec.encode(serializer, new, itemPath, forceLocal)
-
-                    var treeChanged = false
-                    var localChanged = false
-                    val replicaId = resolveReplicaId()
-                    val hlc = tree.nextHlc(clock.now().toEpochMilliseconds())
-                    for ((path, newVal) in newEncoded.replicated) {
-                        if (oldEncoded.replicated[path] != newVal || tree.getLeaf(path) == null) {
-                            val patch = tree.setLeaf(replicaId, path, newVal, hlc)
-                            tree = tree.piece(patch)
-                            emitPatch(patch)
-                            treeChanged = true
-                        }
-                    }
-                    for ((path, newVal) in newEncoded.localOnly) {
-                        val key = path.joinToString("/")
-                        if (localMap[key] != newVal) {
-                            localMap[key] = newVal
-                            localChanged = true
-                        }
-                    }
-
-                    if (treeChanged) persistTree()
-                    if (localChanged) persistLocal()
-                    itemsFlow.value = decodeItems()
-                }
-            }
-
-            override suspend fun remove(id: String) {
-                mutex.withLock {
-                    ensureLoadedLocked()
-                    val replicaId = resolveReplicaId()
-                    val removeSetPatch =
-                        tree.removeFromSet(replicaId, activeIdsPath, SettingValue.Str(id))
-                    tree = tree.piece(removeSetPatch)
-                    emitPatch(removeSetPatch)
-
-                    val removeItemPatch = tree.removeKey(replicaId, itemsPath + id)
-                    tree = tree.piece(removeItemPatch)
-                    emitPatch(removeItemPatch)
-
-                    val localPrefix = (itemsPath + id).joinToString("/") + "/"
-                    val localKeysToRemove = localMap.keys.filter { it.startsWith(localPrefix) }
-                    if (localKeysToRemove.isNotEmpty()) {
-                        for (key in localKeysToRemove) {
-                            localMap.remove(key)
-                        }
-                        persistLocal()
-                    }
-
-                    persistTree()
-                    itemsFlow.value = decodeItems()
-                }
-            }
-        }
-    }
-
-    override fun <T> key(
-        path: List<String>,
-        defaultValue: T,
-        toSettingValue: (T) -> SettingValue,
-        fromSettingValue: (SettingValue) -> T?,
-        scope: SettingsScope,
-    ): SettingKey<T> {
-        val fullPath = scopePrefix(scope) + path
-        val isLocal = scope is SettingsScope.LocalOnly
-        val reader = readerFor(scope)
-
-        fun readCurrent(): T {
-            val raw = reader.getLeaf(fullPath, isLocal) ?: return defaultValue
-            return fromSettingValue(raw) ?: defaultValue
-        }
-
-        val stateFlow = MutableStateFlow(readCurrent())
-        refreshCallbacks.add { stateFlow.value = readCurrent() }
-
-        return object : SettingKey<T> {
-            override val state: StateFlow<T> = stateFlow.asStateFlow()
-
-            override suspend fun set(value: T) {
-                mutex.withLock {
-                    ensureLoadedLocked()
-                    val encoded = toSettingValue(value)
-                    if (isLocal) {
-                        localMap[fullPath.joinToString("/")] = encoded
-                        persistLocal()
-                    } else {
-                        val replicaId = resolveReplicaId()
-                        val hlc = tree.nextHlc(clock.now().toEpochMilliseconds())
-                        val patch = tree.setLeaf(replicaId, fullPath, encoded, hlc)
-                        tree = tree.piece(patch)
-                        emitPatch(patch)
-                        persistTree()
-                    }
-                    stateFlow.value = value
-                    notifyListeners()
-                }
-            }
-        }
+        sliceCache[cacheKey] = CachedSlice(key, newSlice)
+        return newSlice
     }
 
     override suspend fun encodeState(): ByteArray = mutex.withLock {
         ensureLoadedLocked()
-        json.encodeToString(SettingsTree.serializer(), tree).encodeToByteArray()
+        DefaultKeyedQuiltCbor.encodeToByteArray(SettingsTree.serializer(), tree)
     }
 
     override suspend fun applyRemoteState(bytes: ByteArray) {
         mutex.withLock {
             ensureLoadedLocked()
-            val remote = json.decodeFromString(SettingsTree.serializer(), bytes.decodeToString())
-            val merged = tree.piece(remote)
-            if (merged != tree) {
-                tree = merged
-                persistTree()
-                notifyListeners()
-            }
+            val remote = DefaultKeyedQuiltCbor.decodeFromByteArray(SettingsTree.serializer(), bytes)
+            tree = tree.piece(remote)
+            saveTree()
+            notifyListeners()
         }
     }
 
     override suspend fun applyPatch(patch: Patch<SettingsTree>) {
         mutex.withLock {
             ensureLoadedLocked()
-            val merged = tree.piece(patch)
-            if (merged != tree) {
-                tree = merged
-                persistTree()
-                notifyListeners()
-            }
+            tree = tree.piece(patch.delta)
+            saveTree()
+            notifyListeners()
         }
     }
 
     override suspend fun pruneDevice(deviceId: String) {
+        val patch: Patch<SettingsTree>?
         mutex.withLock {
             ensureLoadedLocked()
             val path = listOf("device", deviceId)
-            if (tree.getNode(path) != null) {
-                val replicaId = resolveReplicaId()
-                val patch = tree.removeKey(replicaId, path)
-                tree = tree.piece(patch)
-                emitPatch(patch)
-                persistTree()
-                notifyListeners()
-            }
+            if (tree.getNode(path) == null) return
+            val replicaId = resolveReplicaId()
+            val p = tree.removeKey(replicaId, path)
+            tree = tree.piece(p.delta)
+            saveTree()
+            notifyListeners()
+            patch = p
+        }
+        if (patch != null) {
+            _patches.emit(patch)
         }
     }
 
     private companion object {
-        object TreeStorageKey : StoreKey<SettingsTree>("settings/tree", SettingsTree.serializer())
-
-        object LocalStorageKey :
-            StoreKey<Map<String, SettingValue>>(
-                "settings/local",
-                MapSerializer(String.serializer(), SettingValue.serializer()),
-            )
+        val TreeStorageKey = StoreKey("settings.tree", SettingsTree.serializer())
+        val LocalTreeStorageKey = StoreKey("settings.local_tree", LocalSettingsTree.serializer())
     }
 }
