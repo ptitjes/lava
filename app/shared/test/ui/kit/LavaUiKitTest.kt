@@ -25,6 +25,7 @@ import io.github.ptitjes.lava.ui.components.StatusBadge
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorIcons
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.theme.ThemeMode
+import io.github.ptitjes.lava.ui.util.rememberSyncedTextFieldState
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
