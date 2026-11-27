@@ -7,6 +7,10 @@ apply:
   - //config/compose.module-template.yaml
   - //config/testing.module-template.yaml
 
+repositories:
+  - https://www.jetbrains.com/intellij-repository/releases
+  - https://www.jetbrains.com/intellij-repository/snapshots
+
 dependencies:
   - //core
   - $libs.ktor.client.core
@@ -33,6 +37,7 @@ dependencies@jvm:
   - $libs.jewel.foundation
   - $libs.jewel.ui
   - $libs.jewel.int.ui.standalone
+  - $libs.intellij.platform.icons
   - $libs.sqldelight.sqlite.driver
   - $libs.sqlite.jdbc
   - $compose.uiTooling

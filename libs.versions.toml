@@ -84,3 +84,4 @@ nucleus-darkmode-detector = { module = "dev.nucleusframework:nucleus.darkmode-de
 jewel-foundation = { module = "org.jetbrains.jewel:jewel-foundation", version.ref = "jewel" }
 jewel-ui = { module = "org.jetbrains.jewel:jewel-ui", version.ref = "jewel" }
 jewel-int-ui-standalone = { module = "org.jetbrains.jewel:jewel-int-ui-standalone", version.ref = "jewel" }
+intellij-platform-icons = { module = "com.jetbrains.intellij.platform:icons", version = "263.7307.200" }
