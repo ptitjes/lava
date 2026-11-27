@@ -289,7 +289,7 @@ private fun ExpandedWorkbenchShell(
                     Modifier.weight(1f)
                         .fillMaxHeight()
                         .clip(islandShape)
-                        .background(colors.surface)
+                        .background(colors.surfaceSidebar)
                         .border(1.dp, islandBorderColor, islandShape),
             ) {
                 EditorGridContent(state = state, childContent = childContent)
