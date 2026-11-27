@@ -7,6 +7,8 @@ import androidx.compose.ui.unit.dp
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
+import io.github.ptitjes.lava.ui.kit.LavaSegment
+import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.runDesktopScreenshotTest
@@ -109,6 +111,46 @@ val LavaUiKitScreenshotTest by testSuite {
                 LavaOutlinedButton(onClick = {}) { LavaText("Outlined") }
                 LavaButton(onClick = {}, enabled = false) { LavaText("Disabled") }
             }
+        }
+    }
+
+    test("renders segmented control in dark theme.") {
+        runDesktopScreenshotTest(
+            name = "kit/segmented_control_dark",
+            width = 360,
+            height = 100,
+            themeMode = ThemeMode.DARK,
+        ) {
+            LavaSegmentedControl(
+                segments =
+                    listOf(
+                        LavaSegment(value = "System", label = "System"),
+                        LavaSegment(value = "Dark", label = "Dark"),
+                        LavaSegment(value = "Light", label = "Light"),
+                    ),
+                selected = "Dark",
+                onSelect = {},
+            )
+        }
+    }
+
+    test("renders segmented control in light theme.") {
+        runDesktopScreenshotTest(
+            name = "kit/segmented_control_light",
+            width = 360,
+            height = 100,
+            themeMode = ThemeMode.LIGHT,
+        ) {
+            LavaSegmentedControl(
+                segments =
+                    listOf(
+                        LavaSegment(value = "System", label = "System"),
+                        LavaSegment(value = "Dark", label = "Dark"),
+                        LavaSegment(value = "Light", label = "Light"),
+                    ),
+                selected = "Light",
+                onSelect = {},
+            )
         }
     }
 }

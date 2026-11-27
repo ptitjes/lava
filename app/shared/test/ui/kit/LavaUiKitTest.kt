@@ -237,5 +237,36 @@ val LavaUiKitTest by testSuite {
                 assertEquals(Color.Cyan, observedColor)
             }
         }
+
+        test("LavaSegmentedControl renders segments and invokes onSelect.") {
+            var selectedSegment by mutableStateOf("System")
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme(themeMode = ThemeMode.DARK) {
+                        LavaSegmentedControl(
+                            segments =
+                                listOf(
+                                    LavaSegment(value = "System", label = "System", testTag = "seg_system"),
+                                    LavaSegment(value = "Dark", label = "Dark", testTag = "seg_dark"),
+                                    LavaSegment(value = "Light", label = "Light", testTag = "seg_light"),
+                                ),
+                            selected = selectedSegment,
+                            onSelect = { selectedSegment = it },
+                        )
+                    }
+                }
+
+                onNodeWithTag("seg_system", useUnmergedTree = true).assertIsDisplayed()
+                onNodeWithTag("seg_dark", useUnmergedTree = true).assertIsDisplayed()
+                onNodeWithTag("seg_light", useUnmergedTree = true).assertIsDisplayed()
+
+                onNodeWithTag("seg_dark", useUnmergedTree = true).performClick()
+                assertEquals("Dark", selectedSegment)
+
+                onNodeWithTag("seg_light", useUnmergedTree = true).performClick()
+                assertEquals("Light", selectedSegment)
+            }
+        }
     }
 }

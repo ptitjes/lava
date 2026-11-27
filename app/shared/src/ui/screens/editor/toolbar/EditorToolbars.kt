@@ -37,6 +37,8 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.editor.model.EditorSelection
+import io.github.ptitjes.lava.ui.kit.LavaSegment
+import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTooltip
 import io.github.ptitjes.lava.ui.kit.ProvideLavaContentColor
@@ -118,30 +120,25 @@ public fun EditorActionToolbar(
         trailingActions()
 
         // Pinned Edit / View Mode Toggle
-        Row(
-            modifier =
-                Modifier.clip(RoundedCornerShape(4.dp))
-                    .background(colors.surface)
-                    .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
-                    .padding(2.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            EditorToolbarButton(
-                icon = { EditModeIcon() },
-                tooltip = "Edit Mode",
-                isActive = mode == EditorMode.Edit,
-                testTag = "toolbar_mode_edit",
-                onClick = { onModeChange(EditorMode.Edit) },
-            )
-            EditorToolbarButton(
-                icon = { ViewModeIcon() },
-                tooltip = "View Mode (Read-Only)",
-                isActive = mode == EditorMode.View,
-                testTag = "toolbar_mode_view",
-                onClick = { onModeChange(EditorMode.View) },
-            )
-        }
+        LavaSegmentedControl(
+            segments =
+                listOf(
+                    LavaSegment(
+                        value = EditorMode.Edit,
+                        tooltip = "Edit Mode",
+                        testTag = "toolbar_mode_edit",
+                        content = { EditModeIcon() },
+                    ),
+                    LavaSegment(
+                        value = EditorMode.View,
+                        tooltip = "View Mode (Read-Only)",
+                        testTag = "toolbar_mode_view",
+                        content = { ViewModeIcon() },
+                    ),
+                ),
+            selected = mode,
+            onSelect = onModeChange,
+        )
     }
 }
 
