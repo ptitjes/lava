@@ -234,6 +234,11 @@ public class LavaSettingsStore(
     @Suppress("UNCHECKED_CAST")
     override fun <T : Any> slice(key: SettingsKey<T>, scope: SettingsScope?): SettingsSlice<T> {
         val resolvedScope = resolveEffectiveScope(key, scope)
+        SettingsDescriptorValidator.validate(
+            descriptor = key.serializer.descriptor,
+            serializersModule = key.serializersModule,
+            forceLocalOnly = resolvedScope is SettingsScope.LocalOnly,
+        )
         val cacheKey = SliceCacheKey(resolvedScope, key.name)
         val existing = sliceCache[cacheKey]
         if (existing != null) {
@@ -257,12 +262,21 @@ public class LavaSettingsStore(
             if (!hasData) {
                 return key.defaultValue
             }
+            val defaultEncoded =
+                SettingsCodec.encode(
+                    strategy = key.serializer,
+                    value = key.defaultValue,
+                    basePath = basePath,
+                    forceLocalOnly = forceLocalOnly,
+                    serializersModule = key.serializersModule,
+                )
             return SettingsCodec.decode(
                 strategy = key.serializer,
                 reader = rawReader,
                 basePath = basePath,
                 forceLocalOnly = forceLocalOnly,
                 serializersModule = key.serializersModule,
+                defaultEncoded = defaultEncoded,
             )
         }
 
