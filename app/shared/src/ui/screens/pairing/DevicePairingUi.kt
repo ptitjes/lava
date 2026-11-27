@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.core.repository.EnrolledDeviceState
+import io.github.ptitjes.lava.ui.components.SectionCard
+import io.github.ptitjes.lava.ui.components.SettingBox
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
@@ -121,41 +123,13 @@ public fun CurrentDeviceNameHeaderCard(
     var isEditing by remember { mutableStateOf(false) }
     var textInput by remember(deviceName) { mutableStateOf(deviceName) }
 
-    Column(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(colors.surfaceContainer)
-                .border(1.dp, colors.borderDefault, RoundedCornerShape(10.dp))
-                .padding(spacing.md),
+    SectionCard(
+        modifier = modifier.fillMaxWidth(),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        SettingBox(
+            labelKey = "This Device Name",
+            descriptionKey = if (!isEditing) (deviceName.ifBlank { "Lava Device" }) else null,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                DeviceLaptopIcon(tint = colors.accentPrimary, size = 20.dp)
-                Spacer(modifier = Modifier.width(8.dp))
-                Column {
-                    LavaText(
-                        text = "This Device Name",
-                        style = typography.labelSmall.copy(color = colors.textSecondary),
-                    )
-                    if (!isEditing) {
-                        LavaText(
-                            text = deviceName.ifBlank { "Lava Device" },
-                            style =
-                                typography.titleMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.textPrimary,
-                                ),
-                        )
-                    }
-                }
-            }
-
             LavaButton(
                 onClick = {
                     if (isEditing) {
