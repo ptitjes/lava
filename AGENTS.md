@@ -7,7 +7,7 @@ Operational guidelines and conventions for agents working in this repository.
 - **Tickets & Workflow**: [`docs/agents/workflow.md`](docs/agents/workflow.md) — Read before claiming, implementing, verifying, or resolving any GitHub issue.
 - **Issue Tracker Reference**: [`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md) — GitHub Issues conventions via `gh` CLI and wayfinding operations.
 - **Triage Labels**: [`docs/agents/triage-labels.md`](docs/agents/triage-labels.md) — Canonical triage label vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`).
-- **Git & Commits**: [`docs/agents/git.md`](docs/agents/git.md) — Read before staging changes, formatting code with ktfmt, drafting commit messages, applying module scopes, or structuring trailers.
+- **Git & Commits**: [`docs/agents/git.md`](docs/agents/git.md) — Read before creating worktrees, naming branches, staging changes, formatting code with ktfmt, drafting commit messages, applying module scopes, or structuring trailers.
 - **CRDT & Architecture**: [`docs/agents/crdt-engineering.md`](docs/agents/crdt-engineering.md) — Read when modifying `core` CRDT types (`Quilted` / `OpLogCrdt`), delta `Patch` mutators, causal compaction, Paired Anchors, or replicators.
 - **Services & Domain Stores**: [`docs/architecture/services-and-stores.md`](docs/architecture/services-and-stores.md) — Architecture overview of Domain Stores (`*Store`), Replication Services, and UI-facing Coordinators.
 - **Coroutines**: [`docs/agents/coroutines.md`](docs/agents/coroutines.md) — Read when injecting `CoroutineScope` / `CoroutineDispatcher`, writing `suspend` I/O or Domain Store mutations, handling `CancellationException`, exposing `Flow` state, or closing scoped resources.

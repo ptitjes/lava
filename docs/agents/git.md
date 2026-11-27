@@ -1,6 +1,17 @@
 # Git & Conventional Commits
 
-Git conventions, commit message structures, and repository hygiene rules for autonomous coding agents.
+Git conventions, worktree/branch naming, commit message structures, and repository hygiene rules for autonomous coding agents.
+
+## Worktrees & Branches
+
+- **Worktree location**: Create git worktrees in a sibling directory next to the repository root: `../lava-<issue>-<slug>`.
+- **Branch naming**: Name branches `<type>/<issue>-<slug>` using a Conventional Commits `<type>`, the GitHub issue number, and a short lowercase kebab-case slug (for example, `feat/42-sync-engine`).
+
+```bash
+git worktree add ../lava-42-sync-engine -b feat/42-sync-engine
+```
+
+---
 
 ## Commit Message Format
 
