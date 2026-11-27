@@ -11,6 +11,13 @@ Git conventions, worktree/branch naming, commit message structures, and reposito
 git worktree add ../lava-42-sync-engine -b feat/42-sync-engine
 ```
 
+- **Cherry-pick & cleanup**: When asked to cherry-pick a worktree branch into the base branch, complete all three steps from the base branch:
+  ```bash
+  git cherry-pick <commit>...
+  git worktree remove ../lava-<issue>-<slug>
+  git branch -D <type>/<issue>-<slug>
+  ```
+
 ---
 
 ## Commit Message Format
