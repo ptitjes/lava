@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,9 +31,7 @@ import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.ui.kit.LavaDropdownMenu
 import io.github.ptitjes.lava.ui.kit.LavaDropdownMenuItem
 import io.github.ptitjes.lava.ui.kit.LavaText
-import io.github.ptitjes.lava.ui.screens.workbench.islands.IslandsDarkLavaColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import io.github.ptitjes.lava.ui.theme.LocalLavaColors
 
 @Composable
 public fun IntegratedTitleBar(
@@ -56,33 +53,30 @@ public fun WorkbenchTopBarContent(
     height: Dp = Dp.Unspecified,
     backgroundColor: Color = LavaTheme.colors.surfaceTitleBar,
 ) {
-    val baseColors = LavaTheme.colors
-    val colors = if (baseColors.isDark) IslandsDarkLavaColors else baseColors
+    val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
-    CompositionLocalProvider(LocalLavaColors provides colors) {
-        Box(
-            modifier =
-                modifier
-                    .fillMaxWidth()
-                    .then(if (height != Dp.Unspecified) Modifier.height(height) else Modifier)
-                    .background(backgroundColor)
-                    .padding(horizontal = spacing.md),
-        ) {
-            WorkbenchTopBarLeading(
-                state = state,
-                modifier = Modifier.align(Alignment.CenterStart),
-            )
-            WorkbenchTopBarOmnibar(
-                state = state,
-                modifier = Modifier.align(Alignment.Center),
-            )
-            WorkbenchTopBarTrailing(
-                state = state,
-                modifier = Modifier.align(Alignment.CenterEnd),
-            )
-        }
+    Box(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .then(if (height != Dp.Unspecified) Modifier.height(height) else Modifier)
+                .background(backgroundColor)
+                .padding(horizontal = spacing.md),
+    ) {
+        WorkbenchTopBarLeading(
+            state = state,
+            modifier = Modifier.align(Alignment.CenterStart),
+        )
+        WorkbenchTopBarOmnibar(
+            state = state,
+            modifier = Modifier.align(Alignment.Center),
+        )
+        WorkbenchTopBarTrailing(
+            state = state,
+            modifier = Modifier.align(Alignment.CenterEnd),
+        )
     }
 }
 
@@ -91,101 +85,98 @@ public fun WorkbenchTopBarLeading(
     state: WorkbenchScreen.State,
     modifier: Modifier = Modifier,
 ) {
-    val baseColors = LavaTheme.colors
-    val colors = if (baseColors.isDark) IslandsDarkLavaColors else baseColors
+    val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
-    CompositionLocalProvider(LocalLavaColors provides colors) {
-        // Leading section: Back/Forward & Breadcrumb navigation
+    // Leading section: Back/Forward & Breadcrumb navigation
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
+        // Back and Forward Navigation buttons
         Row(
-            modifier = modifier,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
-            // Back and Forward Navigation buttons
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier =
-                        Modifier.size(22.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable(enabled = state.canGoBack) {
-                                state.eventSink(WorkbenchScreen.Event.NavigateBack)
-                            }
-                            .padding(horizontal = 2.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    LavaText(
-                        text = "‹",
-                        style = typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color =
-                            if (state.canGoBack) colors.textPrimary
-                            else colors.textMuted.copy(alpha = 0.35f),
-                    )
-                }
-
-                Box(
-                    modifier =
-                        Modifier.size(22.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable(enabled = state.canGoForward) {
-                                state.eventSink(WorkbenchScreen.Event.NavigateForward)
-                            }
-                            .padding(horizontal = 2.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    LavaText(
-                        text = "›",
-                        style = typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color =
-                            if (state.canGoForward) colors.textPrimary
-                            else colors.textMuted.copy(alpha = 0.35f),
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(spacing.xxs))
-
-            // Breadcrumb path segments
-            if (state.breadcrumbSegments.isNotEmpty()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
-                ) {
-                    state.breadcrumbSegments.forEachIndexed { index, segment ->
-                        BreadcrumbSegmentItem(
-                            segment = segment,
-                            isLast = index == state.breadcrumbSegments.lastIndex,
-                            onSelect = {
-                                state.eventSink(WorkbenchScreen.Event.NavigateToBreadcrumb(segment))
-                            },
-                            onSelectSibling = { sibling ->
-                                state.eventSink(
-                                    WorkbenchScreen.Event.SelectBreadcrumbSibling(sibling),
-                                )
-                            },
-                        )
-                        if (index < state.breadcrumbSegments.lastIndex) {
-                            LavaText(
-                                text = "/",
-                                style = typography.bodySmall,
-                                color = colors.textMuted.copy(alpha = 0.5f),
-                            )
+            Box(
+                modifier =
+                    Modifier.size(22.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable(enabled = state.canGoBack) {
+                            state.eventSink(WorkbenchScreen.Event.NavigateBack)
                         }
-                    }
-                }
-            } else if (state.activeDocumentTitle.isNotBlank()) {
+                        .padding(horizontal = 2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
                 LavaText(
-                    text = state.activeDocumentTitle,
-                    style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    text = "‹",
+                    style = typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color =
+                        if (state.canGoBack) colors.textPrimary
+                        else colors.textMuted.copy(alpha = 0.35f),
                 )
             }
+
+            Box(
+                modifier =
+                    Modifier.size(22.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable(enabled = state.canGoForward) {
+                            state.eventSink(WorkbenchScreen.Event.NavigateForward)
+                        }
+                        .padding(horizontal = 2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                LavaText(
+                    text = "›",
+                    style = typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color =
+                        if (state.canGoForward) colors.textPrimary
+                        else colors.textMuted.copy(alpha = 0.35f),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(spacing.xxs))
+
+        // Breadcrumb path segments
+        if (state.breadcrumbSegments.isNotEmpty()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+            ) {
+                state.breadcrumbSegments.forEachIndexed { index, segment ->
+                    BreadcrumbSegmentItem(
+                        segment = segment,
+                        isLast = index == state.breadcrumbSegments.lastIndex,
+                        onSelect = {
+                            state.eventSink(WorkbenchScreen.Event.NavigateToBreadcrumb(segment))
+                        },
+                        onSelectSibling = { sibling ->
+                            state.eventSink(
+                                WorkbenchScreen.Event.SelectBreadcrumbSibling(sibling),
+                            )
+                        },
+                    )
+                    if (index < state.breadcrumbSegments.lastIndex) {
+                        LavaText(
+                            text = "/",
+                            style = typography.bodySmall,
+                            color = colors.textMuted.copy(alpha = 0.5f),
+                        )
+                    }
+                }
+            }
+        } else if (state.activeDocumentTitle.isNotBlank()) {
+            LavaText(
+                text = state.activeDocumentTitle,
+                style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -195,56 +186,52 @@ public fun WorkbenchTopBarOmnibar(
     state: WorkbenchScreen.State,
     modifier: Modifier = Modifier,
 ) {
-    val baseColors = LavaTheme.colors
-    val colors = if (baseColors.isDark) IslandsDarkLavaColors else baseColors
+    val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
-    CompositionLocalProvider(LocalLavaColors provides colors) {
-        // Center section: Omnibar / Quick Switcher trigger
-        Box(
-            modifier =
-                modifier
-                    .width(280.dp)
-                    .height(24.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(colors.surfaceSidebar)
-                    .clickable { state.eventSink(WorkbenchScreen.Event.TriggerQuickSwitcher) }
-                    .padding(horizontal = spacing.sm),
-            contentAlignment = Alignment.CenterStart,
+    // Center section: Omnibar / Quick Switcher trigger
+    Box(
+        modifier =
+            modifier
+                .width(280.dp)
+                .height(24.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(colors.surfaceSidebar)
+                .clickable { state.eventSink(WorkbenchScreen.Event.TriggerQuickSwitcher) }
+                .padding(horizontal = spacing.sm),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                ) {
-                    SearchIcon(tint = colors.textMuted, size = 12.dp)
-                    LavaText(
-                        text =
-                            if (state.activeDocId != null) "Search or jump..."
-                            else "Quick Switcher...",
-                        style = typography.labelSmall,
-                        color = colors.textMuted,
-                    )
-                }
+                SearchIcon(tint = colors.textMuted, size = 12.dp)
+                LavaText(
+                    text =
+                        if (state.activeDocId != null) "Search or jump..." else "Quick Switcher...",
+                    style = typography.labelSmall,
+                    color = colors.textMuted,
+                )
+            }
 
-                // Keyboard Shortcut pill
-                Box(
-                    modifier =
-                        Modifier.clip(RoundedCornerShape(3.dp))
-                            .background(colors.surface)
-                            .padding(horizontal = 4.dp, vertical = 1.dp),
-                ) {
-                    LavaText(
-                        text = "⌘K",
-                        style = typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.textMuted,
-                    )
-                }
+            // Keyboard Shortcut pill
+            Box(
+                modifier =
+                    Modifier.clip(RoundedCornerShape(3.dp))
+                        .background(colors.surface)
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+            ) {
+                LavaText(
+                    text = "⌘K",
+                    style = typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.textMuted,
+                )
             }
         }
     }
@@ -255,26 +242,23 @@ public fun WorkbenchTopBarTrailing(
     state: WorkbenchScreen.State,
     modifier: Modifier = Modifier,
 ) {
-    val baseColors = LavaTheme.colors
-    val colors = if (baseColors.isDark) IslandsDarkLavaColors else baseColors
+    val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
 
-    CompositionLocalProvider(LocalLavaColors provides colors) {
-        Row(
-            modifier = modifier,
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
+        Box(
+            modifier =
+                Modifier.size(24.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable { state.eventSink(WorkbenchScreen.Event.OpenSettings) }
+                    .semantics { contentDescription = "Settings" },
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier =
-                    Modifier.size(24.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .clickable { state.eventSink(WorkbenchScreen.Event.OpenSettings) }
-                        .semantics { contentDescription = "Settings" },
-                contentAlignment = Alignment.Center,
-            ) {
-                SettingsIcon(tint = colors.textSecondary, size = 16.dp)
-            }
+            SettingsIcon(tint = colors.textSecondary, size = 16.dp)
         }
     }
 }

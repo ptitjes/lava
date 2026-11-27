@@ -33,6 +33,12 @@ public data class LavaSpacing(
     val splitterHandleHitWidth: Dp = 8.dp,
     val splitterHandleVisualWidth: Dp = 1.dp,
     val minTouchTarget: Dp = 44.dp,
+    val islandCornerRadius: Dp = 10.dp,
+    val smallCornerRadius: Dp = 6.dp,
+    val islandGap: Dp = 6.dp,
+    val islandBodyTopPadding: Dp = 2.dp,
+    val islandBodyBottomPadding: Dp = 5.dp,
+    val railButtonSize: Dp = 28.dp,
 )
 
 public val LocalLavaSpacing = staticCompositionLocalOf { LavaSpacing() }

@@ -8,7 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -57,8 +57,8 @@ import java.awt.datatransfer.UnsupportedFlavorException
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.foundation.theme.LocalContentColor
-import org.jetbrains.jewel.ui.component.ActionButton
 import org.jetbrains.jewel.ui.component.CircularProgressIndicator
 import org.jetbrains.jewel.ui.component.DefaultButton
 import org.jetbrains.jewel.ui.component.Icon
@@ -67,6 +67,9 @@ import org.jetbrains.jewel.ui.component.OutlinedSlimButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.component.Tooltip
+import org.jetbrains.jewel.ui.component.styling.ButtonColors
+import org.jetbrains.jewel.ui.component.styling.ButtonStyle
+import org.jetbrains.jewel.ui.theme.outlinedButtonStyle
 
 @Composable
 public actual fun LavaText(
@@ -137,11 +140,37 @@ public actual fun LavaTextButton(
     enabled: Boolean,
     content: @Composable RowScope.() -> Unit,
 ) {
-    ActionButton(
+    val colors = LavaTheme.colors
+    val baseStyle = JewelTheme.outlinedButtonStyle
+    val textButtonStyle =
+        ButtonStyle(
+            colors =
+                ButtonColors(
+                    background = SolidColor(Color.Transparent),
+                    backgroundDisabled = SolidColor(Color.Transparent),
+                    backgroundFocused = SolidColor(colors.surfaceElevated),
+                    backgroundPressed = SolidColor(colors.surfaceElevated),
+                    backgroundHovered = SolidColor(colors.surfaceContainer),
+                    content = colors.accentPrimary,
+                    contentDisabled = colors.textMuted,
+                    contentFocused = colors.accentHover,
+                    contentPressed = colors.accentHover,
+                    contentHovered = colors.accentHover,
+                    border = SolidColor(Color.Transparent),
+                    borderDisabled = SolidColor(Color.Transparent),
+                    borderFocused = SolidColor(colors.borderFocus),
+                    borderPressed = SolidColor(Color.Transparent),
+                    borderHovered = SolidColor(Color.Transparent),
+                ),
+            metrics = baseStyle.metrics,
+            focusOutlineAlignment = baseStyle.focusOutlineAlignment,
+        )
+
+    OutlinedButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+        style = textButtonStyle,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, content = content)
     }
