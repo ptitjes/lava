@@ -28,6 +28,6 @@ public object DevicePairingSettingsModule {
             id = SettingsPanelId("devices.pairing"),
             nodeId = SettingsNodeId("devices"),
             order = 10,
-            screen = DevicePairingScreen(),
+            screen = DevicePairingScreen(scrollable = false),
         )
 }
