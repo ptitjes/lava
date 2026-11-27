@@ -100,6 +100,7 @@ public class DesktopWorkbenchShellHost(
                         state = dialogState,
                         title = "Share Root",
                     ) {
+                        CenterDialogOnParent(mainWindowBounds(), dialogState)
                         JewelDialogTitleBar {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp),
@@ -129,6 +130,7 @@ public class DesktopWorkbenchShellHost(
                         state = dialogState,
                         title = "Network Diagnostics",
                     ) {
+                        CenterDialogOnParent(mainWindowBounds(), dialogState)
                         JewelDialogTitleBar {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp),
@@ -160,6 +162,7 @@ public class DesktopWorkbenchShellHost(
                         state = dialogState,
                         title = "Settings",
                     ) {
+                        CenterDialogOnParent(mainWindowBounds(), dialogState)
                         val baseTitleBarStyle = rememberJewelTitleBarStyle()
                         val titleBarBg = colors.surfaceTitleBar
                         val titleBarStyle =
@@ -175,8 +178,7 @@ public class DesktopWorkbenchShellHost(
                             }
                         JewelDialogTitleBar(style = titleBarStyle) {
                             Row(
-                                modifier = Modifier.fillMaxHeight(),
-                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.align(Alignment.Start),
                             ) {
                                 Box(
                                     modifier = Modifier.width(260.dp).fillMaxHeight(),
@@ -227,7 +229,7 @@ internal fun centeredDialogPosition(
     dialogHeight: Dp,
     parentBounds: WindowBounds?,
 ): WindowPosition {
-    if (parentBounds != null && parentBounds.x != null && parentBounds.y != null) {
+    if (parentBounds != null) {
         val px = parentBounds.x.dp
         val py = parentBounds.y.dp
         val pw = parentBounds.width.dp
@@ -237,4 +239,21 @@ internal fun centeredDialogPosition(
         return WindowPosition.Absolute(x = x, y = y)
     }
     return WindowPosition.Aligned(Alignment.Center)
+}
+
+@Composable
+internal fun dev.nucleusframework.application.NucleusDecoratedDialogScope.CenterDialogOnParent(
+    parentBounds: WindowBounds?,
+    dialogState: androidx.compose.ui.window.DialogState,
+) {
+    androidx.compose.runtime.LaunchedEffect(nucleusWindow, parentBounds, dialogState.size) {
+        val pos =
+            centeredDialogPosition(dialogState.size.width, dialogState.size.height, parentBounds)
+        if (pos is WindowPosition.Absolute) {
+            nucleusWindow.unsafe.taoWindow?.setOuterPosition(
+                pos.x.value.toDouble(),
+                pos.y.value.toDouble(),
+            )
+        }
+    }
 }
