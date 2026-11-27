@@ -4,9 +4,11 @@ import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialInfo
 import kotlinx.serialization.SerializationStrategy
+import kotlinx.serialization.descriptors.PolymorphicKind
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.SerialKind
 import kotlinx.serialization.descriptors.StructureKind
+import kotlinx.serialization.descriptors.elementDescriptors
 import kotlinx.serialization.descriptors.getContextualDescriptor
 import kotlinx.serialization.encoding.AbstractDecoder
 import kotlinx.serialization.encoding.AbstractEncoder
@@ -94,41 +96,68 @@ internal object SettingsDescriptorValidator {
         if (
             resolved.kind != StructureKind.CLASS &&
                 resolved.kind != StructureKind.OBJECT &&
-                resolved.kind != StructureKind.LIST
+                resolved.kind != StructureKind.LIST &&
+                resolved.kind != PolymorphicKind.SEALED
         ) {
             return
         }
         if (!visited.add(resolved)) return
         try {
-            if (resolved.kind == StructureKind.LIST) {
-                val elemDesc = resolved.getElementDescriptor(0)
-                validateElement(
-                    elemDesc = elemDesc,
-                    annotations = emptyList(),
-                    serializersModule = serializersModule,
-                    path = path + "[]",
-                    inLocalOnly = inLocalOnly,
-                    inAtomic = true,
-                    visited = visited,
-                )
-                return
-            }
-            for (i in 0 until resolved.elementsCount) {
-                val name = resolved.getElementName(i)
-                val annotations = resolved.getElementAnnotations(i)
-                val elemDesc = resolved.getElementDescriptor(i)
-                validateElement(
-                    elemDesc = elemDesc,
-                    annotations = annotations,
-                    serializersModule = serializersModule,
-                    path = path + name,
-                    inLocalOnly = inLocalOnly,
-                    inAtomic = inAtomic,
-                    visited = visited,
-                )
+            when (resolved.kind) {
+                PolymorphicKind.SEALED ->
+                    validateSealedNode(
+                        resolved,
+                        serializersModule,
+                        path,
+                        inLocalOnly,
+                        inAtomic,
+                        visited,
+                    )
+                StructureKind.LIST ->
+                    validateElement(
+                        elemDesc = resolved.getElementDescriptor(0),
+                        annotations = emptyList(),
+                        serializersModule = serializersModule,
+                        path = path + "[]",
+                        inLocalOnly = inLocalOnly,
+                        inAtomic = true,
+                        visited = visited,
+                    )
+                else ->
+                    for (i in 0 until resolved.elementsCount) {
+                        validateElement(
+                            elemDesc = resolved.getElementDescriptor(i),
+                            annotations = resolved.getElementAnnotations(i),
+                            serializersModule = serializersModule,
+                            path = path + resolved.getElementName(i),
+                            inLocalOnly = inLocalOnly,
+                            inAtomic = inAtomic,
+                            visited = visited,
+                        )
+                    }
             }
         } finally {
             visited.remove(resolved)
+        }
+    }
+
+    private fun validateSealedNode(
+        resolved: SerialDescriptor,
+        serializersModule: SerializersModule,
+        path: List<String>,
+        inLocalOnly: Boolean,
+        inAtomic: Boolean,
+        visited: MutableSet<SerialDescriptor>,
+    ) {
+        for (subtypeDesc in resolved.getElementDescriptor(1).elementDescriptors) {
+            validateNode(
+                descriptor = subtypeDesc,
+                serializersModule = serializersModule,
+                path = path + subtypeDesc.serialName,
+                inLocalOnly = inLocalOnly,
+                inAtomic = inAtomic,
+                visited = visited,
+            )
         }
     }
 
@@ -158,15 +187,7 @@ internal object SettingsDescriptorValidator {
         }
 
         if (hasAtomic) {
-            val isNestedObj =
-                (resolved.kind == StructureKind.CLASS || resolved.kind == StructureKind.OBJECT) &&
-                    !resolved.isInline
-            if (!isNestedObj && resolved.kind != StructureKind.LIST) {
-                throw IllegalArgumentException(
-                    "@Atomic can only be applied to nested objects or lists, " +
-                        "found ${resolved.serialName} at ${path.joinToString(".")}",
-                )
-            }
+            validateAtomicAnnotation(resolved, path)
         }
 
         val effectiveAtomic = inAtomic || hasAtomic || resolved.kind == StructureKind.LIST
@@ -179,15 +200,36 @@ internal object SettingsDescriptorValidator {
             visited = visited,
         )
     }
+
+    private fun validateAtomicAnnotation(resolved: SerialDescriptor, path: List<String>) {
+        val isNestedObj =
+            (resolved.kind == StructureKind.CLASS || resolved.kind == StructureKind.OBJECT) &&
+                !resolved.isInline
+        if (
+            !isNestedObj &&
+                resolved.kind != StructureKind.LIST &&
+                resolved.kind != PolymorphicKind.SEALED
+        ) {
+            throw IllegalArgumentException(
+                "@Atomic can only be applied to nested objects, lists, or sealed types, " +
+                    "found ${resolved.serialName} at ${path.joinToString(".")}",
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalSerializationApi::class)
 internal object SettingsCodec {
     private const val PRESENT_KEY = "\$present"
+    private const val TYPE_KEY = "\$type"
+    private const val VARIANTS_KEY = "\$variants"
 
     private fun isNestedObject(descriptor: SerialDescriptor): Boolean =
         (descriptor.kind == StructureKind.CLASS || descriptor.kind == StructureKind.OBJECT) &&
             !descriptor.isInline
+
+    private fun isSealed(descriptor: SerialDescriptor): Boolean =
+        descriptor.kind == PolymorphicKind.SEALED
 
     fun <T> encode(
         strategy: SerializationStrategy<T>,
@@ -268,14 +310,22 @@ internal object SettingsCodec {
 
         override fun encodeNotNullMark() {
             val elemDesc = pendingElemDesc
-            if (elemDesc != null && !pendingAtomic && isNestedObject(elemDesc)) {
+            if (
+                elemDesc != null &&
+                    !pendingAtomic &&
+                    (isNestedObject(elemDesc) || isSealed(elemDesc))
+            ) {
                 putValueAt(pendingPath + PRESENT_KEY, SettingValue.Bool(true), pendingLocalOnly)
             }
         }
 
         override fun encodeNull() {
             val elemDesc = pendingElemDesc
-            if (elemDesc != null && !pendingAtomic && isNestedObject(elemDesc)) {
+            if (
+                elemDesc != null &&
+                    !pendingAtomic &&
+                    (isNestedObject(elemDesc) || isSealed(elemDesc))
+            ) {
                 putValueAt(pendingPath + PRESENT_KEY, SettingValue.Bool(false), pendingLocalOnly)
             } else {
                 putValue(SettingValue.Null)
@@ -286,6 +336,14 @@ internal object SettingsCodec {
             when {
                 descriptor.kind == StructureKind.LIST || pendingAtomic ->
                     AtomicValueEncoder(serializersModule) { value -> putValue(value) }
+                isSealed(descriptor) ->
+                    SealedVariantEncoder(
+                        basePath = pendingPath,
+                        forceLocalOnly = pendingLocalOnly,
+                        replicated = replicated,
+                        localOnly = localOnly,
+                        serializersModule = serializersModule,
+                    )
                 isNestedObject(descriptor) ->
                     SettingsTreeEncoder(
                         basePath = pendingPath,
@@ -318,6 +376,33 @@ internal object SettingsCodec {
         override fun encodeEnum(enumDescriptor: SerialDescriptor, index: Int) {
             putValue(SettingValue.Str(enumDescriptor.getElementName(index)))
         }
+    }
+
+    private class SealedVariantEncoder(
+        private val basePath: List<String>,
+        private val forceLocalOnly: Boolean,
+        private val replicated: MutableMap<List<String>, SettingValue>,
+        private val localOnly: MutableMap<List<String>, SettingValue>,
+        override val serializersModule: SerializersModule = EmptySerializersModule(),
+    ) : AbstractEncoder() {
+        private var lastType: String? = null
+
+        override fun encodeElement(descriptor: SerialDescriptor, index: Int): Boolean = true
+
+        override fun encodeString(value: String) {
+            lastType = value
+            val target = if (forceLocalOnly) localOnly else replicated
+            target[basePath + TYPE_KEY] = SettingValue.Str(value)
+        }
+
+        override fun beginStructure(descriptor: SerialDescriptor) =
+            SettingsTreeEncoder(
+                basePath = basePath + VARIANTS_KEY + checkNotNull(lastType),
+                forceLocalOnly = forceLocalOnly,
+                replicated = replicated,
+                localOnly = localOnly,
+                serializersModule = serializersModule,
+            )
     }
 
     @Suppress("TooManyFunctions")
@@ -423,6 +508,7 @@ internal object SettingsCodec {
         private var currentLocalOnly: Boolean = forceLocalOnly
         private var currentAtomic: Boolean = false
         private var currentValue: SettingValue? = null
+        private var resolvedSealedType: String? = null
 
         private fun getDefaultLeaf(path: List<String>, isLocal: Boolean): SettingValue? =
             if (isLocal) {
@@ -475,6 +561,9 @@ internal object SettingsCodec {
         }
 
         override fun decodeElementIndex(descriptor: SerialDescriptor): Int {
+            if (descriptor.kind == PolymorphicKind.SEALED) {
+                return decodeSealedElementIndex(descriptor)
+            }
             while (elementIndex < descriptor.elementsCount) {
                 val idx = elementIndex++
                 val name = descriptor.getElementName(idx)
@@ -484,59 +573,124 @@ internal object SettingsCodec {
                 val elemDesc = descriptor.getElementDescriptor(idx)
                 val primaryPath = basePath + name
 
-                if (!isAtomic && isNestedObject(elemDesc)) {
-                    if (elemDesc.isNullable) {
-                        val presentVal =
-                            findValueWithFallbacks(primaryPath + PRESENT_KEY, annotations, isLocal)
-                        val isPresent = (presentVal as? SettingValue.Bool)?.value == true
-                        val subtreePath =
-                            if (isPresent) {
-                                findSubtreePathWithFallbacks(primaryPath, annotations, isLocal)
-                                    ?: primaryPath
-                            } else {
-                                primaryPath
-                            }
-                        currentPath = subtreePath
-                        currentLocalOnly = isLocal
-                        currentAtomic = false
-                        currentValue = if (isPresent) null else SettingValue.Null
-                        return idx
-                    } else {
-                        val subtreePath =
-                            findSubtreePathWithFallbacks(primaryPath, annotations, isLocal)
-                                ?: primaryPath
-                        currentPath = subtreePath
-                        currentLocalOnly = isLocal
-                        currentAtomic = false
-                        currentValue = null
-                        return idx
-                    }
+                if (!isAtomic && (isNestedObject(elemDesc) || isSealed(elemDesc))) {
+                    return decodeSubtreeElement(idx, primaryPath, elemDesc, annotations, isLocal)
                 }
 
-                val value = findValueWithFallbacks(primaryPath, annotations, isLocal)
-                if (value != null) {
-                    val isUnknownEnum =
-                        elemDesc.kind == SerialKind.ENUM &&
-                            value is SettingValue.Str &&
-                            elemDesc.getElementIndex(value.value) == CompositeDecoder.UNKNOWN_NAME
-                    if (!isUnknownEnum) {
-                        currentPath = primaryPath
-                        currentLocalOnly = isLocal
-                        currentAtomic = isAtomic
-                        currentValue = value
-                        return idx
-                    }
+                val rawValue = findValueWithFallbacks(primaryPath, annotations, isLocal)
+                val value = resolveLeafValue(rawValue, primaryPath, elemDesc, isAtomic, isLocal)
+                if (value != null && !isUnknownEnum(elemDesc, value)) {
+                    currentPath = primaryPath
+                    currentLocalOnly = isLocal
+                    currentAtomic = isAtomic
+                    currentValue = value
+                    return idx
                 }
             }
             return CompositeDecoder.DECODE_DONE
         }
 
+        private fun decodeSealedElementIndex(descriptor: SerialDescriptor): Int =
+            when (elementIndex) {
+                0 -> {
+                    elementIndex = 1
+                    val rawType =
+                        (reader.getLeaf(basePath + TYPE_KEY, forceLocalOnly) as? SettingValue.Str)
+                            ?.value
+                    val knownSubtypes = descriptor.getElementDescriptor(1).elementDescriptors
+                    val typeName =
+                        if (rawType != null && knownSubtypes.any { it.serialName == rawType }) {
+                            rawType
+                        } else {
+                            (getDefaultLeaf(basePath + TYPE_KEY, forceLocalOnly)
+                                    as? SettingValue.Str)
+                                ?.value
+                        }
+                    if (typeName == null) {
+                        CompositeDecoder.DECODE_DONE
+                    } else {
+                        resolvedSealedType = typeName
+                        currentValue = SettingValue.Str(typeName)
+                        0
+                    }
+                }
+                1 -> {
+                    elementIndex = 2
+                    1
+                }
+                else -> CompositeDecoder.DECODE_DONE
+            }
+
+        private fun decodeSubtreeElement(
+            idx: Int,
+            primaryPath: List<String>,
+            elemDesc: SerialDescriptor,
+            annotations: List<Annotation>,
+            isLocal: Boolean,
+        ): Int {
+            if (elemDesc.isNullable) {
+                val presentVal =
+                    findValueWithFallbacks(primaryPath + PRESENT_KEY, annotations, isLocal)
+                val isPresent = (presentVal as? SettingValue.Bool)?.value == true
+                currentPath =
+                    if (isPresent) {
+                        findSubtreePathWithFallbacks(primaryPath, annotations, isLocal)
+                            ?: primaryPath
+                    } else {
+                        primaryPath
+                    }
+                currentLocalOnly = isLocal
+                currentAtomic = false
+                currentValue = if (isPresent) null else SettingValue.Null
+                return idx
+            }
+            currentPath =
+                findSubtreePathWithFallbacks(primaryPath, annotations, isLocal) ?: primaryPath
+            currentLocalOnly = isLocal
+            currentAtomic = false
+            currentValue = null
+            return idx
+        }
+
+        private fun resolveLeafValue(
+            rawValue: SettingValue?,
+            primaryPath: List<String>,
+            elemDesc: SerialDescriptor,
+            isAtomic: Boolean,
+            isLocal: Boolean,
+        ): SettingValue? {
+            if (isAtomic && isSealed(elemDesc) && rawValue is SettingValue.ObjVal) {
+                val typeName = (rawValue.value["type"] as? SettingValue.Str)?.value
+                val isKnown =
+                    typeName != null &&
+                        elemDesc.getElementDescriptor(1).elementDescriptors.any {
+                            it.serialName == typeName
+                        }
+                return if (isKnown) rawValue else getDefaultLeaf(primaryPath, isLocal)
+            }
+            return rawValue
+        }
+
+        private fun isUnknownEnum(elemDesc: SerialDescriptor, value: SettingValue): Boolean =
+            elemDesc.kind == SerialKind.ENUM &&
+                value is SettingValue.Str &&
+                elemDesc.getElementIndex(value.value) == CompositeDecoder.UNKNOWN_NAME
+
         override fun beginStructure(descriptor: SerialDescriptor): CompositeDecoder =
             when {
                 descriptor.kind == StructureKind.LIST || currentAtomic ->
                     AtomicValueDecoder(currentValue, serializersModule)
-                isNestedObject(descriptor) ->
-                    if (currentPath == basePath) {
+                this.descriptor.kind == PolymorphicKind.SEALED && isNestedObject(descriptor) ->
+                    SettingsTreeDecoder(
+                        reader = reader,
+                        defaultEncoded = defaultEncoded,
+                        basePath = basePath + VARIANTS_KEY + checkNotNull(resolvedSealedType),
+                        forceLocalOnly = forceLocalOnly,
+                        descriptor = descriptor,
+                        serializersModule = serializersModule,
+                    )
+                isNestedObject(descriptor) || isSealed(descriptor) ->
+                    if (currentPath == basePath && this.descriptor.kind == descriptor.kind) {
                         this
                     } else {
                         SettingsTreeDecoder(
