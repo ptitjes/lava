@@ -17,7 +17,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.rememberWindowState
@@ -52,7 +51,6 @@ import io.github.ptitjes.lava.ui.workbench.WorkbenchWindowCoordinator
 import io.github.ptitjes.lava.ui.workbench.allTabs
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
-import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 import org.jetbrains.jewel.ui.component.Text
 
 private enum class DesktopLaunchState {
@@ -101,23 +99,21 @@ public fun NucleusApplicationScope.LavaDesktopApp(
             ThemeMode.LIGHT -> false
         }
 
-    IntUiTheme(isDark = isDark) {
-        LavaTheme(isDark = isDark) {
-            DesktopLaunchContent(
-                launchState = launchState,
-                showSplashDuringCheck = showSplashDuringCheck,
-                workbenchScreen = workbenchScreen,
-                appGraph = appGraph,
-                coordinator = coordinator,
-                geometry = geometry,
-                focusTrigger = focusTrigger,
-                onOnboardingComplete = { screen ->
-                    workbenchScreen = screen
-                    launchState = DesktopLaunchState.Workbench
-                },
-                onExit = onExit,
-            )
-        }
+    LavaTheme(isDark = isDark) {
+        DesktopLaunchContent(
+            launchState = launchState,
+            showSplashDuringCheck = showSplashDuringCheck,
+            workbenchScreen = workbenchScreen,
+            appGraph = appGraph,
+            coordinator = coordinator,
+            geometry = geometry,
+            focusTrigger = focusTrigger,
+            onOnboardingComplete = { screen ->
+                workbenchScreen = screen
+                launchState = DesktopLaunchState.Workbench
+            },
+            onExit = onExit,
+        )
     }
 }
 
@@ -243,8 +239,7 @@ private fun NucleusApplicationScope.MainWorkbenchWindow(
     ) {
         CircuitCompositionLocals(circuit = appGraph.circuit) {
             val baseTitleBarStyle = rememberJewelTitleBarStyle()
-            val titleBarBg =
-                if (LavaTheme.colors.isDark) Color(0xFF26282C) else LavaTheme.colors.surfaceTitleBar
+            val titleBarBg = LavaTheme.colors.surfaceTitleBar
             val titleBarStyle =
                 remember(baseTitleBarStyle, titleBarBg) {
                     baseTitleBarStyle.copy(

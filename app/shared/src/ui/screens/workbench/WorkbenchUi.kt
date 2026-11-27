@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,11 +50,7 @@ import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen
 import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen
 import io.github.ptitjes.lava.ui.screens.settings.SettingsScreen
 import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen
-import io.github.ptitjes.lava.ui.screens.workbench.islands.IslandsDarkLavaColors
-import io.github.ptitjes.lava.ui.screens.workbench.islands.IslandsRightRail
-import io.github.ptitjes.lava.ui.screens.workbench.islands.IslandsTokens
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import io.github.ptitjes.lava.ui.theme.LocalLavaColors
 
 @CircuitInject(WorkbenchScreen::class, AppScope::class)
 @Composable
@@ -235,119 +230,113 @@ private fun ExpandedWorkbenchShell(
         @Composable
         (screen: Screen, key: String?, onNavEvent: (NavEvent) -> Unit) -> Unit,
 ) {
-    val baseColors = LavaTheme.colors
-    val effectiveColors = if (baseColors.isDark) IslandsDarkLavaColors else baseColors
-    val islandShape = RoundedCornerShape(IslandsTokens.IslandCornerRadius)
-    val islandBorderColor =
-        if (effectiveColors.isDark) IslandsTokens.IslandBezelBorder
-        else effectiveColors.borderSubtle
+    val colors = LavaTheme.colors
+    val spacing = LavaTheme.spacing
+    val islandShape = RoundedCornerShape(spacing.islandCornerRadius)
+    val islandBorderColor = colors.borderIsland
 
-    CompositionLocalProvider(LocalLavaColors provides effectiveColors) {
-        Column(
-            modifier = Modifier.fillMaxSize().background(effectiveColors.surfaceActivityBar),
+    Column(
+        modifier = Modifier.fillMaxSize().background(colors.surfaceActivityBar),
+    ) {
+        if (shellHost.embedsTopBarInWindowContent) {
+            WorkbenchTopBarContent(state = state)
+        }
+
+        // Main Workspace Row (Activity Bar + Floating Islands)
+        Row(
+            modifier =
+                Modifier.fillMaxWidth().weight(1f).padding(top = spacing.islandBodyTopPadding),
         ) {
-            if (shellHost.embedsTopBarInWindowContent) {
-                WorkbenchTopBarContent(state = state)
-            }
+            ActivityBar(state = state)
 
-            // Main Workspace Row (Activity Bar + Floating Islands)
-            Row(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .weight(1f)
-                        .padding(top = IslandsTokens.IslandBodyTopPadding),
-            ) {
-                ActivityBar(state = state)
-
-                if (state.isSidebarVisible) {
-                    PrimarySidebar(
-                        state = state,
-                        modifier =
-                            Modifier.fillMaxHeight()
-                                .clip(islandShape)
-                                .background(effectiveColors.surfaceSidebar)
-                                .border(1.dp, islandBorderColor, islandShape),
-                    ) {
-                        ActivitySidebarContent(
-                            activity = state.activeActivity,
-                            state = state,
-                            childContent = childContent,
-                        )
-                    }
-
-                    var dragSidebarWidth by remember { mutableStateOf(state.sidebarWidthDp) }
-
-                    DraggableSplitter(
-                        hitWidth = IslandsTokens.IslandGap,
-                        onDragStarted = {
-                            dragSidebarWidth = state.sidebarWidthDp
-                        },
-                        onDelta = { delta ->
-                            dragSidebarWidth += delta
-                            state.eventSink(
-                                WorkbenchScreen.Event.SetSidebarWidth(
-                                    dragSidebarWidth.coerceIn(160f, 600f),
-                                ),
-                            )
-                        },
-                    )
-                }
-
-                // Central Editor Grid (BSP Tab Management)
-                Box(
+            if (state.isSidebarVisible) {
+                PrimarySidebar(
+                    state = state,
                     modifier =
-                        Modifier.weight(1f)
-                            .fillMaxHeight()
+                        Modifier.fillMaxHeight()
                             .clip(islandShape)
-                            .background(effectiveColors.surface)
+                            .background(colors.surfaceSidebar)
                             .border(1.dp, islandBorderColor, islandShape),
                 ) {
-                    EditorGridContent(state = state, childContent = childContent)
-                }
-
-                if (state.isInspectorVisible) {
-                    var dragInspectorWidth by remember { mutableStateOf(state.inspectorWidthDp) }
-
-                    DraggableSplitter(
-                        hitWidth = IslandsTokens.IslandGap,
-                        onDragStarted = {
-                            dragInspectorWidth = state.inspectorWidthDp
-                        },
-                        onDelta = { delta ->
-                            dragInspectorWidth -= delta
-                            state.eventSink(
-                                WorkbenchScreen.Event.SetInspectorWidth(
-                                    dragInspectorWidth.coerceIn(200f, 600f),
-                                ),
-                            )
-                        },
-                    )
-
-                    SecondaryInspectorPanel(
+                    ActivitySidebarContent(
+                        activity = state.activeActivity,
                         state = state,
-                        modifier =
-                            Modifier.fillMaxHeight()
-                                .clip(islandShape)
-                                .background(effectiveColors.surfaceSidebar)
-                                .border(1.dp, islandBorderColor, islandShape),
+                        childContent = childContent,
                     )
                 }
 
-                IslandsRightRail(
-                    activeTab = state.activeInspectorTab,
-                    isRightIslandVisible = state.isInspectorVisible,
-                    onSelectTab = { tab ->
-                        if (state.isInspectorVisible && state.activeInspectorTab == tab) {
-                            state.eventSink(WorkbenchScreen.Event.ToggleInspector)
-                        } else {
-                            state.eventSink(WorkbenchScreen.Event.SelectInspectorTab(tab))
-                        }
+                var dragSidebarWidth by remember { mutableStateOf(state.sidebarWidthDp) }
+
+                DraggableSplitter(
+                    hitWidth = spacing.islandGap,
+                    onDragStarted = {
+                        dragSidebarWidth = state.sidebarWidthDp
+                    },
+                    onDelta = { delta ->
+                        dragSidebarWidth += delta
+                        state.eventSink(
+                            WorkbenchScreen.Event.SetSidebarWidth(
+                                dragSidebarWidth.coerceIn(160f, 600f),
+                            ),
+                        )
                     },
                 )
             }
 
-            StatusBar(state = state)
+            // Central Editor Grid (BSP Tab Management)
+            Box(
+                modifier =
+                    Modifier.weight(1f)
+                        .fillMaxHeight()
+                        .clip(islandShape)
+                        .background(colors.surface)
+                        .border(1.dp, islandBorderColor, islandShape),
+            ) {
+                EditorGridContent(state = state, childContent = childContent)
+            }
+
+            if (state.isInspectorVisible) {
+                var dragInspectorWidth by remember { mutableStateOf(state.inspectorWidthDp) }
+
+                DraggableSplitter(
+                    hitWidth = spacing.islandGap,
+                    onDragStarted = {
+                        dragInspectorWidth = state.inspectorWidthDp
+                    },
+                    onDelta = { delta ->
+                        dragInspectorWidth -= delta
+                        state.eventSink(
+                            WorkbenchScreen.Event.SetInspectorWidth(
+                                dragInspectorWidth.coerceIn(200f, 600f),
+                            ),
+                        )
+                    },
+                )
+
+                SecondaryInspectorPanel(
+                    state = state,
+                    modifier =
+                        Modifier.fillMaxHeight()
+                            .clip(islandShape)
+                            .background(colors.surfaceSidebar)
+                            .border(1.dp, islandBorderColor, islandShape),
+                )
+            }
+
+            IslandsRightRail(
+                activeTab = state.activeInspectorTab,
+                isRightIslandVisible = state.isInspectorVisible,
+                onSelectTab = { tab ->
+                    if (state.isInspectorVisible && state.activeInspectorTab == tab) {
+                        state.eventSink(WorkbenchScreen.Event.ToggleInspector)
+                    } else {
+                        state.eventSink(WorkbenchScreen.Event.SelectInspectorTab(tab))
+                    }
+                },
+            )
         }
+
+        StatusBar(state = state)
     }
 }
 

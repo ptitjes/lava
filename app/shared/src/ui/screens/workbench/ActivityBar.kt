@@ -17,14 +17,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import io.github.ptitjes.lava.ui.screens.workbench.islands.IslandsTokens
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
 public fun ActivityBar(
     state: WorkbenchScreen.State,
     modifier: Modifier = Modifier,
-    width: Dp = IslandsTokens.ToolRailWidth,
+    width: Dp = LavaTheme.spacing.activityBarWidthDesktop,
 ) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
@@ -115,8 +114,8 @@ private fun ActivityBarItem(
     Box(
         modifier =
             modifier
-                .size(IslandsTokens.RailButtonSize)
-                .clip(RoundedCornerShape(IslandsTokens.SmallCornerRadius))
+                .size(LavaTheme.spacing.railButtonSize)
+                .clip(RoundedCornerShape(LavaTheme.spacing.smallCornerRadius))
                 .background(if (isSelected) colors.surfaceElevated else Color.Transparent)
                 .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
