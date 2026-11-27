@@ -63,7 +63,7 @@ public fun ToolWindowActionButton(
             onClick = onClick,
             modifier = modifier.size(24.dp).focusProperties { canFocus = false },
         ) {
-            content(colors.textMuted)
+            content(colors.textSecondary)
         }
     }
 
