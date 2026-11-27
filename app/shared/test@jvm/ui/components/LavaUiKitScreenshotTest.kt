@@ -6,12 +6,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.unit.dp
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.ui.kit.LavaButton
+import io.github.ptitjes.lava.ui.kit.LavaIcon
+import io.github.ptitjes.lava.ui.kit.LavaIconButton
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaSegment
 import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
+import io.github.ptitjes.lava.ui.kit.LavaSelectableIconButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
+import io.github.ptitjes.lava.ui.kit.LavaToggleableIconButton
 import io.github.ptitjes.lava.ui.runDesktopScreenshotTest
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorIcons
 import io.github.ptitjes.lava.ui.theme.ThemeMode
 
 val LavaUiKitScreenshotTest by testSuite {
@@ -151,6 +156,54 @@ val LavaUiKitScreenshotTest by testSuite {
                 selected = "Light",
                 onSelect = {},
             )
+        }
+    }
+
+    test("renders icon buttons in dark theme.") {
+        runDesktopScreenshotTest(
+            name = "kit/icon_buttons_dark",
+            width = 320,
+            height = 100,
+            themeMode = ThemeMode.DARK,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LavaIconButton(onClick = {}) {
+                    LavaIcon(EditorIcons.undo, contentDescription = "Undo")
+                }
+                LavaSelectableIconButton(selected = true, onClick = {}) {
+                    LavaIcon(EditorIcons.redo, contentDescription = "Redo")
+                }
+                LavaToggleableIconButton(checked = true, onCheckedChange = {}) {
+                    LavaIcon(EditorIcons.undo, contentDescription = "Cut")
+                }
+                LavaIconButton(onClick = {}, enabled = false) {
+                    LavaIcon(EditorIcons.redo, contentDescription = "Copy")
+                }
+            }
+        }
+    }
+
+    test("renders icon buttons in light theme.") {
+        runDesktopScreenshotTest(
+            name = "kit/icon_buttons_light",
+            width = 320,
+            height = 100,
+            themeMode = ThemeMode.LIGHT,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LavaIconButton(onClick = {}) {
+                    LavaIcon(EditorIcons.undo, contentDescription = "Undo")
+                }
+                LavaSelectableIconButton(selected = true, onClick = {}) {
+                    LavaIcon(EditorIcons.redo, contentDescription = "Redo")
+                }
+                LavaToggleableIconButton(checked = true, onCheckedChange = {}) {
+                    LavaIcon(EditorIcons.undo, contentDescription = "Cut")
+                }
+                LavaIconButton(onClick = {}, enabled = false) {
+                    LavaIcon(EditorIcons.redo, contentDescription = "Copy")
+                }
+            }
         }
     }
 }

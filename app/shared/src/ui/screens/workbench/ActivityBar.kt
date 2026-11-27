@@ -1,22 +1,19 @@
 package io.github.ptitjes.lava.ui.screens.workbench
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.kit.LavaSelectableIconButton
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
@@ -111,14 +108,10 @@ private fun ActivityBarItem(
 ) {
     val colors = LavaTheme.colors
 
-    Box(
-        modifier =
-            modifier
-                .size(LavaTheme.spacing.railButtonSize)
-                .clip(RoundedCornerShape(LavaTheme.spacing.smallCornerRadius))
-                .background(if (isSelected) colors.surfaceElevated else Color.Transparent)
-                .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+    LavaSelectableIconButton(
+        selected = isSelected,
+        onClick = onClick,
+        modifier = modifier.size(LavaTheme.spacing.railButtonSize),
     ) {
         icon(if (isSelected) colors.textPrimary else colors.textSecondary)
     }

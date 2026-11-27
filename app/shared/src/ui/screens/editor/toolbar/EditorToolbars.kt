@@ -2,7 +2,6 @@ package io.github.ptitjes.lava.ui.screens.editor.toolbar
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
@@ -39,6 +37,7 @@ import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.ui.kit.LavaSegment
 import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
+import io.github.ptitjes.lava.ui.kit.LavaSelectableIconButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTooltip
 import io.github.ptitjes.lava.ui.kit.ProvideLavaContentColor
@@ -295,37 +294,36 @@ public fun EditorToolbarButton(
             val tagMod = if (testTag != null) modifier.testTag(testTag) else modifier
             val hPadding = if (icon != null && label == null) spacing.xs else spacing.sm
 
-            Box(
+            LavaSelectableIconButton(
+                selected = isActive,
+                onClick = onClick,
+                enabled = enabled,
                 modifier =
-                    tagMod
-                        .height(26.dp)
-                        .sizeIn(minWidth = 26.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(
-                            if (isActive) colors.accentSelected else colors.surfaceContainer,
-                        )
-                        .alpha(if (enabled) 1f else 0.45f)
-                        .focusProperties { canFocus = false }
-                        .clickable(enabled = enabled, onClick = onClick)
-                        .padding(horizontal = hPadding),
-                contentAlignment = Alignment.Center,
+                    tagMod.height(26.dp).sizeIn(minWidth = 26.dp).focusProperties {
+                        canFocus = false
+                    },
             ) {
                 ProvideLavaContentColor(contentColor) {
-                    if (icon != null) {
-                        icon()
-                    } else if (label != null) {
-                        LavaText(
-                            text = label,
-                            style =
-                                typography.labelMedium.copy(
-                                    fontWeight = fontWeight ?: FontWeight.Medium,
-                                    fontStyle = fontStyle,
-                                    fontFamily = fontFamily,
-                                    textDecoration = textDecoration,
-                                    fontSize = 12.sp,
-                                ),
-                            color = contentColor,
-                        )
+                    Box(
+                        modifier = Modifier.padding(horizontal = hPadding),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (icon != null) {
+                            icon()
+                        } else if (label != null) {
+                            LavaText(
+                                text = label,
+                                style =
+                                    typography.labelMedium.copy(
+                                        fontWeight = fontWeight ?: FontWeight.Medium,
+                                        fontStyle = fontStyle,
+                                        fontFamily = fontFamily,
+                                        textDecoration = textDecoration,
+                                        fontSize = 12.sp,
+                                    ),
+                                color = contentColor,
+                            )
+                        }
                     }
                 }
             }
