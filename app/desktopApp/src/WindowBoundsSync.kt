@@ -92,20 +92,27 @@ internal fun NucleusDecoratedWindowScope.SyncWindowBounds(
 ) {
     LaunchedEffect(windowState, nucleusWindow) {
         snapshotFlow {
-            val screenBounds = runCatching { nucleusWindow.boundsOnScreen() }.getOrNull()
+            val position = windowState.position
+            val size = windowState.size
+            val screenBounds = runCatching {
+                nucleusWindow.boundsOnScreen()
+            }
+                .getOrNull()
+                ?.takeIf { it.width > 0 && it.height > 0 }
             val x =
                 screenBounds?.x?.roundToInt()
-                    ?: (windowState.position as? WindowPosition.Absolute)?.x?.value?.roundToInt()
+                    ?: (position as? WindowPosition.Absolute)?.x?.value?.roundToInt()
                     ?: 100
             val y =
                 screenBounds?.y?.roundToInt()
-                    ?: (windowState.position as? WindowPosition.Absolute)?.y?.value?.roundToInt()
+                    ?: (position as? WindowPosition.Absolute)?.y?.value?.roundToInt()
                     ?: 100
             val width =
-                (screenBounds?.width?.roundToInt() ?: windowState.size.width.value.roundToInt())
-                    .coerceAtLeast(320)
+                (screenBounds?.width?.roundToInt() ?: size.width.value.roundToInt()).coerceAtLeast(
+                    320,
+                )
             val height =
-                (screenBounds?.height?.roundToInt() ?: windowState.size.height.value.roundToInt())
+                (screenBounds?.height?.roundToInt() ?: size.height.value.roundToInt())
                     .coerceAtLeast(240)
             WindowBounds(
                 x = x,
