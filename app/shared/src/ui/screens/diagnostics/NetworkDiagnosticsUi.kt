@@ -390,7 +390,7 @@ private fun ChannelMetricRow(
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
-    val isSynced = channel.syncStatus == "Synced"
+    val isSynced = channel.syncStatus.startsWith("Synced")
 
     SectionCardItem(
         cornerRadius = 6.dp,

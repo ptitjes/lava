@@ -13,6 +13,12 @@ public data class RoomHandle(
     public val muxSeam: MuxSeam,
 )
 
+/** Per-channel frame traffic counters. */
+public data class ChannelTrafficStats(
+    public val messagesSent: Long = 0L,
+    public val messagesReceived: Long = 0L,
+)
+
 /**
  * Manages entity-scoped [MuxSeam] channels and composite room lifecycles across Kuilt transport
  * fabrics.
@@ -22,6 +28,9 @@ public data class RoomHandle(
  */
 public interface NetworkRoomManager : AutoCloseable {
     public val activeRooms: StateFlow<Map<String, Room>>
+        get() = MutableStateFlow(emptyMap())
+
+    public val channelTraffic: StateFlow<Map<String, ChannelTrafficStats>>
         get() = MutableStateFlow(emptyMap())
 
     override fun close() {}

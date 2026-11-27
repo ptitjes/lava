@@ -69,6 +69,10 @@ public class LavaNetworkRoomManager(
     private val _activeRoomsState = MutableStateFlow<Map<String, Room>>(emptyMap())
     override val activeRooms: StateFlow<Map<String, Room>> = _activeRoomsState.asStateFlow()
 
+    private val _channelTraffic = MutableStateFlow<Map<String, ChannelTrafficStats>>(emptyMap())
+    override val channelTraffic: StateFlow<Map<String, ChannelTrafficStats>> =
+        _channelTraffic.asStateFlow()
+
     private fun updateActiveRoomsState() {
         _activeRoomsState.value =
             roomFlows.mapNotNull { (k, v) -> v.value?.let { k to it } }.toMap()
@@ -138,6 +142,7 @@ public class LavaNetworkRoomManager(
                 val rt = roomRuntimes.remove(channelId)
                 val flow = roomFlows.remove(channelId)
                 val mux = muxSeams.remove(channelId)
+                _channelTraffic.update { it - channelId }
                 updateActiveRoomsState()
                 ClosedRoomResources(j, rt, flow, mux)
             }
@@ -181,6 +186,15 @@ public class LavaNetworkRoomManager(
             mutex.withLock {
                 roomRuntimes[channelId] = RoomRuntime(roomJob, rawSeam, seamView, proxy)
                 muxSeams.getOrPut(channelId) { MuxSeam(proxy, scope) }
+            }
+
+            roomScope.launch {
+                combine(proxy.messagesSent, proxy.messagesReceived) { sent, recv ->
+                        ChannelTrafficStats(messagesSent = sent, messagesReceived = recv)
+                    }
+                    .collect { stats ->
+                        _channelTraffic.update { it + (channelId to stats) }
+                    }
             }
 
             var currentRoom: Room? = null

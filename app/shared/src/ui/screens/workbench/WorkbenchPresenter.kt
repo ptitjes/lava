@@ -18,6 +18,7 @@ import io.github.ptitjes.lava.core.navigation.NavigationHistoryManager
 import io.github.ptitjes.lava.core.presence.LavaPresenceService
 import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.projection.SearchQueryService
+import io.github.ptitjes.lava.core.repository.NetworkTransportMode
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
 import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.repository.toRootId
@@ -187,9 +188,15 @@ public class WorkbenchPresenter(
             overlay = overlay,
             syncStatus =
                 if (syncState?.isConnected == true) SyncStatus.SYNCED else SyncStatus.OFFLINE,
-            networkTopology = syncState?.transportMode?.name ?: "P2P Mesh",
+            networkTopology =
+                when (syncState?.transportMode) {
+                    NetworkTransportMode.DirectP2P -> "Direct P2P Mesh"
+                    NetworkTransportMode.Relay -> "Relay Fallback"
+                    NetworkTransportMode.Offline -> "Offline"
+                    null -> "P2P Mesh"
+                },
             collaboratorCount =
-                maxOf(syncState?.connectedPeerCount ?: 1, inspectorState.collaborators.size + 1),
+                maxOf(syncState?.connectedPeerCount ?: 0, inspectorState.collaborators.size),
             lamportEpoch = activeDocState?.lamportClock ?: 0L,
             cursorPosition = cursorPosition,
             wordCount = wordCount,

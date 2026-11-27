@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.CloseReason
 import us.tractat.kuilt.core.PeerId
@@ -33,9 +34,14 @@ public class RoomChannelSeamProxy(
 ) : Seam {
     private val currentRoom = MutableStateFlow<Room?>(null)
     private val _peers = MutableStateFlow<Set<PeerId>>(emptySet())
+    private val _messagesSent = MutableStateFlow(0L)
+    private val _messagesReceived = MutableStateFlow(0L)
     private val incomingChannel = Channel<Swatch>(Channel.UNLIMITED)
     private var forwardJob: Job? = null
     private var rosterJob: Job? = null
+
+    public val messagesSent: StateFlow<Long> = _messagesSent.asStateFlow()
+    public val messagesReceived: StateFlow<Long> = _messagesReceived.asStateFlow()
 
     override val selfId: PeerId
         get() = rawSeam.selfId
@@ -65,6 +71,7 @@ public class RoomChannelSeamProxy(
         }
         forwardJob = scope.launch {
             room.incoming.collect { frame ->
+                _messagesReceived.update { it + 1L }
                 incomingChannel.trySend(Swatch(sender = frame.sender, payload = frame.payload))
             }
         }
@@ -82,11 +89,13 @@ public class RoomChannelSeamProxy(
     override suspend fun broadcast(payload: ByteArray) {
         val room = currentRoom.value ?: currentRoom.first { it != null }!!
         runSuspendCatching { room.broadcast(payload) }
+            .onSuccess { _messagesSent.update { it + 1L } }
     }
 
     override suspend fun sendTo(peer: PeerId, payload: ByteArray) {
         val room = currentRoom.value ?: currentRoom.first { it != null }!!
         runSuspendCatching { room.sendTo(peer, payload) }
+            .onSuccess { _messagesSent.update { it + 1L } }
     }
 
     override suspend fun close(reason: CloseReason) {
