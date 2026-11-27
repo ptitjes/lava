@@ -5,6 +5,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.di.CoreConfig
+import io.github.ptitjes.lava.core.di.CoreLifecycle
 import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.identity.DeviceKeyPair
 import io.github.ptitjes.lava.core.identity.IdentityStore
@@ -98,7 +99,12 @@ public class LavaAccessPolicyStore(
     private val peerId: ReplicaId = ReplicaId("peer-default"),
     private val userId: String = peerId.value,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    lifecycle: CoreLifecycle = CoreLifecycle(),
 ) : AccessPolicyStore {
+
+    init {
+        lifecycle.registerCloseable { close() }
+    }
 
     @Inject
     public constructor(
@@ -109,6 +115,7 @@ public class LavaAccessPolicyStore(
         peerId: ReplicaId,
         config: CoreConfig,
         dispatcher: CoroutineDispatcher,
+        lifecycle: CoreLifecycle = CoreLifecycle(),
     ) : this(
         store = store,
         keyManagementService = keyManagementService,
@@ -117,6 +124,7 @@ public class LavaAccessPolicyStore(
         peerId = peerId,
         userId = config.userId ?: peerId.value,
         dispatcher = dispatcher,
+        lifecycle = lifecycle,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)

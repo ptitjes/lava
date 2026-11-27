@@ -4,6 +4,7 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.di.CoreLifecycle
 import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.net.PairingMessage
@@ -51,7 +52,12 @@ public class LavaDevicePairingCoordinator(
     private val identityStore: IdentityStore,
     private val deviceRegistryStore: DeviceRegistryStore,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    lifecycle: CoreLifecycle = CoreLifecycle(),
 ) : DevicePairingCoordinator, AutoCloseable {
+
+    init {
+        lifecycle.registerCloseable { close() }
+    }
 
     private val json = Json {
         ignoreUnknownKeys = true

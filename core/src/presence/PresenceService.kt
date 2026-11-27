@@ -5,6 +5,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.coalescing.framePaced
+import io.github.ptitjes.lava.core.di.CoreLifecycle
 import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import io.github.ptitjes.lava.core.repository.DocId
@@ -119,7 +120,12 @@ public interface PresenceService : AutoCloseable {
 public class LavaPresenceService(
     override val localPeerId: ReplicaId = ReplicaId("peer-default"),
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    lifecycle: CoreLifecycle = CoreLifecycle(),
 ) : PresenceService {
+
+    init {
+        lifecycle.registerCloseable { close() }
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val _localEvents = MutableSharedFlow<LocalPresenceEvent>(extraBufferCapacity = 64)

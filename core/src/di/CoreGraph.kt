@@ -80,16 +80,6 @@ public interface CoreGraph {
 
     public suspend fun close() {
         lifecycle.close {
-            val _ = runCatching { networkDiagnosticsService.close() }
-            val _ = runCatching { devicePairingCoordinator.close() }
-            val _ = runCatching { syncCoordinator.close() }
-            val _ = runCatching { networkRoomManager.close() }
-            val _ = runCatching { projectionPipeline.close() }
-            val _ = runCatching { searchQueryService.close() }
-            val _ = runCatching { presenceService.close() }
-            val _ = runSuspendCatching { documentStore.close() }
-            val _ = runCatching { accessPolicyStore.close() }
-            val _ = runCatching { treeStore.close() }
             val _ = runCatching { (loom as? AutoCloseable)?.close() }
             val _ = runCatching { store.close() }
             val _ = runCatching { projectionDriver?.close() }
@@ -114,9 +104,19 @@ public interface CoreGraph {
 @Inject
 public class CoreLifecycle {
     private val closed = AtomicBoolean(false)
+    private val closeables = mutableListOf<suspend () -> Unit>()
+
+    public fun registerCloseable(closeable: suspend () -> Unit) {
+        if (!closed.load()) {
+            closeables.add(closeable)
+        }
+    }
 
     public suspend fun close(block: suspend () -> Unit) {
         if (closed.compareAndSet(expectedValue = false, newValue = true)) {
+            for (closeable in closeables.asReversed()) {
+                val _ = runSuspendCatching { closeable() }
+            }
             block()
         }
     }

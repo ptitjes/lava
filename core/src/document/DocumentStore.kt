@@ -5,6 +5,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.di.CoreConfig
+import io.github.ptitjes.lava.core.di.CoreLifecycle
 import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.document.text.TextEditor
 import io.github.ptitjes.lava.core.document.text.TextRope
@@ -198,7 +199,12 @@ public class LavaDocumentStore(
     public val debounceTimeoutMs: Long = DEFAULT_DEBOUNCE_TIMEOUT_MS,
     private val typeRegistry: DocumentTypeRegistry = DocumentTypeRegistry.INSTANCE,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    lifecycle: CoreLifecycle = CoreLifecycle(),
 ) : DocumentStore {
+
+    init {
+        lifecycle.registerCloseable { close() }
+    }
 
     public companion object {
         public const val DEFAULT_EVICTION_TIMEOUT_MS: Long = 30_000L
@@ -218,6 +224,7 @@ public class LavaDocumentStore(
         typeRegistry: DocumentTypeRegistry,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
         config: CoreConfig = CoreConfig(),
+        lifecycle: CoreLifecycle = CoreLifecycle(),
     ) : this(
         store = store,
         peerId = peerId,
@@ -225,6 +232,7 @@ public class LavaDocumentStore(
         debounceTimeoutMs = config.documentDebounceTimeoutMs,
         typeRegistry = typeRegistry,
         dispatcher = dispatcher,
+        lifecycle = lifecycle,
     )
 
     public constructor(

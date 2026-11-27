@@ -6,6 +6,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.di.CoreConfig
+import io.github.ptitjes.lava.core.di.CoreLifecycle
 import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.document.Document
 import io.github.ptitjes.lava.core.document.DocumentStore
@@ -69,6 +70,7 @@ public class ProjectionPipeline(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
     public val scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
+    lifecycle: CoreLifecycle = CoreLifecycle(),
 ) : ProjectionService, AutoCloseable {
 
     @Inject
@@ -81,6 +83,7 @@ public class ProjectionPipeline(
         typeRegistry: io.github.ptitjes.lava.core.document.DocumentTypeRegistry,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
         config: CoreConfig = CoreConfig(),
+        lifecycle: CoreLifecycle = CoreLifecycle(),
     ) : this(
         store = store,
         treeStore = treeStore,
@@ -91,6 +94,7 @@ public class ProjectionPipeline(
         typeRegistry = typeRegistry,
         dispatcher = dispatcher,
         sqliteDispatcher = config.sqliteDispatcher,
+        lifecycle = lifecycle,
     )
 
     public constructor(
@@ -115,6 +119,7 @@ public class ProjectionPipeline(
     private val json = Json { ignoreUnknownKeys = true }
 
     init {
+        lifecycle.registerCloseable { close() }
         projectionDriver?.let { driver ->
             scope.launch(sqliteDispatcher) {
                 runSuspendCatching {

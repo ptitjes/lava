@@ -4,6 +4,7 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.di.CoreLifecycle
 import io.github.ptitjes.lava.core.di.CoreScope
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState
@@ -43,6 +44,7 @@ public class LavaNetworkDiagnosticsService(
     private val networkRoomManager: NetworkRoomManager,
     private val treeStore: TreeStore,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    lifecycle: CoreLifecycle = CoreLifecycle(),
 ) : NetworkDiagnosticsService, AutoCloseable {
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -66,6 +68,7 @@ public class LavaNetworkDiagnosticsService(
         _peerMetrics.asStateFlow()
 
     init {
+        lifecycle.registerCloseable { close() }
         @OptIn(ExperimentalCoroutinesApi::class)
         scope.launch {
             val roomsWithRosters =

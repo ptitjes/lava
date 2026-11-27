@@ -22,6 +22,7 @@ import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
 import java.nio.file.Files
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -92,7 +93,8 @@ val MetroAppGraphHierarchyTest by testSuite {
         val (initialGraph, initialApp) = JvmAppGraphs.create(dataDir = dir)
         initialGraph.start()
         try {
-            originalPeerId = initialGraph.peerId
+            initialGraph.identityStore.getOrLoadIdentity()
+            originalPeerId = initialGraph.identityStore.getPeerId()
             assertTrue(originalPeerId.isNotBlank())
 
             initialGraph.treeStore.createRoot("PersistentWorkspace", rootId = RootId("root-p1"))
@@ -222,5 +224,40 @@ val MetroAppGraphHierarchyTest by testSuite {
         coreGraph.close()
         appGraph.close()
         coreGraph.close()
+    }
+
+    test("bootstrap-only inspection detects first launch without instantiating sync or projections and closes cleanly") {
+        val dir = Files.createTempDirectory("lava-bootstrap-only").toFile().absolutePath
+
+        val (coreGraph, appGraph) = JvmAppGraphs.create(dataDir = dir)
+        try {
+            assertTrue(appGraph.bootstrap.isFirstLaunch(), "Fresh profile must report first launch")
+            assertFalse(appGraph.bootstrap.hasPersistedIdentity(), "Fresh profile must not have persisted identity")
+            assertNull(
+                coreGraph.store.read(io.github.ptitjes.lava.core.identity.LavaIdentityStore.Companion.SelfIdentityKey),
+                "Platform graph builder must not auto-generate a User Master Identity before onboarding",
+            )
+        } finally {
+            appGraph.close()
+            coreGraph.close()
+        }
+
+        // Persist an identity, then verify returning launch detection
+        val (coreGraph2, appGraph2) = JvmAppGraphs.create(dataDir = dir)
+        try {
+            io.github.ptitjes.lava.core.identity.IdentityStore.bootstrap(coreGraph2.store)
+        } finally {
+            appGraph2.close()
+            coreGraph2.close()
+        }
+
+        val (coreGraph3, appGraph3) = JvmAppGraphs.create(dataDir = dir)
+        try {
+            assertFalse(appGraph3.bootstrap.isFirstLaunch(), "Profile with persisted identity must not report first launch")
+            assertTrue(appGraph3.bootstrap.hasPersistedIdentity(), "Profile with persisted identity must report hasPersistedIdentity")
+        } finally {
+            appGraph3.close()
+            coreGraph3.close()
+        }
     }
 }
