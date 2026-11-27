@@ -78,13 +78,6 @@ internal fun IslandsRightRail(
                 BacklinksIcon(tint = tint, size = 17.dp)
             }
         }
-
-        IslandsRailButton(
-            isSelected = false,
-            onClick = { onSelectTab(InspectorTab.METADATA) },
-        ) { tint ->
-            NetworkIcon(tint = tint, size = 17.dp)
-        }
     }
 }
 

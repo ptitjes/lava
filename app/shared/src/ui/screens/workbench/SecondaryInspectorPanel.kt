@@ -30,8 +30,6 @@ import io.github.ptitjes.lava.core.repository.OutgoingReferenceKind
 import io.github.ptitjes.lava.core.repository.OutgoingReferenceState
 import io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState
 import io.github.ptitjes.lava.core.repository.UnlinkedMentionItemState
-import io.github.ptitjes.lava.ui.kit.LavaSegment
-import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
@@ -41,28 +39,28 @@ public fun SecondaryInspectorPanel(
     modifier: Modifier = Modifier,
     content: (@Composable () -> Unit)? = null,
 ) {
-    val spacing = LavaTheme.spacing
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+
+    val title =
+        when (state.activeInspectorTab) {
+            InspectorTab.METADATA -> "INFO"
+            InspectorTab.OUTLINE -> "OUTLINE"
+            InspectorTab.ROSTER -> "PEERS"
+            InspectorTab.BACKLINKS -> "LINKS"
+        }
 
     ToolWindow(
         width = state.inspectorWidthDp.dp,
         onClose = { state.eventSink(WorkbenchScreen.Event.ToggleInspector) },
         headerContent = {
-            LavaSegmentedControl(
-                segments =
-                    listOf(
-                        LavaSegment(value = InspectorTab.METADATA, label = "Info"),
-                        LavaSegment(value = InspectorTab.OUTLINE, label = "Outline"),
-                        LavaSegment(value = InspectorTab.ROSTER, label = "Peers"),
-                        LavaSegment(value = InspectorTab.BACKLINKS, label = "Links"),
-                    ),
-                selected = state.activeInspectorTab,
-                onSelect = { tab ->
-                    state.eventSink(WorkbenchScreen.Event.SelectInspectorTab(tab))
-                },
+            LavaText(
+                text = title,
+                style = typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = colors.textSecondary,
             )
         },
         modifier = modifier,
-        headerHorizontalPadding = spacing.sm,
     ) {
         if (content != null) {
             content()
