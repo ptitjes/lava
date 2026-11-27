@@ -111,6 +111,34 @@ public class UserIdentity(
         }
 
         /**
+         * Generate a new User Master Identity together with its 24-word [RecoveryPhrase].
+         *
+         * The Ed25519 keypair is deterministically derived from the generated recovery phrase.
+         */
+        public suspend fun generateWithRecoveryPhrase(): Pair<UserIdentity, RecoveryPhrase> {
+            val recoveryPhrase = RecoveryPhrase.generate()
+            val identity = fromRecoveryPhrase(recoveryPhrase)
+            return identity to recoveryPhrase
+        }
+
+        /** Deterministically derive a [UserIdentity] from a validated [RecoveryPhrase]. */
+        @OptIn(CryptographyProviderApi::class)
+        public suspend fun fromRecoveryPhrase(recoveryPhrase: RecoveryPhrase): UserIdentity {
+            val seed = recoveryPhrase.deriveEd25519Seed()
+            val publicKeyBytes = Ed25519PublicKeyDerivation.derivePublicKey(seed)
+            return fromKeyBytes(privateKeyBytes = seed, publicKeyBytes = publicKeyBytes)
+        }
+
+        /**
+         * Validate a 24-word recovery phrase string and deterministically derive the
+         * [UserIdentity].
+         *
+         * @throws RecoveryPhraseException if the phrase is invalid.
+         */
+        public suspend fun fromRecoveryPhrase(phrase: String): UserIdentity =
+            fromRecoveryPhrase(RecoveryPhrase.parse(phrase))
+
+        /**
          * Restore a User Master Identity from raw Ed25519 private key seed and public key bytes.
          */
         @OptIn(CryptographyProviderApi::class)

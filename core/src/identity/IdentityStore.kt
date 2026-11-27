@@ -89,6 +89,14 @@ public interface IdentityStore : AutoCloseable {
         deviceCertificate: DeviceCertificate,
     ): Boolean
 
+    /**
+     * Restore a User Master Identity from a 24-word recovery phrase, issue a fresh Device Key and
+     * Device Certificate, and persist the restored state to the store.
+     *
+     * @throws RecoveryPhraseException if the recovery phrase is invalid.
+     */
+    public suspend fun restoreFromRecoveryPhrase(phrase: String): UserIdentityState
+
     public companion object {
         public suspend fun bootstrap(
             store: DurableStore,
@@ -353,6 +361,57 @@ public class LavaIdentityStore(
         }
         return true
     }
+
+    override suspend fun restoreFromRecoveryPhrase(phrase: String): UserIdentityState =
+        withContext(dispatcher) {
+            val recoveryPhrase = RecoveryPhrase.parse(phrase)
+            val userIdentity = UserIdentity.fromRecoveryPhrase(recoveryPhrase)
+
+            identityMutex.withLock {
+                val deviceKeyPair = DeviceKeyPair.generate()
+                val cert =
+                    userIdentity.issueDeviceCertificate(
+                        deviceSigningPublicKey = deviceKeyPair.signingKeyPair.publicKey,
+                        deviceEncryptionPublicKey = deviceKeyPair.encryptionKeyPair.publicKey,
+                    )
+                val peerId =
+                    "peer-${userIdentity.userId.take(8)}-${(1..4).map { ('a'..'z').random() }.joinToString("")}"
+
+                val stored =
+                    StoredProfileIdentity(
+                        peerId = ReplicaId(peerId),
+                        masterPrivateKeyHex = userIdentity.privateKeyBytes.toHexString(),
+                        masterPublicKeyHex = userIdentity.publicKeyBytes.toHexString(),
+                        deviceSigningPrivateKeyHex =
+                            deviceKeyPair.signingPrivateKeyBytes.toHexString(),
+                        deviceSigningPublicKeyHex =
+                            deviceKeyPair.signingPublicKeyBytes.toHexString(),
+                        deviceEncryptionPrivateKeyHex =
+                            deviceKeyPair.encryptionPrivateKeyBytes.toHexString(),
+                        deviceEncryptionPublicKeyHex =
+                            deviceKeyPair.encryptionPublicKeyBytes.toHexString(),
+                        deviceCertificate = cert,
+                    )
+                store.write(SelfIdentityKey, stored)
+
+                localUserIdentity = userIdentity
+                localDeviceKeyPair = deviceKeyPair
+                localDeviceCertificate = cert
+                localPeerId = peerId
+
+                val state =
+                    UserIdentityState(
+                        userId = userIdentity.userId,
+                        masterPublicKeyHex = userIdentity.publicKeyBytes.toHexString(),
+                        deviceSigningPublicKeyHex =
+                            deviceKeyPair.signingPublicKeyBytes.toHexString(),
+                        deviceEncryptionPublicKeyHex =
+                            deviceKeyPair.encryptionPublicKeyBytes.toHexString(),
+                    )
+                _identityState.value = state
+                state
+            }
+        }
 
     override suspend fun getPersonalSyncSecret(): ByteArray = identityMutex.withLock {
         val existing = store.read(PersonalSyncSecretKey)
