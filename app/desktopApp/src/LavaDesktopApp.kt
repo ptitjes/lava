@@ -181,6 +181,14 @@ private fun NucleusApplicationScope.SplashOnboardingWindow(
         title = "Lava",
         resizable = false,
     ) {
+        JewelTitleBar(
+            style = rememberJewelTitleBarStyle(),
+        ) {
+            Text(
+                text = "Lava",
+                color = LavaTheme.colors.textPrimary,
+            )
+        }
         CircuitCompositionLocals(circuit = appGraph.circuit) {
             if (isOnboarding) {
                 val backStack = rememberSaveableBackStack(root = OnboardingHubScreen)
