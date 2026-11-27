@@ -92,6 +92,9 @@ public class WorkbenchPresenter(
         var cursorPosition by retain { mutableStateOf<CursorPosition?>(null) }
         var wordCount by retain { mutableStateOf(0) }
         var statusText by retain { mutableStateOf("Ready") }
+        var isUsageTourPromptVisible by retain { mutableStateOf(false) }
+        var isUsageTourPromptDismissed by retain { mutableStateOf(false) }
+        var isUsageTourActive by retain { mutableStateOf(false) }
 
         // Reactive repository data
         val roots by treeStore.roots.collectAsRetainedState(initial = emptyList())
@@ -110,6 +113,9 @@ public class WorkbenchPresenter(
                     if (coords != null) {
                         navHistory.recordNavigation(coords.rootId, coords.docId)
                     }
+                }
+                if (screen.showUsageTourPrompt && !isUsageTourPromptDismissed) {
+                    isUsageTourPromptVisible = true
                 }
             }
         }
@@ -202,6 +208,8 @@ public class WorkbenchPresenter(
             wordCount = wordCount,
             statusText = statusText,
             inspectorState = inspectorState,
+            isUsageTourPromptVisible = isUsageTourPromptVisible,
+            isUsageTourActive = isUsageTourActive,
             eventSink = { event ->
                 when (event) {
                     is WorkbenchScreen.Event.NavigateTo -> {
@@ -345,6 +353,16 @@ public class WorkbenchPresenter(
                     }
                     is WorkbenchScreen.Event.UpdateWordCount -> {
                         wordCount = event.count
+                    }
+                    is WorkbenchScreen.Event.StartUsageTour -> {
+                        isUsageTourPromptVisible = false
+                        isUsageTourPromptDismissed = true
+                        isUsageTourActive = true
+                    }
+                    is WorkbenchScreen.Event.SkipUsageTour -> {
+                        isUsageTourPromptVisible = false
+                        isUsageTourPromptDismissed = true
+                        isUsageTourActive = false
                     }
                 }
             },

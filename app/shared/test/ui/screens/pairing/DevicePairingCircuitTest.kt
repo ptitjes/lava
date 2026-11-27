@@ -792,7 +792,7 @@ val DevicePairingCircuitTest by testSuite {
                     }
 
                     val resetEvent = navigator.awaitResetRoot()
-                    assertEquals(WorkbenchScreen(), resetEvent.newRoot)
+                    assertEquals(WorkbenchScreen(showUsageTourPrompt = true), resetEvent.newRoot)
                     assertTrue(coreStarted)
                     assertNotNull(identityEnrolling.identityState.value)
                     cancelAndIgnoreRemainingEvents()
