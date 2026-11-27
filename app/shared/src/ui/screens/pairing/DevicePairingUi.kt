@@ -21,8 +21,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -78,7 +76,15 @@ public fun DevicePairingUi(
     val spacing = LavaTheme.spacing
 
     Column(
-        modifier = modifier.fillMaxSize().background(colors.surface).padding(spacing.xl),
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(colors.surface)
+                .then(
+                    if (state.scrollable) Modifier.verticalScroll(rememberScrollState())
+                    else Modifier,
+                )
+                .padding(spacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         CurrentDeviceNameHeaderCard(
@@ -249,7 +255,7 @@ private fun HostEnrollmentPanel(
     val spacing = LavaTheme.spacing
 
     Column(
-        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Sub-tabs: QR Code vs SAS Code
@@ -565,7 +571,7 @@ private fun ScannerAuthorizationPanel(
     var qrUriInput by remember { mutableStateOf("") }
 
     Column(
-        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Sub-tabs: Camera Viewfinder vs Manual SAS Entry
@@ -970,17 +976,19 @@ private fun DeviceManagementPanel(
 
         Spacer(modifier = Modifier.height(spacing.md))
 
-        LazyColumn(
+        Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(state.enrolledDevices, key = { it.deviceId }) { device ->
-                EnrolledDeviceRow(
-                    device = device,
-                    onRevoke = {
-                        state.eventSink(DevicePairingScreen.Event.RevokeDevice(device.deviceId))
-                    },
-                )
+            for (device in state.enrolledDevices) {
+                androidx.compose.runtime.key(device.deviceId) {
+                    EnrolledDeviceRow(
+                        device = device,
+                        onRevoke = {
+                            state.eventSink(DevicePairingScreen.Event.RevokeDevice(device.deviceId))
+                        },
+                    )
+                }
             }
         }
     }

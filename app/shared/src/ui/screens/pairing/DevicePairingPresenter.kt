@@ -248,6 +248,7 @@ public class DevicePairingPresenter(
         return DevicePairingScreen.State.HostEnroll(
             currentDeviceName = currentDeviceName,
             localUser = localUser,
+            scrollable = screen.scrollable,
             enrollOnly = screen.enrollOnly,
             selectedTab = selectedTab,
             pairingPayload = pairingPayload,
@@ -365,6 +366,7 @@ public class DevicePairingPresenter(
         return DevicePairingScreen.State.ScannerAuthorize(
             currentDeviceName = currentDeviceName,
             localUser = localUser,
+            scrollable = screen.scrollable,
             selectedTab = selectedTab,
             scannedPayload = scannedPayload,
             targetDeviceFingerprint = targetDeviceFingerprint ?: scannedPayload?.deviceFingerprint,
@@ -448,6 +450,7 @@ public class DevicePairingPresenter(
         return DevicePairingScreen.State.DeviceManagement(
             currentDeviceName = currentDeviceName,
             localUser = localUser,
+            scrollable = screen.scrollable,
             enrolledDevices = enrolledDevices,
             eventSink = { event ->
                 when (event) {

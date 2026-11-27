@@ -12,6 +12,7 @@ import kotlinx.serialization.Serializable
 public data class DevicePairingScreen(
     val initialMode: Mode = Mode.HOST_ENROLL,
     val enrollOnly: Boolean = false,
+    val scrollable: Boolean = true,
 ) : Screen {
 
     @Serializable
@@ -63,6 +64,9 @@ public data class DevicePairingScreen(
         public val mode: Mode
         public val enrollOnly: Boolean
             get() = false
+
+        public val scrollable: Boolean
+            get() = true
 
         public val isPairingSuccessful: Boolean
             get() = false
@@ -123,6 +127,7 @@ public data class DevicePairingScreen(
         public data class HostEnroll(
             override val currentDeviceName: String = "Lava Device",
             override val localUser: UserIdentityState? = null,
+            override val scrollable: Boolean = true,
             override val enrollOnly: Boolean = false,
             override val selectedTab: Tab = Tab.QR_CODE,
             override val pairingPayload: PairingPayloadState? = null,
@@ -143,6 +148,7 @@ public data class DevicePairingScreen(
         public data class ScannerAuthorize(
             override val currentDeviceName: String = "Lava Device",
             override val localUser: UserIdentityState? = null,
+            override val scrollable: Boolean = true,
             override val selectedTab: Tab = Tab.CAMERA_SCANNER,
             override val scannedPayload: PairingPayloadState? = null,
             override val targetDeviceFingerprint: String? = null,
@@ -163,6 +169,7 @@ public data class DevicePairingScreen(
         public data class DeviceManagement(
             override val currentDeviceName: String = "Lava Device",
             override val localUser: UserIdentityState? = null,
+            override val scrollable: Boolean = true,
             override val enrolledDevices: List<EnrolledDeviceState> = emptyList(),
             override val isPairingSuccessful: Boolean = false,
             override val errorMessage: String? = null,
