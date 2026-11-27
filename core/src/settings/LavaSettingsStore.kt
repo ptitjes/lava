@@ -327,7 +327,11 @@ public class LavaSettingsStore(
                         val replicaId = resolveReplicaId()
                         var treeChanged = false
                         for ((path, value) in newEncoded.replicated) {
-                            if (oldEncoded.replicated[path] != value) {
+                            if (
+                                oldEncoded.replicated[path] != value ||
+                                    (path.lastOrNull() == SettingsCodec.PRESENT_KEY &&
+                                        tree.getLeaf(path) != value)
+                            ) {
                                 val ts = tree.nextHlc(clock.now().toEpochMilliseconds())
                                 val patch = tree.setLeaf(replicaId, path, value, ts)
                                 tree = tree.piece(patch.delta)
@@ -373,7 +377,11 @@ public class LavaSettingsStore(
 
                         var localChanged = false
                         for ((path, value) in newEncoded.localOnly) {
-                            if (oldEncoded.localOnly[path] != value) {
+                            if (
+                                oldEncoded.localOnly[path] != value ||
+                                    (path.lastOrNull() == SettingsCodec.PRESENT_KEY &&
+                                        localTree.getLeaf(path) != value)
+                            ) {
                                 localTree.setLeaf(path, value)
                                 localChanged = true
                             }

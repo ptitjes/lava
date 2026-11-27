@@ -328,7 +328,7 @@ internal object SettingsDescriptorValidator {
 
 @OptIn(ExperimentalSerializationApi::class)
 internal object SettingsCodec {
-    private const val PRESENT_KEY = "\$present"
+    internal const val PRESENT_KEY = "\$present"
     private const val TYPE_KEY = "\$type"
     private const val VARIANTS_KEY = "\$variants"
     private const val KEYS_KEY = "\$keys"
