@@ -15,6 +15,7 @@ import com.slack.circuit.overlay.ContentWithOverlays
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.di.CoreGraph
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
+import io.github.ptitjes.lava.core.settings.ThemeMode
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.ui.di.AppGraph
 import io.github.ptitjes.lava.ui.screens.onboarding.SplashScreen
@@ -27,9 +28,10 @@ import us.tractat.kuilt.core.PeerId
 @Composable
 public fun App(
     circuit: Circuit,
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
     modifier: Modifier = Modifier,
 ) {
-    LavaTheme {
+    LavaTheme(themeMode = themeMode) {
         CircuitCompositionLocals(circuit = circuit) {
             ContentWithOverlays(modifier = modifier) {
                 val backStack = rememberSaveableBackStack(root = SplashScreen)
