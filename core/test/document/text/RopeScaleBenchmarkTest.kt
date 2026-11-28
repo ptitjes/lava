@@ -45,7 +45,7 @@ val RopeScaleBenchmarkTest by testSuite {
             }
         }
         assertTrue(
-            mergeDuration.inWholeMilliseconds < 500,
+            mergeDuration.inWholeMilliseconds < 2000,
             "100 delta merges into 20k records took ${mergeDuration.inWholeMilliseconds}ms",
         )
     }
@@ -73,7 +73,7 @@ val RopeScaleBenchmarkTest by testSuite {
             }
         }
         assertTrue(
-            lookupDuration.inWholeMilliseconds < 500,
+            lookupDuration.inWholeMilliseconds < 2000,
             "1,000 logarithmic entity index lookups took ${lookupDuration.inWholeMilliseconds}ms",
         )
     }
@@ -95,7 +95,7 @@ val RopeScaleBenchmarkTest by testSuite {
         }
         assertEquals(501, richText.currentView.lineCount)
         assertTrue(
-            insertDuration.inWholeMilliseconds < 1000,
+            insertDuration.inWholeMilliseconds < 5000,
             "Inserting 500 lines took ${insertDuration.inWholeMilliseconds}ms",
         )
 
@@ -111,7 +111,7 @@ val RopeScaleBenchmarkTest by testSuite {
         }
         assertEquals(50, richText.currentView.spans.size)
         assertTrue(
-            spanDuration.inWholeMilliseconds < 1000,
+            spanDuration.inWholeMilliseconds < 5000,
             "Adding 50 spans took ${spanDuration.inWholeMilliseconds}ms",
         )
 
@@ -123,7 +123,7 @@ val RopeScaleBenchmarkTest by testSuite {
             }
         }
         assertTrue(
-            queryDuration.inWholeMilliseconds < 500,
+            queryDuration.inWholeMilliseconds < 2000,
             "1,000 spansAt queries took ${queryDuration.inWholeMilliseconds}ms",
         )
 

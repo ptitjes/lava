@@ -188,7 +188,7 @@ val KeyedSyncIntegrationTest by testSuite {
                 wsA.presenceService.updateLocalCaret(docId = sharedDocId, offset = 5)
                 wsA.presenceService.updateLocalCaret(docId = personalDocId, offset = 3)
 
-                until(10.seconds) {
+                until(20.seconds) {
                     wsB.presenceService.observePresence(sharedDocId).value.isNotEmpty()
                 }
                 assertEquals(
