@@ -42,11 +42,40 @@ public fun StatusBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Left section: Sync Status & Network Topology
+        // Left section: Breadcrumbs, Sync Status & Network Topology
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
+            if (state.breadcrumbSegments.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                ) {
+                    state.breadcrumbSegments.forEachIndexed { index, segment ->
+                        BreadcrumbSegmentItem(
+                            segment = segment,
+                            isLast = index == state.breadcrumbSegments.lastIndex,
+                            onSelect = {
+                                state.eventSink(WorkbenchScreen.Event.NavigateToBreadcrumb(segment))
+                            },
+                            onSelectSibling = { sibling ->
+                                state.eventSink(
+                                    WorkbenchScreen.Event.SelectBreadcrumbSibling(sibling),
+                                )
+                            },
+                        )
+                        if (index < state.breadcrumbSegments.lastIndex) {
+                            LavaText(
+                                text = "/",
+                                style = typography.labelSmall,
+                                color = colors.textMuted.copy(alpha = 0.5f),
+                            )
+                        }
+                    }
+                }
+            }
+
             // Sync status pill & Diagnostics drawer toggle
             Row(
                 modifier =

@@ -42,13 +42,13 @@ internal fun IslandsRightRail(
                 .fillMaxHeight()
                 .width(spacing.activityBarWidthDesktop)
                 .background(colors.surfaceActivityBar)
-                .padding(vertical = spacing.xs),
+                .padding(vertical = spacing.sm),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(spacing.xs),
+            verticalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
             IslandsRailButton(
                 isSelected = isRightIslandVisible && activeTab == InspectorTab.OUTLINE,

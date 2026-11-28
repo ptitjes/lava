@@ -20,7 +20,7 @@ public data class LavaSpacing(
     // Layout dimension tokens
     val titleBarHeightDesktop: Dp = 36.dp,
     val titleBarHeightTouch: Dp = 44.dp,
-    val activityBarWidthDesktop: Dp = 36.dp,
+    val activityBarWidthDesktop: Dp = 42.dp,
     val activityBarWidthTouch: Dp = 56.dp,
     val statusBarHeightDesktop: Dp = 24.dp,
     val statusBarHeightTouch: Dp = 32.dp,
@@ -38,7 +38,7 @@ public data class LavaSpacing(
     val islandGap: Dp = 6.dp,
     val islandBodyTopPadding: Dp = 2.dp,
     val islandBodyBottomPadding: Dp = 5.dp,
-    val railButtonSize: Dp = 28.dp,
+    val railButtonSize: Dp = 32.dp,
 )
 
 public val LocalLavaSpacing = staticCompositionLocalOf { LavaSpacing() }
