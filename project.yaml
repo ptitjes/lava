@@ -11,6 +11,7 @@ modules:
   - core-identity
   - core-text
   - ui-icons
+  - ui-kit
 
 plugins:
   - //build-logic/detekt

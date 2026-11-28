@@ -76,6 +76,7 @@ import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayoutRegistr
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorActionToolbar
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorInlineActionBar
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.ui.util.shortcutKey
 import kotlin.time.Clock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -325,44 +326,6 @@ public fun TextEditorView(
         }
     }
 }
-
-/**
- * Resolves the effective shortcut [Key] from [KeyEvent.utf16CodePoint] when a layout-resolved ASCII
- * character is available (so `Ctrl`/`Cmd` shortcuts follow non-QWERTY layouts such as Dvorak,
- * AZERTY, or BÉPO on native backends that report physical scancodes in [KeyEvent.key]), falling
- * back to [KeyEvent.key] when the event carries no printable shortcut character.
- */
-internal fun KeyEvent.shortcutKey(): Key =
-    when (utf16CodePoint.toChar().lowercaseChar()) {
-        'a' -> Key.A
-        'b' -> Key.B
-        'c' -> Key.C
-        'd' -> Key.D
-        'e' -> Key.E
-        'f' -> Key.F
-        'g' -> Key.G
-        'h' -> Key.H
-        'i' -> Key.I
-        'j' -> Key.J
-        'k' -> Key.K
-        'l' -> Key.L
-        'm' -> Key.M
-        'n' -> Key.N
-        'o' -> Key.O
-        'p' -> Key.P
-        'q' -> Key.Q
-        'r' -> Key.R
-        's' -> Key.S
-        't' -> Key.T
-        'u' -> Key.U
-        'v' -> Key.V
-        'w' -> Key.W
-        'x' -> Key.X
-        'y' -> Key.Y
-        'z' -> Key.Z
-        '\\' -> Key.Backslash
-        else -> key
-    }
 
 private fun printableCodePointToString(codePoint: Int): String? {
     if (codePoint < 32 || codePoint == 127 || codePoint == 0xFFFE || codePoint == 0xFFFF) {
