@@ -103,6 +103,7 @@ public data class WorkbenchScreen(
         val inspectorWidthDp: Float = 280f,
         val overlay: WorkbenchOverlay? = null,
         val syncStatus: SyncStatus = SyncStatus.SYNCED,
+        val localUsername: String = "Local User",
         val networkTopology: String = "P2P Mesh",
         val collaboratorCount: Int = 1,
         val lamportEpoch: Long = 0L,

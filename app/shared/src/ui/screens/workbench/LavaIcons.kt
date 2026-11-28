@@ -1634,6 +1634,50 @@ public fun SettingsIcon(
 }
 
 @Composable
+public fun SyncIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = LavaTheme.colors.textPrimary,
+    size: Dp = 14.dp,
+) {
+    androidx.compose.foundation.Canvas(modifier = modifier.size(size)) {
+        val strokeWidth = 1.4.dp.toPx()
+        val inset = strokeWidth
+        val arcSize =
+            androidx.compose.ui.geometry.Size(
+                this.size.width - inset * 2,
+                this.size.height - inset * 2,
+            )
+        val topLeft = androidx.compose.ui.geometry.Offset(inset, inset)
+        drawArc(
+            color = tint,
+            startAngle = -45f,
+            sweepAngle = 140f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style =
+                androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = strokeWidth,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                ),
+        )
+        drawArc(
+            color = tint,
+            startAngle = 135f,
+            sweepAngle = 140f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style =
+                androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = strokeWidth,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                ),
+        )
+    }
+}
+
+@Composable
 public fun ChevronRightIcon(
     modifier: Modifier = Modifier,
     tint: Color = LavaTheme.colors.textPrimary,
