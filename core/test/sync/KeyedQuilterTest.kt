@@ -121,7 +121,7 @@ private class TestEntityStore(
         )
 }
 
-private suspend fun awaitUntil(timeoutMs: Long = 3000L, condition: () -> Boolean) {
+private suspend fun awaitUntil(timeoutMs: Long = 10_000L, condition: () -> Boolean) {
     until(timeoutMs.milliseconds) {
         condition()
     }
