@@ -3,8 +3,6 @@ package io.github.ptitjes.lava.core.storage
 import io.github.ptitjes.lava.core.document.DocSyncSummary
 import io.github.ptitjes.lava.core.document.DocumentMetadata
 import io.github.ptitjes.lava.core.foundation.RootId
-import io.github.ptitjes.lava.core.foundation.storage.decode
-import io.github.ptitjes.lava.core.foundation.storage.encode
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.tree.RootManifest
 import kotlinx.serialization.builtins.ByteArraySerializer
@@ -19,12 +17,6 @@ public typealias InMemoryDurableStore =
 
 public typealias CrashSimulatedDurableStore =
     io.github.ptitjes.lava.core.foundation.storage.CrashSimulatedDurableStore
-
-public fun <T : Any> StoreKey<T>.encode(value: T): ByteArray =
-    (this as io.github.ptitjes.lava.core.foundation.storage.StoreKey<T>).encode(value)
-
-public fun <T : Any> StoreKey<T>.decode(bytes: ByteArray): T =
-    (this as io.github.ptitjes.lava.core.foundation.storage.StoreKey<T>).decode(bytes)
 
 public object DurableStoreKeys {
     public const val ROOT_SYNC_METADATA_PREFIX: String = "sync/roots/"
