@@ -2,7 +2,6 @@ package io.github.ptitjes.lava.core.repository
 
 import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.format.mdld.Quad
-import io.github.ptitjes.lava.core.identity.DeviceCertificate
 import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.text.base.CaretAnchor
 import io.github.ptitjes.lava.core.tree.RootManifest
@@ -200,94 +199,24 @@ public sealed class TreeNodeItemState {
     ) : TreeNodeItemState()
 }
 
-@Serializable
-public data class UserIdentityState(
-    val userId: String,
-    val masterPublicKeyHex: String,
-    val deviceSigningPublicKeyHex: String? = null,
-    val deviceEncryptionPublicKeyHex: String? = null,
-)
+public typealias UserIdentityState = io.github.ptitjes.lava.core.identity.UserIdentityState
 
-@Serializable
-public data class ContactCardState(
-    val userId: String,
-    val displayName: String,
-    val masterPublicKeyHex: String,
-    val encryptionPublicKeyHex: String = "",
-    val rendezvousHint: String? = null,
-    val verifiedAt: Long = 0L,
-)
+public typealias ContactCardState = io.github.ptitjes.lava.core.identity.ContactCardState
 
-@Serializable
-public data class StoredProfileIdentity(
-    val peerId: ReplicaId,
-    val masterPrivateKeyHex: String,
-    val masterPublicKeyHex: String,
-    val deviceSigningPrivateKeyHex: String,
-    val deviceSigningPublicKeyHex: String,
-    val deviceEncryptionPrivateKeyHex: String,
-    val deviceEncryptionPublicKeyHex: String,
-    val deviceCertificate: DeviceCertificate,
-    val personalSyncSecretHex: String? = null,
-)
+public typealias StoredProfileIdentity = io.github.ptitjes.lava.core.identity.StoredProfileIdentity
 
-@Serializable
-public data class DeviceCertificateState(
-    val userId: String,
-    val deviceSigningPublicKeyHex: String,
-    val deviceEncryptionPublicKeyHex: String,
-    val signatureHex: String,
-    val issuedAt: Long = 0L,
-    val deviceName: String? = null,
-)
+public typealias DeviceCertificateState =
+    io.github.ptitjes.lava.core.identity.DeviceCertificateState
 
-@Serializable
-public data class EnrolledDeviceState(
-    val deviceId: String,
-    val deviceName: String,
-    val deviceSigningPublicKeyHex: String,
-    val deviceEncryptionPublicKeyHex: String,
-    val enrolledAt: Long = 0L,
-    val isRevoked: Boolean = false,
-    val isCurrentDevice: Boolean = false,
-    val signatureHex: String? = null,
-)
+public typealias EnrolledDeviceState = io.github.ptitjes.lava.core.identity.EnrolledDeviceState
 
-@Serializable
-public data class PairingPayloadState(
-    val rendezvousToken: String,
-    val masterPublicKeyHex: String,
-    val sasCode: String,
-    val expiresAt: Long,
-    val pairingUri: String = "",
-    val ephemeralPublicKeyHex: String = "",
-    val deviceFingerprint: String = "",
-    val deviceSigningPublicKeyHex: String = "",
-    val deviceEncryptionPublicKeyHex: String = "",
-)
+public typealias PairingPayloadState = io.github.ptitjes.lava.core.identity.PairingPayloadState
 
-@Serializable
-public data class MemberPolicyState(
-    val userId: String,
-    val role: AccessRole,
-    val addedAt: Long,
-    val isRevoked: Boolean = false,
-)
+public typealias MemberPolicyState = io.github.ptitjes.lava.core.access.MemberPolicyState
 
-@Serializable
-public data class RootAccessPolicyState(
-    val rootId: RootId,
-    val epoch: Long = 0L,
-    val members: List<MemberPolicyState> = emptyList(),
-)
+public typealias RootAccessPolicyState = io.github.ptitjes.lava.core.access.RootAccessPolicyState
 
-@Serializable
-public data class KeyRatchetState(
-    val newEpoch: Long,
-    val previousEpoch: Long,
-    val revokedUserId: String,
-    val encapsulatedMembers: List<String> = emptyList(),
-)
+public typealias KeyRatchetState = io.github.ptitjes.lava.core.access.KeyRatchetState
 
 @Serializable
 public data class SearchDocumentMetadata(

@@ -1,10 +1,10 @@
 package io.github.ptitjes.lava.core.access
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.identity.DeviceKeyPair
-import io.github.ptitjes.lava.core.identity.LavaIdentityStore
-import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.identity.IdentityStore
 import kotlinx.coroutines.Dispatchers
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -14,8 +14,8 @@ val KeyManagementServiceTest by testSuite {
     testSuite("Key generation, epoch persistence, and sealing") {
         test("generates and persists 32-byte content key across epochs") {
             val store = InMemoryDurableStore()
-            val identityStore = LavaIdentityStore(store, Dispatchers.Default)
-            val kms = LavaKeyManagementService(store, identityStore, Dispatchers.Default)
+            val identityStore = IdentityStore(store, Dispatchers.Default)
+            val kms = KeyManagementService(store, identityStore, Dispatchers.Default)
 
             val rootId = RootId("root-test-kms")
             val keyEpoch1 = kms.generateAndStoreRootContentKey(rootId, epoch = 1L)
@@ -39,8 +39,8 @@ val KeyManagementServiceTest by testSuite {
 
         test("seals and unseals key box with X25519 and AEAD") {
             val store = InMemoryDurableStore()
-            val identityStore = LavaIdentityStore(store, Dispatchers.Default)
-            val kms = LavaKeyManagementService(store, identityStore, Dispatchers.Default)
+            val identityStore = IdentityStore(store, Dispatchers.Default)
+            val kms = KeyManagementService(store, identityStore, Dispatchers.Default)
 
             val recipientKeyPair = DeviceKeyPair.generate()
             val contentKey = RootAccessPolicy.generateRootContentKey()

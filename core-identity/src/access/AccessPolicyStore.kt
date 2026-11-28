@@ -1,22 +1,23 @@
+@file:Suppress("TooManyFunctions", "LongMethod")
+
 package io.github.ptitjes.lava.core.access
 
+import dev.whyoleg.cryptography.CryptographyProvider
+import dev.whyoleg.cryptography.algorithms.SHA256
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import io.github.ptitjes.lava.core.di.CoreConfig
-import io.github.ptitjes.lava.core.di.CoreLifecycle
-import io.github.ptitjes.lava.core.di.CoreScope
+import io.github.ptitjes.lava.core.foundation.AccessRole
+import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.foundation.di.CoreConfig
+import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
+import io.github.ptitjes.lava.core.foundation.di.CoreScope
+import io.github.ptitjes.lava.core.foundation.storage.DurableStore
+import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
+import io.github.ptitjes.lava.core.foundation.storage.StoreKey
 import io.github.ptitjes.lava.core.identity.DeviceKeyPair
 import io.github.ptitjes.lava.core.identity.IdentityStore
-import io.github.ptitjes.lava.core.net.LavaRendezvous
-import io.github.ptitjes.lava.core.repository.KeyRatchetState
-import io.github.ptitjes.lava.core.repository.MemberPolicyState
-import io.github.ptitjes.lava.core.repository.RootAccessPolicyState
-import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.core.storage.DurableStore
-import io.github.ptitjes.lava.core.storage.DurableStoreKeys
-import io.github.ptitjes.lava.core.storage.StoreKey
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
@@ -37,10 +38,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
+
+@Serializable
+private data class RootManifestSummary(
+    val name: String? = null,
+)
 
 public sealed interface AccessPolicyEvent {
     public val rootId: RootId
@@ -88,6 +95,27 @@ public interface AccessPolicyStore : AutoCloseable {
     ): String?
 }
 
+public fun AccessPolicyStore(
+    store: DurableStore,
+    keyManagementService: KeyManagementService,
+    inviteService: InviteService,
+    identityStore: IdentityStore,
+    peerId: ReplicaId = ReplicaId("peer-default"),
+    userId: String = peerId.value,
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    lifecycle: CoreLifecycle = CoreLifecycle(),
+): AccessPolicyStore =
+    LavaAccessPolicyStore(
+        store = store,
+        keyManagementService = keyManagementService,
+        inviteService = inviteService,
+        identityStore = identityStore,
+        peerId = peerId,
+        userId = userId,
+        dispatcher = dispatcher,
+        lifecycle = lifecycle,
+    )
+
 @OptIn(ExperimentalAtomicApi::class)
 @SingleIn(CoreScope::class)
 @ContributesBinding(CoreScope::class, binding = binding<AccessPolicyStore>())
@@ -122,7 +150,7 @@ public class LavaAccessPolicyStore(
         inviteService = inviteService,
         identityStore = identityStore,
         peerId = peerId,
-        userId = config.userId ?: peerId.value,
+        userId = peerId.value,
         dispatcher = dispatcher,
         lifecycle = lifecycle,
     )
@@ -171,6 +199,7 @@ public class LavaAccessPolicyStore(
         flow: MutableStateFlow<RootAccessPolicyState>,
         policy: RootAccessPolicy?,
     ) {
+        val localUserId = identityStore.identityState.value?.userId ?: this.userId
         val keyToIdSnapshot = userKeyToId.load()
         val nextState =
             if (policy != null) {
@@ -195,7 +224,7 @@ public class LavaAccessPolicyStore(
                     members =
                         listOf(
                             MemberPolicyState(
-                                userId = this.userId,
+                                userId = localUserId,
                                 role = AccessRole.Owner,
                                 addedAt = 0L,
                                 isRevoked = false,
@@ -209,31 +238,34 @@ public class LavaAccessPolicyStore(
     private fun memberMappingsKey(rootId: RootId): StoreKey<Map<String, String>> =
         StoreKey("roots/${rootId.value}/members.json", mapSerializer)
 
-    private suspend fun loadMemberMappings(rootId: RootId) {
-        val map = runCatching { store.read(memberMappingsKey(rootId)) }.getOrNull() ?: return
-        if (map.isNotEmpty()) {
-            userKeyToId.update { it + map }
-            val inverse = map.entries.associate { (k, v) -> v to k }
-            userIdToKey.update { it + inverse }
+    private suspend fun ensureMemberMappingsLoaded(rootId: RootId) {
+        val mappings = store.read(memberMappingsKey(rootId)) ?: return
+        var currentK2I = userKeyToId.load()
+        var currentI2K = userIdToKey.load()
+        val newK2I = currentK2I.toMutableMap()
+        val newI2K = currentI2K.toMutableMap()
+        for ((key, id) in mappings) {
+            newK2I[key] = id
+            newI2K[id] = key
         }
+        userKeyToId.store(newK2I)
+        userIdToKey.store(newI2K)
     }
 
     private suspend fun saveMemberMappings(rootId: RootId) {
-        store.write(memberMappingsKey(rootId), userKeyToId.load())
+        val k2i = userKeyToId.load()
+        store.write(memberMappingsKey(rootId), k2i)
     }
 
     private suspend fun loadPolicy(rootId: RootId): RootAccessPolicy? {
-        loadMemberMappings(rootId)
         loadedPolicies.load()[rootId]?.let {
             return it
         }
-        val policyBytes = store.read(DurableStoreKeys.rootPolicy(rootId)) ?: return null
-        return runCatching {
-            val policy = RootAccessPolicy.deserialize(policyBytes)
-            loadedPolicies.update { it + (rootId to policy) }
-            policy
-        }
-            .getOrNull()
+        ensureMemberMappingsLoaded(rootId)
+        val bytes = store.read(DurableStoreKeys.rootPolicy(rootId)) ?: return null
+        val policy = runCatching { RootAccessPolicy.deserialize(bytes) }.getOrNull() ?: return null
+        loadedPolicies.update { it + (rootId to policy) }
+        return policy
     }
 
     private suspend fun savePolicy(rootId: RootId, policy: RootAccessPolicy) {
@@ -358,14 +390,13 @@ public class LavaAccessPolicyStore(
                         } else {
                             val deviceKeyPair = DeviceKeyPair.generate()
                             val dummyMemberKey = deviceKeyPair.encryptionPublicKeyBytes
-                            val keyHex = dummyMemberKey.toHexString()
-                            userKeyToId.update { it + (keyHex to userId) }
-                            userIdToKey.update { it + (userId to keyHex) }
-
+                            val memberHex = dummyMemberKey.toHexString()
+                            userKeyToId.update { it + (memberHex to userId) }
+                            userIdToKey.update { it + (userId to memberHex) }
                             val contentKey =
                                 keyManagementService.getOrCreateRootContentKey(
-                                    rootId,
-                                    policy.activeEpoch,
+                                    rootId = rootId,
+                                    epoch = policy.activeEpoch,
                                 )
                             policy.addMember(
                                 replicaId = peerId,
@@ -389,21 +420,29 @@ public class LavaAccessPolicyStore(
             .async {
                 mutationMutex.withLock {
                     val policy = loadPolicy(rootId) ?: return@withLock null
-                    val targetKeyHex =
-                        userIdToKey.load()[userId]
-                            ?: policy.memberKeys.firstOrNull { it == userId }
-                            ?: policy.memberKeys.firstOrNull()
-                            ?: return@withLock null
+                    ensureMemberMappingsLoaded(rootId)
 
-                    val nextEpoch = policy.activeEpoch + 1
-                    val newContentKey =
-                        keyManagementService.generateAndStoreRootContentKey(rootId, nextEpoch)
+                    val targetKeyHex = userIdToKey.load()[userId] ?: userId
+                    val memberKey =
+                        policy.members.entries.keys.firstOrNull { k ->
+                            k == targetKeyHex ||
+                                userKeyToId.load()[k] == userId ||
+                                k.startsWith(userId)
+                        } ?: return@withLock null
+
+                    val newContentKey = RootAccessPolicy.generateRootContentKey()
                     val result =
                         policy.revokeMemberWithRatchet(
                             replicaId = peerId,
-                            memberKeyHex = targetKeyHex,
+                            memberKeyHex = memberKey,
                             newRootContentKey = newContentKey,
                         )
+
+                    keyManagementService.storeRootContentKey(
+                        rootId = rootId,
+                        epoch = result.newEpoch,
+                        key = newContentKey,
+                    )
                     savePolicy(rootId, policy)
 
                     val (flow, _) = getOrCreatePolicyFlow(rootId)
@@ -510,7 +549,12 @@ public class LavaAccessPolicyStore(
     override suspend fun getRootInviteUri(rootId: RootId, wsEndpoint: String): String? =
         withContext(dispatcher) {
             val manifest = runCatching {
-                store.read(DurableStoreKeys.rootManifest(rootId))
+                store.read(
+                    StoreKey(
+                        "roots/${rootId.value}/manifest.json",
+                        RootManifestSummary.serializer(),
+                    ),
+                )
             }
                 .getOrNull()
             val rootName = manifest?.name ?: rootId.value
@@ -518,7 +562,7 @@ public class LavaAccessPolicyStore(
             val policy = loadPolicy(rootId)
             val epoch = policy?.activeEpoch ?: 1L
             val contentKey = keyManagementService.getOrCreateRootContentKey(rootId, epoch)
-            val roomKey = LavaRendezvous.deriveSharedRootRoomKey(rootId, contentKey, epoch)
+            val roomKey = deriveSharedRootRoomKey(rootId, contentKey, epoch)
             inviteService.formatRootInviteUri(
                 rootId = rootId,
                 rootName = rootName,
@@ -526,6 +570,20 @@ public class LavaAccessPolicyStore(
                 wsEndpoint = wsEndpoint,
             )
         }
+
+    private suspend fun deriveSharedRootRoomKey(
+        rootId: RootId,
+        contentKey: ByteArray,
+        keyEpoch: Long,
+    ): String {
+        require(rootId.value.isNotBlank()) { "rootId must not be blank" }
+        require(contentKey.isNotEmpty()) { "contentKey must not be empty" }
+        val input =
+            "lava:root:${rootId.value}:epoch:$keyEpoch:key:${contentKey.toHexString()}"
+                .encodeToByteArray()
+        val hash = CryptographyProvider.Default.get(SHA256).hasher().hash(input)
+        return hash.toHexString()
+    }
 
     private fun ByteArray.toHexString(): String {
         return joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }

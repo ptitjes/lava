@@ -10,9 +10,9 @@ import dev.mokkery.verifySuspend
 import io.github.ptitjes.lava.core.di.createTestCoreGraph
 import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.text.TextRope
+import io.github.ptitjes.lava.core.identity.DevicePairingState
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
-import io.github.ptitjes.lava.core.repository.DevicePairingState
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.NetworkTransportMode

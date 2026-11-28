@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions", "LongMethod")
+
 package io.github.ptitjes.lava.core.identity
 
 import dev.whyoleg.cryptography.CryptographyProvider
@@ -888,8 +890,8 @@ public data class ContactCard(
     }
 }
 
-public fun ContactCard.toState(): io.github.ptitjes.lava.core.repository.ContactCardState =
-    io.github.ptitjes.lava.core.repository.ContactCardState(
+public fun ContactCard.toState(): ContactCardState =
+    ContactCardState(
         userId = userId,
         displayName = displayName,
         masterPublicKeyHex = masterPublicKeyHex,
@@ -898,7 +900,7 @@ public fun ContactCard.toState(): io.github.ptitjes.lava.core.repository.Contact
         verifiedAt = verifiedAt,
     )
 
-public fun io.github.ptitjes.lava.core.repository.ContactCardState.toCard(): ContactCard =
+public fun ContactCardState.toCard(): ContactCard =
     ContactCard(
         userId = userId,
         masterPublicKey = masterPublicKeyHex.hexToByteArray(),

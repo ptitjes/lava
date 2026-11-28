@@ -1,9 +1,9 @@
 package io.github.ptitjes.lava.core.access
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
-import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

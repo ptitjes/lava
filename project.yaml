@@ -8,6 +8,7 @@ modules:
   - build-logic/ktfmt
   - core
   - core-foundation
+  - core-identity
   - core-text
   - ui-icons
 

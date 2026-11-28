@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.access
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.foundation.RootId
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull

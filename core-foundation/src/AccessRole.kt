@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 public enum class AccessRole {
-    ADMIN,
-    EDITOR,
-    VIEWER,
+    Owner,
+    Editor,
+    Viewer,
 }

@@ -13,7 +13,7 @@ import dev.zacsweers.metro.Multibinds
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.di.CoreGraph
-import io.github.ptitjes.lava.core.identity.LavaIdentityStore
+import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.ui.screens.tree.TreeViewStateStore
 import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage
@@ -28,11 +28,9 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 public class AppBootstrap(
     private val store: DurableStore,
 ) {
-    public suspend fun isFirstLaunch(): Boolean =
-        store.read(LavaIdentityStore.Companion.SelfIdentityKey) == null
+    public suspend fun isFirstLaunch(): Boolean = !IdentityStore.hasPersistedIdentity(store)
 
-    public suspend fun hasPersistedIdentity(): Boolean =
-        store.read(LavaIdentityStore.Companion.SelfIdentityKey) != null
+    public suspend fun hasPersistedIdentity(): Boolean = IdentityStore.hasPersistedIdentity(store)
 }
 
 @OptIn(ExperimentalAtomicApi::class)

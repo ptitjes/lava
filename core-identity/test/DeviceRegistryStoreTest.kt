@@ -1,8 +1,8 @@
 package io.github.ptitjes.lava.core.identity
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
-import io.github.ptitjes.lava.core.storage.StoreKey
+import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.StoreKey
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -55,6 +55,7 @@ val DeviceRegistryStoreTest by testSuite {
             val store = InMemoryDurableStore()
             val identityStore = LavaIdentityStore(store)
             val registryStore = LavaDeviceRegistryStore(store, identityStore)
+            registryStore.loadDevices()
 
             val initialDevices = registryStore.enrolledDevices.value
             val currentDeviceId = initialDevices.first { it.isCurrentDevice }.deviceId
@@ -87,6 +88,7 @@ val DeviceRegistryStoreTest by testSuite {
             val store = InMemoryDurableStore()
             val identityStore = LavaIdentityStore(store)
             val registryStore = LavaDeviceRegistryStore(store, identityStore)
+            registryStore.loadDevices()
 
             registryStore.updateCurrentDeviceName("Studio MacBook Pro")
             assertEquals("Studio MacBook Pro", registryStore.getCurrentDeviceName())

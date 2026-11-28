@@ -1,8 +1,8 @@
 package io.github.ptitjes.lava.core.identity
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
-import io.github.ptitjes.lava.core.storage.StoreKey
+import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.StoreKey
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse

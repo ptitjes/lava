@@ -4,14 +4,11 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import io.github.ptitjes.lava.core.di.CoreLifecycle
-import io.github.ptitjes.lava.core.di.CoreScope
+import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
+import io.github.ptitjes.lava.core.foundation.di.CoreScope
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.net.PairingMessage
-import io.github.ptitjes.lava.core.repository.DevicePairingSession
-import io.github.ptitjes.lava.core.repository.DevicePairingState
-import io.github.ptitjes.lava.core.repository.PairingPayloadState
-import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -131,7 +128,10 @@ public class LavaDevicePairingCoordinator(
         return session.startJoining(payload)
     }
 
-    override suspend fun createPairingJoinerSession(pairingUri: String): DevicePairingSession {
+    override suspend fun createPairingJoinerSession(
+        pairingUri: String,
+        deviceName: String,
+    ): DevicePairingSession {
         val payload = LavaRendezvous.parsePairingUri(pairingUri)
         if (payload == null) {
             val failedSession =

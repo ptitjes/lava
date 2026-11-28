@@ -4,11 +4,10 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import io.github.ptitjes.lava.core.di.CoreScope
-import io.github.ptitjes.lava.core.repository.ContactCardState
-import io.github.ptitjes.lava.core.storage.DurableStore
-import io.github.ptitjes.lava.core.storage.StoreKey
-import io.github.ptitjes.lava.core.util.runSuspendCatching
+import io.github.ptitjes.lava.core.foundation.di.CoreScope
+import io.github.ptitjes.lava.core.foundation.storage.DurableStore
+import io.github.ptitjes.lava.core.foundation.storage.StoreKey
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +59,17 @@ public interface ContactStore : AutoCloseable {
     /** Causally merge a remote [LWWMap] CRDT state into this store and persist atomically. */
     public suspend fun merge(remote: LWWMap<String, ContactCard>)
 }
+
+public fun ContactStore(
+    store: DurableStore,
+    identityStore: IdentityStore,
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+): ContactStore = LavaContactStore(store, identityStore, dispatcher)
+
+public fun ContactStore(
+    store: DurableStore,
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+): ContactStore = LavaContactStore(store, dispatcher)
 
 @SingleIn(CoreScope::class)
 @ContributesBinding(CoreScope::class, binding = binding<ContactStore>())

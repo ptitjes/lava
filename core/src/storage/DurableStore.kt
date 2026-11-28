@@ -2,48 +2,30 @@ package io.github.ptitjes.lava.core.storage
 
 import io.github.ptitjes.lava.core.document.DocSyncSummary
 import io.github.ptitjes.lava.core.document.DocumentMetadata
+import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.foundation.storage.decode
+import io.github.ptitjes.lava.core.foundation.storage.encode
 import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.tree.RootManifest
-import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ByteArraySerializer
 import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.cbor.Cbor
 
-public open class StoreKey<T : Any>(
-    public val path: String,
-    public val serializer: KSerializer<T>,
-) {
-    init {
-        require(path.isNotBlank()) { "StoreKey path cannot be blank" }
-        require(!path.startsWith("/")) { "StoreKey path must be relative: $path" }
-    }
+public typealias StoreKey<T> = io.github.ptitjes.lava.core.foundation.storage.StoreKey<T>
 
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is StoreKey<*>) return false
-        return path == other.path
-    }
+public typealias DurableStore = io.github.ptitjes.lava.core.foundation.storage.DurableStore
 
-    override fun hashCode(): Int = path.hashCode()
+public typealias InMemoryDurableStore =
+    io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 
-    override fun toString(): String = path
-}
+public typealias CrashSimulatedDurableStore =
+    io.github.ptitjes.lava.core.foundation.storage.CrashSimulatedDurableStore
 
-@OptIn(ExperimentalSerializationApi::class)
-private val StoreCbor: Cbor = Cbor { ignoreUnknownKeys = true }
-
-@OptIn(ExperimentalSerializationApi::class)
 public fun <T : Any> StoreKey<T>.encode(value: T): ByteArray =
-    StoreCbor.encodeToByteArray(serializer, value)
+    (this as io.github.ptitjes.lava.core.foundation.storage.StoreKey<T>).encode(value)
 
-@OptIn(ExperimentalSerializationApi::class)
 public fun <T : Any> StoreKey<T>.decode(bytes: ByteArray): T =
-    StoreCbor.decodeFromByteArray(serializer, bytes)
+    (this as io.github.ptitjes.lava.core.foundation.storage.StoreKey<T>).decode(bytes)
 
-/** Standardized deterministic store key conventions across Lava. */
 public object DurableStoreKeys {
     public const val ROOT_SYNC_METADATA_PREFIX: String = "sync/roots/"
 
@@ -57,25 +39,25 @@ public object DurableStoreKeys {
         StoreKey("roots/${rootId.value}/manifest.json", RootManifest.serializer())
 
     public fun rootTree(rootId: RootId): StoreKey<ByteArray> =
-        StoreKey("roots/${rootId.value}/tree.crdt", ByteArraySerializer())
+        io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys.rootTree(rootId)
 
     public fun rootNodeMeta(rootId: RootId): StoreKey<ByteArray> =
-        StoreKey("roots/${rootId.value}/node-meta.crdt", ByteArraySerializer())
+        io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys.rootNodeMeta(rootId)
 
     public fun rootKinds(rootId: RootId): StoreKey<ByteArray> =
-        StoreKey("roots/${rootId.value}/kinds.json", ByteArraySerializer())
+        io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys.rootKinds(rootId)
 
     public fun rootClock(rootId: RootId): StoreKey<Long> =
-        StoreKey("roots/${rootId.value}/clock.meta", Long.serializer())
+        io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys.rootClock(rootId)
 
     public fun rootPolicy(rootId: RootId): StoreKey<ByteArray> =
-        StoreKey("roots/${rootId.value}/policy.crdt", ByteArraySerializer())
+        io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys.rootPolicy(rootId)
 
     public fun rootSyncMetadata(rootId: RootId): StoreKey<ByteArray> =
-        StoreKey("${ROOT_SYNC_METADATA_PREFIX}${rootId.value}.json", ByteArraySerializer())
+        io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys.rootSyncMetadata(rootId)
 
     public fun rootContentKey(rootId: RootId): StoreKey<ByteArray> =
-        StoreKey("keys/roots/${rootId.value}.bin", ByteArraySerializer())
+        io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys.rootContentKey(rootId)
 
     public fun docContent(docId: DocId): StoreKey<ByteArray> =
         StoreKey("docs/${docId.value}/content.crdt", ByteArraySerializer())
@@ -95,96 +77,4 @@ public object DurableStoreKeys {
     public fun identityDeviceKey(): StoreKey<ByteArray> = IdentityDeviceKey
 
     public fun keyringContacts(): StoreKey<ByteArray> = KeyringContacts
-}
-
-public interface DurableStore : AutoCloseable {
-    public suspend fun <T : Any> read(key: StoreKey<T>): T?
-
-    public suspend fun <T : Any> write(key: StoreKey<T>, value: T)
-
-    public suspend fun delete(key: StoreKey<*>)
-
-    public suspend fun list(prefix: String = ""): List<String>
-
-    override fun close() {}
-}
-
-public class InMemoryDurableStore : DurableStore {
-    private val mutex = kotlinx.coroutines.sync.Mutex()
-    private val data = mutableMapOf<String, ByteArray>()
-
-    override suspend fun <T : Any> read(key: StoreKey<T>): T? = mutex.withLock {
-        data[key.path]?.let { key.decode(it) }
-    }
-
-    override suspend fun <T : Any> write(key: StoreKey<T>, value: T): Unit = mutex.withLock {
-        data[key.path] = key.encode(value)
-    }
-
-    override suspend fun delete(key: StoreKey<*>): Unit = mutex.withLock {
-        data.remove(key.path)
-    }
-
-    override suspend fun list(prefix: String): List<String> = mutex.withLock {
-        data.keys.filter { it.startsWith(prefix) }.sorted()
-    }
-
-    override fun close() {
-        // Intentionally no-op to preserve persistent data across engine close/restart cycles
-    }
-}
-
-/**
- * A crash-simulating durable store wrapper for verifying recovery after sudden process kills and
- * partial write failures.
- */
-public class CrashSimulatedDurableStore(
-    private val delegate: DurableStore = InMemoryDurableStore(),
-) : DurableStore {
-    private var failNextWriteAtOffset: Int? = null
-    private var isKilled: Boolean = false
-
-    public fun failNextWrite(atByteOffset: Int = 0) {
-        failNextWriteAtOffset = atByteOffset
-    }
-
-    public fun simulateProcessKill() {
-        isKilled = true
-    }
-
-    public fun restart(): CrashSimulatedDurableStore {
-        isKilled = false
-        failNextWriteAtOffset = null
-        return this
-    }
-
-    override suspend fun <T : Any> read(key: StoreKey<T>): T? {
-        check(!isKilled) { "Process is dead from simulated crash" }
-        return delegate.read(key)
-    }
-
-    override suspend fun <T : Any> write(key: StoreKey<T>, value: T) {
-        check(!isKilled) { "Process is dead from simulated crash" }
-        val failOffset = failNextWriteAtOffset
-        if (failOffset != null) {
-            failNextWriteAtOffset = null
-            simulateProcessKill()
-            error("Simulated process crash during write to ${key.path} at byte offset $failOffset")
-        }
-        delegate.write(key, value)
-    }
-
-    override suspend fun delete(key: StoreKey<*>) {
-        check(!isKilled) { "Process is dead from simulated crash" }
-        delegate.delete(key)
-    }
-
-    override suspend fun list(prefix: String): List<String> {
-        check(!isKilled) { "Process is dead from simulated crash" }
-        return delegate.list(prefix).filter { !it.startsWith("staging/") }
-    }
-
-    override fun close() {
-        delegate.close()
-    }
 }

@@ -1,11 +1,14 @@
+@file:Suppress("TooManyFunctions", "LongMethod")
+
 package io.github.ptitjes.lava.core.access
 
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.DelicateCryptographyApi
 import dev.whyoleg.cryptography.algorithms.AES
 import dev.whyoleg.cryptography.algorithms.XDH
-import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.core.repository.toRootId
+import io.github.ptitjes.lava.core.foundation.AccessRole
+import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.foundation.toRootId
 import kotlin.jvm.JvmName
 import kotlin.random.Random
 import kotlinx.io.bytestring.ByteString
@@ -21,11 +24,7 @@ import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 
 /** Role assigned to a member in a [RootAccessPolicy]. */
-public enum class AccessRole {
-    Owner,
-    Editor,
-    Viewer,
-}
+public typealias AccessRole = io.github.ptitjes.lava.core.foundation.AccessRole
 
 /**
  * Policy entry for a single member recorded in a [RootAccessPolicy].

@@ -1,14 +1,15 @@
+@file:Suppress("TooManyFunctions", "LongMethod")
+
 package io.github.ptitjes.lava.core.identity
 
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import io.github.ptitjes.lava.core.di.CoreScope
-import io.github.ptitjes.lava.core.repository.EnrolledDeviceState
-import io.github.ptitjes.lava.core.storage.DurableStore
-import io.github.ptitjes.lava.core.storage.StoreKey
-import io.github.ptitjes.lava.core.util.runSuspendCatching
+import io.github.ptitjes.lava.core.foundation.di.CoreScope
+import io.github.ptitjes.lava.core.foundation.storage.DurableStore
+import io.github.ptitjes.lava.core.foundation.storage.StoreKey
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -88,6 +89,17 @@ public interface DeviceRegistryStore : AutoCloseable {
     /** Causally merge a remote [LWWMap] CRDT state into this store and persist atomically. */
     public suspend fun merge(remote: LWWMap<String, EnrolledDevice>)
 }
+
+public fun DeviceRegistryStore(
+    store: DurableStore,
+    identityStore: IdentityStore,
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+): DeviceRegistryStore = LavaDeviceRegistryStore(store, identityStore, dispatcher)
+
+public fun DeviceRegistryStore(
+    store: DurableStore,
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+): DeviceRegistryStore = LavaDeviceRegistryStore(store, dispatcher)
 
 @SingleIn(CoreScope::class)
 @ContributesBinding(CoreScope::class, binding = binding<DeviceRegistryStore>())
@@ -239,7 +251,10 @@ public class LavaDeviceRegistryStore(
                         signatureHex = dev.signatureHex,
                     )
                 }
-                .sortedByDescending { it.isCurrentDevice }
+                .sortedWith(
+                    compareByDescending<EnrolledDeviceState> { it.isCurrentDevice }
+                        .thenBy { it.enrolledAt },
+                )
         _enrolledDevices.value = list
     }
 
@@ -252,20 +267,21 @@ public class LavaDeviceRegistryStore(
         signingPubKeyHex: String,
         encryptionPubKeyHex: String,
         signatureHex: String?,
-    ): EnrolledDevice {
-        val deviceId = signingPubKeyHex.take(16)
-        val device =
-            EnrolledDevice(
-                deviceId = deviceId,
-                deviceName = deviceName.ifBlank { "Secondary Device" },
-                deviceSigningPublicKeyHex = signingPubKeyHex,
-                deviceEncryptionPublicKeyHex = encryptionPubKeyHex,
-                enrolledAt = Clock.System.now().toEpochMilliseconds(),
-                isRevoked = false,
-                signatureHex = signatureHex,
-            )
-        return enrollDevice(device)
-    }
+    ): EnrolledDevice =
+        withContext(dispatcher) {
+            val deviceId = signingPubKeyHex.take(16)
+            val device =
+                EnrolledDevice(
+                    deviceId = deviceId,
+                    deviceName = deviceName,
+                    deviceSigningPublicKeyHex = signingPubKeyHex,
+                    deviceEncryptionPublicKeyHex = encryptionPubKeyHex,
+                    enrolledAt = Clock.System.now().toEpochMilliseconds(),
+                    isRevoked = false,
+                    signatureHex = signatureHex,
+                )
+            enrollDevice(device)
+        }
 
     override suspend fun enrollDevice(device: EnrolledDevice): EnrolledDevice =
         withContext(dispatcher) {
@@ -295,11 +311,16 @@ public class LavaDeviceRegistryStore(
                 val localDeviceId = resolveLocalDeviceId()
                 if (deviceId == localDeviceId) return@withLock false
 
-                val current = _devices.value.get(deviceId) ?: return@withLock false
-                val revoked = current.copy(isRevoked = true)
+                val existing = _devices.value.get(deviceId) ?: return@withLock false
+                val revoked = existing.copy(isRevoked = true)
                 lamportClock++
                 val patch =
-                    _devices.value.set(ReplicaId(localDeviceId), lamportClock, deviceId, revoked)
+                    _devices.value.set(
+                        ReplicaId(localDeviceId),
+                        lamportClock,
+                        deviceId,
+                        revoked,
+                    )
                 val updated = _devices.value.piece(patch.delta)
                 _devices.value = updated
                 updateEnrolledDevicesState(localDeviceId, updated)
@@ -308,17 +329,21 @@ public class LavaDeviceRegistryStore(
             }
         }
 
-    override suspend fun updateDeviceName(deviceId: String, name: String) =
+    override suspend fun updateDeviceName(deviceId: String, name: String): Unit =
         withContext(dispatcher) {
             mutex.withLock {
                 ensureDevicesLoadedLocked()
                 val localDeviceId = resolveLocalDeviceId()
-                val current = _devices.value.get(deviceId) ?: return@withLock
-                val cleanName = name.trim().ifBlank { "Lava Device" }
-                val renamed = current.copy(deviceName = cleanName)
+                val existing = _devices.value.get(deviceId) ?: return@withLock
+                val renamed = existing.copy(deviceName = name)
                 lamportClock++
                 val patch =
-                    _devices.value.set(ReplicaId(localDeviceId), lamportClock, deviceId, renamed)
+                    _devices.value.set(
+                        ReplicaId(localDeviceId),
+                        lamportClock,
+                        deviceId,
+                        renamed,
+                    )
                 val updated = _devices.value.piece(patch.delta)
                 _devices.value = updated
                 updateEnrolledDevicesState(localDeviceId, updated)
@@ -330,17 +355,16 @@ public class LavaDeviceRegistryStore(
         withContext(dispatcher) {
             mutex.withLock {
                 ensureDevicesLoadedLocked()
-                _enrolledDevices.value
-                    .firstOrNull { it.isCurrentDevice }
-                    ?.deviceName
-                    ?.ifBlank { "Lava Device" } ?: "Lava Device"
+                val localDeviceId = resolveLocalDeviceId()
+                _devices.value.get(localDeviceId)?.deviceName ?: "Current Device"
             }
         }
 
-    override suspend fun updateCurrentDeviceName(name: String) {
-        val localDeviceId = resolveLocalDeviceId()
-        updateDeviceName(localDeviceId, name)
-    }
+    override suspend fun updateCurrentDeviceName(name: String): Unit =
+        withContext(dispatcher) {
+            val localDeviceId = resolveLocalDeviceId()
+            updateDeviceName(localDeviceId, name)
+        }
 
     override suspend fun merge(remote: LWWMap<String, EnrolledDevice>): Unit =
         withContext(dispatcher) {
@@ -356,10 +380,5 @@ public class LavaDeviceRegistryStore(
 
     override fun close() {
         scope.cancel()
-    }
-
-    @OptIn(ExperimentalStdlibApi::class)
-    private fun ByteArray.toHexString(): String {
-        return joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
     }
 }

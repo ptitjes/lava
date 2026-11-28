@@ -4,11 +4,11 @@ import io.github.ptitjes.lava.core.text.Text
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.di.createTestCoreGraph
+import io.github.ptitjes.lava.core.identity.DevicePairingState
 import io.github.ptitjes.lava.core.identity.LavaDevicePairingCoordinator
 import io.github.ptitjes.lava.core.identity.LavaDeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
-import io.github.ptitjes.lava.core.repository.DevicePairingState
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.repository.RootId

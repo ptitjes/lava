@@ -4,9 +4,9 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import io.github.ptitjes.lava.core.di.CoreScope
-import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.core.repository.toRootId
+import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.foundation.di.CoreScope
+import io.github.ptitjes.lava.core.foundation.toRootId
 import us.tractat.kuilt.crdt.ReplicaId
 
 public data class RootInvite(
@@ -40,6 +40,8 @@ public interface InviteService {
 
     public fun parsePairingPayload(uriOrText: String): PairingPayload?
 }
+
+public fun InviteService(): InviteService = LavaInviteService()
 
 @SingleIn(CoreScope::class)
 @ContributesBinding(CoreScope::class, binding = binding<InviteService>())

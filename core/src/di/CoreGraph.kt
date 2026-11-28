@@ -1,10 +1,7 @@
 package io.github.ptitjes.lava.core.di
 
 import app.cash.sqldelight.db.SqlDriver
-import dev.zacsweers.metro.BindingContainer
-import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.DependencyGraph
-import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.access.AccessPolicyStore
@@ -13,6 +10,10 @@ import io.github.ptitjes.lava.core.access.KeyManagementService
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.document.DocumentTypeHandler
 import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
+import io.github.ptitjes.lava.core.foundation.di.CoreConfig
+import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
+import io.github.ptitjes.lava.core.foundation.di.CoreScope
+import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.DevicePairingCoordinator
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
@@ -23,13 +24,9 @@ import io.github.ptitjes.lava.core.projection.SearchQueryService
 import io.github.ptitjes.lava.core.repository.ProjectionPipeline
 import io.github.ptitjes.lava.core.repository.ProjectionService
 import io.github.ptitjes.lava.core.settings.SettingsStore
-import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.core.sync.SyncCoordinator
 import io.github.ptitjes.lava.core.tree.TreeStore
-import io.github.ptitjes.lava.core.util.runSuspendCatching
-import kotlin.concurrent.atomics.AtomicBoolean
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.Loom
@@ -95,33 +92,4 @@ public interface CoreGraph {
     }
 }
 
-@OptIn(ExperimentalAtomicApi::class)
-@SingleIn(CoreScope::class)
-@Inject
-public class CoreLifecycle {
-    private val closed = AtomicBoolean(false)
-    private val closeables = mutableListOf<suspend () -> Unit>()
-
-    public fun registerCloseable(closeable: suspend () -> Unit) {
-        if (!closed.load()) {
-            closeables.add(closeable)
-        }
-    }
-
-    public suspend fun close(block: suspend () -> Unit) {
-        if (closed.compareAndSet(expectedValue = false, newValue = true)) {
-            for (closeable in closeables.asReversed()) {
-                val _ = runSuspendCatching { closeable() }
-            }
-            block()
-        }
-    }
-}
-
-@ContributesTo(CoreScope::class)
-@BindingContainer
-public object CoreGraphModule {
-    @SingleIn(CoreScope::class)
-    @Provides
-    public fun provideReplicaId(peerId: String): ReplicaId = ReplicaId(peerId)
-}
+public typealias CoreLifecycle = io.github.ptitjes.lava.core.foundation.di.CoreLifecycle

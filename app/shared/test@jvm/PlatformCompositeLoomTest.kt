@@ -963,17 +963,17 @@ val PlatformCompositeLoomTest by testSuite {
             val joinSession = graph1.devicePairingCoordinator.createPairingJoinerSession(payload)
             withClue("Joiner reaches WaitingForConfirmation") {
                 until(15.seconds) {
-                    joinSession.state.value is io.github.ptitjes.lava.core.repository.DevicePairingState.WaitingForConfirmation ||
-                        joinSession.state.value is io.github.ptitjes.lava.core.repository.DevicePairingState.Completed
+                    joinSession.state.value is io.github.ptitjes.lava.core.identity.DevicePairingState.WaitingForConfirmation ||
+                        joinSession.state.value is io.github.ptitjes.lava.core.identity.DevicePairingState.Completed
                 }
             }
-            if (joinSession.state.value is io.github.ptitjes.lava.core.repository.DevicePairingState.WaitingForConfirmation) {
+            if (joinSession.state.value is io.github.ptitjes.lava.core.identity.DevicePairingState.WaitingForConfirmation) {
                 joinSession.confirmDelegation("Device 2")
             }
             withClue("Pairing completes on both devices") {
                 until(15.seconds) {
-                    hostSession.state.value is io.github.ptitjes.lava.core.repository.DevicePairingState.Completed &&
-                        joinSession.state.value is io.github.ptitjes.lava.core.repository.DevicePairingState.Completed
+                    hostSession.state.value is io.github.ptitjes.lava.core.identity.DevicePairingState.Completed &&
+                        joinSession.state.value is io.github.ptitjes.lava.core.identity.DevicePairingState.Completed
                 }
             }
             hostSession.close()

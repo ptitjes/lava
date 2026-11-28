@@ -8,12 +8,13 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import io.github.ptitjes.lava.core.di.CoreScope
+import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.foundation.di.CoreScope
+import io.github.ptitjes.lava.core.foundation.storage.DurableStore
+import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
+import io.github.ptitjes.lava.core.foundation.storage.StoreKey
 import io.github.ptitjes.lava.core.identity.IdentityStore
-import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.core.storage.DurableStore
-import io.github.ptitjes.lava.core.storage.DurableStoreKeys
-import io.github.ptitjes.lava.core.storage.StoreKey
+import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +43,18 @@ public interface KeyManagementService {
         recipientPrivateKey: ByteArray? = null,
     ): ByteArray?
 }
+
+public fun KeyManagementService(
+    store: DurableStore,
+    identityStore: IdentityStore,
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+): KeyManagementService = LavaKeyManagementService(store, identityStore, dispatcher)
+
+public fun KeyManagementService(
+    store: DurableStore,
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+): KeyManagementService =
+    LavaKeyManagementService(store, LavaIdentityStore(store, dispatcher), dispatcher)
 
 @SingleIn(CoreScope::class)
 @ContributesBinding(CoreScope::class, binding = binding<KeyManagementService>())

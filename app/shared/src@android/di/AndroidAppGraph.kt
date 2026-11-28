@@ -3,7 +3,7 @@ package io.github.ptitjes.lava.ui.di
 import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.di.CoreGraph
-import io.github.ptitjes.lava.core.identity.LavaIdentityStore
+import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
@@ -49,7 +49,7 @@ public object AndroidAppGraphs {
         val store: DurableStore =
             if (driver != null) SqliteDurableStore(driver) else InMemoryDurableStore()
         val peerId = runBlocking {
-            store.read(LavaIdentityStore.Companion.SelfIdentityKey)?.peerId?.value
+            IdentityStore.getPersistedPeerId(store)
         } ?: "peer-${java.util.UUID.randomUUID().toString().take(8)}"
         val activeLoom = loom ?: createDefaultLoom(peerId)
 

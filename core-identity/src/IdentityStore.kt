@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions", "LongMethod")
+
 package io.github.ptitjes.lava.core.identity
 
 import dev.whyoleg.cryptography.CryptographyProvider
@@ -7,13 +9,10 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import io.github.ptitjes.lava.core.di.CoreScope
-import io.github.ptitjes.lava.core.repository.DeviceCertificateState
-import io.github.ptitjes.lava.core.repository.StoredProfileIdentity
-import io.github.ptitjes.lava.core.repository.UserIdentityState
-import io.github.ptitjes.lava.core.storage.DurableStore
-import io.github.ptitjes.lava.core.storage.StoreKey
-import io.github.ptitjes.lava.core.util.runSuspendCatching
+import io.github.ptitjes.lava.core.foundation.di.CoreScope
+import io.github.ptitjes.lava.core.foundation.storage.DurableStore
+import io.github.ptitjes.lava.core.foundation.storage.StoreKey
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -98,12 +97,29 @@ public interface IdentityStore : AutoCloseable {
     public suspend fun restoreFromRecoveryPhrase(phrase: String): UserIdentityState
 
     public companion object {
+        public object SelfIdentityKey :
+            StoreKey<StoredProfileIdentity>(
+                "identity/self.json",
+                StoredProfileIdentity.serializer(),
+            )
+
+        public suspend fun hasPersistedIdentity(store: DurableStore): Boolean =
+            store.read(SelfIdentityKey) != null
+
+        public suspend fun getPersistedPeerId(store: DurableStore): String? =
+            store.read(SelfIdentityKey)?.peerId?.value
+
         public suspend fun bootstrap(
             store: DurableStore,
             dispatcher: CoroutineDispatcher = Dispatchers.Default,
         ): StoredProfileIdentity = LavaIdentityStore.bootstrap(store, dispatcher)
     }
 }
+
+public fun IdentityStore(
+    store: DurableStore,
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+): IdentityStore = LavaIdentityStore(store, dispatcher)
 
 @SingleIn(CoreScope::class)
 @ContributesBinding(CoreScope::class, binding = binding<IdentityStore>())
@@ -221,6 +237,7 @@ public class LavaIdentityStore(
                             encryptionPublicKeyBytes =
                                 existing.deviceEncryptionPublicKeyHex.hexToByteArray(),
                         )
+
                     localUserIdentity = userIdentity
                     localDeviceKeyPair = deviceKeyPair
                     localDeviceCertificate = existing.deviceCertificate
@@ -228,100 +245,105 @@ public class LavaIdentityStore(
 
                     _identityState.value =
                         UserIdentityState(
-                            userId = existing.deviceCertificate.payload.userId,
+                            userId = userIdentity.userId,
                             masterPublicKeyHex = existing.masterPublicKeyHex,
-                            deviceSigningPublicKeyHex =
-                                deviceKeyPair.signingPublicKeyBytes.toHexString(),
-                            deviceEncryptionPublicKeyHex =
-                                deviceKeyPair.encryptionPublicKeyBytes.toHexString(),
+                            deviceSigningPublicKeyHex = existing.deviceSigningPublicKeyHex,
+                            deviceEncryptionPublicKeyHex = existing.deviceEncryptionPublicKeyHex,
                         )
+
                     return@withLock userIdentity to deviceKeyPair
                 } catch (_: Exception) {
-                    // fall through to regenerate if corrupted
+                    // Fall through to bootstrap below
                 }
             }
 
-            val userIdentity = UserIdentity.generate()
-            val deviceKeyPair = DeviceKeyPair.generate()
-            val cert =
-                userIdentity.issueDeviceCertificate(
-                    deviceSigningPublicKey = deviceKeyPair.signingKeyPair.publicKey,
-                    deviceEncryptionPublicKey = deviceKeyPair.encryptionKeyPair.publicKey,
+            val bootstrapped = bootstrap(store, dispatcher)
+            val userIdentity =
+                UserIdentity.fromKeyBytes(
+                    privateKeyBytes = bootstrapped.masterPrivateKeyHex.hexToByteArray(),
+                    publicKeyBytes = bootstrapped.masterPublicKeyHex.hexToByteArray(),
                 )
-            val peerId =
-                "peer-${userIdentity.userId.take(8)}-${(1..4).map { ('a'..'z').random() }.joinToString("")}"
-
-            val stored =
-                StoredProfileIdentity(
-                    peerId = ReplicaId(peerId),
-                    masterPrivateKeyHex = userIdentity.privateKeyBytes.toHexString(),
-                    masterPublicKeyHex = userIdentity.publicKeyBytes.toHexString(),
-                    deviceSigningPrivateKeyHex = deviceKeyPair.signingPrivateKeyBytes.toHexString(),
-                    deviceSigningPublicKeyHex = deviceKeyPair.signingPublicKeyBytes.toHexString(),
-                    deviceEncryptionPrivateKeyHex =
-                        deviceKeyPair.encryptionPrivateKeyBytes.toHexString(),
-                    deviceEncryptionPublicKeyHex =
-                        deviceKeyPair.encryptionPublicKeyBytes.toHexString(),
-                    deviceCertificate = cert,
+            val deviceKeyPair =
+                DeviceKeyPair.fromKeyBytes(
+                    signingPrivateKeyBytes =
+                        bootstrapped.deviceSigningPrivateKeyHex.hexToByteArray(),
+                    signingPublicKeyBytes = bootstrapped.deviceSigningPublicKeyHex.hexToByteArray(),
+                    encryptionPrivateKeyBytes =
+                        bootstrapped.deviceEncryptionPrivateKeyHex.hexToByteArray(),
+                    encryptionPublicKeyBytes =
+                        bootstrapped.deviceEncryptionPublicKeyHex.hexToByteArray(),
                 )
-            store.write(SelfIdentityKey, stored)
 
             localUserIdentity = userIdentity
             localDeviceKeyPair = deviceKeyPair
-            localDeviceCertificate = cert
-            localPeerId = peerId
+            localDeviceCertificate = bootstrapped.deviceCertificate
+            localPeerId = bootstrapped.peerId.value
 
             _identityState.value =
                 UserIdentityState(
                     userId = userIdentity.userId,
-                    masterPublicKeyHex = userIdentity.publicKeyBytes.toHexString(),
-                    deviceSigningPublicKeyHex = deviceKeyPair.signingPublicKeyBytes.toHexString(),
-                    deviceEncryptionPublicKeyHex =
-                        deviceKeyPair.encryptionPublicKeyBytes.toHexString(),
+                    masterPublicKeyHex = bootstrapped.masterPublicKeyHex,
+                    deviceSigningPublicKeyHex = bootstrapped.deviceSigningPublicKeyHex,
+                    deviceEncryptionPublicKeyHex = bootstrapped.deviceEncryptionPublicKeyHex,
                 )
+
             userIdentity to deviceKeyPair
         }
 
-    override suspend fun getOrCreateIdentity(): UserIdentityState =
-        withContext(dispatcher) {
-            getOrLoadIdentity()
-            _identityState.value ?: error("Failed to load user identity")
-        }
+    override suspend fun getOrCreateIdentity(): UserIdentityState {
+        val (userIdentity, deviceKeyPair) = getOrLoadIdentity()
+        return UserIdentityState(
+            userId = userIdentity.userId,
+            masterPublicKeyHex = userIdentity.publicKeyBytes.toHexString(),
+            deviceSigningPublicKeyHex = deviceKeyPair.signingPublicKeyBytes.toHexString(),
+            deviceEncryptionPublicKeyHex = deviceKeyPair.encryptionPublicKeyBytes.toHexString(),
+        )
+    }
 
     override suspend fun createDeviceCertificate(
         deviceSigningPubKeyHex: String,
         deviceEncryptionPubKeyHex: String,
         deviceName: String?,
-    ): DeviceCertificateState {
-        val (userIdentity, deviceKeyPair) = getOrLoadIdentity()
-
-        val cert =
-            userIdentity.issueDeviceCertificate(
-                deviceSigningPublicKey = deviceKeyPair.signingKeyPair.publicKey,
-                deviceEncryptionPublicKey = deviceKeyPair.encryptionKeyPair.publicKey,
+    ): DeviceCertificateState =
+        withContext(dispatcher) {
+            val (userIdentity, _) = getOrLoadIdentity()
+            val cert =
+                issueCertificateForDevice(
+                    signingPubKeyHex = deviceSigningPubKeyHex,
+                    encryptionPubKeyHex = deviceEncryptionPubKeyHex,
+                )
+            DeviceCertificateState(
+                userId = userIdentity.userId,
+                deviceSigningPublicKeyHex = deviceSigningPubKeyHex,
+                deviceEncryptionPublicKeyHex = deviceEncryptionPubKeyHex,
+                signatureHex = cert.signature.toHexString(),
+                issuedAt = Clock.System.now().toEpochMilliseconds(),
+                deviceName = deviceName,
             )
-
-        return DeviceCertificateState(
-            userId = cert.payload.userId,
-            deviceSigningPublicKeyHex = cert.payload.deviceSigningPublicKey.toHexString(),
-            deviceEncryptionPublicKeyHex = cert.payload.deviceEncryptionPublicKey.toHexString(),
-            signatureHex = cert.signature.toHexString(),
-            issuedAt = Clock.System.now().toEpochMilliseconds(),
-            deviceName = deviceName,
-        )
-    }
+        }
 
     override suspend fun importDelegatedIdentity(
         masterPublicKeyHex: String,
         deviceCertificate: DeviceCertificate,
-    ): Boolean {
-        val masterPubKeyBytes = masterPublicKeyHex.hexToByteArray()
-        val isValid = UserIdentity.verifyCertificateSignature(masterPubKeyBytes, deviceCertificate)
-        if (!isValid) return false
+    ): Boolean = identityMutex.withLock {
+        withContext(dispatcher) {
+            val masterPubKeyBytes = masterPublicKeyHex.hexToByteArray()
 
-        val (_, localDevice) = getOrLoadIdentity()
-        identityMutex.withLock {
-            val peerId = localPeerId ?: "peer-${deviceCertificate.payload.userId.take(8)}-sec"
+            val isValid =
+                UserIdentity.verifyCertificateSignature(
+                    masterPublicKeyBytes = masterPubKeyBytes,
+                    certificate = deviceCertificate,
+                )
+            if (!isValid) return@withContext false
+
+            val localDevice = DeviceKeyPair.generate()
+
+            val deviceSigningKeyHex = deviceCertificate.payload.deviceSigningPublicKey.toHexString()
+            val deviceEncryptionKeyHex =
+                deviceCertificate.payload.deviceEncryptionPublicKey.toHexString()
+
+            val peerId =
+                "peer-${deviceCertificate.payload.userId.take(8)}-${deviceSigningKeyHex.take(4)}"
 
             val stored =
                 StoredProfileIdentity(
@@ -429,20 +451,6 @@ public class LavaIdentityStore(
         scope.cancel()
     }
 
-    @OptIn(ExperimentalStdlibApi::class)
-    private fun ByteArray.toHexString(): String {
-        return joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
-    }
-
-    private fun String.hexToByteArray(): ByteArray {
-        val result = ByteArray(length / 2)
-        for (i in result.indices) {
-            val index = i * 2
-            result[i] = substring(index, index + 2).toInt(16).toByte()
-        }
-        return result
-    }
-
     public companion object {
         public object SelfIdentityKey :
             StoreKey<StoredProfileIdentity>(
@@ -459,31 +467,33 @@ public class LavaIdentityStore(
         ): StoredProfileIdentity =
             withContext(dispatcher) {
                 val existing = runCatching { store.read(SelfIdentityKey) }.getOrNull()
-                if (existing != null) {
-                    return@withContext existing
-                }
+                if (existing != null) return@withContext existing
+
                 val userIdentity = UserIdentity.generate()
                 val deviceKeyPair = DeviceKeyPair.generate()
+
                 val cert =
                     userIdentity.issueDeviceCertificate(
                         deviceSigningPublicKey = deviceKeyPair.signingKeyPair.publicKey,
                         deviceEncryptionPublicKey = deviceKeyPair.encryptionKeyPair.publicKey,
                     )
-                fun ByteArray.toHex(): String =
-                    joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+
                 val peerId =
                     "peer-${userIdentity.userId.take(8)}-${(1..4).map { ('a'..'z').random() }.joinToString("")}"
+
                 val stored =
                     StoredProfileIdentity(
                         peerId = ReplicaId(peerId),
-                        masterPrivateKeyHex = userIdentity.privateKeyBytes.toHex(),
-                        masterPublicKeyHex = userIdentity.publicKeyBytes.toHex(),
-                        deviceSigningPrivateKeyHex = deviceKeyPair.signingPrivateKeyBytes.toHex(),
-                        deviceSigningPublicKeyHex = deviceKeyPair.signingPublicKeyBytes.toHex(),
+                        masterPrivateKeyHex = userIdentity.privateKeyBytes.toHexString(),
+                        masterPublicKeyHex = userIdentity.publicKeyBytes.toHexString(),
+                        deviceSigningPrivateKeyHex =
+                            deviceKeyPair.signingPrivateKeyBytes.toHexString(),
+                        deviceSigningPublicKeyHex =
+                            deviceKeyPair.signingPublicKeyBytes.toHexString(),
                         deviceEncryptionPrivateKeyHex =
-                            deviceKeyPair.encryptionPrivateKeyBytes.toHex(),
+                            deviceKeyPair.encryptionPrivateKeyBytes.toHexString(),
                         deviceEncryptionPublicKeyHex =
-                            deviceKeyPair.encryptionPublicKeyBytes.toHex(),
+                            deviceKeyPair.encryptionPublicKeyBytes.toHexString(),
                         deviceCertificate = cert,
                     )
                 store.write(SelfIdentityKey, stored)
