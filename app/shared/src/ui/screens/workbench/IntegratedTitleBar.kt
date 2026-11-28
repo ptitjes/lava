@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -23,11 +22,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.components.AvatarCircle
 import io.github.ptitjes.lava.ui.kit.LavaDropdownMenu
 import io.github.ptitjes.lava.ui.kit.LavaIconButton
 import io.github.ptitjes.lava.ui.kit.LavaText
@@ -89,84 +88,77 @@ public fun WorkbenchTopBarLeading(
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
-    // Leading section: Back/Forward & Breadcrumb navigation
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-    ) {
-        // Back and Forward Navigation buttons
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LavaIconButton(
-                onClick = { state.eventSink(WorkbenchScreen.Event.NavigateBack) },
-                enabled = state.canGoBack,
-                modifier = Modifier.size(22.dp),
-            ) {
-                LavaText(
-                    text = "‹",
-                    style = typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color =
-                        if (state.canGoBack) colors.textPrimary
-                        else colors.textMuted.copy(alpha = 0.35f),
-                )
-            }
-
-            LavaIconButton(
-                onClick = { state.eventSink(WorkbenchScreen.Event.NavigateForward) },
-                enabled = state.canGoForward,
-                modifier = Modifier.size(22.dp),
-            ) {
-                LavaText(
-                    text = "›",
-                    style = typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color =
-                        if (state.canGoForward) colors.textPrimary
-                        else colors.textMuted.copy(alpha = 0.35f),
-                )
-            }
+    var isUserMenuOpen by remember { mutableStateOf(false) }
+    val syncColor =
+        when (state.syncStatus) {
+            SyncStatus.SYNCED,
+            SyncStatus.CONNECTED -> colors.syncConnected
+            SyncStatus.CONNECTING -> colors.syncConnecting
+            SyncStatus.OFFLINE -> colors.syncOffline
         }
 
-        Spacer(modifier = Modifier.width(spacing.xxs))
-
-        // Breadcrumb path segments
-        if (state.breadcrumbSegments.isNotEmpty()) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
-            ) {
-                state.breadcrumbSegments.forEachIndexed { index, segment ->
-                    BreadcrumbSegmentItem(
-                        segment = segment,
-                        isLast = index == state.breadcrumbSegments.lastIndex,
-                        onSelect = {
-                            state.eventSink(WorkbenchScreen.Event.NavigateToBreadcrumb(segment))
-                        },
-                        onSelectSibling = { sibling ->
-                            state.eventSink(
-                                WorkbenchScreen.Event.SelectBreadcrumbSibling(sibling),
-                            )
-                        },
-                    )
-                    if (index < state.breadcrumbSegments.lastIndex) {
-                        LavaText(
-                            text = "/",
-                            style = typography.bodySmall,
-                            color = colors.textMuted.copy(alpha = 0.5f),
-                        )
-                    }
-                }
-            }
-        } else if (state.activeDocumentTitle.isNotBlank()) {
+    // Leading section: User menu button
+    Box(modifier = modifier) {
+        Row(
+            modifier =
+                Modifier.clip(RoundedCornerShape(spacing.smallCornerRadius))
+                    .clickable { isUserMenuOpen = true }
+                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            AvatarCircle(
+                text = state.localUsername,
+                size = 20.dp,
+            )
+            Box(
+                modifier =
+                    Modifier.size(7.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(syncColor),
+            )
+            SyncIcon(
+                tint = colors.textSecondary,
+                size = 14.dp,
+            )
             LavaText(
-                text = state.activeDocumentTitle,
-                style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                text = state.localUsername,
+                style = typography.bodySmall,
                 color = colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+
+        LavaDropdownMenu(
+            expanded = isUserMenuOpen,
+            onDismissRequest = { isUserMenuOpen = false },
+            modifier = Modifier.background(colors.surfaceElevated),
+        ) {
+            item(
+                onClick = {
+                    isUserMenuOpen = false
+                    state.eventSink(WorkbenchScreen.Event.ToggleDiagnosticsDrawer)
+                },
+            ) {
+                LavaText(
+                    text = "Network Diagnostics",
+                    style = typography.bodySmall,
+                    color = colors.textPrimary,
+                )
+            }
+            item(
+                onClick = {
+                    isUserMenuOpen = false
+                    state.eventSink(WorkbenchScreen.Event.OpenSettings)
+                },
+            ) {
+                LavaText(
+                    text = "Settings",
+                    style = typography.bodySmall,
+                    color = colors.textPrimary,
+                )
+            }
         }
     }
 }
@@ -242,15 +234,15 @@ public fun WorkbenchTopBarTrailing(
     ) {
         LavaIconButton(
             onClick = { state.eventSink(WorkbenchScreen.Event.OpenSettings) },
-            modifier = Modifier.size(24.dp).semantics { contentDescription = "Settings" },
+            modifier = Modifier.size(28.dp).semantics { contentDescription = "Settings" },
         ) {
-            SettingsIcon(tint = colors.textSecondary, size = 16.dp)
+            SettingsIcon(tint = colors.textSecondary, size = 20.dp)
         }
     }
 }
 
 @Composable
-private fun BreadcrumbSegmentItem(
+internal fun BreadcrumbSegmentItem(
     segment: BreadcrumbSegment,
     isLast: Boolean,
     onSelect: () -> Unit,
@@ -281,11 +273,12 @@ private fun BreadcrumbSegmentItem(
             LavaText(
                 text = segment.title,
                 style =
-                    typography.bodySmall.copy(
-                        fontWeight = if (isLast) FontWeight.SemiBold else FontWeight.Normal,
+                    typography.labelSmall.copy(
+                        fontWeight = FontWeight.Normal,
                         fontStyle =
-                            if (segment.kind == BreadcrumbKind.HEADING) FontStyle.Italic
-                            else FontStyle.Normal,
+                            if (segment.kind == BreadcrumbKind.HEADING)
+                                androidx.compose.ui.text.font.FontStyle.Italic
+                            else androidx.compose.ui.text.font.FontStyle.Normal,
                     ),
                 color = if (isLast) colors.textPrimary else colors.textSecondary,
                 maxLines = 1,
@@ -298,33 +291,48 @@ private fun BreadcrumbSegmentItem(
         }
 
         if (segment.siblings.isNotEmpty()) {
-            LavaDropdownMenu(
+            BreadcrumbSiblingMenu(
                 expanded = isMenuOpen,
+                siblings = segment.siblings,
                 onDismissRequest = { isMenuOpen = false },
-                modifier = Modifier.background(colors.surfaceElevated),
+                onSelectSibling = { sibling ->
+                    isMenuOpen = false
+                    onSelectSibling(sibling)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun BreadcrumbSiblingMenu(
+    expanded: Boolean,
+    siblings: List<BreadcrumbSibling>,
+    onDismissRequest: () -> Unit,
+    onSelectSibling: (BreadcrumbSibling) -> Unit,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+
+    LavaDropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        modifier = Modifier.background(colors.surfaceElevated),
+    ) {
+        siblings.forEach { sibling ->
+            selectableItem(
+                selected = sibling.isSelected,
+                onClick = { onSelectSibling(sibling) },
             ) {
-                segment.siblings.forEach { sibling ->
-                    selectableItem(
-                        selected = sibling.isSelected,
-                        onClick = {
-                            isMenuOpen = false
-                            onSelectSibling(sibling)
-                        },
-                    ) {
-                        LavaText(
-                            text = sibling.title,
-                            style =
-                                typography.bodySmall.copy(
-                                    fontWeight =
-                                        if (sibling.isSelected) FontWeight.Bold
-                                        else FontWeight.Normal,
-                                ),
-                            color =
-                                if (sibling.isSelected) colors.accentPrimary
-                                else colors.textPrimary,
-                        )
-                    }
-                }
+                LavaText(
+                    text = sibling.title,
+                    style =
+                        typography.bodySmall.copy(
+                            fontWeight =
+                                if (sibling.isSelected) FontWeight.Bold else FontWeight.Normal,
+                        ),
+                    color = if (sibling.isSelected) colors.accentPrimary else colors.textPrimary,
+                )
             }
         }
     }

@@ -31,14 +31,14 @@ public fun ActivityBar(
                 .fillMaxHeight()
                 .width(width)
                 .background(colors.surfaceActivityBar)
-                .padding(vertical = spacing.xs),
+                .padding(vertical = spacing.sm),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         // Top section: Explorer, Search, Keyring, Backlinks
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(spacing.xs),
+            verticalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
             ActivityBarItem(
                 isSelected =
