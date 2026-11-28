@@ -58,7 +58,7 @@ public fun EditorTabBar(
 
     Row(
         modifier =
-            modifier.fillMaxWidth().padding(spacing.xxs).height(spacing.titleBarHeightDesktop),
+            modifier.fillMaxWidth().padding(spacing.xxs).height(spacing.editorTabBarHeightDesktop),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Tab items strip

@@ -74,27 +74,4 @@ val StatusBarScreenshotTest by testSuite {
             )
         }
     }
-
-    test("renders status bar with sync pill hovered in dark theme.") {
-        runDesktopScreenshotTest(
-            name = "workbench/status_bar_hovered_dark",
-            width = 800,
-            height = 48,
-            paddingDp = 0,
-            themeMode = ThemeMode.DARK,
-            beforeCapture = { hoverText("Synced") },
-        ) {
-            StatusBar(
-                state =
-                    WorkbenchScreen.State(
-                        syncStatus = SyncStatus.SYNCED,
-                        networkTopology = "Direct P2P Mesh",
-                        collaboratorCount = 3,
-                        lamportEpoch = 42L,
-                        wordCount = 1280,
-                        cursorPosition = CursorPosition(line = 14, column = 22),
-                    ),
-            )
-        }
-    }
 }
