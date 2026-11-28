@@ -1,4 +1,6 @@
-package io.github.ptitjes.lava.ui.screens.grid
+@file:Suppress("LongMethod", "CyclomaticComplexMethod", "TooManyFunctions", "LongParameterList")
+
+package io.github.ptitjes.lava.ui.grid
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -7,8 +9,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.slack.circuit.codegen.annotations.CircuitInject
+import com.slack.circuit.retained.rememberRetained
 import com.slack.circuit.runtime.Navigator
 import com.slack.circuit.runtime.presenter.Presenter
 import dev.zacsweers.metro.AppScope
@@ -21,34 +25,32 @@ import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.toDocId
 import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.core.tree.TreeChangeEvent
-import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.CloseDetachedWindow
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.CloseTab
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.DockDetachedWindow
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.EndTabDrag
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.FocusPane
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.OpenTab
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.PinTab
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.RestoreGeometry
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.SelectTab
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.SetSplitRatio
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.SplitPane
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.StartTabDrag
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.TearOffTab
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.UnpinTab
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.UpdateTabDrag
+import io.github.ptitjes.lava.ui.contracts.EditorTab
+import io.github.ptitjes.lava.ui.contracts.InMemoryWorkbenchWindowCoordinator
+import io.github.ptitjes.lava.ui.contracts.WorkbenchGeometryStorage
 import io.github.ptitjes.lava.ui.contracts.WorkbenchTreeStateProducer
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.CloseDetachedWindow
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.CloseTab
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.DockDetachedWindow
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.EndTabDrag
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.FocusPane
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.OpenTab
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.PinTab
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.RestoreGeometry
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.SelectTab
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.SetSplitRatio
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.SplitPane
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.StartTabDrag
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.TearOffTab
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.UnpinTab
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.UpdateTabDrag
-import io.github.ptitjes.lava.ui.tree.LavaWorkbenchTreeStateProducer
-import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
-import io.github.ptitjes.lava.ui.utils.retain
-import io.github.ptitjes.lava.ui.workbench.EditorTab
-import io.github.ptitjes.lava.ui.workbench.WorkbenchGeometryStorage
-import io.github.ptitjes.lava.ui.workbench.WorkbenchWindowCoordinator
-import io.github.ptitjes.lava.ui.workbench.allLeaves
-import io.github.ptitjes.lava.ui.workbench.allTabs
-import io.github.ptitjes.lava.ui.workbench.findLeaf
+import io.github.ptitjes.lava.ui.contracts.WorkbenchWindowCoordinator
+import io.github.ptitjes.lava.ui.contracts.allLeaves
+import io.github.ptitjes.lava.ui.contracts.allTabs
+import io.github.ptitjes.lava.ui.contracts.findLeaf
 
 @AssistedInject
 public class EditorGridPresenter(
@@ -67,13 +69,22 @@ public class EditorGridPresenter(
         treeStore: TreeStore,
         screen: EditorGridScreen,
         navigator: Navigator? = null,
-        coordinator: WorkbenchWindowCoordinator =
-            WorkbenchWindowCoordinator(documentStore, storage),
+        coordinator: WorkbenchWindowCoordinator = InMemoryWorkbenchWindowCoordinator(storage),
     ) : this(
         documentStore = documentStore,
         storage = storage,
         treeStore = treeStore,
-        treeProducer = LavaWorkbenchTreeStateProducer(treeStore),
+        treeProducer =
+            object : WorkbenchTreeStateProducer {
+                @Composable
+                override fun produce(extraRootIds: Set<String>): WorkbenchTreeStateProducer.State {
+                    return WorkbenchTreeStateProducer.State(
+                        titleResolver = { rootId, docId, fallback ->
+                            treeStore.peekDocumentTitle(rootId.toRootId(), docId.toDocId())
+                        },
+                    )
+                }
+            },
         coordinator = coordinator,
         screen = screen,
         navigator = navigator,
@@ -90,28 +101,30 @@ public class EditorGridPresenter(
 
     @Composable
     override fun present(): EditorGridScreen.State {
-        val scope = rememberStableCoroutineScope()
-        val coordinator = retain { coordinator }
+        val scope = rememberCoroutineScope()
+        val coordinator = rememberRetained { coordinator }
 
+        val initRootId = screen.initialRootId
+        val initDocId = screen.initialDocId
         val initialTab =
-            remember(screen.initialRootId, screen.initialDocId) {
-                if (!screen.initialRootId.isNullOrBlank() && !screen.initialDocId.isNullOrBlank()) {
+            remember(initRootId, initDocId) {
+                if (!initRootId.isNullOrBlank() && !initDocId.isNullOrBlank()) {
                     val initialTitle =
                         treeStore.peekDocumentTitle(
-                            screen.initialRootId.toRootId(),
-                            screen.initialDocId.toDocId(),
+                            initRootId.toRootId(),
+                            initDocId.toDocId(),
                         )
                     EditorTab(
                         id = "tab-init",
-                        rootId = screen.initialRootId.toRootId(),
-                        docId = screen.initialDocId.toDocId(),
+                        rootId = initRootId.toRootId(),
+                        docId = initDocId.toDocId(),
                         title = initialTitle,
                         isPreview = false,
                     )
                 } else null
             }
 
-        val stateHolder = retain {
+        val stateHolder = rememberRetained {
             EditorGridStateHolder(
                 initialTab = initialTab,
                 documentStore = documentStore,
@@ -121,13 +134,14 @@ public class EditorGridPresenter(
             )
         }
 
+        val screenInitialRootId = screen.initialRootId
         val extraRootIds =
-            remember(stateHolder.rootPane, stateHolder.detachedWindows, screen.initialRootId) {
+            remember(stateHolder.rootPane, stateHolder.detachedWindows, screenInitialRootId) {
                 (stateHolder.rootPane.allTabs().map { it.rootId.value } +
                         stateHolder.detachedWindows.flatMap { w ->
                             w.rootPane.allTabs().map { it.rootId.value }
                         } +
-                        listOfNotNull(screen.initialRootId))
+                        listOfNotNull(screenInitialRootId))
                     .filter { it.isNotBlank() }
                     .toSet()
             }
@@ -273,19 +287,17 @@ public class EditorGridPresenter(
                     is EndTabDrag -> {
                         val currentDrag = tabDrag
                         tabDrag = null
-                        if (
-                            currentDrag != null &&
-                                event.targetLeafId != null &&
-                                event.quadrant != null
-                        ) {
+                        val targetLeafId = event.targetLeafId
+                        val quadrant = event.quadrant
+                        if (currentDrag != null && targetLeafId != null && quadrant != null) {
                             coordinator.dockTab(
                                 tabId = currentDrag.tab.id,
-                                targetLeafId = event.targetLeafId,
-                                quadrant = event.quadrant,
+                                targetLeafId = targetLeafId,
+                                quadrant = quadrant,
                             )
                             val nextActiveTab =
                                 coordinator.geometry.value.rootPane
-                                    .findLeaf(event.targetLeafId)
+                                    .findLeaf(targetLeafId)
                                     ?.activeTab
                             if (nextActiveTab != null) {
                                 navigator?.goTo(

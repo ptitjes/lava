@@ -41,11 +41,15 @@ import dev.nucleusframework.window.jewel.JewelTitleBar
 import dev.nucleusframework.window.jewel.rememberJewelTitleBarStyle
 import io.github.ptitjes.lava.core.di.CoreGraph
 import io.github.ptitjes.lava.core.settings.AppearanceSettings
+import io.github.ptitjes.lava.ui.contracts.DetachedEditorWindowScreen
+import io.github.ptitjes.lava.ui.contracts.DetachedWindow
+import io.github.ptitjes.lava.ui.contracts.WindowBounds
+import io.github.ptitjes.lava.ui.contracts.WorkbenchGeometry
+import io.github.ptitjes.lava.ui.contracts.allTabs
 import io.github.ptitjes.lava.ui.di.AppGraph
 import io.github.ptitjes.lava.ui.kit.LavaDialogHost
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LocalLavaDialogHost
-import io.github.ptitjes.lava.ui.screens.grid.DetachedEditorWindowScreen
 import io.github.ptitjes.lava.ui.screens.onboarding.OnboardingHubScreen
 import io.github.ptitjes.lava.ui.screens.onboarding.SplashScreen
 import io.github.ptitjes.lava.ui.screens.onboarding.SplashUi
@@ -56,9 +60,7 @@ import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchTopBarTrailing
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchUi
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.theme.ThemeMode
-import io.github.ptitjes.lava.ui.workbench.DetachedWindow
 import io.github.ptitjes.lava.ui.workbench.WorkbenchWindowCoordinator
-import io.github.ptitjes.lava.ui.workbench.allTabs
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import org.jetbrains.jewel.ui.component.Text
@@ -136,7 +138,7 @@ public fun NucleusApplicationScope.LavaDesktopApp(
 
 private class DesktopLavaDialogHost(
     private val applicationScope: NucleusApplicationScope,
-    private val mainWindowBounds: () -> io.github.ptitjes.lava.ui.workbench.WindowBounds,
+    private val mainWindowBounds: () -> WindowBounds,
 ) : LavaDialogHost {
     @Composable
     override fun Dialog(

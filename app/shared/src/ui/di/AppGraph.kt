@@ -8,52 +8,18 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Includes
-import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Multibinds
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.di.CoreGraph
-import io.github.ptitjes.lava.core.identity.IdentityStore
-import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.ui.contracts.AppBootstrap
+import io.github.ptitjes.lava.ui.contracts.AppLifecycle
+import io.github.ptitjes.lava.ui.contracts.InMemoryWorkbenchGeometryStorage
 import io.github.ptitjes.lava.ui.contracts.TreeViewStateStore
-import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage
+import io.github.ptitjes.lava.ui.contracts.WorkbenchGeometryStorage
+import io.github.ptitjes.lava.ui.contracts.WorkbenchTreeStateProducer
 import io.github.ptitjes.lava.ui.workbench.SqliteWorkbenchGeometryStorage
-import io.github.ptitjes.lava.ui.workbench.WorkbenchGeometryStorage
 import io.github.ptitjes.lava.ui.workbench.WorkbenchWindowCoordinator
-import kotlin.concurrent.atomics.AtomicBoolean
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
-
-@SingleIn(AppScope::class)
-@Inject
-public class AppBootstrap(
-    private val store: DurableStore,
-) {
-    public suspend fun isFirstLaunch(): Boolean = !IdentityStore.hasPersistedIdentity(store)
-
-    public suspend fun hasPersistedIdentity(): Boolean = IdentityStore.hasPersistedIdentity(store)
-}
-
-@OptIn(ExperimentalAtomicApi::class)
-@SingleIn(AppScope::class)
-@Inject
-public class AppLifecycle {
-    private val closed = AtomicBoolean(false)
-    private val closeables = mutableListOf<() -> Unit>()
-
-    public fun registerCloseable(closeable: () -> Unit) {
-        if (!closed.load()) {
-            closeables.add(closeable)
-        }
-    }
-
-    public fun close() {
-        if (closed.compareAndSet(expectedValue = false, newValue = true)) {
-            for (closeable in closeables.asReversed()) {
-                val _ = runCatching { closeable() }
-            }
-        }
-    }
-}
 
 @SingleIn(AppScope::class)
 @DependencyGraph(AppScope::class)
@@ -83,6 +49,18 @@ public interface AppGraph {
     ): WorkbenchGeometryStorage =
         projectionDriver?.let { SqliteWorkbenchGeometryStorage(it) }
             ?: InMemoryWorkbenchGeometryStorage()
+
+    @SingleIn(AppScope::class)
+    @Provides
+    public fun provideWorkbenchWindowCoordinator(
+        impl: WorkbenchWindowCoordinator,
+    ): io.github.ptitjes.lava.ui.contracts.WorkbenchWindowCoordinator = impl
+
+    @SingleIn(AppScope::class)
+    @Provides
+    public fun provideWorkbenchTreeStateProducer(
+        impl: WorkbenchTreeStateProducer,
+    ): io.github.ptitjes.lava.ui.contracts.WorkbenchTreeStateProducer = impl
 }
 
 @ContributesTo(AppScope::class)

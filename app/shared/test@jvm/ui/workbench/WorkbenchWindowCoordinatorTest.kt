@@ -15,8 +15,20 @@ import io.github.ptitjes.lava.core.tree.projection.ProjectionManager
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
-import io.github.ptitjes.lava.ui.screens.grid.DetachedEditorWindowPresenter
-import io.github.ptitjes.lava.ui.screens.grid.DetachedEditorWindowScreen
+import io.github.ptitjes.lava.ui.contracts.DetachedEditorWindowScreen
+import io.github.ptitjes.lava.ui.contracts.DetachedWindow
+import io.github.ptitjes.lava.ui.contracts.DockQuadrant
+import io.github.ptitjes.lava.ui.contracts.EditorTab
+import io.github.ptitjes.lava.ui.contracts.InMemoryWorkbenchGeometryStorage
+import io.github.ptitjes.lava.ui.contracts.PaneNode
+import io.github.ptitjes.lava.ui.contracts.SplitOrientation
+import io.github.ptitjes.lava.ui.contracts.WindowBounds
+import io.github.ptitjes.lava.ui.contracts.WorkbenchGeometry
+import io.github.ptitjes.lava.ui.contracts.WorkbenchGeometrySerializer
+import io.github.ptitjes.lava.ui.contracts.allDocIds
+import io.github.ptitjes.lava.ui.contracts.allTabs
+import io.github.ptitjes.lava.ui.contracts.findLeaf
+import io.github.ptitjes.lava.ui.grid.DetachedEditorWindowPresenter
 import io.github.ptitjes.lava.ui.theme.ThemeMode
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -250,8 +262,9 @@ val WorkbenchWindowCoordinatorTest by testSuite {
                     )
                 presenterTestOf({ presenter.present() }) {
                     val state = awaitItem()
-                    assertNotNull(state.window)
-                    assertEquals(detached.id, state.window.id)
+                    val win = state.window
+                    assertNotNull(win)
+                    assertEquals(detached.id, win.id)
 
                     state.eventSink(DetachedEditorWindowScreen.Event.DockToMain)
                     val afterDock = awaitItem()

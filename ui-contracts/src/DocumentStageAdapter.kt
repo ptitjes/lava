@@ -6,9 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Inject
-import dev.zacsweers.metro.Multibinds
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.editor.controller.BaseEditorController
@@ -89,9 +87,7 @@ public interface DocumentStageAdapter {
     )
 }
 
-@ContributesTo(AppScope::class)
 public interface DocumentStageGraphModule {
-    @Multibinds(allowEmpty = true)
     public fun documentStageAdapters(): Map<String, DocumentStageAdapter>
 }
 

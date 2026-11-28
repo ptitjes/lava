@@ -14,7 +14,7 @@ import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsScreen
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen
 import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen
 import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen

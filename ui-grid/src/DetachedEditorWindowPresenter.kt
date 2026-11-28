@@ -1,4 +1,6 @@
-package io.github.ptitjes.lava.ui.screens.grid
+@file:Suppress("LongMethod", "CyclomaticComplexMethod", "TooManyFunctions", "LongParameterList")
+
+package io.github.ptitjes.lava.ui.grid
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -12,8 +14,10 @@ import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.foundation.toDocId
 import io.github.ptitjes.lava.core.foundation.toRootId
-import io.github.ptitjes.lava.ui.workbench.DockQuadrant
-import io.github.ptitjes.lava.ui.workbench.WorkbenchWindowCoordinator
+import io.github.ptitjes.lava.ui.contracts.DetachedEditorWindowScreen
+import io.github.ptitjes.lava.ui.contracts.DockQuadrant
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen
+import io.github.ptitjes.lava.ui.contracts.WorkbenchWindowCoordinator
 
 @AssistedInject
 public class DetachedEditorWindowPresenter(

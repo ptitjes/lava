@@ -1,3 +1,3 @@
-package io.github.ptitjes.lava.ui.screens.grid
+package io.github.ptitjes.lava.ui.grid
 
 internal actual val supportsNativeDetachedWindows: Boolean = true

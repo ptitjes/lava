@@ -220,32 +220,45 @@ public fun PaneNode.openTab(
             }
         }
 
-        // Add new tab to end of tab list
-        val updatedTabs = leaf.tabs + tab
-        leaf.copy(tabs = updatedTabs, activeTabId = tab.id)
+        // Add as a new tab
+        val newTabs = leaf.tabs + tab
+        leaf.copy(tabs = newTabs, activeTabId = tab.id)
     }
 }
 
-/** Close a tab by its [tabId]. Prunes empty panes and returns normalized BSP tree. */
-public fun PaneNode.closeTab(tabId: String): PaneNode? {
-    val pruned = transformLeaves { leaf ->
-        val filtered = leaf.tabs.filterNot { it.id == tabId }
-        if (filtered.size == leaf.tabs.size) return@transformLeaves leaf
+/**
+ * Close a tab from the BSP tree.
+ *
+ * If the leaf becomes empty, and the leaf is a branch in a Split, the split is collapsed and
+ * replaced by the sibling branch.
+ */
+public fun PaneNode.closeTab(tabId: String): PaneNode {
+    val transformed = transformLeaves { leaf ->
+        if (leaf.tabs.none { it.id == tabId }) return@transformLeaves leaf
+        val newTabs = leaf.tabs.filter { it.id != tabId }
         val newActiveId =
             if (leaf.activeTabId == tabId) {
                 val closedIndex = leaf.tabs.indexOfFirst { it.id == tabId }
-                if (filtered.isEmpty()) {
-                    null
-                } else {
-                    val nextIndex = closedIndex.coerceAtMost(filtered.size - 1)
-                    filtered[nextIndex].id
-                }
+                val nextTab = newTabs.getOrNull(closedIndex.coerceAtMost(newTabs.lastIndex))
+                nextTab?.id
             } else {
                 leaf.activeTabId
             }
-        leaf.copy(tabs = filtered, activeTabId = newActiveId)
+        leaf.copy(tabs = newTabs, activeTabId = newActiveId)
     }
-    return pruned.normalize()
+
+    return transformed.pruneEmptyLeaves()
+}
+
+/** Select / focus a tab within a leaf pane. */
+public fun PaneNode.selectTab(leafId: String, tabId: String): PaneNode {
+    return transformLeaves { leaf ->
+        if (leaf.id == leafId && leaf.tabs.any { it.id == tabId }) {
+            leaf.copy(activeTabId = tabId)
+        } else {
+            leaf
+        }
+    }
 }
 
 /** Activate a tab within its containing leaf. */
@@ -259,15 +272,39 @@ public fun PaneNode.activateTab(tabId: String): PaneNode {
     }
 }
 
+/** Pin an active or preview tab, making it permanent. */
+public fun PaneNode.pinTab(tabId: String): PaneNode {
+    return transformLeaves { leaf ->
+        val index = leaf.tabs.indexOfFirst { it.id == tabId }
+        if (index >= 0) {
+            val tab = leaf.tabs[index]
+            val updated = tab.copy(isPinned = true, isPreview = false)
+            val newTabs = leaf.tabs.toMutableList().also { it[index] = updated }
+            leaf.copy(tabs = newTabs)
+        } else {
+            leaf
+        }
+    }
+}
+
+/** Unpin a pinned tab. */
+public fun PaneNode.unpinTab(tabId: String): PaneNode {
+    return transformLeaves { leaf ->
+        val index = leaf.tabs.indexOfFirst { it.id == tabId }
+        if (index >= 0) {
+            val tab = leaf.tabs[index]
+            val updated = tab.copy(isPinned = false)
+            val newTabs = leaf.tabs.toMutableList().also { it[index] = updated }
+            leaf.copy(tabs = newTabs)
+        } else {
+            leaf
+        }
+    }
+}
+
 /** Set the pinned state of a tab. */
 public fun PaneNode.setTabPinned(tabId: String, isPinned: Boolean): PaneNode {
-    return transformLeaves { leaf ->
-        val updatedTabs =
-            leaf.tabs.map { tab ->
-                if (tab.id == tabId) tab.copy(isPinned = isPinned, isPreview = false) else tab
-            }
-        leaf.copy(tabs = updatedTabs)
-    }
+    return if (isPinned) pinTab(tabId) else unpinTab(tabId)
 }
 
 /** Set the preview state of a tab. */
@@ -281,59 +318,135 @@ public fun PaneNode.setTabPreview(tabId: String, isPreview: Boolean): PaneNode {
     }
 }
 
-/**
- * Split a leaf pane into two, moving the active tab (or specified [activeTabId]) into the new
- * partition.
- */
+/** Update the display title of all tabs matching ([rootId], [docId]). */
+public fun PaneNode.updateTabTitle(rootId: RootId, docId: DocId, newTitle: String): PaneNode {
+    return transformLeaves { leaf ->
+        var changed = false
+        val updatedTabs =
+            leaf.tabs.map { tab ->
+                if (tab.rootId == rootId && tab.docId == docId && tab.title != newTitle) {
+                    changed = true
+                    tab.copy(title = newTitle)
+                } else {
+                    tab
+                }
+            }
+        if (changed) leaf.copy(tabs = updatedTabs) else leaf
+    }
+}
+
+/** Split a leaf pane either horizontally or vertically. */
+public fun PaneNode.splitLeaf(
+    targetLeafId: String,
+    orientation: SplitOrientation,
+    newLeaf: PaneNode.Leaf = PaneNode.Leaf(),
+    positionFirst: Boolean = false,
+    ratio: Float = 0.5f,
+): PaneNode {
+    return when (this) {
+        is PaneNode.Leaf -> {
+            if (id == targetLeafId) {
+                val first = if (positionFirst) newLeaf else this
+                val second = if (positionFirst) this else newLeaf
+                PaneNode.Split(
+                    orientation = orientation,
+                    ratio = ratio.coerceIn(0.05f, 0.95f),
+                    first = first,
+                    second = second,
+                )
+            } else {
+                this
+            }
+        }
+        is PaneNode.Split -> {
+            copy(
+                first = first.splitLeaf(targetLeafId, orientation, newLeaf, positionFirst, ratio),
+                second = second.splitLeaf(targetLeafId, orientation, newLeaf, positionFirst, ratio),
+            )
+        }
+    }
+}
+
+/** Split a leaf pane, moving the specified [activeTabId] into the new partition. */
 public fun PaneNode.splitLeaf(
     leafId: String,
     orientation: SplitOrientation,
-    activeTabId: String? = null,
+    activeTabId: String?,
 ): PaneNode {
-    return transformNode { node ->
-        if (node is PaneNode.Leaf && node.id == leafId) {
-            val targetTabId = activeTabId ?: node.activeTabId
-            val movingTab = node.tabs.firstOrNull { it.id == targetTabId }
-
-            if (movingTab != null && node.tabs.size > 1) {
-                // Split tab into new leaf
-                val remainingTabs = node.tabs.filterNot { it.id == movingTab.id }
-                val newFirstLeaf =
-                    node.copy(
-                        tabs = remainingTabs,
-                        activeTabId = remainingTabs.firstOrNull()?.id,
-                    )
-                val newSecondLeaf =
-                    PaneNode.Leaf(
-                        id = generatePaneId(),
-                        tabs = listOf(movingTab),
-                        activeTabId = movingTab.id,
-                    )
-                PaneNode.Split(
-                    orientation = orientation,
-                    ratio = 0.5f,
-                    first = newFirstLeaf,
-                    second = newSecondLeaf,
-                )
-            } else {
-                // Clone the leaf or create empty counterpart
-                val newSecondLeaf =
-                    PaneNode.Leaf(
-                        id = generatePaneId(),
-                        tabs = emptyList(),
-                        activeTabId = null,
-                    )
-                PaneNode.Split(
-                    orientation = orientation,
-                    ratio = 0.5f,
-                    first = node,
-                    second = newSecondLeaf,
-                )
-            }
-        } else {
-            node
+    val leaf = findLeaf(leafId) ?: return this
+    val targetTabId = activeTabId ?: leaf.activeTabId
+    val movingTab = leaf.tabs.firstOrNull { it.id == targetTabId }
+    if (movingTab != null && leaf.tabs.size > 1) {
+        val remainingTabs = leaf.tabs.filterNot { it.id == movingTab.id }
+        val newFirstLeaf =
+            leaf.copy(
+                tabs = remainingTabs,
+                activeTabId = remainingTabs.firstOrNull()?.id,
+            )
+        val newSecondLeaf =
+            PaneNode.Leaf(
+                id = generatePaneId(),
+                tabs = listOf(movingTab),
+                activeTabId = movingTab.id,
+            )
+        return transformLeaves { l ->
+            if (l.id == leafId) newFirstLeaf else l
         }
-    } ?: this
+            .let { tree ->
+                when (tree) {
+                    is PaneNode.Leaf ->
+                        if (tree.id == newFirstLeaf.id) {
+                            PaneNode.Split(
+                                orientation = orientation,
+                                ratio = 0.5f,
+                                first = newFirstLeaf,
+                                second = newSecondLeaf,
+                            )
+                        } else tree
+                    is PaneNode.Split -> tree.splitLeaf(newFirstLeaf.id, orientation, newSecondLeaf)
+                }
+            }
+    } else {
+        return splitLeaf(
+            targetLeafId = leafId,
+            orientation = orientation,
+            newLeaf = PaneNode.Leaf(),
+        )
+    }
+}
+
+/** Update the split ratio of a split node. */
+public fun PaneNode.setSplitRatio(splitId: String, ratio: Float): PaneNode {
+    return when (this) {
+        is PaneNode.Leaf -> this
+        is PaneNode.Split -> {
+            val updatedRatio = if (id == splitId) ratio.coerceIn(0.05f, 0.95f) else this.ratio
+            copy(
+                ratio = updatedRatio,
+                first = first.setSplitRatio(splitId, ratio),
+                second = second.setSplitRatio(splitId, ratio),
+            )
+        }
+    }
+}
+
+public fun PaneNode.updateRatio(splitId: String, ratio: Float): PaneNode =
+    setSplitRatio(splitId, ratio)
+
+private fun PaneNode.removeTabWithoutPruning(tabId: String): PaneNode {
+    return transformLeaves { leaf ->
+        if (leaf.tabs.none { it.id == tabId }) return@transformLeaves leaf
+        val newTabs = leaf.tabs.filter { it.id != tabId }
+        val newActiveId =
+            if (leaf.activeTabId == tabId) {
+                val closedIndex = leaf.tabs.indexOfFirst { it.id == tabId }
+                val nextTab = newTabs.getOrNull(closedIndex.coerceAtMost(newTabs.lastIndex))
+                nextTab?.id
+            } else {
+                leaf.activeTabId
+            }
+        leaf.copy(tabs = newTabs, activeTabId = newActiveId)
+    }
 }
 
 /** Move a tab from its current leaf to [targetLeafId] at optional [targetIndex]. */
@@ -372,141 +485,166 @@ public fun PaneNode.moveTab(
         }
     }
 
-    return withTab.normalize() ?: this
-}
-
-/** Update the split ratio of a specific [Split] node. */
-public fun PaneNode.updateRatio(splitId: String, ratio: Float): PaneNode {
-    return transformNode { node ->
-        if (node is PaneNode.Split && node.id == splitId) {
-            node.copy(ratio = ratio.coerceIn(0.1f, 0.9f))
-        } else {
-            node
-        }
-    } ?: this
-}
-
-/** Dock a pane to a quadrant of [targetLeafId], splitting the leaf if necessary. */
-public fun PaneNode.dockPane(
-    sourceLeafId: String,
-    targetLeafId: String,
-    quadrant: DockQuadrant,
-): PaneNode {
-    if (sourceLeafId == targetLeafId && quadrant == DockQuadrant.CENTER) return this
-
-    val sourceLeaf = findLeaf(sourceLeafId) ?: return this
-
-    when (quadrant) {
-        DockQuadrant.CENTER -> {
-            // Merge all tabs from source into target
-            val sourceTabs = sourceLeaf.tabs
-            val withoutSource = removeLeaf(sourceLeafId) ?: return this
-            return withoutSource.transformLeaves { leaf ->
-                if (leaf.id == targetLeafId) {
-                    val merged = leaf.tabs + sourceTabs
-                    leaf.copy(
-                        tabs = merged,
-                        activeTabId = sourceTabs.lastOrNull()?.id ?: leaf.activeTabId,
-                    )
-                } else {
-                    leaf
-                }
-            }
-        }
-        DockQuadrant.LEFT,
-        DockQuadrant.RIGHT,
-        DockQuadrant.TOP,
-        DockQuadrant.BOTTOM -> {
-            val orientation =
-                if (quadrant == DockQuadrant.LEFT || quadrant == DockQuadrant.RIGHT) {
-                    SplitOrientation.HORIZONTAL
-                } else {
-                    SplitOrientation.VERTICAL
-                }
-            val isFirst = quadrant == DockQuadrant.LEFT || quadrant == DockQuadrant.TOP
-
-            val withoutSource = removeLeaf(sourceLeafId) ?: return this
-            return withoutSource.transformNode { node ->
-                if (node is PaneNode.Leaf && node.id == targetLeafId) {
-                    val first = if (isFirst) sourceLeaf else node
-                    val second = if (isFirst) node else sourceLeaf
-                    PaneNode.Split(
-                        orientation = orientation,
-                        ratio = 0.5f,
-                        first = first,
-                        second = second,
-                    )
-                } else {
-                    node
-                }
-            } ?: this
-        }
-    }
-}
-
-/** Remove an entire leaf from the BSP tree and normalize. */
-public fun PaneNode.removeLeaf(leafId: String): PaneNode? {
-    return transformNode { node ->
-        when (node) {
-            is PaneNode.Leaf -> if (node.id == leafId) null else node
-            is PaneNode.Split -> node
-        }
-    }
-        ?.normalize()
+    return withTab.pruneEmptyLeaves()
 }
 
 /**
- * Normalizes a BSP tree by pruning empty branches and elevating single child splits. Returns `null`
- * if the entire tree is empty.
+ * Dock an [EditorTab] into a target leaf using visual quadrant docking.
+ *
+ * - [DockQuadrant.CENTER]: Appends/activates tab into target leaf (or deduplicates if already
+ *   present).
+ * - [DockQuadrant.LEFT] / [DockQuadrant.RIGHT]: Splits target leaf horizontally.
+ * - [DockQuadrant.TOP] / [DockQuadrant.BOTTOM]: Splits target leaf vertically.
  */
-public fun PaneNode.normalize(): PaneNode? {
-    return when (this) {
-        is PaneNode.Leaf -> {
-            this
-        }
-        is PaneNode.Split -> {
-            val normFirst = first.normalize()
-            val normSecond = second.normalize()
-            when {
-                normFirst == null && normSecond == null -> null
-                normFirst == null -> normSecond
-                normSecond == null -> normFirst
-                else -> this.copy(first = normFirst, second = normSecond)
+public fun PaneNode.dockTab(
+    tab: EditorTab,
+    targetLeafId: String,
+    quadrant: DockQuadrant,
+): PaneNode {
+    val target = findLeaf(targetLeafId) ?: allLeaves().firstOrNull() ?: return this
+    val sourceLeaf = findLeafContainingTab(tab.id)
+
+    // Prevent no-op self-split when a single-tab leaf is dropped onto itself in a split quadrant
+    if (sourceLeaf?.id == target.id) {
+        if (sourceLeaf.tabs.size <= 1) {
+            return if (quadrant == DockQuadrant.CENTER) {
+                selectTab(target.id, tab.id)
+            } else {
+                this
             }
         }
+        if (quadrant == DockQuadrant.CENTER) {
+            return selectTab(target.id, tab.id)
+        }
     }
+
+    val treeWithoutSource =
+        if (sourceLeaf != null) {
+            removeTabWithoutPruning(tab.id)
+        } else {
+            this
+        }
+
+    val dockedTree =
+        when (quadrant) {
+            DockQuadrant.CENTER -> {
+                treeWithoutSource.transformLeaves { leaf ->
+                    if (leaf.id == target.id) {
+                        val existingTab =
+                            leaf.tabs.firstOrNull {
+                                it.rootId == tab.rootId && it.docId == tab.docId
+                            }
+                        if (existingTab != null) {
+                            leaf.copy(activeTabId = existingTab.id)
+                        } else {
+                            val newTabs = leaf.tabs + tab
+                            leaf.copy(tabs = newTabs, activeTabId = tab.id)
+                        }
+                    } else {
+                        leaf
+                    }
+                }
+            }
+            DockQuadrant.LEFT -> {
+                val newLeaf = PaneNode.Leaf(tabs = listOf(tab), activeTabId = tab.id)
+                treeWithoutSource.splitLeaf(
+                    target.id,
+                    SplitOrientation.HORIZONTAL,
+                    newLeaf,
+                    positionFirst = true,
+                )
+            }
+            DockQuadrant.RIGHT -> {
+                val newLeaf = PaneNode.Leaf(tabs = listOf(tab), activeTabId = tab.id)
+                treeWithoutSource.splitLeaf(
+                    target.id,
+                    SplitOrientation.HORIZONTAL,
+                    newLeaf,
+                    positionFirst = false,
+                )
+            }
+            DockQuadrant.TOP -> {
+                val newLeaf = PaneNode.Leaf(tabs = listOf(tab), activeTabId = tab.id)
+                treeWithoutSource.splitLeaf(
+                    target.id,
+                    SplitOrientation.VERTICAL,
+                    newLeaf,
+                    positionFirst = true,
+                )
+            }
+            DockQuadrant.BOTTOM -> {
+                val newLeaf = PaneNode.Leaf(tabs = listOf(tab), activeTabId = tab.id)
+                treeWithoutSource.splitLeaf(
+                    target.id,
+                    SplitOrientation.VERTICAL,
+                    newLeaf,
+                    positionFirst = false,
+                )
+            }
+        }
+
+    return dockedTree.pruneEmptyLeaves()
 }
 
-/** Transform all leaves in the tree using the provided [transform] function. */
-public fun PaneNode.transformLeaves(transform: (PaneNode.Leaf) -> PaneNode.Leaf): PaneNode {
+/** Dock a tab by identifier into a target leaf using visual quadrant docking. */
+public fun PaneNode.dockTab(
+    sourceTabId: String,
+    targetLeafId: String,
+    quadrant: DockQuadrant,
+): PaneNode {
+    val tab = allTabs().firstOrNull { it.id == sourceTabId }
+    if (tab != null) {
+        return dockTab(tab, targetLeafId, quadrant)
+    }
+    return this
+}
+
+/** Tear off a tab from the main editor grid into a new detached window. */
+public fun PaneNode.tearOffTab(
+    tabId: String,
+    bounds: WindowBounds = WindowBounds(),
+): Pair<PaneNode, DetachedWindow?> {
+    val sourceLeaf = findLeafContainingTab(tabId) ?: return this to null
+    val tab = sourceLeaf.tabs.firstOrNull { it.id == tabId } ?: return this to null
+
+    val newGrid = closeTab(tabId)
+    val detachedLeaf = PaneNode.Leaf(tabs = listOf(tab), activeTabId = tab.id)
+    val detachedWindow =
+        DetachedWindow(
+            bounds = bounds,
+            rootPane = detachedLeaf,
+            title = tab.title,
+        )
+    return newGrid to detachedWindow
+}
+
+public fun PaneNode.transformLeaves(fn: (PaneNode.Leaf) -> PaneNode.Leaf): PaneNode {
     return when (this) {
-        is PaneNode.Leaf -> transform(this)
+        is PaneNode.Leaf -> fn(this)
         is PaneNode.Split ->
-            this.copy(
-                first = first.transformLeaves(transform),
-                second = second.transformLeaves(transform),
+            copy(
+                first = first.transformLeaves(fn),
+                second = second.transformLeaves(fn),
             )
     }
 }
 
-/** Transform nodes in a bottom-up post-order traversal. */
-public fun PaneNode.transformNode(transform: (PaneNode) -> PaneNode?): PaneNode? {
-    val transformedChildren =
-        when (this) {
-            is PaneNode.Leaf -> this
-            is PaneNode.Split -> {
-                val newFirst = first.transformNode(transform)
-                val newSecond = second.transformNode(transform)
-                if (newFirst == null && newSecond == null) {
-                    null
-                } else if (newFirst == null) {
-                    newSecond
-                } else if (newSecond == null) {
-                    newFirst
-                } else {
-                    this.copy(first = newFirst, second = newSecond)
-                }
+public fun PaneNode.pruneEmptyLeaves(): PaneNode {
+    return when (this) {
+        is PaneNode.Leaf -> this
+        is PaneNode.Split -> {
+            val prunedFirst = first.pruneEmptyLeaves()
+            val prunedSecond = second.pruneEmptyLeaves()
+
+            val firstIsEmptyLeaf = prunedFirst is PaneNode.Leaf && prunedFirst.tabs.isEmpty()
+            val secondIsEmptyLeaf = prunedSecond is PaneNode.Leaf && prunedSecond.tabs.isEmpty()
+
+            when {
+                firstIsEmptyLeaf && secondIsEmptyLeaf -> prunedFirst
+                firstIsEmptyLeaf -> prunedSecond
+                secondIsEmptyLeaf -> prunedFirst
+                else -> copy(first = prunedFirst, second = prunedSecond)
             }
         }
-    return transformedChildren?.let(transform)
+    }
 }

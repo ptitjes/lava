@@ -41,11 +41,11 @@ import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.ui.components.DrawerCard
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsScreen
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen
 import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen
 import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen

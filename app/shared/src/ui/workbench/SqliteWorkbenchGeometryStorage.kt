@@ -2,6 +2,9 @@ package io.github.ptitjes.lava.ui.workbench
 
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
+import io.github.ptitjes.lava.ui.contracts.WorkbenchGeometry
+import io.github.ptitjes.lava.ui.contracts.WorkbenchGeometrySerializer
+import io.github.ptitjes.lava.ui.contracts.WorkbenchGeometryStorage
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers

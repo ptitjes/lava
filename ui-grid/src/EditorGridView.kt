@@ -1,4 +1,6 @@
-package io.github.ptitjes.lava.ui.screens.grid
+@file:Suppress("LongMethod", "CyclomaticComplexMethod", "TooManyFunctions", "LongParameterList")
+
+package io.github.ptitjes.lava.ui.grid
 
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
@@ -15,12 +17,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import io.github.ptitjes.lava.ui.contracts.DockQuadrant
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen
+import io.github.ptitjes.lava.ui.contracts.EditorTab
+import io.github.ptitjes.lava.ui.contracts.PaneNode
+import io.github.ptitjes.lava.ui.contracts.SplitOrientation
 import io.github.ptitjes.lava.ui.screens.workbench.DraggableSplitter
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import io.github.ptitjes.lava.ui.workbench.DockQuadrant
-import io.github.ptitjes.lava.ui.workbench.EditorTab
-import io.github.ptitjes.lava.ui.workbench.PaneNode
-import io.github.ptitjes.lava.ui.workbench.SplitOrientation
 
 @Composable
 public fun EditorGridView(

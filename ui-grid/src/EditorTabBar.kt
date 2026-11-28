@@ -1,4 +1,6 @@
-package io.github.ptitjes.lava.ui.screens.grid
+@file:Suppress("LongMethod", "CyclomaticComplexMethod", "TooManyFunctions", "LongParameterList")
+
+package io.github.ptitjes.lava.ui.grid
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,6 +33,10 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.contracts.DockQuadrant
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen
+import io.github.ptitjes.lava.ui.contracts.EditorTab
+import io.github.ptitjes.lava.ui.contracts.PaneNode
 import io.github.ptitjes.lava.ui.kit.LavaIconButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.tree.TreeDocumentIcon
@@ -41,9 +47,6 @@ import io.github.ptitjes.lava.ui.screens.workbench.CloseIcon
 import io.github.ptitjes.lava.ui.screens.workbench.PinIcon
 import io.github.ptitjes.lava.ui.screens.workbench.TearOffIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import io.github.ptitjes.lava.ui.workbench.DockQuadrant
-import io.github.ptitjes.lava.ui.workbench.EditorTab
-import io.github.ptitjes.lava.ui.workbench.PaneNode
 
 /** Tab header bar for a leaf editor pane. */
 @Composable

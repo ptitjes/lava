@@ -1,10 +1,11 @@
-package io.github.ptitjes.lava.ui.screens.grid
+package io.github.ptitjes.lava.ui.grid
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
-import io.github.ptitjes.lava.ui.workbench.EditorTab
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen
+import io.github.ptitjes.lava.ui.contracts.EditorTab
 
 /** Top-level Circuit UI composable for the Binary Space Partitioning (BSP) Editor Grid. */
 @CircuitInject(EditorGridScreen::class, AppScope::class)

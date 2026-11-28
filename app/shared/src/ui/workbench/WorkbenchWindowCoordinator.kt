@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package io.github.ptitjes.lava.ui.workbench
 
 import dev.zacsweers.metro.AppScope
@@ -8,7 +10,30 @@ import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.settings.ThemeMode
-import io.github.ptitjes.lava.ui.di.AppLifecycle
+import io.github.ptitjes.lava.ui.contracts.AppLifecycle
+import io.github.ptitjes.lava.ui.contracts.DetachedWindow
+import io.github.ptitjes.lava.ui.contracts.DockQuadrant
+import io.github.ptitjes.lava.ui.contracts.EditorTab
+import io.github.ptitjes.lava.ui.contracts.PaneNode
+import io.github.ptitjes.lava.ui.contracts.SplitOrientation
+import io.github.ptitjes.lava.ui.contracts.WindowBounds
+import io.github.ptitjes.lava.ui.contracts.WorkbenchGeometry
+import io.github.ptitjes.lava.ui.contracts.WorkbenchGeometryStorage
+import io.github.ptitjes.lava.ui.contracts.allDocIds
+import io.github.ptitjes.lava.ui.contracts.allLeaves
+import io.github.ptitjes.lava.ui.contracts.allTabs
+import io.github.ptitjes.lava.ui.contracts.closeTab
+import io.github.ptitjes.lava.ui.contracts.dockTab
+import io.github.ptitjes.lava.ui.contracts.findLeaf
+import io.github.ptitjes.lava.ui.contracts.findLeafContainingTab
+import io.github.ptitjes.lava.ui.contracts.openTab
+import io.github.ptitjes.lava.ui.contracts.pinTab
+import io.github.ptitjes.lava.ui.contracts.pruneEmptyLeaves
+import io.github.ptitjes.lava.ui.contracts.selectTab
+import io.github.ptitjes.lava.ui.contracts.setSplitRatio
+import io.github.ptitjes.lava.ui.contracts.splitLeaf
+import io.github.ptitjes.lava.ui.contracts.unpinTab
+import io.github.ptitjes.lava.ui.contracts.updateTabTitle
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +61,7 @@ public class WorkbenchWindowCoordinator(
     private val storage: WorkbenchGeometryStorage,
     coroutineContext: CoroutineContext = Dispatchers.Default,
     lifecycle: AppLifecycle = AppLifecycle(),
-) : AutoCloseable {
+) : io.github.ptitjes.lava.ui.contracts.WorkbenchWindowCoordinator {
 
     init {
         lifecycle.registerCloseable { close() }
@@ -57,12 +82,12 @@ public class WorkbenchWindowCoordinator(
                 activeLeafId = initialLeaf.id,
             ),
         )
-    public val geometry: StateFlow<WorkbenchGeometry> = _geometry.asStateFlow()
+    override val geometry: StateFlow<WorkbenchGeometry> = _geometry.asStateFlow()
 
     private val _pendingDeepLinks = MutableStateFlow<List<String>>(emptyList())
-    public val pendingDeepLinks: StateFlow<List<String>> = _pendingDeepLinks.asStateFlow()
+    override val pendingDeepLinks: StateFlow<List<String>> = _pendingDeepLinks.asStateFlow()
 
-    public suspend fun restoreGeometry() {
+    override suspend fun restoreGeometry() {
         if (isRestored) return
         isRestored = true
         val loaded = storage.loadGeometry() ?: return
@@ -70,15 +95,15 @@ public class WorkbenchWindowCoordinator(
         syncLeases(loaded)
     }
 
-    public fun setThemeMode(themeMode: ThemeMode) {
+    override fun setThemeMode(themeMode: ThemeMode) {
         updateGeometry { it.copy(themeMode = themeMode) }
     }
 
-    public fun updateMainWindowBounds(bounds: WindowBounds) {
+    override fun updateMainWindowBounds(bounds: WindowBounds) {
         updateGeometry { it.copy(mainWindowBounds = bounds) }
     }
 
-    public fun updateDetachedWindowBounds(windowId: String, bounds: WindowBounds) {
+    override fun updateDetachedWindowBounds(windowId: String, bounds: WindowBounds) {
         updateGeometry { current ->
             current.copy(
                 detachedWindows =
@@ -89,23 +114,23 @@ public class WorkbenchWindowCoordinator(
         }
     }
 
-    public fun enqueueDeepLink(uri: String) {
+    override fun enqueueDeepLink(uri: String) {
         if (uri.isBlank()) return
         _pendingDeepLinks.update { it + uri }
     }
 
-    public fun consumeDeepLink(uri: String) {
+    override fun consumeDeepLink(uri: String) {
         _pendingDeepLinks.update { list -> list.filterNot { it == uri } }
     }
 
-    public fun openTab(
+    override fun openTab(
         rootId: RootId,
         docId: DocId,
         title: String,
-        isPreview: Boolean = false,
-        isPinned: Boolean = false,
-        targetLeafId: String? = null,
-        windowId: String? = null,
+        isPreview: Boolean,
+        isPinned: Boolean,
+        targetLeafId: String?,
+        windowId: String?,
     ) {
         val tab =
             EditorTab(
@@ -124,7 +149,7 @@ public class WorkbenchWindowCoordinator(
         }
     }
 
-    public fun closeTab(tabId: String, windowId: String? = null) {
+    override fun closeTab(tabId: String, windowId: String?) {
         updatePaneTree(windowId) { pane, activeLeafId ->
             val nextPane = pane.closeTab(tabId).pruneEmptyLeaves()
             val nextLeafId =
@@ -137,25 +162,25 @@ public class WorkbenchWindowCoordinator(
         }
     }
 
-    public fun selectTab(tabId: String, leafId: String, windowId: String? = null) {
+    override fun selectTab(tabId: String, leafId: String, windowId: String?) {
         updatePaneTree(windowId) { pane, _ ->
             pane.selectTab(leafId = leafId, tabId = tabId) to leafId
         }
     }
 
-    public fun pinTab(tabId: String, windowId: String? = null) {
+    override fun pinTab(tabId: String, windowId: String?) {
         updatePaneTree(windowId) { pane, activeLeafId ->
             pane.pinTab(tabId) to activeLeafId
         }
     }
 
-    public fun unpinTab(tabId: String, windowId: String? = null) {
+    override fun unpinTab(tabId: String, windowId: String?) {
         updatePaneTree(windowId) { pane, activeLeafId ->
             pane.unpinTab(tabId) to activeLeafId
         }
     }
 
-    public fun updateSingleDocTitle(rootId: RootId, docId: DocId, newTitle: String) {
+    override fun updateSingleDocTitle(rootId: RootId, docId: DocId, newTitle: String) {
         updateGeometry { current ->
             val updatedRoot = current.rootPane.updateTabTitle(rootId, docId, newTitle)
             val updatedDetached =
@@ -166,7 +191,7 @@ public class WorkbenchWindowCoordinator(
         }
     }
 
-    public fun closeTabsForDoc(rootId: RootId, docId: DocId) {
+    override fun closeTabsForDoc(rootId: RootId, docId: DocId) {
         updateGeometry { current ->
             val matchingRootTabs =
                 current.rootPane.allTabs().filter { it.rootId == rootId && it.docId == docId }
@@ -174,11 +199,10 @@ public class WorkbenchWindowCoordinator(
             for (tab in matchingRootTabs) {
                 nextRoot = nextRoot.closeTab(tab.id).pruneEmptyLeaves()
             }
+            val currentActiveLeaf = current.activeLeafId
             val nextLeafId =
-                if (
-                    current.activeLeafId != null && nextRoot.findLeaf(current.activeLeafId) != null
-                ) {
-                    current.activeLeafId
+                if (currentActiveLeaf != null && nextRoot.findLeaf(currentActiveLeaf) != null) {
+                    currentActiveLeaf
                 } else {
                     nextRoot.allLeaves().firstOrNull()?.id
                 }
@@ -204,33 +228,33 @@ public class WorkbenchWindowCoordinator(
         }
     }
 
-    public fun splitPane(
+    override fun splitPane(
         leafId: String,
         orientation: SplitOrientation,
-        windowId: String? = null,
+        windowId: String?,
     ) {
         updatePaneTree(windowId) { pane, _ ->
             pane.splitLeaf(leafId, orientation, newLeaf = PaneNode.Leaf()) to leafId
         }
     }
 
-    public fun setSplitRatio(splitId: String, ratio: Float, windowId: String? = null) {
+    override fun setSplitRatio(splitId: String, ratio: Float, windowId: String?) {
         updatePaneTree(windowId) { pane, activeLeafId ->
             pane.setSplitRatio(splitId, ratio) to activeLeafId
         }
     }
 
-    public fun focusPane(leafId: String, windowId: String? = null) {
+    override fun focusPane(leafId: String, windowId: String?) {
         updatePaneTree(windowId) { pane, _ ->
             pane to leafId
         }
     }
 
-    public fun dockTab(
+    override fun dockTab(
         tabId: String,
         targetLeafId: String,
         quadrant: DockQuadrant,
-        windowId: String? = null,
+        windowId: String?,
     ) {
         updatePaneTree(windowId) { pane, _ ->
             val tab =
@@ -243,9 +267,9 @@ public class WorkbenchWindowCoordinator(
         }
     }
 
-    public fun tearOffTab(
+    override fun tearOffTab(
         tabId: String,
-        bounds: WindowBounds = WindowBounds(x = 160, y = 160, width = 640, height = 480),
+        bounds: WindowBounds,
     ): DetachedWindow? {
         var createdWindow: DetachedWindow? = null
         updateGeometry { current ->
@@ -260,11 +284,10 @@ public class WorkbenchWindowCoordinator(
                     title = tab.title,
                 )
             createdWindow = detached
+            val currentActiveLeaf = current.activeLeafId
             val nextActiveLeaf =
-                if (
-                    current.activeLeafId != null && nextRoot.findLeaf(current.activeLeafId) != null
-                ) {
-                    current.activeLeafId
+                if (currentActiveLeaf != null && nextRoot.findLeaf(currentActiveLeaf) != null) {
+                    currentActiveLeaf
                 } else {
                     nextRoot.allLeaves().firstOrNull()?.id
                 }
@@ -281,7 +304,7 @@ public class WorkbenchWindowCoordinator(
         return createdWindow
     }
 
-    public fun closeDetachedWindow(windowId: String) {
+    override fun closeDetachedWindow(windowId: String) {
         updateGeometry { current ->
             current.copy(
                 detachedWindows = current.detachedWindows.filterNot { it.id == windowId },
@@ -289,10 +312,10 @@ public class WorkbenchWindowCoordinator(
         }
     }
 
-    public fun dockDetachedWindow(
+    override fun dockDetachedWindow(
         windowId: String,
         targetLeafId: String,
-        quadrant: DockQuadrant = DockQuadrant.CENTER,
+        quadrant: DockQuadrant,
     ) {
         updateGeometry { current ->
             val window =
@@ -394,20 +417,18 @@ public class WorkbenchWindowCoordinator(
 
     public suspend fun flush() {
         saveJob?.cancel()
-        saveJob = null
         storage.saveGeometry(_geometry.value)
     }
 
     override fun close() {
-        saveJob?.cancel()
         scope.cancel()
         for (lease in activeLeases.values) {
-            val _ = runCatching { lease.release() }
+            lease.release()
         }
         activeLeases.clear()
     }
 
     private companion object {
-        const val SAVE_DEBOUNCE_MS: Long = 300L
+        private const val SAVE_DEBOUNCE_MS = 500L
     }
 }

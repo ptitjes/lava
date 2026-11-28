@@ -10,7 +10,7 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.di.CoreGraph
-import io.github.ptitjes.lava.ui.di.AppBootstrap
+import io.github.ptitjes.lava.ui.contracts.AppBootstrap
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
 
 public class SplashPresenter(

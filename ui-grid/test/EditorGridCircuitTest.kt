@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.grid
+package io.github.ptitjes.lava.ui.grid
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,34 +25,32 @@ import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.tree.TreeChangeEvent
 import io.github.ptitjes.lava.core.tree.TreeStore
-import io.github.ptitjes.lava.ui.kit.LavaText
-import io.github.ptitjes.lava.ui.workbench.DetachedWindow
-import io.github.ptitjes.lava.ui.workbench.DockQuadrant
-import io.github.ptitjes.lava.ui.workbench.EditorTab
-import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage
-import io.github.ptitjes.lava.ui.workbench.PaneNode
-import io.github.ptitjes.lava.ui.workbench.SplitOrientation
-import io.github.ptitjes.lava.ui.workbench.WindowBounds
-import io.github.ptitjes.lava.ui.workbench.WorkbenchGeometry
-import io.github.ptitjes.lava.ui.workbench.WorkbenchGeometrySerializer
-import io.github.ptitjes.lava.ui.workbench.allLeaves
-import io.github.ptitjes.lava.ui.workbench.allTabs
+import io.github.ptitjes.lava.ui.contracts.DetachedWindow
+import io.github.ptitjes.lava.ui.contracts.DockQuadrant
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridPresenter
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.CloseTab
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.DockDetachedWindow
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.EndTabDrag
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.FocusPane
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.OpenTab
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.PinTab
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.SelectTab
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.SetSplitRatio
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.SplitPane
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.StartTabDrag
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.TearOffTab
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.UpdateTabDrag
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridUi
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.CloseTab
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.DockDetachedWindow
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.EndTabDrag
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.FocusPane
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.OpenTab
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.PinTab
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.SelectTab
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.SetSplitRatio
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.SplitPane
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.StartTabDrag
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.TearOffTab
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.UpdateTabDrag
+import io.github.ptitjes.lava.ui.contracts.EditorTab
+import io.github.ptitjes.lava.ui.contracts.InMemoryWorkbenchGeometryStorage
+import io.github.ptitjes.lava.ui.contracts.PaneNode
+import io.github.ptitjes.lava.ui.contracts.SplitOrientation
+import io.github.ptitjes.lava.ui.contracts.WindowBounds
+import io.github.ptitjes.lava.ui.contracts.WorkbenchGeometry
+import io.github.ptitjes.lava.ui.contracts.WorkbenchGeometrySerializer
+import io.github.ptitjes.lava.ui.contracts.allLeaves
+import io.github.ptitjes.lava.ui.contracts.allTabs
+import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -60,7 +58,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -210,7 +207,7 @@ val EditorGridCircuitTest by testSuite {
                     while (splitHorizontal.rootPane !is PaneNode.Split) {
                         splitHorizontal = awaitItem()
                     }
-                    val splitNode = splitHorizontal.rootPane
+                    val splitNode = splitHorizontal.rootPane as PaneNode.Split
                     assertEquals(SplitOrientation.HORIZONTAL, splitNode.orientation)
                     assertEquals(2, splitHorizontal.rootPane.allLeaves().size)
 
@@ -317,7 +314,7 @@ val EditorGridCircuitTest by testSuite {
                         docked = awaitItem()
                     }
                     assertNull(docked.tabDrag)
-                    val split = docked.rootPane
+                    val split = docked.rootPane as PaneNode.Split
                     assertEquals(SplitOrientation.VERTICAL, split.orientation)
                     assertEquals(2, docked.rootPane.allLeaves().size)
 
@@ -351,7 +348,7 @@ val EditorGridCircuitTest by testSuite {
                     while (splitState.rootPane !is PaneNode.Split) {
                         splitState = awaitItem()
                     }
-                    val splitNode = splitState.rootPane
+                    val splitNode = splitState.rootPane as PaneNode.Split
                     val secondLeafId = splitNode.second.id
 
                     // 2. Drag tab1 and drop into the empty second leaf (CENTER)
@@ -410,7 +407,7 @@ val EditorGridCircuitTest by testSuite {
                     while (splitState.rootPane !is PaneNode.Split) {
                         splitState = awaitItem()
                     }
-                    val splitNode = splitState.rootPane
+                    val splitNode = splitState.rootPane as PaneNode.Split
                     val leaf2Id = splitNode.second.id
 
                     // Open Doc2.md in leaf2
@@ -442,7 +439,7 @@ val EditorGridCircuitTest by testSuite {
                     }
 
                     // leaf1 was pruned; leaf2 now has both Doc2.md and Doc1.md
-                    val remainingLeaf = docked.rootPane
+                    val remainingLeaf = docked.rootPane as PaneNode.Leaf
                     assertEquals(leaf2Id, remainingLeaf.id)
                     assertEquals(listOf("Doc2.md", "Doc1.md"), remainingLeaf.tabs.map { it.docId.value })
                     assertEquals("Doc1.md", remainingLeaf.activeTab?.docId?.value)
@@ -774,11 +771,11 @@ val EditorGridCircuitTest by testSuite {
                 ) {
                     // 1. After geometry restoration, initialDocId (doc-uuid-2) opens alongside saved tab with human-readable title "Roadmap.md"
                     var state = awaitItem()
-                    while (state.rootPane.allTabs().size < 2 || state.activeTab?.docId?.value != "doc-uuid-2" || state.activeTab.title != "Roadmap.md") {
+                    while (state.rootPane.allTabs().size < 2 || state.activeTab?.docId?.value != "doc-uuid-2" || state.activeTab?.title != "Roadmap.md") {
                         state = awaitItem()
                     }
-                    assertEquals("doc-uuid-2", state.activeTab.docId.value)
-                    assertEquals("Roadmap.md", state.activeTab.title)
+                    assertEquals("doc-uuid-2", state.activeTab?.docId?.value)
+                    assertEquals("Roadmap.md", state.activeTab?.title)
                     assertEquals(2, state.rootPane.allTabs().size)
 
                     // 2. Reacts to screen change (selecting doc-uuid-3 in Workbench/TreeNavigator)
@@ -786,11 +783,11 @@ val EditorGridCircuitTest by testSuite {
                         initialRootId = rootId.value,
                         initialDocId = docId3.value,
                     )
-                    while (state.activeTab?.docId?.value != "doc-uuid-3" || state.activeTab.title != "Changelog.md") {
+                    while (state.activeTab?.docId?.value != "doc-uuid-3" || state.activeTab?.title != "Changelog.md") {
                         state = awaitItem()
                     }
-                    assertEquals("doc-uuid-3", state.activeTab.docId.value)
-                    assertEquals("Changelog.md", state.activeTab.title)
+                    assertEquals("doc-uuid-3", state.activeTab?.docId?.value)
+                    assertEquals("Changelog.md", state.activeTab?.title)
                     assertEquals(3, state.rootPane.allTabs().size)
 
                     // 3. Selecting an already-open document via screen change focuses existing tab without duplicating
@@ -801,8 +798,8 @@ val EditorGridCircuitTest by testSuite {
                     while (state.activeTab?.docId?.value != "doc-uuid-1") {
                         state = awaitItem()
                     }
-                    assertEquals("doc-uuid-1", state.activeTab.docId.value)
-                    assertEquals("Architecture.md", state.activeTab.title)
+                    assertEquals("doc-uuid-1", state.activeTab?.docId?.value)
+                    assertEquals("Architecture.md", state.activeTab?.title)
                     assertEquals(3, state.rootPane.allTabs().size)
 
                     // 4. Renaming document in TreeStore reactively updates open tab title
@@ -819,7 +816,7 @@ val EditorGridCircuitTest by testSuite {
                     while (state.activeTab?.title != "System Architecture.md") {
                         state = awaitItem()
                     }
-                    assertEquals("System Architecture.md", state.activeTab.title)
+                    assertEquals("System Architecture.md", state.activeTab?.title)
 
                     // 5. SelectTab emits Navigator.goTo(DocumentEditorScreen)
                     val leafId = requireNotNull(state.activeLeafId)
@@ -922,8 +919,8 @@ val EditorGridCircuitTest by testSuite {
                     while (state.activeTab?.docId != docId2) {
                         state = awaitItem()
                     }
-                    assertEquals(docId2, state.activeTab.docId)
-                    assertEquals("Roadmap.md", state.activeTab.title)
+                    assertEquals(docId2, state.activeTab?.docId)
+                    assertEquals("Roadmap.md", state.activeTab?.title)
                     assertEquals(1, state.rootPane.allTabs().size)
 
                     cancelAndIgnoreRemainingEvents()
@@ -941,7 +938,7 @@ val EditorGridCircuitTest by testSuite {
                     docId = DocId("DocInit.md"),
                     title = "DocInit.md",
                 )
-                val holder = io.github.ptitjes.lava.ui.screens.grid.EditorGridStateHolder(
+                val holder = EditorGridStateHolder(
                     initialTab = initialTab,
                     documentStore = mockDocumentStore(),
                     storage = storage,
