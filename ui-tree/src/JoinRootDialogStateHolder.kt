@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.screens.tree
+package io.github.ptitjes.lava.ui.tree
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -7,43 +7,44 @@ import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.util.runSuspendCatching
+import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-public class JoinRootDialogStateHolder(
+internal class JoinRootDialogStateHolder(
     private val treeStore: TreeStore,
     private val coroutineScope: CoroutineScope,
     private val onRootJoined: (rootId: String) -> Unit,
 ) {
-    public var isOpen: Boolean by mutableStateOf(false)
+    var isOpen: Boolean by mutableStateOf(false)
         private set
 
-    public var uriInput: String by mutableStateOf("")
+    var uriInput: String by mutableStateOf("")
         private set
 
-    public var errorMessage: String? by mutableStateOf(null)
+    var errorMessage: String? by mutableStateOf(null)
         private set
 
-    public var isJoining: Boolean by mutableStateOf(false)
+    var isJoining: Boolean by mutableStateOf(false)
         private set
 
-    public fun open() {
+    fun open() {
         isOpen = true
         uriInput = ""
         errorMessage = null
     }
 
-    public fun dismiss() {
+    fun dismiss() {
         isOpen = false
         uriInput = ""
         errorMessage = null
     }
 
-    public fun updateUriInput(uri: String) {
+    fun updateUriInput(uri: String) {
         uriInput = uri
     }
 
-    public fun submit(uri: String = uriInput) {
+    fun submit(uri: String = uriInput) {
         coroutineScope.launch {
             isJoining = true
             val result = runSuspendCatching {
@@ -71,7 +72,7 @@ public class JoinRootDialogStateHolder(
         }
     }
 
-    public val state: TreeNavigatorScreen.JoinRootDialogState?
+    val state: TreeNavigatorScreen.JoinRootDialogState?
         get() =
             if (isOpen) {
                 TreeNavigatorScreen.JoinRootDialogState(

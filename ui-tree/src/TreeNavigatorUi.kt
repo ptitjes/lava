@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.screens.tree
+package io.github.ptitjes.lava.ui.tree
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -41,6 +41,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
+import io.github.ptitjes.lava.ui.contracts.TreeItemRow
+import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen
+import io.github.ptitjes.lava.ui.contracts.name
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaDialog
 import io.github.ptitjes.lava.ui.kit.LavaDropdownMenu
@@ -49,6 +52,9 @@ import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
+import io.github.ptitjes.lava.ui.screens.tree.TreeFolderIcon
+import io.github.ptitjes.lava.ui.screens.tree.TreePersonalRootIcon
+import io.github.ptitjes.lava.ui.screens.tree.TreeSharedRootIcon
 import io.github.ptitjes.lava.ui.screens.workbench.LocalToolWindowHeaderActions
 import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowActionButton
 import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowAddIcon

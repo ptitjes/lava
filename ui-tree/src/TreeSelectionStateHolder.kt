@@ -1,30 +1,34 @@
-package io.github.ptitjes.lava.ui.screens.tree
+package io.github.ptitjes.lava.ui.tree
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.ptitjes.lava.ui.contracts.TreeItemRow
+import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen
+import io.github.ptitjes.lava.ui.contracts.calculateBaseNameSelection
+import io.github.ptitjes.lava.ui.contracts.name
 
-public class TreeSelectionStateHolder(
+internal class TreeSelectionStateHolder(
     initialSelectedNodeId: String? = null,
 ) {
-    public var selectedNodeId: String? by mutableStateOf(initialSelectedNodeId)
+    var selectedNodeId: String? by mutableStateOf(initialSelectedNodeId)
         private set
 
-    public var selectedNodeIds: Set<String> by
+    var selectedNodeIds: Set<String> by
         mutableStateOf(
             initialSelectedNodeId?.let { setOf(it) } ?: emptySet(),
         )
         private set
 
-    public var renaming: TreeNavigatorScreen.RenamingState? by mutableStateOf(null)
+    var renaming: TreeNavigatorScreen.RenamingState? by mutableStateOf(null)
         private set
 
-    public fun selectNode(nodeId: String) {
+    fun selectNode(nodeId: String) {
         selectedNodeId = nodeId
         selectedNodeIds = setOf(nodeId)
     }
 
-    public fun toggleSelectNode(nodeId: String) {
+    fun toggleSelectNode(nodeId: String) {
         val current = selectedNodeIds.toMutableSet()
         if (current.contains(nodeId)) {
             current.remove(nodeId)
@@ -37,12 +41,12 @@ public class TreeSelectionStateHolder(
         }
     }
 
-    public fun clearSelection() {
+    fun clearSelection() {
         selectedNodeId = null
         selectedNodeIds = emptySet()
     }
 
-    public fun navigateDown(linearizedItems: List<TreeItemRow>, extendSelection: Boolean = false) {
+    fun navigateDown(linearizedItems: List<TreeItemRow>, extendSelection: Boolean = false) {
         val currentIndex = linearizedItems.indexOfFirst { it.id == selectedNodeId }
         if (currentIndex < linearizedItems.size - 1) {
             val nextRow = linearizedItems[currentIndex + 1]
@@ -56,7 +60,7 @@ public class TreeSelectionStateHolder(
         }
     }
 
-    public fun navigateUp(linearizedItems: List<TreeItemRow>, extendSelection: Boolean = false) {
+    fun navigateUp(linearizedItems: List<TreeItemRow>, extendSelection: Boolean = false) {
         val currentIndex = linearizedItems.indexOfFirst { it.id == selectedNodeId }
         if (currentIndex > 0) {
             val prevRow = linearizedItems[currentIndex - 1]
@@ -70,7 +74,7 @@ public class TreeSelectionStateHolder(
         }
     }
 
-    public fun navigateRight(
+    fun navigateRight(
         linearizedItems: List<TreeItemRow>,
         onExpand: (rootId: String, nodeId: String) -> Unit,
     ) {
@@ -108,7 +112,7 @@ public class TreeSelectionStateHolder(
         }
     }
 
-    public fun navigateLeft(
+    fun navigateLeft(
         linearizedItems: List<TreeItemRow>,
         onCollapse: (rootId: String, nodeId: String) -> Unit,
     ) {
@@ -142,7 +146,7 @@ public class TreeSelectionStateHolder(
         }
     }
 
-    public fun startRenaming(linearizedItems: List<TreeItemRow>, nodeId: String) {
+    fun startRenaming(linearizedItems: List<TreeItemRow>, nodeId: String) {
         val row = linearizedItems.firstOrNull { it.id == nodeId }
         if (row != null) {
             val (start, end) = calculateBaseNameSelection(row.name)
@@ -156,11 +160,11 @@ public class TreeSelectionStateHolder(
         }
     }
 
-    public fun finishRenaming() {
+    fun finishRenaming() {
         renaming = null
     }
 
-    public fun cancelRenaming() {
+    fun cancelRenaming() {
         renaming = null
     }
 }

@@ -15,7 +15,7 @@ import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.di.CoreGraph
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.storage.DurableStore
-import io.github.ptitjes.lava.ui.screens.tree.TreeViewStateStore
+import io.github.ptitjes.lava.ui.contracts.TreeViewStateStore
 import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage
 import io.github.ptitjes.lava.ui.workbench.SqliteWorkbenchGeometryStorage
 import io.github.ptitjes.lava.ui.workbench.WorkbenchGeometryStorage

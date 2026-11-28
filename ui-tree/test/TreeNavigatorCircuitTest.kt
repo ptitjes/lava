@@ -1,6 +1,10 @@
-package io.github.ptitjes.lava.tree
+package io.github.ptitjes.lava.ui.tree
 
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -24,47 +28,76 @@ import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.toDocId
 import io.github.ptitjes.lava.core.foundation.toDocTypeId
+import io.github.ptitjes.lava.core.foundation.toRootId
+import io.github.ptitjes.lava.core.text.Document
 import io.github.ptitjes.lava.core.tree.RootItemState
 import io.github.ptitjes.lava.core.tree.TreeNodeItemState
-import io.github.ptitjes.lava.core.foundation.toRootId
-import io.github.ptitjes.lava.ui.screens.tree.LavaTreeViewStateStore
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
-import io.github.ptitjes.lava.ui.screens.tree.JoinRootDialogStateHolder
-import io.github.ptitjes.lava.ui.screens.tree.TreeDropPosition
-import io.github.ptitjes.lava.ui.screens.tree.TreeDropTarget
-import io.github.ptitjes.lava.ui.screens.tree.TreeItemRow
-import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorPresenter
-import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen
-import io.github.ptitjes.lava.ui.screens.tree.TreeSelectionStateHolder
-import io.github.ptitjes.lava.ui.screens.tree.WorkbenchTreeStateProducer
-import io.github.ptitjes.lava.ui.screens.tree.executeTreeDrop
-import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen.Event.CreateDocument
-import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen.Event.CreateFolder
-import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen.Event.CreateRoot
-import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen.Event.OpenJoinRootDialog
-import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen.Event.SelectNode
-import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen.Event.StartRenaming
-import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen.Event.SubmitJoinRoot
-import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen.Event.SubmitRenaming
-import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen.Event.ToggleExpand
-import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorUi
-import io.github.ptitjes.lava.ui.screens.tree.calculateBaseNameSelection
-import io.github.ptitjes.lava.ui.screens.tree.calculateDropPosition
-import io.github.ptitjes.lava.ui.screens.tree.isAncestorOf
-import io.github.ptitjes.lava.ui.screens.tree.name
-import io.github.ptitjes.lava.ui.screens.tree.projectLinearizedTree
-import io.github.ptitjes.lava.ui.screens.tree.validateTreeDrop
+import io.github.ptitjes.lava.ui.contracts.DocumentStageAdapter
+import io.github.ptitjes.lava.ui.contracts.StageEditorController
+import io.github.ptitjes.lava.ui.contracts.TocSnapshot
+import io.github.ptitjes.lava.ui.contracts.TreeDropPosition
+import io.github.ptitjes.lava.ui.contracts.TreeDropTarget
+import io.github.ptitjes.lava.ui.contracts.TreeItemRow
+import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen
+import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen.Event.CreateDocument
+import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen.Event.CreateFolder
+import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen.Event.CreateRoot
+import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen.Event.OpenJoinRootDialog
+import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen.Event.SelectNode
+import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen.Event.StartRenaming
+import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen.Event.SubmitJoinRoot
+import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen.Event.SubmitRenaming
+import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen.Event.ToggleExpand
+import io.github.ptitjes.lava.ui.contracts.TreeViewStateStore
+import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry
+import io.github.ptitjes.lava.ui.contracts.WorkbenchTreeStateProducer
+import io.github.ptitjes.lava.ui.contracts.calculateBaseNameSelection
+import io.github.ptitjes.lava.ui.contracts.name
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+private class FakeStageAdapter(
+    override val docTypeId: String,
+    override val defaultFileExtension: String,
+    override val displayName: String,
+    override val defaultUntitledName: String,
+    override val menuItemTestTag: String,
+    override val fileExtensions: Set<String>,
+) : DocumentStageAdapter {
+    override fun createStageController(
+        docId: String,
+        document: Document<*, *, *>?,
+        fallbackText: String,
+    ): StageEditorController = error("Not needed for tree test")
+
+    @Composable
+    override fun observeTocSnapshot(stageController: StageEditorController): TocSnapshot = TocSnapshot()
+
+    @Composable
+    override fun RenderStage(
+        stageController: StageEditorController,
+        layoutRegistry: VisibleBlockLayoutRegistry,
+        viewportOverlayContent: @Composable BoxScope.() -> Unit,
+        trailingToolbarActions: @Composable RowScope.() -> Unit,
+        modifier: Modifier,
+    ) {}
+
+    @Composable
+    override fun RenderIcon(
+        tint: Color,
+        modifier: Modifier,
+    ) {}
+}
 
 private fun mockTreeStore(
     initialRoots: List<RootItemState> = emptyList(),
@@ -730,7 +763,7 @@ val TreeNavigatorCircuitTest by testSuite {
                 while (state.drag?.draggedNodeId != "d1") {
                     state = awaitItem()
                 }
-                assertEquals("d1", state.drag.draggedNodeId)
+                assertEquals("d1", state.drag?.draggedNodeId)
 
                 // Update drag target
                 val targetInto = TreeDropTarget(targetRootId = "root-1", targetNodeId = "f1", position = TreeDropPosition.Into, isValid = true)
@@ -738,7 +771,7 @@ val TreeNavigatorCircuitTest by testSuite {
                 while (state.drag?.dropTarget != targetInto) {
                     state = awaitItem()
                 }
-                assertEquals(targetInto, state.drag.dropTarget)
+                assertEquals(targetInto, state.drag?.dropTarget)
 
                 // Cancel dragging
                 state.eventSink(TreeNavigatorScreen.Event.CancelDragging)
@@ -814,7 +847,7 @@ val TreeNavigatorCircuitTest by testSuite {
                 )
             )
 
-            val producer = WorkbenchTreeStateProducer(fakeRepo)
+            val producer = LavaWorkbenchTreeStateProducer(fakeRepo)
             val testPresenter = object : Presenter<WorkbenchTreeStateProducer.State> {
                 @Composable
                 override fun present(): WorkbenchTreeStateProducer.State = producer.produce()
@@ -1035,11 +1068,36 @@ val TreeNavigatorCircuitTest by testSuite {
         @OptIn(ExperimentalTestApi::class)
         test("renders all new options in dropdown menu and emits typed creation events") {
             val events = TestEventSink<TreeNavigatorScreen.Event>()
+            val fakeTxtAdapter = FakeStageAdapter(
+                docTypeId = DocTypeIds.TEXT,
+                defaultFileExtension = "txt",
+                displayName = "Plain Text (.txt)",
+                defaultUntitledName = "Untitled.txt",
+                menuItemTestTag = "menu_item_new_txt",
+                fileExtensions = setOf("txt"),
+            )
+            val fakeMdAdapter = FakeStageAdapter(
+                docTypeId = DocTypeIds.MARKDOWN,
+                defaultFileExtension = "md",
+                displayName = "Markdown (.md)",
+                defaultUntitledName = "Untitled.md",
+                menuItemTestTag = "menu_item_new_md",
+                fileExtensions = setOf("md"),
+            )
+            val fakeMdLdAdapter = FakeStageAdapter(
+                docTypeId = DocTypeIds.MARKDOWN_LD,
+                defaultFileExtension = "mdld",
+                displayName = "Linked Document (.mdld)",
+                defaultUntitledName = "Untitled.mdld",
+                menuItemTestTag = "menu_item_new_mdld",
+                fileExtensions = setOf("mdld"),
+            )
             val state =
                 TreeNavigatorScreen.State(
                     roots = listOf(RootItemState(rootId = RootId("root-1"), name = "Test Root")),
                     selectedNodeId = "root-1",
                     expandedNodeIds = setOf("root-1"),
+                    stageAdapters = listOf(fakeTxtAdapter, fakeMdAdapter, fakeMdLdAdapter),
                     eventSink = events::invoke,
                 )
 
@@ -1052,16 +1110,16 @@ val TreeNavigatorCircuitTest by testSuite {
 
                 // Click "+" menu button
                 onNodeWithTag("btn_new_menu").performClick()
-                onNodeWithTag("menu_new_items").assertExists()
-                onNodeWithTag("menu_item_new_personal_root").assertExists()
-                onNodeWithTag("menu_item_new_shared_root").assertExists()
-                onNodeWithTag("menu_item_new_folder").assertExists()
-                onNodeWithTag("menu_item_new_txt").assertExists()
-                onNodeWithTag("menu_item_new_md").assertExists()
-                onNodeWithTag("menu_item_new_mdld").assertExists()
+                onNodeWithTag("menu_new_items", useUnmergedTree = true).assertExists()
+                onNodeWithTag("menu_item_new_personal_root", useUnmergedTree = true).assertExists()
+                onNodeWithTag("menu_item_new_shared_root", useUnmergedTree = true).assertExists()
+                onNodeWithTag("menu_item_new_folder", useUnmergedTree = true).assertExists()
+                onNodeWithTag("menu_item_new_txt", useUnmergedTree = true).assertExists()
+                onNodeWithTag("menu_item_new_md", useUnmergedTree = true).assertExists()
+                onNodeWithTag("menu_item_new_mdld", useUnmergedTree = true).assertExists()
 
                 // Click Markdown Plain item
-                onNodeWithTag("menu_item_new_md").performClick()
+                onNodeWithTag("menu_item_new_md", useUnmergedTree = true).performClick()
                 events.assertEvent(
                     CreateDocument(
                         rootId = "root-1",

@@ -40,6 +40,7 @@ import com.slack.circuit.runtime.screen.Screen
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.ui.components.DrawerCard
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
+import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
@@ -49,7 +50,6 @@ import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen
 import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen
 import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen
 import io.github.ptitjes.lava.ui.screens.settings.SettingsScreen
-import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @CircuitInject(WorkbenchScreen::class, AppScope::class)

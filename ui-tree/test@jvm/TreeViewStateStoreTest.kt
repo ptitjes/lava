@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.screens.tree
+package io.github.ptitjes.lava.ui.tree
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import de.infix.testBalloon.framework.core.testSuite

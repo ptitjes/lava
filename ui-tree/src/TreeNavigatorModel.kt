@@ -1,91 +1,10 @@
-package io.github.ptitjes.lava.ui.screens.tree
+package io.github.ptitjes.lava.ui.tree
 
-import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.tree.RootItemState
 import io.github.ptitjes.lava.core.tree.TreeNodeItemState
-import kotlinx.serialization.Serializable
-
-@Serializable
-public sealed class TreeItemRow {
-    public abstract val id: String
-    public abstract val rootId: String
-    public abstract val depth: Int
-    public abstract val isPinned: Boolean
-    public abstract val isInheritedPin: Boolean
-    public abstract val activeGuidelineDepths: Set<Int>
-    public abstract val isLastSibling: Boolean
-
-    @Serializable
-    public data class RootRow(
-        override val id: String,
-        override val rootId: String,
-        val name: String,
-        val isExpanded: Boolean,
-        val isShared: Boolean = false,
-        val role: AccessRole = AccessRole.Owner,
-        override val depth: Int = 0,
-        override val isPinned: Boolean = false,
-        override val isInheritedPin: Boolean = false,
-        override val activeGuidelineDepths: Set<Int> = emptySet(),
-        override val isLastSibling: Boolean = false,
-    ) : TreeItemRow()
-
-    @Serializable
-    public data class FolderRow(
-        override val id: String,
-        override val rootId: String,
-        val parentId: String?,
-        val name: String,
-        val isExpanded: Boolean,
-        val childCount: Int,
-        override val depth: Int,
-        override val isPinned: Boolean = false,
-        override val isInheritedPin: Boolean = false,
-        override val activeGuidelineDepths: Set<Int> = emptySet(),
-        override val isLastSibling: Boolean = false,
-    ) : TreeItemRow()
-
-    @Serializable
-    public data class DocRefRow(
-        override val id: String,
-        override val rootId: String,
-        val parentId: String?,
-        val name: String,
-        val docId: String,
-        val docTypeId: String,
-        override val depth: Int,
-        override val isPinned: Boolean = false,
-        override val isInheritedPin: Boolean = false,
-        override val activeGuidelineDepths: Set<Int> = emptySet(),
-        override val isLastSibling: Boolean = false,
-    ) : TreeItemRow()
-
-    @Serializable
-    public data class DocAliasRow(
-        override val id: String,
-        override val rootId: String,
-        val parentId: String?,
-        val name: String,
-        val docId: String,
-        val docTypeId: String,
-        val isBroken: Boolean = false,
-        val targetPath: String? = null,
-        override val depth: Int,
-        override val isPinned: Boolean = false,
-        override val isInheritedPin: Boolean = false,
-        override val activeGuidelineDepths: Set<Int> = emptySet(),
-        override val isLastSibling: Boolean = false,
-    ) : TreeItemRow()
-}
-
-public fun calculateBaseNameSelection(name: String): Pair<Int, Int> {
-    val lastDot = name.lastIndexOf('.')
-    return if (lastDot > 0) {
-        0 to lastDot
-    } else {
-        0 to name.length
-    }
-}
+import io.github.ptitjes.lava.ui.contracts.TreeDropPosition
+import io.github.ptitjes.lava.ui.contracts.TreeDropTarget
+import io.github.ptitjes.lava.ui.contracts.TreeItemRow
 
 public fun projectLinearizedTree(
     roots: List<RootItemState>,
@@ -261,24 +180,6 @@ public fun projectLinearizedTree(
 
     return result
 }
-
-@Serializable
-public enum class TreeDropPosition {
-    Above,
-    Into,
-    Below,
-}
-
-@Serializable
-public data class TreeDropTarget(
-    val targetRootId: String,
-    val targetNodeId: String,
-    val position: TreeDropPosition,
-    val isValid: Boolean = true,
-    val errorMessage: String? = null,
-    val isCrossRoot: Boolean = false,
-    val isAliasCreation: Boolean = false,
-)
 
 public fun calculateDropPosition(yRatio: Float, isFolderOrRoot: Boolean): TreeDropPosition {
     return if (isFolderOrRoot) {

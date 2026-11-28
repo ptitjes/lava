@@ -18,7 +18,7 @@ import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen
 import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen
 import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen
-import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen
+import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
 import java.nio.file.Files
 import kotlin.test.assertEquals

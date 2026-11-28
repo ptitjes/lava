@@ -103,11 +103,18 @@ public interface DocumentStageGraphModule {
 public class DocumentStageRegistry(
     private val stageAdapters: Map<String, DocumentStageAdapter> = emptyMap(),
 ) {
+    public fun adapterForOrNull(docTypeId: DocTypeId): DocumentStageAdapter? =
+        adapterForOrNull(docTypeId.value)
+
+    public fun adapterForOrNull(
+        docTypeId: String = DocTypeIds.MarkdownLd.value,
+    ): DocumentStageAdapter? =
+        stageAdapters[docTypeId] ?: stageAdapters[DocTypeIds.MarkdownLd.value]
+
     public fun adapterFor(docTypeId: DocTypeId): DocumentStageAdapter = adapterFor(docTypeId.value)
 
     public fun adapterFor(docTypeId: String = DocTypeIds.MarkdownLd.value): DocumentStageAdapter =
-        stageAdapters[docTypeId]
-            ?: stageAdapters[DocTypeIds.MarkdownLd.value]
+        adapterForOrNull(docTypeId)
             ?: error("No document stage adapter found for docTypeId: $docTypeId")
 
     public fun findByExtension(extension: String): DocumentStageAdapter? =

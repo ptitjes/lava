@@ -90,6 +90,15 @@ public fun calculateBaseNameSelection(name: String): Pair<Int, Int> {
     }
 }
 
+public val TreeItemRow.name: String
+    get() =
+        when (this) {
+            is TreeItemRow.RootRow -> name
+            is TreeItemRow.FolderRow -> name
+            is TreeItemRow.DocRefRow -> name
+            is TreeItemRow.DocAliasRow -> name
+        }
+
 @Serializable
 public enum class TreeDropPosition {
     Above,

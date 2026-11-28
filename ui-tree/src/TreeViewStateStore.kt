@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.screens.tree
+package io.github.ptitjes.lava.ui.tree
 
 import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.AppScope
@@ -7,7 +7,9 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.foundation.RootId
-import io.github.ptitjes.lava.ui.di.AppLifecycle
+import io.github.ptitjes.lava.ui.contracts.AppLifecycle
+import io.github.ptitjes.lava.ui.contracts.TreeExpansionStorage
+import io.github.ptitjes.lava.ui.contracts.TreeViewStateStore
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
@@ -19,28 +21,8 @@ import kotlinx.coroutines.withContext
 private val defaultTreeExpansionDispatcher: CoroutineDispatcher =
     Dispatchers.Default.limitedParallelism(1)
 
-public interface TreeViewStateStore : AutoCloseable {
-    override fun close() {}
-
-    public suspend fun getExpandedNodes(rootId: RootId): Set<String>
-
-    public suspend fun setNodeExpanded(rootId: RootId, nodeId: String, isExpanded: Boolean)
-
-    public suspend fun saveExpandedNodes(rootId: RootId, expandedNodeIds: Set<String>)
-}
-
-public interface TreeExpansionStorage : AutoCloseable {
-    public suspend fun loadExpandedNodes(rootId: RootId): Set<String>
-
-    public suspend fun saveExpandedNodes(rootId: RootId, expandedNodeIds: Set<String>)
-
-    public suspend fun setNodeExpanded(rootId: RootId, nodeId: String, isExpanded: Boolean)
-
-    override fun close() {}
-}
-
 @OptIn(ExperimentalAtomicApi::class)
-public class InMemoryTreeExpansionStorage : TreeExpansionStorage {
+internal class InMemoryTreeExpansionStorage : TreeExpansionStorage {
     private val expandedByRoot = AtomicReference<Map<RootId, Set<String>>>(emptyMap())
 
     override suspend fun loadExpandedNodes(rootId: RootId): Set<String> =
@@ -61,7 +43,7 @@ public class InMemoryTreeExpansionStorage : TreeExpansionStorage {
     }
 }
 
-public class SqliteTreeExpansionStorage(
+internal class SqliteTreeExpansionStorage(
     private val driver: SqlDriver,
     private val sqliteDispatcher: CoroutineDispatcher = defaultTreeExpansionDispatcher,
 ) : TreeExpansionStorage {
@@ -150,7 +132,7 @@ public class SqliteTreeExpansionStorage(
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class, binding = binding<TreeViewStateStore>())
 public class LavaTreeViewStateStore(
-    public val expansionStorage: TreeExpansionStorage = InMemoryTreeExpansionStorage(),
+    internal val expansionStorage: TreeExpansionStorage = InMemoryTreeExpansionStorage(),
     lifecycle: AppLifecycle = AppLifecycle(),
 ) : TreeViewStateStore {
 

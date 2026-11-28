@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.screens.tree
+package io.github.ptitjes.lava.ui.tree
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,20 +22,16 @@ import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.contracts.DocumentStageRegistry
 import io.github.ptitjes.lava.ui.editor.DEFAULT_STAGE_ADAPTERS
-import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
+import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen
+import io.github.ptitjes.lava.ui.contracts.TreeItemRow
+import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen
+import io.github.ptitjes.lava.ui.contracts.TreeViewStateStore
+import io.github.ptitjes.lava.ui.contracts.WorkbenchTreeStateProducer
+import io.github.ptitjes.lava.ui.contracts.name
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlin.random.Random
 import kotlinx.coroutines.launch
-
-public val TreeItemRow.name: String
-    get() =
-        when (this) {
-            is TreeItemRow.RootRow -> name
-            is TreeItemRow.FolderRow -> name
-            is TreeItemRow.DocRefRow -> name
-            is TreeItemRow.DocAliasRow -> name
-        }
 
 @AssistedInject
 public class TreeNavigatorPresenter(
@@ -56,7 +52,7 @@ public class TreeNavigatorPresenter(
     ) : this(
         treeStore = treeStore,
         treeViewStateStore = treeViewStateStore,
-        workspaceTreeProducer = WorkbenchTreeStateProducer(treeStore),
+        workspaceTreeProducer = LavaWorkbenchTreeStateProducer(treeStore),
         stageRegistry = DocumentStageRegistry(DEFAULT_STAGE_ADAPTERS),
         screen = screen,
         navigator = navigator,
@@ -359,7 +355,8 @@ public class TreeNavigatorPresenter(
                                 } else {
                                     extMatch?.docTypeId ?: event.docTypeId
                                 }
-                            val effectiveAdapter = stageRegistry.adapterFor(effectiveDocTypeId)
+                            val effectiveAdapter =
+                                stageRegistry.adapterForOrNull(effectiveDocTypeId)
                             val effectiveTitle =
                                 if (
                                     event.title.startsWith("Untitled", ignoreCase = true) &&
@@ -368,7 +365,7 @@ public class TreeNavigatorPresenter(
                                             event.title == "Untitled.txt" ||
                                             event.title == "Untitled.md")
                                 ) {
-                                    effectiveAdapter.defaultUntitledName
+                                    effectiveAdapter?.defaultUntitledName ?: event.title
                                 } else {
                                     event.title
                                 }

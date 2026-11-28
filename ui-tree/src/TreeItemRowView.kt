@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.screens.tree
+package io.github.ptitjes.lava.ui.tree
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,7 +44,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.ui.components.StatusBadge
+import io.github.ptitjes.lava.ui.contracts.TreeDropPosition
+import io.github.ptitjes.lava.ui.contracts.TreeDropTarget
+import io.github.ptitjes.lava.ui.contracts.TreeItemRow
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.screens.tree.ChevronDownIcon
+import io.github.ptitjes.lava.ui.screens.tree.ChevronRightIcon
+import io.github.ptitjes.lava.ui.screens.tree.TreeBrokenAliasWarningIcon
+import io.github.ptitjes.lava.ui.screens.tree.TreeDocumentAliasIcon
+import io.github.ptitjes.lava.ui.screens.tree.TreeDocumentIcon
+import io.github.ptitjes.lava.ui.screens.tree.TreeFolderClosedIcon
+import io.github.ptitjes.lava.ui.screens.tree.TreeFolderOpenIcon
+import io.github.ptitjes.lava.ui.screens.tree.TreeInheritedPinIcon
+import io.github.ptitjes.lava.ui.screens.tree.TreePinIcon
+import io.github.ptitjes.lava.ui.screens.tree.TreeRootIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable

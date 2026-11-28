@@ -24,6 +24,7 @@ import io.github.ptitjes.lava.core.tree.TreeChangeEvent
 import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
+import io.github.ptitjes.lava.ui.contracts.WorkbenchTreeStateProducer
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.CloseDetachedWindow
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.CloseTab
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.DockDetachedWindow
@@ -39,7 +40,7 @@ import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.StartTabDra
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.TearOffTab
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.UnpinTab
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.UpdateTabDrag
-import io.github.ptitjes.lava.ui.screens.tree.WorkbenchTreeStateProducer
+import io.github.ptitjes.lava.ui.tree.LavaWorkbenchTreeStateProducer
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
 import io.github.ptitjes.lava.ui.workbench.EditorTab
@@ -72,7 +73,7 @@ public class EditorGridPresenter(
         documentStore = documentStore,
         storage = storage,
         treeStore = treeStore,
-        treeProducer = WorkbenchTreeStateProducer(treeStore),
+        treeProducer = LavaWorkbenchTreeStateProducer(treeStore),
         coordinator = coordinator,
         screen = screen,
         navigator = navigator,

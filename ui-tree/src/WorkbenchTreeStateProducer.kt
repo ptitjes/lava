@@ -1,37 +1,33 @@
-package io.github.ptitjes.lava.ui.screens.tree
+@file:Suppress("MatchingDeclarationName")
+
+package io.github.ptitjes.lava.ui.tree
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import com.slack.circuit.retained.collectAsRetainedState
-import com.slack.circuit.runtime.CircuitUiState
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.foundation.toDocId
 import io.github.ptitjes.lava.core.foundation.toRootId
-import io.github.ptitjes.lava.core.tree.RootItemState
 import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
+import io.github.ptitjes.lava.ui.contracts.WorkbenchTreeStateProducer
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class, binding = binding<WorkbenchTreeStateProducer>())
 @Inject
-public class WorkbenchTreeStateProducer(
+public class LavaWorkbenchTreeStateProducer(
     private val treeStore: TreeStore,
-) {
-    public data class State(
-        val roots: List<RootItemState> = emptyList(),
-        val treeNodesByRoot: Map<String, List<TreeNodeItemState>> = emptyMap(),
-        val titleResolver: (rootId: String, docId: String, fallback: String) -> String =
-            { _, docId, fallback ->
-                fallback
-            },
-    ) : CircuitUiState {
-        public fun resolveTitle(rootId: String, docId: String, fallback: String = docId): String =
-            titleResolver(rootId, docId, fallback)
-    }
+) : WorkbenchTreeStateProducer {
 
     @Composable
-    public fun produce(extraRootIds: Set<String> = emptySet()): State {
+    override fun produce(extraRootIds: Set<String>): WorkbenchTreeStateProducer.State {
         val roots by treeStore.roots.collectAsRetainedState(initial = emptyList())
 
         val observedRootIds =
@@ -58,30 +54,29 @@ public class WorkbenchTreeStateProducer(
             }
         val treeNodesByRoot by treeNodesFlow.collectAsRetainedState(initial = emptyMap())
 
-        return State(
+        return WorkbenchTreeStateProducer.State(
             roots = roots,
             treeNodesByRoot = treeNodesByRoot,
             titleResolver = { rootId, docId, fallback ->
                 val nodes = treeNodesByRoot[rootId]
-                if (nodes != null) {
-                    val docRef =
-                        nodes.filterIsInstance<TreeNodeItemState.DocRef>().firstOrNull {
-                            it.docId.value == docId
-                        }
-                    if (docRef != null && docRef.name.isNotBlank()) return@State docRef.name
-                    val docAlias =
-                        nodes.filterIsInstance<TreeNodeItemState.DocAlias>().firstOrNull {
-                            it.docId.value == docId
-                        }
-                    if (docAlias != null && docAlias.name.isNotBlank()) return@State docAlias.name
+                val docRef =
+                    nodes?.filterIsInstance<TreeNodeItemState.DocRef>()?.firstOrNull {
+                        it.docId.value == docId
+                    }
+                val docAlias =
+                    nodes?.filterIsInstance<TreeNodeItemState.DocAlias>()?.firstOrNull {
+                        it.docId.value == docId
+                    }
+                when {
+                    docRef != null && docRef.name.isNotBlank() -> docRef.name
+                    docAlias != null && docAlias.name.isNotBlank() -> docAlias.name
+                    else -> {
+                        val treeTitle =
+                            treeStore.peekDocumentTitle(rootId.toRootId(), docId.toDocId())
+                        if (treeTitle.isNotBlank() && treeTitle != docId) treeTitle else fallback
+                    }
                 }
-                val treeTitle = treeStore.peekDocumentTitle(rootId.toRootId(), docId.toDocId())
-                if (treeTitle.isNotBlank() && treeTitle != docId) treeTitle else fallback
             },
         )
     }
-
-    @Composable
-    public operator fun invoke(extraRootIds: Set<String> = emptySet()): State =
-        produce(extraRootIds)
 }
