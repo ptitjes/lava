@@ -10,7 +10,7 @@ import io.github.ptitjes.lava.core.identity.LavaDeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.foundation.DocId
-import io.github.ptitjes.lava.core.foundation.DocTypeIds
+import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.document.loadTextDocument
 import io.github.ptitjes.lava.core.util.runSuspendCatching

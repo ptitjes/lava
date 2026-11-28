@@ -615,7 +615,7 @@ val PlatformCompositeLoomTest by testSuite {
                 rootId = root.rootId,
                 docId = docId,
                 name = "Untitled.md",
-                docTypeId = io.github.ptitjes.lava.core.foundation.DocTypeIds.Markdown,
+                docTypeId = io.github.ptitjes.lava.core.document.DocTypeIds.Markdown,
             )
 
             withClue("Device 2 receives root and docRef") {

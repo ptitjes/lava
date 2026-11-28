@@ -5,7 +5,6 @@ import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.di.createTestCoreGraph
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
-import io.github.ptitjes.lava.core.foundation.DocTypeIds
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
