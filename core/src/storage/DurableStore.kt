@@ -2,8 +2,8 @@ package io.github.ptitjes.lava.core.storage
 
 import io.github.ptitjes.lava.core.document.DocSyncSummary
 import io.github.ptitjes.lava.core.document.DocumentMetadata
+import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
-import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.tree.RootManifest
 import kotlinx.serialization.builtins.ByteArraySerializer
 import kotlinx.serialization.builtins.serializer

@@ -16,10 +16,10 @@ import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.access.AccessPolicyStore
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.access.RootAccessPolicyState
+import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
-import io.github.ptitjes.lava.core.repository.RootAccessPolicyState
-import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.ui.screens.keyring.ContactsStateProducer
 import io.github.ptitjes.lava.ui.screens.keyring.formatFingerprint
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope

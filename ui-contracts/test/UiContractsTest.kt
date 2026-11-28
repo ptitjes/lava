@@ -1,8 +1,8 @@
 package io.github.ptitjes.lava.ui.contracts
 
 import io.github.ptitjes.lava.core.access.AccessRole
-import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.RootId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

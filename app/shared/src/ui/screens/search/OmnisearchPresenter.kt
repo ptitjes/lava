@@ -14,9 +14,9 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
-import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.core.repository.SearchResultItemState
+import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.tree.SearchResultItemState
 import io.github.ptitjes.lava.core.tree.projection.SearchQueryService
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.utils.retain

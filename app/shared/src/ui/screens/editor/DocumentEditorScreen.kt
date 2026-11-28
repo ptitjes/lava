@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.ui.screens.editor
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
+import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.editor.controller.BaseEditorController
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.controller.MdLdEditorController
@@ -13,14 +14,13 @@ import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.editor.model.RopeImeCompositionState
 import io.github.ptitjes.lava.core.format.markdown.TocEntry
 import io.github.ptitjes.lava.core.format.markdown.TocNode
+import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.DocTypeId
+import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.presence.ScrollbarMarker
-import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.DocTypeId
-import io.github.ptitjes.lava.core.repository.DocTypeIds
-import io.github.ptitjes.lava.core.repository.PresenceCaret
-import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.sync.PresenceCaret
 import io.github.ptitjes.lava.core.text.base.BlockId
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.ReplicaId

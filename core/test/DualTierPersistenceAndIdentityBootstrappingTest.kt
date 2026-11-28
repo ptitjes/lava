@@ -4,7 +4,7 @@ import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.identity.LavaContactStore
 import io.github.ptitjes.lava.core.identity.LavaDeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
-import io.github.ptitjes.lava.core.repository.ContactCardState
+import io.github.ptitjes.lava.core.identity.ContactCardState
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.storage.ProfileDirectoryResolver
 import io.github.ptitjes.lava.core.storage.StoreKey

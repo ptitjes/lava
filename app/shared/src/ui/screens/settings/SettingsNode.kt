@@ -2,9 +2,6 @@ package io.github.ptitjes.lava.ui.screens.settings
 
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.slack.circuit.runtime.screen.Screen
-import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesTo
-import dev.zacsweers.metro.Multibinds
 import kotlin.jvm.JvmInline
 import kotlinx.serialization.Serializable
 
@@ -34,10 +31,3 @@ public data class SettingsPanel(
     val order: Int = 0,
     val screen: Screen,
 )
-
-@ContributesTo(AppScope::class)
-public interface SettingsGraphModule {
-    @Multibinds(allowEmpty = true) public fun settingsNodes(): Set<SettingsNode>
-
-    @Multibinds(allowEmpty = true) public fun settingsPanels(): Set<SettingsPanel>
-}

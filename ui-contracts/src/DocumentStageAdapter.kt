@@ -10,14 +10,14 @@ import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Multibinds
 import dev.zacsweers.metro.SingleIn
+import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.editor.controller.BaseEditorController
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.controller.MdLdEditorController
 import io.github.ptitjes.lava.core.editor.controller.TextEditorController
 import io.github.ptitjes.lava.core.format.markdown.TocEntry
 import io.github.ptitjes.lava.core.format.markdown.TocNode
-import io.github.ptitjes.lava.core.repository.DocTypeId
-import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.foundation.DocTypeId
 import io.github.ptitjes.lava.core.text.Document
 
 /** Sealed stage-specific controller wrapper exposed in [DocumentEditorScreen.State]. */

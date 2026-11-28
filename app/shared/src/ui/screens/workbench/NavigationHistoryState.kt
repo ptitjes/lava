@@ -5,8 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.tree.navigation.NavPosition
 import io.github.ptitjes.lava.core.tree.navigation.NavigationHistoryManager
 import io.github.ptitjes.lava.ui.utils.retain

@@ -26,11 +26,11 @@ import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
 import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.tree.projection.SearchQueryService
-import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.DocTypeId
-import io.github.ptitjes.lava.core.repository.NetworkSyncState
-import io.github.ptitjes.lava.core.repository.PeerMetricsState
-import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.DocTypeId
+import io.github.ptitjes.lava.core.sync.NetworkSyncState
+import io.github.ptitjes.lava.core.sync.PeerMetricsState
+import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.core.sync.PeerPresence
 import io.github.ptitjes.lava.core.tree.RootItemState
@@ -547,8 +547,8 @@ val WorkbenchCircuitTest by testSuite {
         val inspectorPresenter = SecondaryInspectorPresenter(
             searchQueryService = mockSearchQueryService(
                 outgoingReferences = listOf(
-                    io.github.ptitjes.lava.core.repository.OutgoingReferenceState(
-                        kind = io.github.ptitjes.lava.core.repository.OutgoingReferenceKind.DOCUMENT,
+                    io.github.ptitjes.lava.core.tree.OutgoingReferenceState(
+                        kind = io.github.ptitjes.lava.core.tree.OutgoingReferenceKind.DOCUMENT,
                         label = "TargetDoc",
                         target = "TargetDoc",
                     )
@@ -961,7 +961,7 @@ private fun mockDocumentStore(): DocumentStore = mock {
 }
 
 private fun mockSearchQueryService(
-    outgoingReferences: List<io.github.ptitjes.lava.core.repository.OutgoingReferenceState> = emptyList(),
+    outgoingReferences: List<io.github.ptitjes.lava.core.tree.OutgoingReferenceState> = emptyList(),
 ): SearchQueryService = mock {
     every { observeBacklinks(any<String>()) } returns MutableStateFlow(emptyList())
     every { observeIncomingBacklinkGroups(any()) } returns MutableStateFlow(emptyList())
@@ -981,11 +981,11 @@ private fun mockPresenceService(
     every { localPeerId } returns ReplicaId("local")
     every { observePresence(any()) } returns MutableStateFlow(initialPresence)
     every { observePresenceState(any()) } returns MutableStateFlow(
-        io.github.ptitjes.lava.core.repository.PresenceState(
+        io.github.ptitjes.lava.core.sync.PresenceState(
             docId = DocId("doc-1"),
             localPeerId = ReplicaId("local"),
             remoteCarets = initialPresence.values.map {
-                io.github.ptitjes.lava.core.repository.PresenceCaret(
+                io.github.ptitjes.lava.core.sync.PresenceCaret(
                     peerId = it.peerId,
                     displayName = it.peerId.value,
                     offset = 10,

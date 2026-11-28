@@ -2,9 +2,9 @@ package io.github.ptitjes.lava.ui.contracts
 
 import androidx.compose.runtime.Composable
 import com.slack.circuit.runtime.CircuitUiState
-import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.core.repository.RootItemState
-import io.github.ptitjes.lava.core.repository.TreeNodeItemState
+import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.tree.RootItemState
+import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 
 public interface TreeViewStateStore : AutoCloseable {
     override fun close() {}

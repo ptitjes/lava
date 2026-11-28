@@ -19,8 +19,8 @@ import dev.mokkery.matcher.any
 import dev.mokkery.mock
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
-import io.github.ptitjes.lava.core.repository.ContactCardState
-import io.github.ptitjes.lava.core.repository.UserIdentityState
+import io.github.ptitjes.lava.core.identity.ContactCardState
+import io.github.ptitjes.lava.core.identity.UserIdentityState
 import io.github.ptitjes.lava.ui.screens.keyring.ContactCardItemState
 import io.github.ptitjes.lava.ui.screens.keyring.ContactsStateProducer
 import io.github.ptitjes.lava.ui.screens.keyring.ImportContactFormState

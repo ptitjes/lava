@@ -41,13 +41,11 @@ public data class RootManifest(
 )
 
 /**
- * Internal single-root tree manager encapsulated inside
- * [io.github.ptitjes.lava.core.repository.TreeRepository].
+ * Internal single-root tree manager encapsulated inside [TreeStore].
  *
  * Scoped strictly to a single Root's [ReplicatedTree], [RootManifest], and durable snapshot
- * persistence. External modules coordinate through
- * [io.github.ptitjes.lava.core.repository.TreeRepository] and reactive
- * [io.github.ptitjes.lava.core.repository.TreeChangeEvent] flows.
+ * persistence. External modules coordinate through [TreeStore] and reactive [TreeChangeEvent]
+ * flows.
  */
 @OptIn(ExperimentalAtomicApi::class)
 public class LavaRoot

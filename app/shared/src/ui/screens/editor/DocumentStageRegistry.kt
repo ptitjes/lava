@@ -1,18 +1,10 @@
 package io.github.ptitjes.lava.ui.screens.editor
 
 import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Inject
-import dev.zacsweers.metro.Multibinds
 import dev.zacsweers.metro.SingleIn
-import io.github.ptitjes.lava.core.repository.DocTypeId
-import io.github.ptitjes.lava.core.repository.DocTypeIds
-
-@ContributesTo(AppScope::class)
-public interface DocumentStageGraphModule {
-    @Multibinds(allowEmpty = true)
-    public fun documentStageAdapters(): Map<String, DocumentStageAdapter>
-}
+import io.github.ptitjes.lava.core.document.DocTypeIds
+import io.github.ptitjes.lava.core.foundation.DocTypeId
 
 /**
  * Registry resolving [DocumentStageAdapter] instances for document type IDs and file extensions.

@@ -16,10 +16,10 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
+import io.github.ptitjes.lava.core.document.DocTypeIds
+import io.github.ptitjes.lava.core.document.DocumentState
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.presence.PresenceService
-import io.github.ptitjes.lava.core.repository.DocTypeIds
-import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ClearJumpHighlight
@@ -75,7 +75,7 @@ public class DocumentEditorPresenter(
 
     @Composable
     private fun rememberStageController(
-        docId: io.github.ptitjes.lava.core.repository.DocId,
+        docId: io.github.ptitjes.lava.core.foundation.DocId,
         docState: DocumentState,
         treeNodes: List<TreeNodeItemState> = emptyList(),
     ): Pair<StageEditorController, DocumentStageAdapter> {

@@ -6,7 +6,7 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.ui.di.AppLifecycle
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi

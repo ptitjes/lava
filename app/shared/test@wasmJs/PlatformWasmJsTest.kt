@@ -2,9 +2,9 @@ package io.github.ptitjes.lava
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.net.LavaRendezvous
-import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.DocumentState
-import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.document.DocumentState
+import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.ui.di.WasmJsAppGraphs
 import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue

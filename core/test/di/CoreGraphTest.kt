@@ -45,9 +45,9 @@ public val CoreGraphTest by testSuite {
         val store = InMemoryDurableStore()
         val graph = createTestCoreGraph(store = store, peerId = "peer-lifecycle")
 
-        val root = graph.treeStore.createRoot("Vault", rootId = io.github.ptitjes.lava.core.repository.RootId("root-lifecycle"))
+        val root = graph.treeStore.createRoot("Vault", rootId = io.github.ptitjes.lava.core.foundation.RootId("root-lifecycle"))
         graph.documentStore.insertText(
-            docId = io.github.ptitjes.lava.core.repository.DocId("Doc.md"),
+            docId = io.github.ptitjes.lava.core.foundation.DocId("Doc.md"),
             offset = 0,
             text = "Initial content",
             rootId = root.rootId,

@@ -4,8 +4,8 @@ import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
 import io.github.ptitjes.lava.core.access.AccessRole
-import io.github.ptitjes.lava.core.repository.DocTypeIds
-import io.github.ptitjes.lava.core.repository.RootItemState
+import io.github.ptitjes.lava.core.document.DocTypeIds
+import io.github.ptitjes.lava.core.tree.RootItemState
 import kotlinx.serialization.Serializable
 
 @Serializable

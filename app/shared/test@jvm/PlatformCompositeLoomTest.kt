@@ -6,12 +6,12 @@ import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.net.LavaRendezvous
-import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.DocTypeId
-import io.github.ptitjes.lava.core.repository.DocTypeIds
-import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.core.repository.toDocId
-import io.github.ptitjes.lava.core.repository.toRootId
+import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.DocTypeId
+import io.github.ptitjes.lava.core.document.DocTypeIds
+import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.foundation.toDocId
+import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.core.di.CoreGraph
 import io.github.ptitjes.lava.net.MdnsWebSocketMeshLoom
 import io.github.ptitjes.lava.net.NwPlatformLoom
@@ -481,8 +481,8 @@ val PlatformCompositeLoomTest by testSuite {
             val handleHost = graphHost.documentStore.acquireLease(DocId("doc-collab-1"))
             val handleJoiner = graphJoiner.documentStore.acquireLease(DocId("doc-collab-1"))
 
-            val hostDocStateFlow = kotlinx.coroutines.flow.MutableStateFlow<io.github.ptitjes.lava.core.repository.DocumentState?>(null)
-            val joinerDocStateFlow = kotlinx.coroutines.flow.MutableStateFlow<io.github.ptitjes.lava.core.repository.DocumentState?>(null)
+            val hostDocStateFlow = kotlinx.coroutines.flow.MutableStateFlow<io.github.ptitjes.lava.core.document.DocumentState?>(null)
+            val joinerDocStateFlow = kotlinx.coroutines.flow.MutableStateFlow<io.github.ptitjes.lava.core.document.DocumentState?>(null)
             val hostDocJob = graphHost.projectionPipeline.scope.launch {
                 graphHost.documentStore.observeDocument(DocId("doc-collab-1"), hostRoot.rootId).collect { hostDocStateFlow.value = it }
             }
@@ -567,7 +567,7 @@ val PlatformCompositeLoomTest by testSuite {
             )
 
             withClue("Step 8 LateCreated in tree") { until(15.seconds) { joinerTreeFlow.value.any { it.name == "LateCreated.md" } } }
-            val joinerLateDocStateFlow = kotlinx.coroutines.flow.MutableStateFlow<io.github.ptitjes.lava.core.repository.DocumentState?>(null)
+            val joinerLateDocStateFlow = kotlinx.coroutines.flow.MutableStateFlow<io.github.ptitjes.lava.core.document.DocumentState?>(null)
             val joinerLateDocJob = graphJoiner.projectionPipeline.scope.launch {
                 graphJoiner.documentStore.observeDocument(DocId("doc-collab-2"), hostRoot.rootId).collect { joinerLateDocStateFlow.value = it }
             }
@@ -615,7 +615,7 @@ val PlatformCompositeLoomTest by testSuite {
                 rootId = root.rootId,
                 docId = docId,
                 name = "Untitled.md",
-                docTypeId = io.github.ptitjes.lava.core.repository.DocTypeIds.Markdown,
+                docTypeId = io.github.ptitjes.lava.core.foundation.DocTypeIds.Markdown,
             )
 
             withClue("Device 2 receives root and docRef") {

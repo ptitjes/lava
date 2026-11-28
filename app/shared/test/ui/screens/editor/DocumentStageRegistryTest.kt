@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.ui.screens.editor
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.document.DocTypeIds
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull

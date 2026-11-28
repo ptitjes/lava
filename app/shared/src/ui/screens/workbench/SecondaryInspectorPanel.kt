@@ -25,11 +25,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import io.github.ptitjes.lava.core.repository.BacklinkGroupState
-import io.github.ptitjes.lava.core.repository.OutgoingReferenceKind
-import io.github.ptitjes.lava.core.repository.OutgoingReferenceState
-import io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState
-import io.github.ptitjes.lava.core.repository.UnlinkedMentionItemState
+import io.github.ptitjes.lava.core.tree.BacklinkGroupState
+import io.github.ptitjes.lava.core.tree.OutgoingReferenceKind
+import io.github.ptitjes.lava.core.tree.OutgoingReferenceState
+import io.github.ptitjes.lava.core.tree.SemanticAssertionGroupState
+import io.github.ptitjes.lava.core.tree.UnlinkedMentionItemState
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 

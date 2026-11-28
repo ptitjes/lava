@@ -2,6 +2,13 @@ package io.github.ptitjes.lava.core.repository
 import io.github.ptitjes.lava.core.text.Text
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.document.DocTypeIds
+import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.DocTypeId
+import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.foundation.toDocId
+import io.github.ptitjes.lava.core.foundation.toDocTypeId
+import io.github.ptitjes.lava.core.foundation.toRootId
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue

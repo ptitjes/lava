@@ -10,8 +10,8 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
-import io.github.ptitjes.lava.core.repository.toDocId
-import io.github.ptitjes.lava.core.repository.toRootId
+import io.github.ptitjes.lava.core.foundation.toDocId
+import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.ui.workbench.DockQuadrant
 import io.github.ptitjes.lava.ui.workbench.WorkbenchWindowCoordinator
 

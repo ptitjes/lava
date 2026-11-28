@@ -17,8 +17,8 @@ import io.github.ptitjes.lava.core.editor.controller.MdLdEditorController
 import io.github.ptitjes.lava.core.editor.controller.TextEditorController
 import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
-import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.ui.workbench.EditorTab
 import io.github.ptitjes.lava.ui.workbench.PaneNode
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen

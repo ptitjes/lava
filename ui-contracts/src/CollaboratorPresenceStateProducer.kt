@@ -3,11 +3,11 @@ package io.github.ptitjes.lava.ui.contracts
 import androidx.compose.runtime.Composable
 import com.slack.circuit.runtime.CircuitUiState
 import io.github.ptitjes.lava.core.editor.model.EditorSelection
+import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.presence.ScrollbarMarker
-import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.PresenceCaret
+import io.github.ptitjes.lava.core.sync.PresenceCaret
 import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.text.base.BlockId
 import us.tractat.kuilt.crdt.ReplicaId

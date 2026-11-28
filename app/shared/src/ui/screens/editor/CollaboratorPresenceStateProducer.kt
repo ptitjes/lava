@@ -10,6 +10,7 @@ import com.slack.circuit.retained.collectAsRetainedState
 import com.slack.circuit.runtime.CircuitUiState
 import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.editor.model.EditorSelection
+import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.FollowModeCoordinator
 import io.github.ptitjes.lava.core.presence.PresenceDensity
@@ -17,9 +18,8 @@ import io.github.ptitjes.lava.core.presence.PresenceLifecycleCalculator
 import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.presence.ScrollbarMarker
 import io.github.ptitjes.lava.core.presence.ScrollbarMarkerCalculator
-import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.PresenceCaret
-import io.github.ptitjes.lava.core.repository.PresenceState
+import io.github.ptitjes.lava.core.sync.PresenceCaret
+import io.github.ptitjes.lava.core.sync.PresenceState
 import io.github.ptitjes.lava.core.text.base.BlockId
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain

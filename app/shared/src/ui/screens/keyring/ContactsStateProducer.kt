@@ -8,7 +8,7 @@ import com.slack.circuit.runtime.CircuitUiState
 import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
-import io.github.ptitjes.lava.core.repository.UserIdentityState
+import io.github.ptitjes.lava.core.identity.UserIdentityState
 
 @Inject
 public class ContactsStateProducer(

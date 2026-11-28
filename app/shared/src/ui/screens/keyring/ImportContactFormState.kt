@@ -3,8 +3,8 @@ package io.github.ptitjes.lava.ui.screens.keyring
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.ptitjes.lava.core.identity.ContactCardState
 import io.github.ptitjes.lava.core.identity.ContactStore
-import io.github.ptitjes.lava.core.repository.ContactCardState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 

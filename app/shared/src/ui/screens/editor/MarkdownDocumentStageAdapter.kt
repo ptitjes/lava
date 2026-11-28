@@ -13,10 +13,10 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.document.DocTypeKey
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
-import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.text.Document
 import io.github.ptitjes.lava.core.text.MdRichText
 import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayoutRegistry

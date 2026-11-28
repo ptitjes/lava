@@ -2,14 +2,14 @@ package io.github.ptitjes.lava.core.session
 import io.github.ptitjes.lava.core.text.Document
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.document.LavaDocumentStore
-import io.github.ptitjes.lava.core.text.Text
+import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.presence.LavaPresenceService
-import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.sync.CursorPosition
 import io.github.ptitjes.lava.core.sync.PeerPresence
+import io.github.ptitjes.lava.core.text.Text
 import io.kotest.assertions.nondeterministic.until
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue

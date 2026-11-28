@@ -3,8 +3,8 @@ package io.github.ptitjes.lava.ui.screens.tree
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
-import io.github.ptitjes.lava.core.repository.DocTypeIds
-import io.github.ptitjes.lava.core.repository.RootItemState
+import io.github.ptitjes.lava.core.document.DocTypeIds
+import io.github.ptitjes.lava.core.tree.RootItemState
 import io.github.ptitjes.lava.ui.screens.editor.DocumentStageAdapter
 import io.github.ptitjes.lava.ui.screens.editor.DocumentStageRegistry
 import kotlinx.serialization.Serializable

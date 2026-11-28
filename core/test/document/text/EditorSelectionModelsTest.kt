@@ -5,7 +5,7 @@ import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.editor.model.CaretPosition
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.editor.model.EditorSelection
-import io.github.ptitjes.lava.core.repository.PresenceCaret
+import io.github.ptitjes.lava.core.sync.PresenceCaret
 import io.github.ptitjes.lava.core.sync.CursorPosition
 import io.github.ptitjes.lava.core.sync.SelectionRange
 import io.github.ptitjes.lava.core.text.Text

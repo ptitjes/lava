@@ -24,9 +24,9 @@ import io.github.ptitjes.lava.core.identity.DevicePairingCoordinator
 import io.github.ptitjes.lava.core.identity.DevicePairingState
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
-import io.github.ptitjes.lava.core.repository.EnrolledDeviceState
-import io.github.ptitjes.lava.core.repository.PairingPayloadState
-import io.github.ptitjes.lava.core.repository.UserIdentityState
+import io.github.ptitjes.lava.core.identity.EnrolledDeviceState
+import io.github.ptitjes.lava.core.identity.PairingPayloadState
+import io.github.ptitjes.lava.core.identity.UserIdentityState
 import io.github.ptitjes.lava.core.settings.DeviceProfileSettings
 import io.github.ptitjes.lava.core.settings.SettingsScope
 import io.github.ptitjes.lava.ui.util.defaultDeviceName

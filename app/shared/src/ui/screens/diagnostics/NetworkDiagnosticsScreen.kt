@@ -3,8 +3,8 @@ package io.github.ptitjes.lava.ui.screens.diagnostics
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
-import io.github.ptitjes.lava.core.repository.NetworkSyncState
-import io.github.ptitjes.lava.core.repository.PeerMetricsState
+import io.github.ptitjes.lava.core.sync.NetworkSyncState
+import io.github.ptitjes.lava.core.sync.PeerMetricsState
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.ReplicaId
 

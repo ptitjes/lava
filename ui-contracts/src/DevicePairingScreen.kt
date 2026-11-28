@@ -3,9 +3,9 @@ package io.github.ptitjes.lava.ui.contracts
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
-import io.github.ptitjes.lava.core.repository.EnrolledDeviceState
-import io.github.ptitjes.lava.core.repository.PairingPayloadState
-import io.github.ptitjes.lava.core.repository.UserIdentityState
+import io.github.ptitjes.lava.core.identity.EnrolledDeviceState
+import io.github.ptitjes.lava.core.identity.PairingPayloadState
+import io.github.ptitjes.lava.core.identity.UserIdentityState
 import kotlinx.serialization.Serializable
 
 @Serializable

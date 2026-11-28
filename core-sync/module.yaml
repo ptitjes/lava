@@ -1,0 +1,62 @@
+product:
+  type: kmp/lib
+  platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
+
+apply:
+  - //config/common.module-template.yaml
+  - //config/testing.module-template.yaml
+
+dependencies:
+  - //core-foundation: exported
+  - //core-text: exported
+  - //core-format: exported
+  - //core-document: exported
+  - //core-tree: exported
+  - //core-identity: exported
+  - //core-settings: exported
+  - $libs.kuilt.core: exported
+  - $libs.kuilt.crdt: exported
+  - $libs.kuilt.liveness: exported
+  - $libs.kuilt.quilter: exported
+  - $libs.kuilt.session: exported
+  - $libs.kuilt.websocket: exported
+  - $libs.ktor.client.core
+  - $libs.cryptography.core
+  - $libs.cryptography.provider.optimal
+  - $libs.sqldelight.runtime
+  - $libs.kotlinx.coroutines.core
+  - $libs.kotlinx.collections.immutable
+  - $libs.kotlinx.serialization.core
+  - $libs.kotlinx.serialization.json
+  - $libs.kotlinx.serialization.cbor
+  - $libs.kotlinx.io.core
+  - $libs.metro.runtime
+
+dependencies@jvm:
+  - $libs.kuilt.mdns
+  - $libs.kuilt.nw
+
+dependencies@android:
+  - $libs.kuilt.nearby
+
+dependencies@iosArm64:
+  - $libs.kuilt.nw
+
+dependencies@iosSimulatorArm64:
+  - $libs.kuilt.nw
+
+settings:
+  kotlin:
+    serialization: enabled
+    optIns:
+      - kotlinx.serialization.ExperimentalSerializationApi
+    compilerPlugins:
+      - id: dev.zacsweers.metro.compiler
+        dependency: $libs.metro.compiler.plugin
+
+test-dependencies:
+  - $libs.kuilt.session.test
+
+test-dependencies@jvm:
+  - $libs.sqldelight.sqlite.driver
+  - $libs.sqlite.jdbc

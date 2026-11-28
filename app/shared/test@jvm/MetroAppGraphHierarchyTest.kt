@@ -4,12 +4,12 @@ import com.slack.circuit.test.FakeNavigator
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.text.MdLdRichText
 import io.github.ptitjes.lava.core.format.mdld.insertMdLd
-import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.DocTypeId
-import io.github.ptitjes.lava.core.repository.DocTypeIds
-import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.core.repository.toDocId
-import io.github.ptitjes.lava.core.repository.toRootId
+import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.DocTypeId
+import io.github.ptitjes.lava.core.document.DocTypeIds
+import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.foundation.toDocId
+import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsScreen
@@ -60,9 +60,9 @@ val MetroAppGraphHierarchyTest by testSuite {
             assertNotNull(app1.circuit)
             assertNotNull(graph1.documentTypeRegistry)
             assertEquals(3, graph1.documentTypeHandlers.size)
-            assertTrue(graph1.documentTypeHandlers.containsKey(io.github.ptitjes.lava.core.repository.DocTypeIds.TEXT))
-            assertTrue(graph1.documentTypeHandlers.containsKey(io.github.ptitjes.lava.core.repository.DocTypeIds.MARKDOWN))
-            assertTrue(graph1.documentTypeHandlers.containsKey(io.github.ptitjes.lava.core.repository.DocTypeIds.MARKDOWN_LD))
+            assertTrue(graph1.documentTypeHandlers.containsKey(io.github.ptitjes.lava.core.foundation.DocTypeIds.TEXT))
+            assertTrue(graph1.documentTypeHandlers.containsKey(io.github.ptitjes.lava.core.foundation.DocTypeIds.MARKDOWN))
+            assertTrue(graph1.documentTypeHandlers.containsKey(io.github.ptitjes.lava.core.foundation.DocTypeIds.MARKDOWN_LD))
 
             // Modify state in graph1
             graph1.treeStore.createRoot("AlphaRoot", rootId = RootId("root-alpha"))

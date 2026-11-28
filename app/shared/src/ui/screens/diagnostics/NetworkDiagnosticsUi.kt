@@ -24,9 +24,9 @@ import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
-import io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState
-import io.github.ptitjes.lava.core.repository.NetworkTransportMode
-import io.github.ptitjes.lava.core.repository.PeerMetricsState
+import io.github.ptitjes.lava.core.sync.ChannelSyncMetricsState
+import io.github.ptitjes.lava.core.sync.NetworkTransportMode
+import io.github.ptitjes.lava.core.sync.PeerMetricsState
 import io.github.ptitjes.lava.ui.components.AvatarCircle
 import io.github.ptitjes.lava.ui.components.DrawerCardHeader
 import io.github.ptitjes.lava.ui.components.SectionCard

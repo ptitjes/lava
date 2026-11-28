@@ -3,7 +3,7 @@ package io.github.ptitjes.lava.ui.contracts
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
-import io.github.ptitjes.lava.core.repository.SearchResultItemState
+import io.github.ptitjes.lava.core.tree.SearchResultItemState
 import kotlinx.serialization.Serializable
 
 @Serializable

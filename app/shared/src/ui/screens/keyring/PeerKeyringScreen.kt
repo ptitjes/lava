@@ -3,8 +3,8 @@ package io.github.ptitjes.lava.ui.screens.keyring
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
-import io.github.ptitjes.lava.core.repository.ContactCardState
-import io.github.ptitjes.lava.core.repository.UserIdentityState
+import io.github.ptitjes.lava.core.identity.ContactCardState
+import io.github.ptitjes.lava.core.identity.UserIdentityState
 import kotlin.time.Clock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json

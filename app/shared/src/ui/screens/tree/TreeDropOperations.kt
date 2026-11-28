@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.ui.screens.tree
 
-import io.github.ptitjes.lava.core.repository.toDocId
-import io.github.ptitjes.lava.core.repository.toRootId
+import io.github.ptitjes.lava.core.foundation.toDocId
+import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.core.tree.TreeStore
 
 public suspend fun executeTreeDrop(

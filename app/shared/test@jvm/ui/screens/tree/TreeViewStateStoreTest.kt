@@ -2,7 +2,7 @@ package io.github.ptitjes.lava.ui.screens.tree
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.foundation.RootId
 import java.io.File
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue

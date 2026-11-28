@@ -4,10 +4,10 @@ import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
-import io.github.ptitjes.lava.core.repository.BacklinkGroupState
-import io.github.ptitjes.lava.core.repository.OutgoingReferenceState
-import io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState
-import io.github.ptitjes.lava.core.repository.UnlinkedMentionItemState
+import io.github.ptitjes.lava.core.tree.BacklinkGroupState
+import io.github.ptitjes.lava.core.tree.OutgoingReferenceState
+import io.github.ptitjes.lava.core.tree.SemanticAssertionGroupState
+import io.github.ptitjes.lava.core.tree.UnlinkedMentionItemState
 import io.github.ptitjes.lava.core.tree.navigation.NavPosition
 import kotlinx.serialization.Serializable
 

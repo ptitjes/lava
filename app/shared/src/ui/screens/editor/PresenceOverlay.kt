@@ -39,7 +39,7 @@ import io.github.ptitjes.lava.core.presence.PresenceBadgeState
 import io.github.ptitjes.lava.core.presence.PresenceCaretMotion
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleCalculator
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
-import io.github.ptitjes.lava.core.repository.PresenceCaret
+import io.github.ptitjes.lava.core.sync.PresenceCaret
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.CollaboratorThemeColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
