@@ -1,6 +1,5 @@
 package io.github.ptitjes.lava.ui.screens.workbench
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -31,8 +30,6 @@ public fun DraggableSplitter(
     visualWidth: Dp = LavaTheme.spacing.splitterHandleVisualWidth,
     layoutWidth: Dp = hitWidth,
 ) {
-    val colors = LavaTheme.colors
-    val dividerColor = colors.splitterDefault
     val density = LocalDensity.current
 
     if (orientation == Orientation.Horizontal) {
@@ -57,7 +54,7 @@ public fun DraggableSplitter(
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
-                    modifier = Modifier.fillMaxHeight().width(visualWidth).background(dividerColor),
+                    modifier = Modifier.fillMaxHeight().width(visualWidth),
                 )
             }
         }
@@ -83,7 +80,7 @@ public fun DraggableSplitter(
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
-                    modifier = Modifier.fillMaxWidth().height(visualWidth).background(dividerColor),
+                    modifier = Modifier.fillMaxWidth().height(visualWidth),
                 )
             }
         }

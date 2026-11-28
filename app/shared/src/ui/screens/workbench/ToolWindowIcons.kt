@@ -54,3 +54,10 @@ public expect fun ToolWindowHideIcon(
     modifier: Modifier = Modifier,
     size: Dp = 16.dp,
 )
+
+@Composable
+public expect fun ToolWindowOutlineIcon(
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 16.dp,
+)

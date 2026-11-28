@@ -3,13 +3,10 @@ package io.github.ptitjes.lava.ui.screens.workbench
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -18,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.kit.LavaIndicatorLed
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaToggleableIconButton
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -87,15 +85,16 @@ public fun StatusBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
-                val syncColor =
-                    when (state.syncStatus) {
-                        SyncStatus.SYNCED,
-                        SyncStatus.CONNECTED -> colors.syncConnected
-                        SyncStatus.CONNECTING -> colors.syncConnecting
-                        SyncStatus.OFFLINE -> colors.syncOffline
-                    }
-                Box(
-                    modifier = Modifier.size(7.dp).clip(CircleShape).background(syncColor),
+                LavaIndicatorLed(
+                    color =
+                        when (state.syncStatus) {
+                            SyncStatus.SYNCED,
+                            SyncStatus.CONNECTED -> colors.syncConnected
+
+                            SyncStatus.CONNECTING -> colors.syncConnecting
+                            SyncStatus.OFFLINE -> colors.syncOffline
+                        },
+                    modifier = Modifier,
                 )
                 LavaText(
                     text = state.syncStatus.name.lowercase().replaceFirstChar { it.uppercase() },

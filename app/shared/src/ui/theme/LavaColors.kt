@@ -111,7 +111,7 @@ public data class LavaColors(
                 surfaceElevated = Color(0xFFFFFFFF),
                 surfaceSidebar = Color(0xFFF7F8FA),
                 surfaceActivityBar = Color(0xFFEBECF0),
-                surfaceTitleBar = Color(0xFFF2F3F5),
+                surfaceTitleBar = Color(0xFFEBECF0),
                 surfaceStatusBar = Color(0xFFEBECF0),
                 surfaceOverlay = Color(0xFFFFFFFF),
                 borderSubtle = Color(0xFFE3E5EA),
