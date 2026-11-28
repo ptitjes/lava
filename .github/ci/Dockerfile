@@ -5,7 +5,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     LC_ALL=C.UTF-8
 
 # Install system dependencies for:
-# - Kotlin CLI wrapper, GitHub Actions checkout/cache (curl, git, unzip, tar, zstd)
+# - Kotlin CLI wrapper, GitHub Actions checkout/cache, pnpm/Node.js (curl, git, unzip, tar, zstd, libatomic1)
 # - Compose Desktop / Skiko / AWT headless UI tests (fontconfig, freetype, fonts, X11/GL libs)
 # - Playwright Chromium for Kotlin/Wasm (wasmJs) browser tests
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -13,6 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       curl \
       git \
       gzip \
+      libatomic1 \
       locales \
       procps \
       tar \
