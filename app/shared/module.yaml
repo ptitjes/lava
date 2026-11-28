@@ -13,6 +13,7 @@ repositories:
 
 dependencies:
   - //core
+  - //ui-contracts: exported
   - //ui-icons
   - //ui-kit: exported
   - $libs.ktor.client.core
