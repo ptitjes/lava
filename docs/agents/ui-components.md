@@ -11,7 +11,7 @@ Every Circuit screen definition must be declared as an immutable, `@Serializable
 Nesting `Event` and `State` directly inside the `Screen` encapsulates the feature contract into a single cohesive declaration, avoiding loose top-level contracts across files.
 
 ```kotlin
-package io.github.ptitjes.lava.ui.screens.keyring
+package io.github.ptitjes.lava.ui.contracts // shared Screen keys live in ui-contracts; presenters/UIs in ui-identity, ui-editor, etc.
 
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
@@ -205,11 +205,11 @@ Box(
 
 To maintain a cohesive design system and minimize duplication across screens:
 
-1. **Mandate `LavaUiKit` (`Lava*` Primitives)**: In `app/shared` screens and components, always use `Lava*` primitives from `io.github.ptitjes.lava.ui.kit` instead of importing `androidx.compose.material3` or raw `BasicTextField` directly. Platform `actual` implementations map `Lava*` primitives to JetBrains Jewel in `src@jvm` (with unified Islands Light/Dark `LavaTheme` component styling) and Material 3 / Foundation on other targets:
+1. **Mandate `LavaUiKit` (`Lava*` Primitives) & Compile-Time Material 3 Isolation**: In all `ui-*` feature modules, always use `Lava*` primitives from `ui-kit` (`io.github.ptitjes.lava.ui.kit`) instead of importing `androidx.compose.material3` or raw `BasicTextField` directly. Only `ui-kit/module.yaml` declares Material 3 and Jewel UI dependencies, enforcing isolation at compile time. Platform `actual` implementations map `Lava*` primitives to JetBrains Jewel in `src@jvm` (with unified Islands Light/Dark `LavaTheme` component styling) and Material 3 / Foundation on other targets:
    - **Text & Inputs**: `LavaText`, `LavaTextField` (`TextFieldState`-only, with `outline: LavaInputOutline`, `undecorated`, `leadingIcon`, `trailingIcon`, `onKeyboardAction`), `LavaTextArea` (`TextFieldState`-only), and `rememberSyncedTextFieldState(value, onValueChange)` for Circuit state binding.
    - **Buttons & Selection**: `LavaButton`, `LavaOutlinedButton` (supports `compact = true`), `LavaTextButton`, `LavaIconButton`, `LavaSelectableIconButton`, `LavaToggleableIconButton`, `LavaCheckbox`, `LavaSwitch`, and `LavaSegmentedControl` with `LavaSegment`.
    - **Menus, Dialogs & Containers**: `LavaDropdownMenu` with `LavaMenuScope` (`item`, `selectableItem`, `separator`), `LavaDialog` / `LocalLavaDialogHost` (native Jewel dialog windows on Desktop, Compose dialog fallback elsewhere), `LavaSurface`, `LavaIcon`, `LavaTooltip`, and `LavaProgressIndicator`.
-2. **Shared Primitives (`io.github.ptitjes.lava.ui.components`)**: Extract recurring composite UI elements—such as pill badges, action banners, collapsible drawers, splitters, status indicators, and modal dialogs—into the `io.github.ptitjes.lava.ui.components` package.
+2. **Leaf Static Icons (`ui-icons`) & Shared Primitives (`ui-kit`)**: Pure Compose `ImageVector` definitions (`LavaIcons`, `TreeIcons`, `EditorIcons`) live in the leaf `ui-icons` module with zero theme, kit, or `core` dependencies. Extract recurring composite UI elements—such as `SectionCard`, `SettingBox`, `StatusBadge`, splitters, and tool window chrome—into `ui-kit` (`io.github.ptitjes.lava.ui.kit.components`).
 3. **Modifier Propagation**: Every composable component must accept an optional `modifier: Modifier = Modifier` parameter and apply it to its root layout element. This allows parent containers and test harnesses to position, pad, or decorate the component without altering its internal logic.
 4. **Stateless Visual Primitives**: Separate stateful screen presenters from stateless rendering components. Render purely from input state data classes and route user actions through event sink lambdas.
 
@@ -217,7 +217,7 @@ To maintain a cohesive design system and minimize duplication across screens:
 
 ## `WorkbenchShellHost` Slot Conventions
 
-`WorkbenchUi` adapts to desktop and non-desktop hosts through `WorkbenchShellHost` (`io.github.ptitjes.lava.ui.screens.workbench.WorkbenchShellHost`):
+`WorkbenchUi` adapts to desktop and non-desktop hosts through `WorkbenchShellHost` (`ui-contracts`, `io.github.ptitjes.lava.ui.contracts.WorkbenchShellHost`):
 
 - **`embedsTopBarInWindowContent`**: Set to `false` when the host renders the top bar inside native window chrome (e.g., `DesktopWorkbenchShellHost` on Nucleus Desktop); set to `true` when `WorkbenchUi` must render the top bar inside its own content (`DefaultWorkbenchShellHost`).
 - **`supportsNativeDetachedWindows`**: Set to `true` on hosts that spawn native detached editor windows via `WorkbenchWindowCoordinator` (Desktop JVM); `false` on single-window targets.
@@ -259,7 +259,7 @@ runComposeUiTest {
 
 ## Desktop Keyboard Input & Focus Invariants
 
-Desktop Compose (`app/desktopApp` and `app/shared` editor/navigation views) must follow three input invariants:
+Desktop Compose (`app/desktopApp` and `ui-*` editor/navigation views) must follow three input invariants:
 
 1. **Committed Text via `KeyEventType.Unknown` (`KEY_TYPED`)**:
    - On Linux Nucleus Tao, GTK input methods may filter `KeyDown` and emit only `KEY_TYPED` (`key = Key.Unknown`, `type = KeyEventType.Unknown`, `utf16CodePoint = <char>`).
@@ -276,7 +276,9 @@ Desktop Compose (`app/desktopApp` and `app/shared` editor/navigation views) must
 
 ## Authoritative References
 
+- **Multi-Module KMP Architecture (`core-*` & `ui-*`)**: [`docs/adr/0026-multi-module-kmp-architecture.md`](../adr/0026-multi-module-kmp-architecture.md)
+- **Enriched `LavaUiKit` & Unified Islands Jewel Theme**: [`docs/adr/0025-enriched-lava-uikit-and-islands-jewel-theme.md`](../adr/0025-enriched-lava-uikit-and-islands-jewel-theme.md)
 - **Nucleus Desktop Shell, `LavaUiKit`, & `WorkbenchShellHost`**: [`docs/adr/0021-nucleus-desktop-shell-and-lava-uikit.md`](../adr/0021-nucleus-desktop-shell-and-lava-uikit.md) (supersedes conflicting parts of ADR 0009)
 - **Design System & Shell Anatomy (Historical)**: [`docs/adr/0009-shell-layout-workbench-and-design-system.md`](../adr/0009-shell-layout-workbench-and-design-system.md)
 - **UI Architecture & Circuit**: [`docs/adr/0008-ui-architecture-circuit-and-crdt-state-binding.md`](../adr/0008-ui-architecture-circuit-and-crdt-state-binding.md)
-- **Theme Definitions**: `app/shared/src/ui/theme/` (`LavaTheme.kt`, `LavaColors.kt`, `LavaSpacing.kt`, `LavaTypography.kt`)
+- **Theme Definitions**: `ui-kit/src/theme/` (`LavaTheme.kt`, `LavaColors.kt`, `LavaSpacing.kt`, `LavaTypography.kt`)

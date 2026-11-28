@@ -216,20 +216,20 @@ _Avoid_: Monolithic CRDT, nested document, flat attributes
 The domain-agnostic `Quilted` attribute CRDT data structures (`Block : Quilted<Block>` and `Span : Quilted<Span>`) associated with `BlockId` markers and paired `SpanId` anchors in `RichTextCrdt<Block, Span>`.
 _Avoid_: Style string, tag map, format property
 
-**Core Text Package (`core/src/document/text`)**:
-The pure CRDT package in `core` providing `TextCrdt`, `RichTextCrdt<Block, Span>`, `UndoableFugue`, `Rope`-backed `Text` and `RichText<Block, Span>` documents, Peritext intent preservation, and collaborative undo/redo.
+**Core Text Module (`core-text`)**:
+The pure CRDT module (`io.github.ptitjes.lava.core.text`) providing `TextCrdt`, `RichTextCrdt<Block, Span>`, `UndoableFugue`, `Rope`-backed `Text` and `RichText<Block, Span>` documents, Peritext intent preservation, and collaborative undo/redo.
 _Avoid_: Text engine, editor core, rich-text library
 
-**Core Tree Package (`core/src/tree/`)**:
-The pure CRDT package in `core` providing replicated hierarchical tree management wrapping `MovableTree` with companion node metadata and cycle-safe structural moves.
+**Core Tree Module (`core-tree`)**:
+The CRDT and projection module (`io.github.ptitjes.lava.core.tree` / `core.projection`) providing replicated hierarchical tree management wrapping `MovableTree` with companion node metadata, cycle-safe structural moves, and incremental SQLite/FTS5 projections.
 _Avoid_: Folder manager, tree service, hierarchy library
 
-**Core Identity Package (`core/src/identity/`)**:
-The pure cryptographic package in `core` providing decentralized device key management (Ed25519/X25519), delegation certificates, and interactive ephemeral QR pairing protocols.
+**Core Identity Module (`core-identity`)**:
+The cryptographic identity and access module (`io.github.ptitjes.lava.core.identity` / `core.access`) providing decentralized device key management (Ed25519/X25519), delegation certificates, deterministic recovery phrases, and decentralized access control.
 _Avoid_: Auth module, crypto service, login manager
 
-**Core Access Package (`core/src/access/`)**:
-The pure CRDT package in `core` providing decentralized access control via replicated access policy CRDTs, pairwise X25519 encrypted key boxes, and lazy epoch ratchets.
+**Core Access Package (`core-identity`, `core.access`)**:
+The CRDT access-control layer inside `core-identity` providing decentralized access control via replicated access policy CRDTs, pairwise X25519 encrypted key boxes, and lazy epoch ratchets.
 _Avoid_: Permission manager, ACL module, authz service
 
 **Domain Store**:
@@ -265,7 +265,7 @@ The `@SingleIn(AppScope::class)` coordinator owning `WorkbenchGeometry`, debounc
 _Avoid_: Window manager, layout controller
 
 **LavaUiKit**:
-The multiplatform `expect`/`actual` UI primitive library (`LavaText`, `LavaButton`, `LavaTextField`, `LavaTextArea`, `LavaIconButton`, `LavaCheckbox`, `LavaSwitch`, `LavaSegmentedControl`, `LavaDropdownMenu`, `LavaDialog`, `LavaSurface`, etc.) in `io.github.ptitjes.lava.ui.kit`, backed by JetBrains Jewel and Nucleus on Desktop JVM and Material 3 / Foundation on other targets.
+The multiplatform `expect`/`actual` UI primitive library (`LavaText`, `LavaButton`, `LavaTextField`, `LavaTextArea`, `LavaIconButton`, `LavaCheckbox`, `LavaSwitch`, `LavaSegmentedControl`, `LavaDropdownMenu`, `LavaDialog`, `LavaSurface`, etc.) in `ui-kit` (`io.github.ptitjes.lava.ui.kit`), backed by JetBrains Jewel and Nucleus on Desktop JVM and Material 3 / Foundation on other targets.
 _Avoid_: Widget library, Material wrappers
 
 **Editor Grid**:
@@ -365,7 +365,7 @@ A reassuring, jargon-free confirmation interface explaining forward secrecy in n
 _Avoid_: Forward secrecy alert, key ratchet modal, crypto warning
 
 **AppGraph**:
-The root Metro compile-time dependency injection graph interface in `app/shared` (`commonMain`), implemented by platform-specific `@DependencyGraph` sub-interfaces (`JvmAppGraph`, `AndroidAppGraph`, `IosAppGraph`, `WasmJsAppGraph`) that supply platform `Loom`, `DurableStore`, and `SqlDriver` bindings and assemble the multibound Slack `Circuit` runtime instance from `@CircuitInject`-annotated `Presenter` classes and top-level `Ui` functions.
+The root Metro compile-time dependency injection graph interface in `ui-app` (`io.github.ptitjes.lava.ui.app`), instantiated by platform graph builders (`JvmAppGraphs`, `AndroidAppGraphs`, `IosAppGraphs`, `WasmJsAppGraphs`) that supply platform `Loom`, `DurableStore`, and `SqlDriver` bindings into `CoreGraph` (`core-runtime`) and assemble the multibound Slack `Circuit` runtime instance from `@CircuitInject`-annotated `Presenter` classes and top-level `Ui` functions across `ui-*` feature modules.
 _Avoid_: ServiceLocator, AppContainer, AppModule
 
 **CompositeLoom**:

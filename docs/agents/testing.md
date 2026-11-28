@@ -7,7 +7,7 @@ Verification standards, TestBalloon DSL conventions, simulation patterns, and te
 All test suites in this repository use [TestBalloon](https://github.com/infix-de/testBalloon) rather than legacy `kotlin.test` annotations (`@Test`) or coroutine test runners (`runTest`).
 
 ### 1. Amper Module Configuration (`module.yaml`)
-To maximize build cache efficiency and maintain strict dependency isolation, configure TestBalloon cleanly (see [`core/module.yaml`](../../core/module.yaml) and [`app/shared/module.yaml`](../../app/shared/module.yaml)):
+To maximize build cache efficiency and maintain strict dependency isolation, apply [`config/testing.module-template.yaml`](../../config/testing.module-template.yaml) on modules with test suites:
 - **Test Dependencies**: Declare `$libs.testBalloon.framework.core` strictly under `test-dependencies`.
 - **Compiler Plugin**: Declare `{ id: de.infix.testBalloon, dependency: $libs.testBalloon.compiler.plugin }` strictly under `test-settings.kotlin.compilerPlugins`.
 - **No Hardcoded Filter Override**: Do not hardcode `TESTBALLOON_INCLUDE_PATTERNS: "*"` under `test-settings.jvm.test.extraEnvironment` in `module.yaml`, as it overwrites command-line `TESTBALLOON_INCLUDE_PATTERNS` filtering.
@@ -47,8 +47,8 @@ val ReplicatedTreeTest by testSuite {
 }
 ```
 
-### 4. Package Mirroring in Tests
-Test files in `core/test/` must mirror the package hierarchy of `core/src/` (e.g. `core/test/document/`, `core/test/tree/`, `core/test/identity/`, `core/test/access/`, `core/test/repository/`, `core/test/sync/`, `core/test/session/`). This maintains clear structural co-location between production logic and verification suites, preventing test directory sprawl.
+### 4. Colocated Package Mirroring in Tests
+Each `core-*` and `ui-*` module colocates its test suites inside its own `test/` (and `test@*`) directory, mirroring the flat sub-package hierarchy of that module's `src/` (see [ADR-0026](../adr/0026-multi-module-kmp-architecture.md)). This maintains clear structural co-location between production logic and verification suites while keeping test runs narrowly scoped per module.
 
 ---
 
@@ -98,7 +98,7 @@ Any ticket introducing durable state changes (backed by `DurableStore` / `kuilt-
 
 ## Desktop Key-Input UI Testing
 
-Use the shared JVM helper in `app/shared/test@jvm/ui/KeyInputTestHelper.kt` (`runKeyInputTest`, `KeyInputTestScope`, and `FocusManager.dispatchKeyEvent`) to test `KeyEventType.Unknown` (`KEY_TYPED`) character commits, paired `KeyDown`/`KEY_TYPED` deduplication, and non-QWERTY layout-aware shortcuts:
+Use the shared JVM helper (`KeyInputTestHelper.kt` with `runKeyInputTest`, `KeyInputTestScope`, and `FocusManager.dispatchKeyEvent`) in `ui-editor/test@jvm/` (or `ui-kit/test@jvm/` when testing shared inputs) to test `KeyEventType.Unknown` (`KEY_TYPED`) character commits, paired `KeyDown`/`KEY_TYPED` deduplication, and non-QWERTY layout-aware shortcuts:
 
 ```kotlin
 runKeyInputTest(
@@ -131,9 +131,9 @@ runKeyInputTest(
   ```
   - **Default Behavior**: The `./kotlin` test wrapper defaults `TESTBALLOON_INCLUDE_PATTERNS` to `*` when unset, so `./kotlin test -m <module> -p jvm` discovers and runs all tests in that module without extra environment variables. Do not use `--include-classes` or `--include-test` (TestBalloon suites are top-level properties, not JUnit classes).
   - **Filter Syntax**:
-    - Whole suite: `TESTBALLOON_INCLUDE_PATTERNS='*TreeProjectionTest*' ./kotlin test -m core -p jvm`
-    - Multiple related suites in a single process (comma-separated globs): `TESTBALLOON_INCLUDE_PATTERNS='*TreeProjectionTest*,*ReplicatedTreeTest*' ./kotlin test -m core -p jvm`
-    - Single leaf test: `TESTBALLOON_INCLUDE_PATTERNS='*TreeProjectionTest*resolves lava:doc:<docId>*' ./kotlin test -m core -p jvm`
+    - Whole suite: `TESTBALLOON_INCLUDE_PATTERNS='*TreeProjectionTest*' ./kotlin test -m core-tree -p jvm`
+    - Multiple related suites in a single process (comma-separated globs): `TESTBALLOON_INCLUDE_PATTERNS='*TreeProjectionTest*,*ReplicatedTreeTest*' ./kotlin test -m core-tree -p jvm`
+    - Single leaf test: `TESTBALLOON_INCLUDE_PATTERNS='*TreeProjectionTest*resolves lava:doc:<docId>*' ./kotlin test -m core-tree -p jvm`
     - All tests in a module: `./kotlin test -m <module> -p jvm` (or `TESTBALLOON_INCLUDE_PATTERNS='*' ./kotlin test -m <module> -p jvm`)
     - **Unsupported regex alternation**: `TESTBALLOON_INCLUDE_PATTERNS` uses glob patterns, not regular expressions. Pipe (`|`) regex alternation (e.g., `'*SuiteA*|*SuiteB*'`) is **unsupported** and will match nothing; use comma-separated patterns or a shared wildcard instead.
     - **Note on inner `testSuite("...")` names**: TestBalloon replaces ASCII spaces in inner `testSuite("...")` display names with non-breaking spaces (`\u00a0`). When matching an inner suite name, either use `*` instead of spaces (`*Canonical*URL*resolution*`) or match directly from the root suite name to the leaf `test("...")` name (`*TreeProjectionTest*resolves lava:doc:<docId>*`).

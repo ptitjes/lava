@@ -44,13 +44,13 @@ All commits must follow the [Conventional Commits](https://www.conventionalcommi
 
 ### Architectural Scopes
 
-Use the affected module as the scope to maintain clear architectural boundaries:
+Use the affected module (or module family) as the scope to maintain clear architectural boundaries (see [ADR-0026](../adr/0026-multi-module-kmp-architecture.md)):
 
 | Scope | Target Component |
 |---|---|
-| **`core`** | `core/` module: CRDT data structures, Domain Stores, session coordination, replication services, projections |
-| **`app`** | `app/` modules (`shared`, `desktopApp`, `androidApp`, `iosApp`, `webApp`): Circuit UI, Compose components, platform shells |
-| **`build`** | Build setup, `project.yaml`, module templates, `libs.versions.toml`, toolchain scripts |
+| **`core` / `core-*`** | `core-*` root modules (`core-foundation`, `core-text`, `core-format`, `core-editor`, `core-identity`, `core-settings`, `core-document`, `core-tree`, `core-sync`, `core-runtime`) |
+| **`ui` / `ui-*` / `app`** | `ui-*` root modules (`ui-icons`, `ui-kit`, `ui-contracts`, `ui-editor`, `ui-tree`, `ui-grid`, `ui-workbench`, `ui-identity`, `ui-settings`, `ui-app`) and `app/{desktopApp,androidApp,iosApp,webApp}` platform shells |
+| **`build`** | Build setup, `project.yaml`, module templates, `libs.versions.toml`, `build-logic/`, `.githooks/`, toolchain scripts |
 
 ---
 

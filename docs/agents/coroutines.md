@@ -57,7 +57,7 @@ try {
 }
 ```
 
-- **Cancellable `Result` Capture (`runSuspendCatching`)**: Wrap suspending `Result<T>` boundaries (`awaitCompletion`, `ProjectionPipeline` handlers, replicator broadcasts) with `runSuspendCatching` (`core/src/util/Coroutines.kt`, package `io.github.ptitjes.lava.core.util`), which rethrows `CancellationException` and catches `Exception` (leaving fatal `Error` subclasses uncaught):
+- **Cancellable `Result` Capture (`runSuspendCatching`)**: Wrap suspending `Result<T>` boundaries (`awaitCompletion`, `ProjectionPipeline` handlers, replicator broadcasts) with `runSuspendCatching` (`core-foundation/src/util/Coroutines.kt`, package `io.github.ptitjes.lava.core.foundation.util`), which rethrows `CancellationException` and catches `Exception` (leaving fatal `Error` subclasses uncaught):
 
 ```kotlin
 public inline fun <R> runSuspendCatching(block: () -> R): Result<R> = try {
