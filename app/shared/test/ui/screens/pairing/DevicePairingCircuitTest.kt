@@ -29,7 +29,7 @@ import io.github.ptitjes.lava.core.repository.PairingPayloadState
 import io.github.ptitjes.lava.core.repository.UserIdentityState
 import io.github.ptitjes.lava.core.settings.DeviceProfileSettings
 import io.github.ptitjes.lava.core.settings.SettingsScope
-import io.github.ptitjes.lava.ui.screens.onboarding.defaultDeviceName
+import io.github.ptitjes.lava.ui.util.defaultDeviceName
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.flow.MutableStateFlow

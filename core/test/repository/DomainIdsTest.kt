@@ -126,10 +126,6 @@ val DomainIdsTest by testSuite {
             assertEquals(DocTypeId(DocTypeIds.TEXT), DocTypeIds.Text)
             assertEquals(DocTypeId(DocTypeIds.MARKDOWN), DocTypeIds.Markdown)
             assertEquals(DocTypeId(DocTypeIds.MARKDOWN_LD), DocTypeIds.MarkdownLd)
-
-            assertEquals(DocTypeId(DocTypeIds.TEXT), DocTypeId.TEXT)
-            assertEquals(DocTypeId(DocTypeIds.MARKDOWN), DocTypeId.MARKDOWN)
-            assertEquals(DocTypeId(DocTypeIds.MARKDOWN_LD), DocTypeId.MARKDOWN_LD)
         }
 
         test("toDocTypeId() string extension converts to DocTypeId.") {

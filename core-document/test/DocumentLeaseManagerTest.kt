@@ -1,17 +1,15 @@
 package io.github.ptitjes.lava.core.document
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.DocTypeId
+import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
+import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.util.runBlockingPlatform
 import io.github.ptitjes.lava.core.text.RichText
 import io.github.ptitjes.lava.core.text.Text
 import io.github.ptitjes.lava.core.text.TextEditor
 import io.github.ptitjes.lava.core.text.TextRope
-import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.DocTypeId
-import io.github.ptitjes.lava.core.repository.DocTypeIds
-import io.github.ptitjes.lava.core.repository.toDocId
-import io.github.ptitjes.lava.core.storage.DurableStoreKeys
-import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
-import io.github.ptitjes.lava.core.util.runBlockingPlatform
 import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay

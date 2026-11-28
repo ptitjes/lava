@@ -1,6 +1,8 @@
 package io.github.ptitjes.lava.core.projection
 
 import app.cash.sqldelight.db.SqlDriver
+import io.github.ptitjes.lava.core.document.loadMdLdDocument
+import io.github.ptitjes.lava.core.document.loadTextDocument
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import io.github.ptitjes.lava.core.repository.DocId
@@ -9,8 +11,6 @@ import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.storage.DurableStore
-import io.github.ptitjes.lava.core.storage.loadMdLdDocument
-import io.github.ptitjes.lava.core.storage.loadTextDocument
 import io.github.ptitjes.lava.core.text.MdLdRichTextRope
 import io.github.ptitjes.lava.core.text.mdld.MdLdPayload
 import io.github.ptitjes.lava.core.text.mdld.MdLdSpan

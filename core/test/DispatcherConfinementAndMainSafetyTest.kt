@@ -10,7 +10,7 @@ import io.github.ptitjes.lava.core.access.LavaKeyManagementService
 import io.github.ptitjes.lava.core.document.LavaDocumentStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
+import io.github.ptitjes.lava.core.document.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.TreeChangeEvent
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys

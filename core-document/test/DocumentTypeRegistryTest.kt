@@ -1,8 +1,7 @@
 package io.github.ptitjes.lava.core.document
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.repository.DocTypeId
-import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.foundation.DocTypeId
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull

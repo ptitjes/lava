@@ -8,9 +8,11 @@ import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.di.CoreConfig
 import io.github.ptitjes.lava.core.di.CoreLifecycle
 import io.github.ptitjes.lava.core.di.CoreScope
+import io.github.ptitjes.lava.core.document.DocumentChangeEvent
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.document.DocumentTypeHandler
 import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
+import io.github.ptitjes.lava.core.document.loadDocumentByType
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import io.github.ptitjes.lava.core.projection.DocumentContent
@@ -21,7 +23,6 @@ import io.github.ptitjes.lava.core.projection.SearchResult
 import io.github.ptitjes.lava.core.projection.TreeProjection
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
-import io.github.ptitjes.lava.core.storage.loadDocumentByType
 import io.github.ptitjes.lava.core.text.Document
 import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.tree.LavaNodeKind

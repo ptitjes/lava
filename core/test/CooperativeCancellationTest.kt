@@ -12,7 +12,7 @@ import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
-import io.github.ptitjes.lava.core.storage.loadTextDocument
+import io.github.ptitjes.lava.core.document.loadTextDocument
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.CancellationException

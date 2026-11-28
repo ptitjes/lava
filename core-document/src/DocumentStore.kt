@@ -4,17 +4,14 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import io.github.ptitjes.lava.core.di.CoreConfig
-import io.github.ptitjes.lava.core.di.CoreLifecycle
-import io.github.ptitjes.lava.core.di.CoreScope
-import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.DocTypeId
-import io.github.ptitjes.lava.core.repository.DocTypeIds
-import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
-import io.github.ptitjes.lava.core.repository.DocumentState
-import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.core.storage.DurableStore
-import io.github.ptitjes.lava.core.storage.DurableStoreKeys
+import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.DocTypeId
+import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.foundation.di.CoreConfig
+import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
+import io.github.ptitjes.lava.core.foundation.di.CoreScope
+import io.github.ptitjes.lava.core.foundation.storage.DurableStore
+import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.text.Document
 import io.github.ptitjes.lava.core.text.TextEditor
 import io.github.ptitjes.lava.core.text.TextRope
@@ -37,16 +34,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
-
-/** Per-document metadata persisted in `docs/<docId>/meta.json`. */
-@Serializable
-public data class DocumentMetadata(
-    val docTypeId: String = DocTypeIds.MARKDOWN_LD,
-)
 
 /** An acquired reference-counted lease over a canonical in-memory [Document] instance. */
 public interface DocumentLease : AutoCloseable {
@@ -70,6 +60,7 @@ public interface DocumentLease : AutoCloseable {
  * persists to [DurableStore] and emits [DocumentChangeEvent]s on both local `edit` and remote
  * `piece` mutations.
  */
+@Suppress("TooManyFunctions")
 public interface DocumentStore {
     public val documentEvents: Flow<DocumentChangeEvent>
     public val activeLeases: StateFlow<Set<DocId>>
@@ -190,6 +181,7 @@ public interface DocumentStore {
     public suspend fun redo(docId: DocId): Boolean
 }
 
+@Suppress("TooManyFunctions")
 @OptIn(ExperimentalAtomicApi::class)
 @SingleIn(CoreScope::class)
 @ContributesBinding(CoreScope::class, binding = binding<DocumentStore>())

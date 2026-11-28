@@ -18,10 +18,11 @@ import io.github.ptitjes.lava.core.di.createTestCoreGraph
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.repository.toRootId
+import io.github.ptitjes.lava.core.document.loadTextDocument
+import io.github.ptitjes.lava.core.document.save
 import io.github.ptitjes.lava.core.storage.CrashSimulatedDurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
-import io.github.ptitjes.lava.core.storage.save
 import io.github.ptitjes.lava.core.tree.LavaTreeStore
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
@@ -45,7 +46,7 @@ val CrashSimulationPersistenceTest by testSuite {
             ws.documentStore.insertText(DocId("doc-1"), 0, "Initial stable content", RootId("root-alpha"))
 
             // Verify initial save
-            val loadedInitial = io.github.ptitjes.lava.core.storage.loadTextDocument(crashStore, DocId("doc-1"), ReplicaId("peer-a"))
+            val loadedInitial = loadTextDocument(crashStore, DocId("doc-1"), ReplicaId("peer-a"))
             assertNotNull(loadedInitial)
             assertEquals("Initial stable content", loadedInitial.currentView.text())
 

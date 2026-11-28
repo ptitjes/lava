@@ -18,14 +18,14 @@ val LWWRegisterTest by testSuite {
         assertEquals(r3, r3.merge(r1))
     }
 
-    test("CollaboratorPalette deterministically assigns colors based on peerId hash") {
-        val color1 = CollaboratorPalette.colorForPeer("alice")
-        val color2 = CollaboratorPalette.colorForPeer("alice")
-        val color3 = CollaboratorPalette.colorForPeer("bob")
+    test("CollaboratorPalette deterministically assigns slots based on peerId hash") {
+        val slot1 = CollaboratorPalette.slotForPeer("alice")
+        val slot2 = CollaboratorPalette.slotForPeer("alice")
+        val slot3 = CollaboratorPalette.slotForPeer("bob")
 
-        assertEquals(color1, color2)
-        assertTrue(CollaboratorPalette.COLORS.contains(color1))
-        assertTrue(CollaboratorPalette.COLORS.contains(color3))
+        assertEquals(slot1, slot2)
+        assertTrue(slot1 in 0 until CollaboratorPalette.SLOT_COUNT)
+        assertTrue(slot3 in 0 until CollaboratorPalette.SLOT_COUNT)
     }
 
     test("IntRangeAsPairSerializer serializes and deserializes IntRange") {

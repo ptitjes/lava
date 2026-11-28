@@ -83,6 +83,7 @@ import io.github.ptitjes.lava.ui.screens.editor.toolbar.StrikethroughIcon
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.TaskListIcon
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.UnderlineIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.ui.util.shortcutKey
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.reload.DevelopmentEntryPoint
 

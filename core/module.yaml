@@ -12,6 +12,7 @@ dependencies:
   - //core-settings: exported
   - //core-text: exported
   - //core-format: exported
+  - //core-document: exported
   - //core-editor: exported
   - $libs.kuilt.core: exported
   - $libs.kuilt.crdt: exported

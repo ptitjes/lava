@@ -33,7 +33,7 @@ import us.tractat.kuilt.crdt.piece
 @SingleIn(CoreScope::class)
 @ContributesBinding(CoreScope::class, binding = binding<SettingsStore>())
 @Inject
-internal class LavaSettingsStore(
+public class LavaSettingsStore(
     private val store: DurableStore,
     private val identityStore: IdentityStore,
     private val deviceRegistryStore: DeviceRegistryStore? = null,

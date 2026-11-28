@@ -1,7 +1,6 @@
 package io.github.ptitjes.lava.core.repository
 
 import io.github.ptitjes.lava.core.access.AccessRole
-import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.text.base.CaretAnchor
 import io.github.ptitjes.lava.core.tree.RootManifest
@@ -19,45 +18,9 @@ public object DocTypeIds {
     public val MarkdownLd: DocTypeId = DocTypeId(MARKDOWN_LD)
 }
 
-@Serializable
-public data class DocumentState(
-    val docId: DocId,
-    val rootId: RootId,
-    val title: String,
-    val text: String,
-    val lamportClock: Long = 0L,
-    val isLoaded: Boolean = true,
-    val canUndo: Boolean = false,
-    val canRedo: Boolean = false,
-    val docTypeId: DocTypeId = DocTypeIds.MarkdownLd,
-)
+public typealias DocumentState = io.github.ptitjes.lava.core.document.DocumentState
 
-public sealed class DocumentChangeEvent {
-    public abstract val docId: DocId
-    public abstract val isLocal: Boolean
-
-    public data class ContentChanged(
-        override val docId: DocId,
-        val markdownText: String,
-        val plainText: String = markdownText,
-        val rootId: RootId? = null,
-        val title: String = docId.value,
-        val causalWatermark: Int = 1,
-        val docTypeId: DocTypeId = DocTypeIds.MarkdownLd,
-        val quads: List<Quad> = emptyList(),
-        override val isLocal: Boolean = true,
-    ) : DocumentChangeEvent()
-
-    public data class TitleChanged(
-        override val docId: DocId,
-        val newTitle: String,
-        val rootId: RootId? = null,
-        val markdownText: String = "",
-        val causalWatermark: Int = 1,
-        val docTypeId: DocTypeId = DocTypeIds.MarkdownLd,
-        override val isLocal: Boolean = true,
-    ) : DocumentChangeEvent()
-}
+public typealias DocumentChangeEvent = io.github.ptitjes.lava.core.document.DocumentChangeEvent
 
 public sealed class TreeChangeEvent {
     public abstract val rootId: RootId

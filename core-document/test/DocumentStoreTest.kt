@@ -1,18 +1,14 @@
 package io.github.ptitjes.lava.core.document
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.format.mdld.insertMdLd
+import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.DocTypeId
+import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
+import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.text.MdLdRichText
 import io.github.ptitjes.lava.core.text.Text
 import io.github.ptitjes.lava.core.text.TextCrdt
-import io.github.ptitjes.lava.core.format.mdld.insertMdLd
-import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.DocTypeId
-import io.github.ptitjes.lava.core.repository.DocTypeIds
-import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
-import io.github.ptitjes.lava.core.repository.DocumentState
-import io.github.ptitjes.lava.core.repository.toDocId
-import io.github.ptitjes.lava.core.storage.DurableStoreKeys
-import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
@@ -369,7 +365,7 @@ val DocumentStoreTest by testSuite {
         test("DocumentState constructs and retains text property") {
             val state = DocumentState(
                 docId = DocId("state-doc"),
-                rootId = io.github.ptitjes.lava.core.repository.RootId("root"),
+                rootId = io.github.ptitjes.lava.core.foundation.RootId("root"),
                 title = "Title",
                 text = "Authoritative Text",
             )
@@ -378,18 +374,17 @@ val DocumentStoreTest by testSuite {
             assertEquals("Authoritative Text", state.text)
         }
 
-        test("pasting markdown via MdEditorController persists across DocumentStore close and reopen") {
+        test("pasting markdown persists across DocumentStore close and reopen") {
             val store = InMemoryDurableStore()
             val docStore1 = LavaDocumentStore(store = store, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"))
 
             val lease1 = docStore1.acquireLease(DocId("doc-md-paste"), DocTypeIds.Markdown)
             @Suppress("UNCHECKED_CAST")
             val mdDoc1 = lease1.document as io.github.ptitjes.lava.core.text.MdRichText
-            val controller = io.github.ptitjes.lava.core.editor.controller.MdEditorController(mdDoc1)
-            controller.pasteMarkdown("# Title\n\nSome **bold** markdown").join()
+            val parsed = io.github.ptitjes.lava.core.format.markdown.MarkdownCodec.parse("peer-test", "# Title\n\nSome **bold** markdown")
+            mdDoc1.piece(parsed.currentState)
             val textBeforeClose = io.github.ptitjes.lava.core.format.markdown.MarkdownCodec.serialize(mdDoc1.currentView)
             assertTrue(textBeforeClose.contains("Title"), "Before close expected Title in: $textBeforeClose")
-            controller.close()
 
             lease1.release()
             docStore1.close()

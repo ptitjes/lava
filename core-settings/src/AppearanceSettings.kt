@@ -1,14 +1,9 @@
 package io.github.ptitjes.lava.core.settings
 
+import io.github.ptitjes.lava.core.foundation.ThemeMode
 import kotlinx.serialization.Serializable
 
-/** Color theme preference for the application. */
-@Serializable
-public enum class ThemeMode {
-    SYSTEM,
-    DARK,
-    LIGHT,
-}
+public typealias ThemeMode = io.github.ptitjes.lava.core.foundation.ThemeMode
 
 /** Replicated user appearance settings slice. */
 @Serializable

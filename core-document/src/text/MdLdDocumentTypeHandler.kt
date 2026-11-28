@@ -1,24 +1,28 @@
-package io.github.ptitjes.lava.core.document
+package io.github.ptitjes.lava.core.document.text
 
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import io.github.ptitjes.lava.core.di.CoreScope
+import io.github.ptitjes.lava.core.document.DocSyncSummary
+import io.github.ptitjes.lava.core.document.DocTypeIds
+import io.github.ptitjes.lava.core.document.DocTypeKey
+import io.github.ptitjes.lava.core.document.DocumentProjectionData
+import io.github.ptitjes.lava.core.document.DocumentTypeHandler
+import io.github.ptitjes.lava.core.document.PersistedDocumentSnapshot
+import io.github.ptitjes.lava.core.document.loadMdLdDocument
+import io.github.ptitjes.lava.core.document.saveMdLd
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import io.github.ptitjes.lava.core.format.mdld.insertMdLd
-import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.DocTypeId
-import io.github.ptitjes.lava.core.repository.DocTypeIds
-import io.github.ptitjes.lava.core.storage.DurableStore
-import io.github.ptitjes.lava.core.storage.PersistedDocumentSnapshot
-import io.github.ptitjes.lava.core.storage.loadMdLdDocument
-import io.github.ptitjes.lava.core.storage.saveMdLd
-import io.github.ptitjes.lava.core.sync.EntityBinding
-import io.github.ptitjes.lava.core.sync.EntitySyncSummary
-import io.github.ptitjes.lava.core.sync.TypedEntityBinding
+import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.DocTypeId
+import io.github.ptitjes.lava.core.foundation.di.CoreScope
+import io.github.ptitjes.lava.core.foundation.storage.DurableStore
+import io.github.ptitjes.lava.core.foundation.sync.EntityBinding
+import io.github.ptitjes.lava.core.foundation.sync.EntitySyncSummary
+import io.github.ptitjes.lava.core.foundation.sync.TypedEntityBinding
 import io.github.ptitjes.lava.core.text.MdLdRichText
 import io.github.ptitjes.lava.core.text.MdLdRichTextRope
 import io.github.ptitjes.lava.core.text.RichTextCrdt
@@ -28,6 +32,7 @@ import io.github.ptitjes.lava.core.text.mdld.MdLdPayload
 import io.github.ptitjes.lava.core.text.mdld.MdLdSpan
 import us.tractat.kuilt.crdt.ReplicaId
 
+@Suppress("TooManyFunctions")
 @SingleIn(CoreScope::class)
 @ContributesIntoMap(CoreScope::class, binding = binding<DocumentTypeHandler<*>>())
 @DocTypeKey(DocTypeIds.MARKDOWN_LD)

@@ -1,11 +1,10 @@
 package io.github.ptitjes.lava.core.document
 
-import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.DocTypeId
-import io.github.ptitjes.lava.core.repository.DocTypeIds
-import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.DocTypeId
+import io.github.ptitjes.lava.core.foundation.storage.DurableStore
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.text.Document
-import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -36,6 +35,7 @@ import us.tractat.kuilt.crdt.ReplicaId
  * [DocumentPersister].
  */
 @OptIn(ExperimentalAtomicApi::class)
+@Suppress("TooManyFunctions")
 internal class DocumentLeaseManager(
     private val store: DurableStore,
     private val metadataResolver: DocumentMetadataAndOfflineResolver,
@@ -199,16 +199,6 @@ internal class DocumentLeaseManager(
         if (remaining <= 0) {
             managed.evictionJob?.cancel()
             if (evictionTimeoutMs > 0L) {
-                pendingEvictionFlushes.update { it + managed }
-                scope.launch(dispatcher) {
-                    try {
-                        val _ = runSuspendCatching {
-                            persister.flush(managed.docId, force = false)
-                        }
-                    } finally {
-                        pendingEvictionFlushes.update { it - managed }
-                    }
-                }
                 managed.evictionJob =
                     scope.launch(dispatcher) {
                         delay(evictionTimeoutMs)
@@ -218,10 +208,15 @@ internal class DocumentLeaseManager(
                                     managedDocuments.load()[managed.docId] === managed
                             ) {
                                 managed.observationJob?.cancel()
-                                val _ = runSuspendCatching {
-                                    persister.flush(managed.docId, force = false)
+                                pendingEvictionFlushes.update { it + managed }
+                                try {
+                                    val _ = runSuspendCatching {
+                                        persister.flush(managed.docId, force = false)
+                                    }
+                                } finally {
+                                    persister.unregisterDocument(managed.docId)
+                                    pendingEvictionFlushes.update { it - managed }
                                 }
-                                persister.unregisterDocument(managed.docId)
                                 managedDocuments.update { current ->
                                     if (current[managed.docId] === managed) current - managed.docId
                                     else current

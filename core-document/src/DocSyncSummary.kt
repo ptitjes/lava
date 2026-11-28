@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.document
 
+import io.github.ptitjes.lava.core.foundation.DocTypeId
 import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
-import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.text.Document
 import kotlinx.serialization.Serializable
 

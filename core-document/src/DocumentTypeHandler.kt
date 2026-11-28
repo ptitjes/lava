@@ -1,11 +1,10 @@
 package io.github.ptitjes.lava.core.document
 
 import io.github.ptitjes.lava.core.format.mdld.Quad
-import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.DocTypeId
-import io.github.ptitjes.lava.core.storage.DurableStore
-import io.github.ptitjes.lava.core.storage.PersistedDocumentSnapshot
-import io.github.ptitjes.lava.core.sync.EntityBinding
+import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.DocTypeId
+import io.github.ptitjes.lava.core.foundation.storage.DurableStore
+import io.github.ptitjes.lava.core.foundation.sync.EntityBinding
 import io.github.ptitjes.lava.core.text.Document
 import us.tractat.kuilt.crdt.ReplicaId
 
@@ -13,6 +12,7 @@ import us.tractat.kuilt.crdt.ReplicaId
  * Unified strategy interface defining all storage, text codec, CRDT patching, replication, and
  * projection behaviors for a specific document type.
  */
+@Suppress("TooManyFunctions")
 public interface DocumentTypeHandler<D : Document<*, *, *>> {
     public val docTypeId: DocTypeId
     public val defaultFileExtension: String

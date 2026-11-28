@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun LavaIndicatorLed(
+public fun LavaIndicatorLed(
     color: Color,
     modifier: Modifier = Modifier.Companion,
 ) {
