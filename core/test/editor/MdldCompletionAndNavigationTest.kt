@@ -19,7 +19,7 @@ import io.github.ptitjes.lava.core.editor.model.MdLdCompletionKind
 import io.github.ptitjes.lava.core.editor.model.MdLdCompletionSource
 import io.github.ptitjes.lava.core.editor.navigation.SemanticLinkRouter
 import io.github.ptitjes.lava.core.editor.navigation.SemanticNavigationTarget
-import io.github.ptitjes.lava.core.editor.navigation.resolveEntity
+import io.github.ptitjes.lava.core.format.mdld.resolveEntity
 import io.github.ptitjes.lava.core.format.mdld.FragmentResolver
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import kotlin.test.assertEquals

@@ -10,6 +10,7 @@ dependencies:
   - //core-foundation: exported
   - //core-identity: exported
   - //core-text: exported
+  - //core-format: exported
   - $libs.kuilt.core: exported
   - $libs.kuilt.crdt: exported
   - $libs.kuilt.liveness: exported

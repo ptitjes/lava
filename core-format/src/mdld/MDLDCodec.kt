@@ -746,7 +746,7 @@ public object MDLDCodec {
             },
         )
 
-    internal fun parseMdLdBlocks(mdldText: String): List<ParsedMdLdBlock> =
+    public fun parseMdLdBlocks(mdldText: String): List<ParsedMdLdBlock> =
         MarkdownCodec.parseRichBlocks(
             text = mdldText,
             flavour = flavour,
@@ -1168,7 +1168,7 @@ public fun MdLdRichTextEditor.insertMdLd(index: Int, mdldText: String) {
 }
 
 /** Insert pre-parsed MD-LD content at [index] in this [MdLdRichTextEditor]. */
-internal fun MdLdRichTextEditor.insertMdLd(
+public fun MdLdRichTextEditor.insertMdLd(
     index: Int,
     parsedBlocks: List<ParsedMdLdBlock>,
 ) {

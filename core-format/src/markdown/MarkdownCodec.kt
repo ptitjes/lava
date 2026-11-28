@@ -379,7 +379,7 @@ public object MarkdownCodec {
         range: IntRange = 0..<rope.length,
     ): String = MarkdownSerializer.serialize(rope, range)
 
-    internal fun parseBlocks(
+    public fun parseBlocks(
         markdown: String,
         parseInlines: Boolean = true,
     ): List<ParsedMarkdownBlock> =
@@ -960,7 +960,7 @@ public fun MdRichTextEditor.insertMarkdown(index: Int, markdown: String) {
 }
 
 /** Insert pre-parsed CommonMark + GFM [parsedBlocks] into this [MdRichTextEditor] at [index]. */
-internal fun MdRichTextEditor.insertMarkdown(
+public fun MdRichTextEditor.insertMarkdown(
     index: Int,
     parsedBlocks: List<ParsedMarkdownBlock>,
 ) {

@@ -15,17 +15,6 @@
     <ID>CyclomaticComplexMethod:KeyedQuilter.kt:KeyedQuilter$private suspend fun handleResend</ID>
     <ID>CyclomaticComplexMethod:LavaDevicePairingCoordinator.kt:LavaDevicePairingCoordinator.CoordinatorPairingHoster$fun startHosting: DevicePairingSession</ID>
     <ID>CyclomaticComplexMethod:LavaDevicePairingCoordinator.kt:LavaDevicePairingCoordinator.CoordinatorPairingJoiner$fun startJoining: DevicePairingSession</ID>
-    <ID>CyclomaticComplexMethod:MDLDCodec.kt:MDLDAttributeGrammar$private fun isCurieOrPropertyToken: Boolean</ID>
-    <ID>CyclomaticComplexMethod:MDLDCodec.kt:MDLDAttributeGrammar$public fun formatAttributes: String</ID>
-    <ID>CyclomaticComplexMethod:MDLDCodec.kt:MDLDAttributeGrammar$public fun parseAttributes: MdLdPayload?</ID>
-    <ID>CyclomaticComplexMethod:MDLDCodec.kt:MDLDCodec$internal fun serializeMdLdInlineSpans: String</ID>
-    <ID>CyclomaticComplexMethod:MDLDCodec.kt:MDLDCodec$private fun extractMdLdBlockAndInlines: Triple&lt;MdLdPayload?, String, List&lt;ParsedMdLdInlineSpan&gt;&gt;</ID>
-    <ID>CyclomaticComplexMethod:MDLDCodec.kt:MDLDCodec$private fun extractMdLdInlineNodes: Pair&lt;String, List&lt;ParsedMdLdInlineSpan&gt;&gt;</ID>
-    <ID>CyclomaticComplexMethod:MDLDCodec.kt:QuadExtractor$private fun computeSingleTargetQuads: List&lt;Quad&gt;</ID>
-    <ID>CyclomaticComplexMethod:MDLDCodec.kt:QuadExtractor$public fun extractQuads: List&lt;Quad&gt;</ID>
-    <ID>CyclomaticComplexMethod:MDLDCodec.kt:QuadExtractor$public fun extractQuadsForTarget: List&lt;Quad&gt;</ID>
-    <ID>CyclomaticComplexMethod:MarkdownCodec.kt:MarkdownCodec$internal fun &lt;B, S&gt; parseRichBlocks: List&lt;ParsedRichBlock&lt;B, S&gt;&gt;</ID>
-    <ID>CyclomaticComplexMethod:MarkdownCodec.kt:MarkdownSerializer$internal fun &lt;B, S&gt; serializeRichTextRope: String</ID>
     <ID>CyclomaticComplexMethod:MdEditorController.kt:MdEditorController$override fun insertNewline</ID>
     <ID>CyclomaticComplexMethod:MdEditorController.kt:MdEditorController$private fun tryApplyBlockPrefixAutoTransform: Boolean</ID>
     <ID>CyclomaticComplexMethod:MdEditorController.kt:MdEditorController$private fun tryApplyInlineDelimiterAutoTransform: Boolean</ID>
@@ -40,7 +29,6 @@
     <ID>CyclomaticComplexMethod:ProjectionPipeline.kt:ProjectionPipeline$override suspend fun rebuildAll: Unit</ID>
     <ID>CyclomaticComplexMethod:RichTextStyleProviders.kt:MarkdownStyleProvider$internal fun computeOrderedItemNumber: Int?</ID>
     <ID>CyclomaticComplexMethod:SearchQueryService.kt:LavaSearchQueryService$override suspend fun getOutgoingReferences: List&lt;OutgoingReferenceState&gt;</ID>
-    <ID>CyclomaticComplexMethod:SemanticLinkRouter.kt:public fun MdLdRichTextRope.resolveEntity: MdLdEntityLocation?</ID>
     <ID>CyclomaticComplexMethod:TextEditorController.kt:BaseEditorController$protected open fun onDocumentRopeUpdated</ID>
     <ID>DestructuringDeclarationWithTooManyEntries:ProjectionManager.kt:ProjectionManager$val (primarySubject, primaryType, primaryLabel, primaryComment) = extractPrimaryMetadata(rope)</ID>
     <ID>EmptyFunctionBlock:DocumentSyncProviders.kt:DocumentStoreEntityBinding${}</ID>
@@ -58,20 +46,9 @@
     <ID>LongMethod:CodeSyntaxHighlighter.kt:CodeSyntaxHighlighter.TurtleSparqlTokenizer$override fun tokenize: List&lt;SyntaxTokenRange&gt;</ID>
     <ID>LongMethod:DocumentSyncProviders.kt:UserSyncEntityProvider$override suspend fun openBinding: EntityBinding?</ID>
     <ID>LongMethod:FTS5SearchProjection.kt:FTS5SearchProjection.Companion$internal fun sanitizeFtsQuery: String</ID>
-    <ID>LongMethod:FragmentResolver.kt:FragmentResolver$public fun resolve: FragmentResolution?</ID>
     <ID>LongMethod:IdentityStore.kt:LavaIdentityStore$override suspend fun getOrLoadIdentity: Pair&lt;UserIdentity, DeviceKeyPair&gt;</ID>
     <ID>LongMethod:KeyedQuilter.kt:KeyedQuilter$private suspend fun handleDelta</ID>
     <ID>LongMethod:LavaNetworkRoomManager.kt:LavaNetworkRoomManager$private fun startRoomLifecycle</ID>
-    <ID>LongMethod:MDLDCodec.kt:MDLDAttributeGrammar$public fun parseAttributes: MdLdPayload?</ID>
-    <ID>LongMethod:MDLDCodec.kt:MDLDCodec$fun walk</ID>
-    <ID>LongMethod:MDLDCodec.kt:MDLDCodec$internal fun parseMdLdBlocks: List&lt;ParsedMdLdBlock&gt;</ID>
-    <ID>LongMethod:MDLDCodec.kt:MDLDCodec$internal fun serializeMdLdInlineSpans: String</ID>
-    <ID>LongMethod:MDLDCodec.kt:MDLDCodec$private fun extractMdLdBlockAndInlines: Triple&lt;MdLdPayload?, String, List&lt;ParsedMdLdInlineSpan&gt;&gt;</ID>
-    <ID>LongMethod:MDLDCodec.kt:QuadExtractor$fun processPayload</ID>
-    <ID>LongMethod:MDLDCodec.kt:QuadExtractor$private fun computeSingleTargetQuads: List&lt;Quad&gt;</ID>
-    <ID>LongMethod:MDLDCodec.kt:QuadExtractor$public fun extractQuadsForTarget: List&lt;Quad&gt;</ID>
-    <ID>LongMethod:MarkdownCodec.kt:MarkdownCodec$fun visitBlockNode</ID>
-    <ID>LongMethod:MarkdownCodec.kt:MarkdownSerializer$internal fun &lt;B, S&gt; serializeRichTextRope: String</ID>
     <ID>LongMethod:MdEditorController.kt:MdEditorController$override fun deleteBackward</ID>
     <ID>LongMethod:MdEditorController.kt:MdEditorController$override fun insertNewline</ID>
     <ID>LongMethod:MdEditorController.kt:MdEditorController$private fun tryApplyBlockPrefixAutoTransform: Boolean</ID>
@@ -112,7 +89,6 @@
     <ID>TooManyFunctions:LavaRendezvous.kt:LavaRendezvous</ID>
     <ID>TooManyFunctions:LavaRoot.kt:LavaRoot</ID>
     <ID>TooManyFunctions:LavaSyncCoordinator.kt:LavaSyncCoordinator : SyncCoordinatorAutoCloseable</ID>
-    <ID>TooManyFunctions:MarkdownCodec.kt:MarkdownCodec</ID>
     <ID>TooManyFunctions:MdDocumentTypeHandler.kt:MdDocumentTypeHandler : DocumentTypeHandler</ID>
     <ID>TooManyFunctions:MdEditorController.kt:MdEditorController : BaseEditorController</ID>
     <ID>TooManyFunctions:MdLdDocumentTypeHandler.kt:MdLdDocumentTypeHandler : DocumentTypeHandler</ID>

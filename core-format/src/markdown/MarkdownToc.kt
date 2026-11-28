@@ -1,6 +1,6 @@
 package io.github.ptitjes.lava.core.format.markdown
 
-import io.github.ptitjes.lava.core.editor.style.IntRangeAsPairSerializer
+import io.github.ptitjes.lava.core.foundation.IntRangeAsPairSerializer
 import io.github.ptitjes.lava.core.text.RichTextRope
 import io.github.ptitjes.lava.core.text.base.BlockId
 import io.github.ptitjes.lava.core.text.base.MarkdownBlock

@@ -14,7 +14,6 @@ import io.github.ptitjes.lava.core.editor.model.MdLdCompletionState
 import io.github.ptitjes.lava.core.editor.model.MdLdQuadInspectorState
 import io.github.ptitjes.lava.core.editor.model.SlashCommandState
 import io.github.ptitjes.lava.core.editor.navigation.SemanticLinkRouter
-import io.github.ptitjes.lava.core.editor.navigation.resolveEntity
 import io.github.ptitjes.lava.core.editor.style.BlockStyleProvider
 import io.github.ptitjes.lava.core.editor.style.MdLdStyleProvider
 import io.github.ptitjes.lava.core.format.markdown.TocEntry
@@ -28,6 +27,7 @@ import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractionTarget
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import io.github.ptitjes.lava.core.format.mdld.insertMdLd
+import io.github.ptitjes.lava.core.format.mdld.resolveEntity
 import io.github.ptitjes.lava.core.text.MdLdRichText
 import io.github.ptitjes.lava.core.text.MdLdRichTextCrdt
 import io.github.ptitjes.lava.core.text.MdLdRichTextEditor
