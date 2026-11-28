@@ -40,6 +40,7 @@ import dev.nucleusframework.window.jewel.JewelDialogTitleBar
 import dev.nucleusframework.window.jewel.JewelTitleBar
 import dev.nucleusframework.window.jewel.rememberJewelTitleBarStyle
 import io.github.ptitjes.lava.core.di.CoreGraph
+import io.github.ptitjes.lava.core.settings.AppearanceSettings
 import io.github.ptitjes.lava.ui.di.AppGraph
 import io.github.ptitjes.lava.ui.kit.LavaDialogHost
 import io.github.ptitjes.lava.ui.kit.LavaText
@@ -100,9 +101,12 @@ public fun NucleusApplicationScope.LavaDesktopApp(
     }
 
     val geometry by coordinator.geometry.collectAsState()
+    val appearanceSettingsSlice =
+        remember(coreGraph) { coreGraph.settingsStore.slice(AppearanceSettings.Key) }
+    val appearanceSettings by appearanceSettingsSlice.state.collectAsState()
     val systemDark = isSystemInDarkMode()
     val isDark =
-        when (geometry.themeMode) {
+        when (appearanceSettings.themeMode) {
             ThemeMode.SYSTEM -> systemDark
             ThemeMode.DARK -> true
             ThemeMode.LIGHT -> false
