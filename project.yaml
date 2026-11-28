@@ -8,6 +8,7 @@ modules:
   - build-logic/ktfmt
   - core
   - core-foundation
+  - ui-icons
 
 plugins:
   - //build-logic/detekt

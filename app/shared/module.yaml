@@ -13,6 +13,7 @@ repositories:
 
 dependencies:
   - //core
+  - //ui-icons
   - $libs.ktor.client.core
   - $libs.ktor.client.websockets
   - $libs.kotlinx.io.core

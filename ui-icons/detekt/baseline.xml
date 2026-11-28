@@ -1,0 +1,9 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>LargeClass:EditorIcons.kt:EditorIcons</ID>
+    <ID>LargeClass:LavaIcons.kt:LavaIcons</ID>
+    <ID>LargeClass:TreeIcons.kt:TreeIcons</ID>
+  </CurrentIssues>
+</SmellBaseline>
