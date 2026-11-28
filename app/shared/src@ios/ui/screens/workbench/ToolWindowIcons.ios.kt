@@ -58,7 +58,7 @@ public actual fun ToolWindowMoreIcon(
     modifier: Modifier,
     size: Dp,
 ) {
-    MoreHorizontalIcon(tint = tint, modifier = modifier, size = size)
+    MoreVerticalIcon(tint = tint, modifier = modifier, size = size)
 }
 
 @Composable
