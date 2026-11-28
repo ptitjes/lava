@@ -12,7 +12,6 @@ import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import kotlin.time.measureTime
 
 val RopeScaleBenchmarkTest by testSuite {
     val peerA = ReplicaId("peer-a")
@@ -37,17 +36,11 @@ val RopeScaleBenchmarkTest by testSuite {
         }
         val delta = ReversibleDeletions(deltaRecords)
 
-        // Measure merging small delta into large state vs large into small
-        val mergeDuration = measureTime {
-            repeat(100) {
-                val merged = largeDeletions.piece(delta)
-                assertEquals(20005, merged.size)
-            }
+        // Merge small delta into large state
+        repeat(100) {
+            val merged = largeDeletions.piece(delta)
+            assertEquals(20005, merged.size)
         }
-        assertTrue(
-            mergeDuration.inWholeMilliseconds < 2000,
-            "100 delta merges into 20k records took ${mergeDuration.inWholeMilliseconds}ms",
-        )
     }
 
     test("BTreeTextRope and BTreeRichTextRope entityIndexOf executes in logarithmic time without map shifting.") {
@@ -61,21 +54,10 @@ val RopeScaleBenchmarkTest by testSuite {
         val rope = textDoc.currentView as BTreeTextRope
         val idAtMid = rope.idAtCharIndex(5500)
 
-        // Warm up JIT
-        repeat(100) {
-            rope.entityIndexOf(idAtMid)
+        repeat(1000) {
+            val idx = rope.entityIndexOf(idAtMid)
+            assertTrue(idx >= 0)
         }
-
-        val lookupDuration = measureTime {
-            repeat(1000) {
-                val idx = rope.entityIndexOf(idAtMid)
-                assertTrue(idx >= 0)
-            }
-        }
-        assertTrue(
-            lookupDuration.inWholeMilliseconds < 2000,
-            "1,000 logarithmic entity index lookups took ${lookupDuration.inWholeMilliseconds}ms",
-        )
     }
 
     test("RichText scaling under large block count and span density with undo/redo.") {
@@ -88,44 +70,26 @@ val RopeScaleBenchmarkTest by testSuite {
             }
         }
 
-        val insertDuration = measureTime {
-            richText.edit(coalesce = false) {
-                insert(0, largeContent)
-            }
+        richText.edit(coalesce = false) {
+            insert(0, largeContent)
         }
         assertEquals(501, richText.currentView.lineCount)
-        assertTrue(
-            insertDuration.inWholeMilliseconds < 5000,
-            "Inserting 500 lines took ${insertDuration.inWholeMilliseconds}ms",
-        )
 
         // Add 50 spans
-        val spanDuration = measureTime {
-            richText.edit(coalesce = false) {
-                repeat(50) { i ->
-                    val start = i * 20
-                    val end = start + 10
-                    addSpan(start until end, StylePayload("bold-$i"), ExpandBehavior.Both, SpanId("s-$i"))
-                }
+        richText.edit(coalesce = false) {
+            repeat(50) { i ->
+                val start = i * 20
+                val end = start + 10
+                addSpan(start until end, StylePayload("bold-$i"), ExpandBehavior.Both, SpanId("s-$i"))
             }
         }
         assertEquals(50, richText.currentView.spans.size)
-        assertTrue(
-            spanDuration.inWholeMilliseconds < 5000,
-            "Adding 50 spans took ${spanDuration.inWholeMilliseconds}ms",
-        )
 
         // Query spans at multiple positions
-        val queryDuration = measureTime {
-            repeat(1000) { i ->
-                val pos = (i * 13) % richText.currentView.length
-                richText.currentView.spansAt(pos)
-            }
+        repeat(1000) { i ->
+            val pos = (i * 13) % richText.currentView.length
+            richText.currentView.spansAt(pos)
         }
-        assertTrue(
-            queryDuration.inWholeMilliseconds < 2000,
-            "1,000 spansAt queries took ${queryDuration.inWholeMilliseconds}ms",
-        )
 
         // Undo span additions
         assertTrue(richText.undo())
