@@ -22,10 +22,10 @@ import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.core.repository.RootItemState
-import io.github.ptitjes.lava.core.repository.TreeNodeItemState
 import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.repository.toDocTypeId
+import io.github.ptitjes.lava.core.tree.RootItemState
+import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.ui.screens.tree.LavaTreeViewStateStore
 import io.github.ptitjes.lava.core.tree.TreeStore

@@ -15,3 +15,5 @@ public object DocTypeIds {
     public val Canvas: DocTypeId = DocTypeId("canvas")
     public val Sheet: DocTypeId = DocTypeId("sheet")
 }
+
+public fun String.toDocTypeId(): DocTypeId = DocTypeId(this)

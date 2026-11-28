@@ -11,12 +11,12 @@ import com.slack.circuit.runtime.CircuitUiState
 import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceService
-import io.github.ptitjes.lava.core.projection.SearchQueryService
 import io.github.ptitjes.lava.core.repository.BacklinkGroupState
 import io.github.ptitjes.lava.core.repository.OutgoingReferenceState
 import io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState
 import io.github.ptitjes.lava.core.repository.UnlinkedMentionItemState
 import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.tree.projection.SearchQueryService
 import io.github.ptitjes.lava.ui.screens.editor.CollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.flow.flowOf

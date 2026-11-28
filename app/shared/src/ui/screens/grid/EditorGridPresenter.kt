@@ -18,10 +18,10 @@ import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.core.repository.TreeChangeEvent
-import io.github.ptitjes.lava.core.repository.TreeNodeItemState
 import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.repository.toRootId
+import io.github.ptitjes.lava.core.tree.TreeChangeEvent
+import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.CloseDetachedWindow

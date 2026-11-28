@@ -20,13 +20,13 @@ import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.presence.PresenceService
-import io.github.ptitjes.lava.core.projection.SearchQueryService
-import io.github.ptitjes.lava.core.repository.ProjectionPipeline
-import io.github.ptitjes.lava.core.repository.ProjectionService
 import io.github.ptitjes.lava.core.settings.SettingsStore
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.core.sync.SyncCoordinator
+import io.github.ptitjes.lava.core.tree.ProjectionPipeline
+import io.github.ptitjes.lava.core.tree.ProjectionService
 import io.github.ptitjes.lava.core.tree.TreeStore
+import io.github.ptitjes.lava.core.tree.projection.SearchQueryService
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.Loom

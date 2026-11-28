@@ -13,9 +13,9 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
-import io.github.ptitjes.lava.core.repository.ProjectionService
 import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
+import io.github.ptitjes.lava.core.tree.ProjectionService
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain

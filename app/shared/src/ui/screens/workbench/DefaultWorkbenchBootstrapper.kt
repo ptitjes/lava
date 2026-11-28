@@ -1,8 +1,8 @@
 package io.github.ptitjes.lava.ui.screens.workbench
 
 import dev.zacsweers.metro.Inject
-import io.github.ptitjes.lava.core.repository.TreeNodeItemState
 import io.github.ptitjes.lava.core.repository.toRootId
+import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext

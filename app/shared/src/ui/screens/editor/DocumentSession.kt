@@ -5,13 +5,13 @@ import io.github.ptitjes.lava.core.editor.controller.BaseEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.format.markdown.TocEntry
 import io.github.ptitjes.lava.core.format.markdown.TocNode
-import io.github.ptitjes.lava.core.navigation.DocumentUrlHelper
+import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.presence.PresenceService
-import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.core.repository.TreeNodeItemState
 import io.github.ptitjes.lava.core.text.base.BlockId
+import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
+import io.github.ptitjes.lava.core.tree.navigation.DocumentUrlHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 

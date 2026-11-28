@@ -11,7 +11,7 @@ import io.github.ptitjes.lava.core.editor.model.*
 import io.github.ptitjes.lava.core.editor.transform.*
 import io.github.ptitjes.lava.core.format.mdld.*
 import io.github.ptitjes.lava.core.net.LavaRendezvous
-import io.github.ptitjes.lava.core.projection.*
+import io.github.ptitjes.lava.core.tree.projection.*
 import io.github.ptitjes.lava.core.storage.*
 import io.github.ptitjes.lava.core.sync.*
 import io.github.ptitjes.lava.core.tree.*

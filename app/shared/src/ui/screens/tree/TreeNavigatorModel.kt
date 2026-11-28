@@ -1,8 +1,8 @@
 package io.github.ptitjes.lava.ui.screens.tree
 
 import io.github.ptitjes.lava.core.access.AccessRole
-import io.github.ptitjes.lava.core.repository.RootItemState
-import io.github.ptitjes.lava.core.repository.TreeNodeItemState
+import io.github.ptitjes.lava.core.tree.RootItemState
+import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import kotlinx.serialization.Serializable
 
 @Serializable

@@ -40,9 +40,9 @@ import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.core.repository.PresenceState
 import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.core.repository.TreeNodeItemState
-import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.sync.CursorPosition
+import io.github.ptitjes.lava.core.tree.TreeNodeItemState
+import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.sync.PeerPresence
 import io.github.ptitjes.lava.ui.screens.editor.CollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorPresenter

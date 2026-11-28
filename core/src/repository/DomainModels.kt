@@ -1,9 +1,7 @@
 package io.github.ptitjes.lava.core.repository
 
-import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.text.base.CaretAnchor
-import io.github.ptitjes.lava.core.tree.RootManifest
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.ReplicaId
 
@@ -22,54 +20,30 @@ public typealias DocumentState = io.github.ptitjes.lava.core.document.DocumentSt
 
 public typealias DocumentChangeEvent = io.github.ptitjes.lava.core.document.DocumentChangeEvent
 
-public sealed class TreeChangeEvent {
-    public abstract val rootId: RootId
+public typealias TreeChangeEvent = io.github.ptitjes.lava.core.tree.TreeChangeEvent
 
-    public data class RootOpened(
-        override val rootId: RootId,
-        val manifest: RootManifest,
-        val nodes: List<TreeNodeItemState>,
-    ) : TreeChangeEvent()
+public typealias RootItemState = io.github.ptitjes.lava.core.tree.RootItemState
 
-    public data class RootRenamed(
-        override val rootId: RootId,
-        val newName: String,
-    ) : TreeChangeEvent()
+public typealias TreeNodeItemState = io.github.ptitjes.lava.core.tree.TreeNodeItemState
 
-    public data class NodeMutated(
-        override val rootId: RootId,
-        val nodeId: String,
-        val docId: DocId?,
-        val title: String?,
-        val causalWatermark: Int,
-        val isLocal: Boolean = true,
-    ) : TreeChangeEvent()
+public typealias UserIdentityState = io.github.ptitjes.lava.core.identity.UserIdentityState
 
-    public data class NodeDeleted(
-        override val rootId: RootId,
-        val nodeId: String,
-        val parentId: String?,
-        val docId: DocId?,
-    ) : TreeChangeEvent()
+public typealias ContactCardState = io.github.ptitjes.lava.core.identity.ContactCardState
 
-    public data class DocRefCreated(
-        override val rootId: RootId,
-        val nodeId: String,
-        val docId: DocId,
-        val title: String,
-    ) : TreeChangeEvent()
+public typealias StoredProfileIdentity = io.github.ptitjes.lava.core.identity.StoredProfileIdentity
 
-    public data class PinChanged(
-        override val rootId: RootId,
-        val nodeId: String,
-        val isPinned: Boolean,
-    ) : TreeChangeEvent()
+public typealias DeviceCertificateState =
+    io.github.ptitjes.lava.core.identity.DeviceCertificateState
 
-    public data class RootsChanged(
-        override val rootId: RootId = RootId(""),
-        val roots: List<RootItemState>,
-    ) : TreeChangeEvent()
-}
+public typealias EnrolledDeviceState = io.github.ptitjes.lava.core.identity.EnrolledDeviceState
+
+public typealias PairingPayloadState = io.github.ptitjes.lava.core.identity.PairingPayloadState
+
+public typealias MemberPolicyState = io.github.ptitjes.lava.core.access.MemberPolicyState
+
+public typealias RootAccessPolicyState = io.github.ptitjes.lava.core.access.RootAccessPolicyState
+
+public typealias KeyRatchetState = io.github.ptitjes.lava.core.access.KeyRatchetState
 
 @Serializable
 public data class PresenceCaret(
@@ -105,191 +79,32 @@ public data class PresenceState(
     val remoteCarets: List<PresenceCaret> = emptyList(),
 )
 
-@Serializable
-public data class RootItemState(
-    val rootId: RootId,
-    val name: String,
-    val createdAt: Long = 0L,
-    val isShared: Boolean = false,
-    val role: AccessRole = AccessRole.Owner,
-    val isPinned: Boolean = false,
-)
+public typealias SearchDocumentMetadata = io.github.ptitjes.lava.core.tree.SearchDocumentMetadata
 
-@Serializable
-public sealed class TreeNodeItemState {
-    public abstract val nodeId: String
-    public abstract val rootId: RootId
-    public abstract val parentId: String?
-    public abstract val name: String
-    public abstract val sortOrder: Double
-    public abstract val isPinned: Boolean
+public typealias SearchResultItemState = io.github.ptitjes.lava.core.tree.SearchResultItemState
 
-    @Serializable
-    public data class Folder(
-        override val nodeId: String,
-        override val rootId: RootId,
-        override val parentId: String?,
-        override val name: String,
-        override val sortOrder: Double,
-        override val isPinned: Boolean = false,
-        val childCount: Int = 0,
-    ) : TreeNodeItemState()
+public typealias OutgoingReferenceKind = io.github.ptitjes.lava.core.tree.OutgoingReferenceKind
 
-    @Serializable
-    public data class DocRef(
-        override val nodeId: String,
-        override val rootId: RootId,
-        override val parentId: String?,
-        override val name: String,
-        override val sortOrder: Double,
-        override val isPinned: Boolean = false,
-        val docId: DocId,
-        val docTypeId: DocTypeId,
-    ) : TreeNodeItemState()
+public typealias BacklinkItemState = io.github.ptitjes.lava.core.tree.BacklinkItemState
 
-    @Serializable
-    public data class DocAlias(
-        override val nodeId: String,
-        override val rootId: RootId,
-        override val parentId: String?,
-        override val name: String,
-        override val sortOrder: Double,
-        override val isPinned: Boolean = false,
-        val docId: DocId,
-        val docTypeId: DocTypeId,
-        val isBroken: Boolean = false,
-        val targetPath: String? = null,
-    ) : TreeNodeItemState()
-}
+public typealias BacklinkGroupState = io.github.ptitjes.lava.core.tree.BacklinkGroupState
 
-public typealias UserIdentityState = io.github.ptitjes.lava.core.identity.UserIdentityState
+public typealias OutgoingReferenceState = io.github.ptitjes.lava.core.tree.OutgoingReferenceState
 
-public typealias ContactCardState = io.github.ptitjes.lava.core.identity.ContactCardState
+public typealias SemanticAssertionItemState =
+    io.github.ptitjes.lava.core.tree.SemanticAssertionItemState
 
-public typealias StoredProfileIdentity = io.github.ptitjes.lava.core.identity.StoredProfileIdentity
+public typealias SemanticAssertionGroupState =
+    io.github.ptitjes.lava.core.tree.SemanticAssertionGroupState
 
-public typealias DeviceCertificateState =
-    io.github.ptitjes.lava.core.identity.DeviceCertificateState
+public typealias UnlinkedMentionItemState =
+    io.github.ptitjes.lava.core.tree.UnlinkedMentionItemState
 
-public typealias EnrolledDeviceState = io.github.ptitjes.lava.core.identity.EnrolledDeviceState
+public typealias ForwardConnectionState = io.github.ptitjes.lava.core.tree.ForwardConnectionState
 
-public typealias PairingPayloadState = io.github.ptitjes.lava.core.identity.PairingPayloadState
+public typealias TypedRelationshipState = io.github.ptitjes.lava.core.tree.TypedRelationshipState
 
-public typealias MemberPolicyState = io.github.ptitjes.lava.core.access.MemberPolicyState
-
-public typealias RootAccessPolicyState = io.github.ptitjes.lava.core.access.RootAccessPolicyState
-
-public typealias KeyRatchetState = io.github.ptitjes.lava.core.access.KeyRatchetState
-
-@Serializable
-public data class SearchDocumentMetadata(
-    val docId: DocId,
-    val rootId: RootId,
-    val title: String,
-    val path: String = "",
-    val isPinned: Boolean = false,
-    val lastModified: Long = 0L,
-    val docTypeId: DocTypeId = DocTypeIds.MarkdownLd,
-)
-
-@Serializable
-public data class SearchResultItemState(
-    val docId: DocId,
-    val rootId: RootId,
-    val title: String,
-    val snippet: String,
-    val score: Double = 1.0,
-    val docTypeId: DocTypeId = DocTypeIds.MarkdownLd,
-    val path: String = "",
-    val isPinned: Boolean = false,
-    val lastModified: Long = 0L,
-)
-
-public enum class OutgoingReferenceKind {
-    DOCUMENT,
-    CANONICAL_URL,
-    WEB_LINK,
-    ENTITY,
-}
-
-@Serializable
-public data class BacklinkItemState(
-    val sourceDocId: DocId,
-    val sourceTitle: String,
-    val predicate: String,
-    val snippet: String,
-    val blockId: String? = null,
-    val line: Int = 1,
-    val targetIri: String? = null,
-)
-
-@Serializable
-public data class BacklinkGroupState(
-    val sourceDocId: DocId,
-    val sourceTitle: String,
-    val isExpanded: Boolean = true,
-    val items: List<BacklinkItemState> = emptyList(),
-)
-
-@Serializable
-public data class OutgoingReferenceState(
-    val target: String,
-    val kind: OutgoingReferenceKind,
-    val label: String,
-    val predicate: String? = null,
-    val line: Int = 1,
-)
-
-@Serializable
-public data class SemanticAssertionItemState(
-    val subject: String,
-    val predicate: String,
-    val obj: String,
-    val graph: String = "",
-    val isSubject: Boolean = true,
-    val subjectLabel: String? = null,
-    val objectLabel: String? = null,
-)
-
-@Serializable
-public data class SemanticAssertionGroupState(
-    val predicate: String,
-    val predicateLabel: String,
-    val assertions: List<SemanticAssertionItemState> = emptyList(),
-)
-
-@Serializable
-public data class UnlinkedMentionItemState(
-    val sourceDocId: DocId,
-    val sourceTitle: String,
-    val snippet: String,
-    val matchedText: String,
-    val line: Int = 1,
-    val charOffset: Int = 0,
-)
-
-@Serializable
-public data class ForwardConnectionState(
-    val targetIri: String,
-    val predicate: String,
-    val label: String? = null,
-)
-
-@Serializable
-public data class TypedRelationshipState(
-    val subjectIri: String,
-    val typeIri: String,
-    val typeLabel: String? = null,
-)
-
-@Serializable
-public data class EntityItemState(
-    val iri: String,
-    val label: String,
-    val type: String? = null,
-    val comment: String? = null,
-    val docId: DocId? = null,
-)
+public typealias EntityItemState = io.github.ptitjes.lava.core.tree.EntityItemState
 
 public enum class NetworkTransportMode {
     DirectP2P,
