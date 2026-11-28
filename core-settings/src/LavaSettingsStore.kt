@@ -4,12 +4,12 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import io.github.ptitjes.lava.core.di.CoreScope
+import io.github.ptitjes.lava.core.foundation.di.CoreScope
+import io.github.ptitjes.lava.core.foundation.storage.DurableStore
+import io.github.ptitjes.lava.core.foundation.storage.StoreKey
+import io.github.ptitjes.lava.core.foundation.sync.DefaultKeyedQuiltCbor
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
-import io.github.ptitjes.lava.core.storage.DurableStore
-import io.github.ptitjes.lava.core.storage.StoreKey
-import io.github.ptitjes.lava.core.sync.DefaultKeyedQuiltCbor
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +33,7 @@ import us.tractat.kuilt.crdt.piece
 @SingleIn(CoreScope::class)
 @ContributesBinding(CoreScope::class, binding = binding<SettingsStore>())
 @Inject
-public class LavaSettingsStore(
+internal class LavaSettingsStore(
     private val store: DurableStore,
     private val identityStore: IdentityStore,
     private val deviceRegistryStore: DeviceRegistryStore? = null,
@@ -151,7 +151,7 @@ public class LavaSettingsStore(
     }
 
     private fun notifyListeners() {
-        for (cb in refreshCallbacks) {
+        for (cb in refreshCallbacks.toList()) {
             cb()
         }
     }

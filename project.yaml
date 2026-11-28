@@ -10,6 +10,7 @@ modules:
   - core-format
   - core-foundation
   - core-identity
+  - core-settings
   - core-text
   - ui-icons
   - ui-kit

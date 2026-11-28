@@ -9,6 +9,7 @@ apply:
 dependencies:
   - //core-foundation: exported
   - //core-identity: exported
+  - //core-settings: exported
   - //core-text: exported
   - //core-format: exported
   - $libs.kuilt.core: exported

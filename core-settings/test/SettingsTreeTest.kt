@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.settings
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.sync.DefaultKeyedQuiltCbor
+import io.github.ptitjes.lava.core.foundation.sync.DefaultKeyedQuiltCbor
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import us.tractat.kuilt.crdt.ReplicaId
