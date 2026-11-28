@@ -5,8 +5,7 @@ import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
 import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.tree.RootItemState
-import io.github.ptitjes.lava.ui.screens.editor.DocumentStageAdapter
-import io.github.ptitjes.lava.ui.screens.editor.DocumentStageRegistry
+import io.github.ptitjes.lava.ui.contracts.DocumentStageAdapter
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -134,7 +133,7 @@ public data class TreeNavigatorScreen(
         val drag: TreeDragState? = null,
         val joinRootDialog: JoinRootDialogState? = null,
         val searchQuery: String = "",
-        val stageAdapters: List<DocumentStageAdapter> = DocumentStageRegistry.INSTANCE.all,
+        val stageAdapters: List<DocumentStageAdapter> = emptyList(),
         val eventSink: (Event) -> Unit = {},
     ) : CircuitUiState
 }

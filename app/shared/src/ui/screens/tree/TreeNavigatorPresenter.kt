@@ -19,9 +19,10 @@ import io.github.ptitjes.lava.core.foundation.toDocTypeId
 import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
+import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
+import io.github.ptitjes.lava.ui.contracts.DocumentStageRegistry
+import io.github.ptitjes.lava.ui.editor.DEFAULT_STAGE_ADAPTERS
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
-import io.github.ptitjes.lava.ui.screens.editor.DocumentStageRegistry
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlin.random.Random
@@ -41,8 +42,8 @@ public class TreeNavigatorPresenter(
     private val treeStore: TreeStore,
     private val treeViewStateStore: TreeViewStateStore,
     private val workspaceTreeProducer: WorkbenchTreeStateProducer,
-    private val stageRegistry: io.github.ptitjes.lava.ui.screens.editor.DocumentStageRegistry =
-        DocumentStageRegistry.INSTANCE,
+    private val stageRegistry: DocumentStageRegistry =
+        DocumentStageRegistry(DEFAULT_STAGE_ADAPTERS),
     @Assisted private val screen: TreeNavigatorScreen,
     @Assisted private val navigator: Navigator,
 ) : Presenter<TreeNavigatorScreen.State> {
@@ -56,7 +57,7 @@ public class TreeNavigatorPresenter(
         treeStore = treeStore,
         treeViewStateStore = treeViewStateStore,
         workspaceTreeProducer = WorkbenchTreeStateProducer(treeStore),
-        stageRegistry = DocumentStageRegistry.INSTANCE,
+        stageRegistry = DocumentStageRegistry(DEFAULT_STAGE_ADAPTERS),
         screen = screen,
         navigator = navigator,
     )

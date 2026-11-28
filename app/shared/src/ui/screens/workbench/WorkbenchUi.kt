@@ -39,11 +39,11 @@ import com.slack.circuit.foundation.NavEvent
 import com.slack.circuit.runtime.screen.Screen
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.ui.components.DrawerCard
+import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsScreen
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen
 import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen

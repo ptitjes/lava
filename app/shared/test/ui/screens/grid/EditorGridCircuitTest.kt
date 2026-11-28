@@ -37,7 +37,7 @@ import io.github.ptitjes.lava.ui.workbench.WorkbenchGeometry
 import io.github.ptitjes.lava.ui.workbench.WorkbenchGeometrySerializer
 import io.github.ptitjes.lava.ui.workbench.allLeaves
 import io.github.ptitjes.lava.ui.workbench.allTabs
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
+import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridPresenter
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.CloseTab

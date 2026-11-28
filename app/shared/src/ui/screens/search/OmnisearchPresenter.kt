@@ -18,7 +18,7 @@ import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.tree.SearchResultItemState
 import io.github.ptitjes.lava.core.tree.projection.SearchQueryService
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
+import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.filter

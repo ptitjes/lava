@@ -36,7 +36,8 @@ import io.github.ptitjes.lava.core.sync.PeerPresence
 import io.github.ptitjes.lava.core.tree.RootItemState
 import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
-import io.github.ptitjes.lava.ui.screens.editor.CollaboratorPresenceStateProducer
+import io.github.ptitjes.lava.ui.contracts.CollaboratorPresenceStateProducer
+import io.github.ptitjes.lava.ui.editor.RealCollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -554,7 +555,7 @@ val WorkbenchCircuitTest by testSuite {
                     )
                 )
             ),
-            collaboratorPresenceProducer = CollaboratorPresenceStateProducer(presenceService),
+            collaboratorPresenceProducer = RealCollaboratorPresenceStateProducer(presenceService),
         )
 
         val isInspectorVisibleFlow = MutableStateFlow(false)

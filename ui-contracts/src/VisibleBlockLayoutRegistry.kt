@@ -35,6 +35,12 @@ public data class SelectionOverlayBounds(
     public val bottomLineRect: Rect,
 )
 
+/** Visual block badge kind for positioning floating context popovers. */
+public enum class BlockBadgeKind {
+    SemanticLd,
+    CodeLanguage,
+}
+
 /** Layout snapshot for a single visible block currently mounted in the editor's `LazyColumn`. */
 public data class VisibleBlockLayout(
     public val blockId: BlockId,
@@ -355,6 +361,112 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
         val top = firstRect ?: return null
         val bottom = lastRect ?: top
         return SelectionOverlayBounds(top, bottom)
+    }
+
+    /** Compute the union bounding [Rect] in window coordinates for a semantic pill or link span. */
+    public fun spanBoundsInWindow(blockId: BlockId, spanId: SpanId, localRange: IntRange): Rect? {
+        val layout = get(blockId) ?: return null
+        val pillRects = layout.semanticPillRectsInCanvas[spanId]
+        val localRects =
+            if (!pillRects.isNullOrEmpty()) {
+                pillRects
+            } else {
+                val textLen = layout.textLayoutResult.layoutInput.text.length
+                val s = localRange.first.coerceIn(0, textLen)
+                val e = (localRange.last + 1).coerceIn(s, textLen)
+                computeLineSegmentRects(layout.textLayoutResult, s, e)
+            }
+        if (localRects.isEmpty()) return null
+        var union = localRectToWindow(layout.canvasCoordinates, localRects.first())
+        for (i in 1 until localRects.size) {
+            val r = localRectToWindow(layout.canvasCoordinates, localRects[i])
+            union =
+                Rect(
+                    left = minOf(union.left, r.left),
+                    top = minOf(union.top, r.top),
+                    right = maxOf(union.right, r.right),
+                    bottom = maxOf(union.bottom, r.bottom),
+                )
+        }
+        return union
+    }
+
+    /**
+     * Compute the window [Rect] of a block's header/gutter badge (`SemanticLd` or `CodeLanguage`).
+     */
+    public fun badgeBoundsInWindow(blockId: BlockId, badgeKind: BlockBadgeKind): Rect? {
+        val layout = get(blockId) ?: return null
+        val coords =
+            when (badgeKind) {
+                BlockBadgeKind.SemanticLd -> layout.semanticBadgeCoordinates
+                BlockBadgeKind.CodeLanguage -> layout.codeLanguageBadgeCoordinates
+            }
+        if (coords != null && coords.isAttached) {
+            return coords.boundsInWindow()
+        }
+        return layout.canvasCoordinates.boundsInWindow()
+    }
+
+    /**
+     * Hit-test a pointer position in editor-viewport-local coordinates into a document character
+     * index, plus an optional hit semantic pill [SpanId].
+     */
+    public data class PointerHitResult(
+        public val documentIndex: Int,
+        public val blockId: BlockId,
+        public val localOffset: Int,
+        public val hitSemanticPillSpanId: SpanId? = null,
+    )
+
+    public fun hitTestInViewport(viewportOffset: Offset): PointerHitResult? {
+        val vpCoords = viewportCoordinates?.takeIf { it.isAttached } ?: return null
+        val sorted = visibleBlocks.sortedBy { it.blockIndex }
+        if (sorted.isEmpty()) return null
+
+        // Find the visible block containing viewportOffset.y, or clamp to closest visible block
+        // vertically
+        var targetLayout: VisibleBlockLayout = sorted.first()
+        var bestDistance = Float.MAX_VALUE
+        for (layout in sorted) {
+            val topLeftInVp = vpCoords.localPositionOf(layout.canvasCoordinates, Offset.Zero)
+            val height = layout.canvasCoordinates.size.height.toFloat()
+            val topY = topLeftInVp.y
+            val bottomY = topY + height
+            val dist =
+                when {
+                    viewportOffset.y < topY -> topY - viewportOffset.y
+                    viewportOffset.y > bottomY -> viewportOffset.y - bottomY
+                    else -> 0f
+                }
+            if (dist < bestDistance) {
+                bestDistance = dist
+                targetLayout = layout
+                if (dist == 0f) break
+            }
+        }
+
+        val topLeftInVp = vpCoords.localPositionOf(targetLayout.canvasCoordinates, Offset.Zero)
+        val localPos = viewportOffset - topLeftInVp
+        val textLen = targetLayout.textLayoutResult.layoutInput.text.length
+        val localCharOffset =
+            targetLayout.textLayoutResult.getOffsetForPosition(localPos).coerceIn(0, textLen)
+        val docIdx = targetLayout.charRange.first + localCharOffset
+
+        // Check if localPos hits any semantic pill rect in this block
+        var hitPillId: SpanId? = null
+        for ((spanId, rects) in targetLayout.semanticPillRectsInCanvas) {
+            if (rects.any { it.contains(localPos) }) {
+                hitPillId = spanId
+                break
+            }
+        }
+
+        return PointerHitResult(
+            documentIndex = docIdx,
+            blockId = targetLayout.blockId,
+            localOffset = localCharOffset,
+            hitSemanticPillSpanId = hitPillId,
+        )
     }
 
     override fun horizontalPositionAt(index: Int): Float? {

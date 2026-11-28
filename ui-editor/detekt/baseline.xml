@@ -1,0 +1,65 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CyclomaticComplexMethod:BlockTextCanvas.kt:@Composable public fun BlockTextCanvas</ID>
+    <ID>CyclomaticComplexMethod:BlockTextCanvas.kt:public fun buildBlockAnnotatedString: AnnotatedString</ID>
+    <ID>CyclomaticComplexMethod:CodeLanguagePickerPopover.kt:@Composable public fun CodeLanguagePickerPopover</ID>
+    <ID>CyclomaticComplexMethod:CollaboratorPresenceStateProducer.kt:RealCollaboratorPresenceStateProducer$@Composable override fun produce: State</ID>
+    <ID>CyclomaticComplexMethod:DocumentEditorPresenter.kt:DocumentEditorPresenter$@Composable override fun present: DocumentEditorScreen.State</ID>
+    <ID>CyclomaticComplexMethod:EditorOverlayPositionProvider.kt:VisibleBlockLayoutRegistry$public fun selectionAnchorBoundsInWindow: SelectionOverlayBounds?</ID>
+    <ID>CyclomaticComplexMethod:EditorOverlayPositionProvider.kt:VisibleBlockLayoutRegistry$public fun selectionRectsInViewport: List&lt;Pair&lt;Offset, Size&gt;&gt;</ID>
+    <ID>CyclomaticComplexMethod:MarkdownPopovers.kt:@Composable public fun LinkEditorPopover</ID>
+    <ID>CyclomaticComplexMethod:MdEditorView.kt:@Composable public fun MdEditorView</ID>
+    <ID>CyclomaticComplexMethod:MdEditorView.kt:private fun handleMdHardwareKeyEvent: Boolean</ID>
+    <ID>CyclomaticComplexMethod:MdldEditorView.kt:@Composable public fun MdLdEditorView</ID>
+    <ID>CyclomaticComplexMethod:MdldEditorView.kt:private fun handleMdLdHardwareKeyEvent: Boolean</ID>
+    <ID>CyclomaticComplexMethod:MdldPopovers.kt:@Composable public fun QuadInspectorPopover</ID>
+    <ID>CyclomaticComplexMethod:RichBlockRow.kt:@Composable public fun RichBlockRow</ID>
+    <ID>CyclomaticComplexMethod:TextEditorView.kt:@Composable public fun Modifier.editorPointerSelectionInput: Modifier</ID>
+    <ID>CyclomaticComplexMethod:TextEditorView.kt:@Composable public fun TextEditorView</ID>
+    <ID>CyclomaticComplexMethod:TextEditorView.kt:public fun handleEditorHardwareKeyEvent: Boolean</ID>
+    <ID>ForbiddenImport:CodeLanguagePickerPopover.kt:import androidx.compose.ui.platform.testTag</ID>
+    <ID>ForbiddenImport:EditorToolbars.kt:import androidx.compose.ui.platform.testTag</ID>
+    <ID>ForbiddenImport:MarkdownPopovers.kt:import androidx.compose.ui.platform.testTag</ID>
+    <ID>ForbiddenImport:MdEditorView.kt:import androidx.compose.ui.platform.testTag</ID>
+    <ID>ForbiddenImport:MdldEditorView.kt:import androidx.compose.ui.platform.testTag</ID>
+    <ID>ForbiddenImport:MdldPopovers.kt:import androidx.compose.ui.platform.testTag</ID>
+    <ID>ForbiddenImport:RichBlockRow.kt:import androidx.compose.ui.platform.testTag</ID>
+    <ID>ForbiddenImport:TextEditorView.kt:import androidx.compose.ui.platform.testTag</ID>
+    <ID>LongMethod:BlockTextCanvas.kt:@Composable public fun BlockTextCanvas</ID>
+    <ID>LongMethod:BlockTextCanvas.kt:private fun DrawScope.drawSemanticPillDecorations</ID>
+    <ID>LongMethod:BlockTextCanvas.kt:public fun buildBlockAnnotatedString: AnnotatedString</ID>
+    <ID>LongMethod:CodeLanguagePickerPopover.kt:@Composable public fun CodeLanguagePickerPopover</ID>
+    <ID>LongMethod:CollaboratorHeaderRoster.kt:@Composable private fun CollaboratorRosterRow</ID>
+    <ID>LongMethod:CollaboratorHeaderRoster.kt:@OptIn(ExperimentalFoundationApi::class) @Composable public fun CollaboratorHeaderRoster</ID>
+    <ID>LongMethod:CollaboratorPresenceStateProducer.kt:RealCollaboratorPresenceStateProducer$@Composable override fun produce: State</ID>
+    <ID>LongMethod:DocumentEditorPresenter.kt:DocumentEditorPresenter$@Composable override fun present: DocumentEditorScreen.State</ID>
+    <ID>LongMethod:DocumentEditorUi.kt:@Composable public fun DocumentEditorView</ID>
+    <ID>LongMethod:EditorOverlayPositionProvider.kt:EditorOverlayPositionProvider$override fun calculatePosition: IntOffset</ID>
+    <ID>LongMethod:EditorToolbars.kt:@Composable public fun EditorActionToolbar</ID>
+    <ID>LongMethod:EditorToolbars.kt:@Composable public fun EditorInlineActionBar</ID>
+    <ID>LongMethod:EditorToolbars.kt:@Composable public fun EditorToolbarButton</ID>
+    <ID>LongMethod:MarkdownPopovers.kt:@Composable public fun LinkEditorPopover</ID>
+    <ID>LongMethod:MarkdownPopovers.kt:@Composable public fun SlashCommandPopup</ID>
+    <ID>LongMethod:MdEditorView.kt:@Composable @Preview(uiMode = UI_MODE_NIGHT_YES) @DevelopmentEntryPoint public fun MdEditorPreview</ID>
+    <ID>LongMethod:MdEditorView.kt:@Composable public fun MdEditorView</ID>
+    <ID>LongMethod:MdEditorView.kt:private fun handleMdHardwareKeyEvent: Boolean</ID>
+    <ID>LongMethod:MdldEditorView.kt:@Composable public fun MdLdEditorView</ID>
+    <ID>LongMethod:MdldEditorView.kt:private fun handleMdLdHardwareKeyEvent: Boolean</ID>
+    <ID>LongMethod:MdldPopovers.kt:@Composable public fun MdLdCompletionPopup</ID>
+    <ID>LongMethod:MdldPopovers.kt:@Composable public fun QuadInspectorPopover</ID>
+    <ID>LongMethod:PresenceOverlay.kt:@Composable private fun RemoteCaretItem</ID>
+    <ID>LongMethod:RichBlockRow.kt:@Composable private fun BlockLdGutterBadge</ID>
+    <ID>LongMethod:RichBlockRow.kt:@Composable private fun ListMarkerGutter</ID>
+    <ID>LongMethod:RichBlockRow.kt:@Composable public fun RichBlockRow</ID>
+    <ID>LongMethod:TextEditorView.kt:@Composable public fun Modifier.editorPointerSelectionInput: Modifier</ID>
+    <ID>LongMethod:TextEditorView.kt:@Composable public fun TextEditorView</ID>
+    <ID>LongMethod:TextEditorView.kt:public fun handleEditorHardwareKeyEvent: Boolean</ID>
+    <ID>MatchingDeclarationName:CollaboratorPresenceStateProducer.kt:RealCollaboratorPresenceStateProducer : CollaboratorPresenceStateProducer</ID>
+    <ID>TooManyFunctions:DocumentSession.kt:DefaultDocumentSession : DocumentSession</ID>
+    <ID>TooManyFunctions:DocumentSession.kt:DocumentSession</ID>
+    <ID>TooManyFunctions:EditorIcons.kt:io.github.ptitjes.lava.ui.editor.toolbar.EditorIcons.kt</ID>
+    <ID>TooManyFunctions:EditorOverlayPositionProvider.kt:VisibleBlockLayoutRegistry : VisualNavigationDelegate</ID>
+  </CurrentIssues>
+</SmellBaseline>

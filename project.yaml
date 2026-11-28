@@ -17,6 +17,7 @@ modules:
   - core-text
   - core-tree
   - ui-contracts
+  - ui-editor
   - ui-icons
   - ui-kit
 

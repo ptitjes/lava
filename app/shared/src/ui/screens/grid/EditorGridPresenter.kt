@@ -23,7 +23,7 @@ import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.core.tree.TreeChangeEvent
 import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
+import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.CloseDetachedWindow
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.CloseTab
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.DockDetachedWindow

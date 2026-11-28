@@ -17,7 +17,8 @@ import io.github.ptitjes.lava.core.tree.OutgoingReferenceState
 import io.github.ptitjes.lava.core.tree.SemanticAssertionGroupState
 import io.github.ptitjes.lava.core.tree.UnlinkedMentionItemState
 import io.github.ptitjes.lava.core.tree.projection.SearchQueryService
-import io.github.ptitjes.lava.ui.screens.editor.CollaboratorPresenceStateProducer
+import io.github.ptitjes.lava.ui.contracts.CollaboratorPresenceStateProducer
+import io.github.ptitjes.lava.ui.editor.RealCollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.flow.flowOf
 
@@ -39,7 +40,7 @@ public class SecondaryInspectorPresenter(
         presenceService: PresenceService,
     ) : this(
         searchQueryService = searchQueryService,
-        collaboratorPresenceProducer = CollaboratorPresenceStateProducer(presenceService),
+        collaboratorPresenceProducer = RealCollaboratorPresenceStateProducer(presenceService),
     )
 
     public sealed interface Event : CircuitUiEvent {

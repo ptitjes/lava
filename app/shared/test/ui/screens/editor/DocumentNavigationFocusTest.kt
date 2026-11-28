@@ -21,6 +21,9 @@ import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.ui.workbench.EditorTab
 import io.github.ptitjes.lava.ui.workbench.PaneNode
+import io.github.ptitjes.lava.ui.editor.MdEditorView
+import io.github.ptitjes.lava.ui.editor.MdLdEditorView
+import io.github.ptitjes.lava.ui.editor.TextEditorView
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen
 import io.github.ptitjes.lava.ui.screens.grid.EditorPaneView
 import io.github.ptitjes.lava.ui.theme.LavaTheme

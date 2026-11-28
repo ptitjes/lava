@@ -22,7 +22,7 @@ import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.tree.SearchResultItemState
 import io.github.ptitjes.lava.core.foundation.toDocId
 import io.github.ptitjes.lava.core.foundation.toRootId
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
+import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.search.CommandPaletteCatalog
 import io.github.ptitjes.lava.ui.screens.search.CommandPaletteItem
 import io.github.ptitjes.lava.ui.screens.search.OmnisearchMode

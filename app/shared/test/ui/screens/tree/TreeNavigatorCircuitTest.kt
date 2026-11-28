@@ -29,7 +29,7 @@ import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.ui.screens.tree.LavaTreeViewStateStore
 import io.github.ptitjes.lava.core.tree.TreeStore
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
+import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.tree.JoinRootDialogStateHolder
 import io.github.ptitjes.lava.ui.screens.tree.TreeDropPosition
 import io.github.ptitjes.lava.ui.screens.tree.TreeDropTarget

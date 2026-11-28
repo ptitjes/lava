@@ -624,28 +624,28 @@ val PlatformCompositeLoomTest by testSuite {
                 }
             }
 
-            val presenter1 = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorPresenter(
+            val presenter1 = io.github.ptitjes.lava.ui.editor.DocumentEditorPresenter(
                 documentStore = graph1.documentStore,
                 presenceService = graph1.presenceService,
                 treeStore = graph1.treeStore,
-                screen = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(
+                screen = io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen(
                     rootId = root.rootId,
                     docId = docId,
                 ),
                 navigator = com.slack.circuit.test.FakeNavigator(
-                    io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(rootId = root.rootId, docId = docId),
+                    io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen(rootId = root.rootId, docId = docId),
                 ),
             )
-            val presenter2 = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorPresenter(
+            val presenter2 = io.github.ptitjes.lava.ui.editor.DocumentEditorPresenter(
                 documentStore = graph2.documentStore,
                 presenceService = graph2.presenceService,
                 treeStore = graph2.treeStore,
-                screen = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(
+                screen = io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen(
                     rootId = root.rootId,
                     docId = docId,
                 ),
                 navigator = com.slack.circuit.test.FakeNavigator(
-                    io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(rootId = root.rootId, docId = docId),
+                    io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen(rootId = root.rootId, docId = docId),
                 ),
             )
 
@@ -661,7 +661,7 @@ val PlatformCompositeLoomTest by testSuite {
                         s2 = awaitItem()
                     }
 
-                    val mdStage1 = s1.stageController as io.github.ptitjes.lava.ui.screens.editor.StageEditorController.MarkdownStage
+                    val mdStage1 = s1.stageController as io.github.ptitjes.lava.ui.contracts.StageEditorController.MarkdownStage
                     mdStage1.controller.pasteMarkdown("# Hello\n\nSome **bold** text").join()
 
                     withClue("Device 2 document receives pasted markdown") {
@@ -741,28 +741,28 @@ val PlatformCompositeLoomTest by testSuite {
                 }
             }
 
-            val presenter1 = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorPresenter(
+            val presenter1 = io.github.ptitjes.lava.ui.editor.DocumentEditorPresenter(
                 documentStore = graph1.documentStore,
                 presenceService = graph1.presenceService,
                 treeStore = graph1.treeStore,
-                screen = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(
+                screen = io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen(
                     rootId = root.rootId,
                     docId = docId,
                 ),
                 navigator = com.slack.circuit.test.FakeNavigator(
-                    io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(rootId = root.rootId, docId = docId),
+                    io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen(rootId = root.rootId, docId = docId),
                 ),
             )
-            val presenter2 = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorPresenter(
+            val presenter2 = io.github.ptitjes.lava.ui.editor.DocumentEditorPresenter(
                 documentStore = graph2!!.documentStore,
                 presenceService = graph2!!.presenceService,
                 treeStore = graph2!!.treeStore,
-                screen = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(
+                screen = io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen(
                     rootId = root.rootId,
                     docId = docId,
                 ),
                 navigator = com.slack.circuit.test.FakeNavigator(
-                    io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(rootId = root.rootId, docId = docId),
+                    io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen(rootId = root.rootId, docId = docId),
                 ),
             )
 
@@ -778,7 +778,7 @@ val PlatformCompositeLoomTest by testSuite {
                         s2 = awaitItem()
                     }
 
-                    val mdStage1 = s1.stageController as io.github.ptitjes.lava.ui.screens.editor.StageEditorController.MarkdownStage
+                    val mdStage1 = s1.stageController as io.github.ptitjes.lava.ui.contracts.StageEditorController.MarkdownStage
                     mdStage1.controller.pasteMarkdown("# Before reopen").join()
 
                     withClue("Device 2 receives Before reopen") {
@@ -799,16 +799,16 @@ val PlatformCompositeLoomTest by testSuite {
                 val reopenedGraph2 = createStartedCoreGraph(dataDir = dir2, loom = loom2)
                 graph2 = reopenedGraph2
 
-                val presenter2Reopened = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorPresenter(
+                val presenter2Reopened = io.github.ptitjes.lava.ui.editor.DocumentEditorPresenter(
                     documentStore = reopenedGraph2.documentStore,
                     presenceService = reopenedGraph2.presenceService,
                     treeStore = reopenedGraph2.treeStore,
-                    screen = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(
+                    screen = io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen(
                         rootId = root.rootId,
                         docId = docId,
                     ),
                     navigator = com.slack.circuit.test.FakeNavigator(
-                        io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(rootId = root.rootId, docId = docId),
+                        io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen(rootId = root.rootId, docId = docId),
                     ),
                 )
 
@@ -819,7 +819,7 @@ val PlatformCompositeLoomTest by testSuite {
                     }
 
                     mdStage1@run {
-                        val md1 = s1.stageController as io.github.ptitjes.lava.ui.screens.editor.StageEditorController.MarkdownStage
+                        val md1 = s1.stageController as io.github.ptitjes.lava.ui.contracts.StageEditorController.MarkdownStage
                         md1.controller.pasteMarkdown("\nAfter reopen 1").join()
                     }
 
@@ -830,7 +830,7 @@ val PlatformCompositeLoomTest by testSuite {
                         }
                     }
 
-                    val md2 = s2r.stageController as io.github.ptitjes.lava.ui.screens.editor.StageEditorController.MarkdownStage
+                    val md2 = s2r.stageController as io.github.ptitjes.lava.ui.contracts.StageEditorController.MarkdownStage
                     md2.controller.pasteMarkdown("\nAfter reopen 2").join()
 
                     withClue("Device 1 receives After reopen 2") {
@@ -994,22 +994,22 @@ val PlatformCompositeLoomTest by testSuite {
                 }
             }
 
-            val presenter1 = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorPresenter(
+            val presenter1 = io.github.ptitjes.lava.ui.editor.DocumentEditorPresenter(
                 documentStore = graph1.documentStore,
                 presenceService = graph1.presenceService,
                 treeStore = graph1.treeStore,
-                screen = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(rootId = rootId, docId = docId),
+                screen = io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen(rootId = rootId, docId = docId),
                 navigator = com.slack.circuit.test.FakeNavigator(
-                    io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(rootId = rootId, docId = docId),
+                    io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen(rootId = rootId, docId = docId),
                 ),
             )
-            val presenter2 = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorPresenter(
+            val presenter2 = io.github.ptitjes.lava.ui.editor.DocumentEditorPresenter(
                 documentStore = graph2!!.documentStore,
                 presenceService = graph2!!.presenceService,
                 treeStore = graph2!!.treeStore,
-                screen = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(rootId = rootId, docId = docId),
+                screen = io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen(rootId = rootId, docId = docId),
                 navigator = com.slack.circuit.test.FakeNavigator(
-                    io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(rootId = rootId, docId = docId),
+                    io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen(rootId = rootId, docId = docId),
                 ),
             )
 
@@ -1025,7 +1025,7 @@ val PlatformCompositeLoomTest by testSuite {
                         s2 = awaitItem()
                     }
 
-                    val md1 = s1.stageController as io.github.ptitjes.lava.ui.screens.editor.StageEditorController.MarkdownStage
+                    val md1 = s1.stageController as io.github.ptitjes.lava.ui.contracts.StageEditorController.MarkdownStage
                     md1.controller.pasteMarkdown("Hello before quit").join()
 
                     withClue("Device 2 receives Hello before quit") {
@@ -1035,7 +1035,7 @@ val PlatformCompositeLoomTest by testSuite {
                         }
                     }
 
-                    val md2 = s2.stageController as io.github.ptitjes.lava.ui.screens.editor.StageEditorController.MarkdownStage
+                    val md2 = s2.stageController as io.github.ptitjes.lava.ui.contracts.StageEditorController.MarkdownStage
                     md2.controller.pasteMarkdown("\nDevice 2 initial edit").join()
 
                     withClue("Device 1 receives Device 2 initial edit") {
@@ -1056,13 +1056,13 @@ val PlatformCompositeLoomTest by testSuite {
                 graph2 = reopenedGraph2
                 io.github.ptitjes.lava.ui.screens.workbench.DefaultWorkbenchBootstrapper(reopenedGraph2.treeStore).bootstrapIfNeeded(null, null)
 
-                val presenter2Reopened = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorPresenter(
+                val presenter2Reopened = io.github.ptitjes.lava.ui.editor.DocumentEditorPresenter(
                     documentStore = reopenedGraph2.documentStore,
                     presenceService = reopenedGraph2.presenceService,
                     treeStore = reopenedGraph2.treeStore,
-                    screen = io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(rootId = rootId, docId = docId),
+                    screen = io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen(rootId = rootId, docId = docId),
                     navigator = com.slack.circuit.test.FakeNavigator(
-                        io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen(rootId = rootId, docId = docId),
+                        io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen(rootId = rootId, docId = docId),
                     ),
                 )
 
@@ -1072,7 +1072,7 @@ val PlatformCompositeLoomTest by testSuite {
                         s2r = awaitItem()
                     }
 
-                    val md1 = s1.stageController as io.github.ptitjes.lava.ui.screens.editor.StageEditorController.MarkdownStage
+                    val md1 = s1.stageController as io.github.ptitjes.lava.ui.contracts.StageEditorController.MarkdownStage
                     md1.controller.pasteMarkdown("\nEdit from 1 after reopen").join()
 
                     withClue("Reopened device 2 receives Edit from 1 after reopen") {
@@ -1082,7 +1082,7 @@ val PlatformCompositeLoomTest by testSuite {
                         }
                     }
 
-                    val md2 = s2r.stageController as io.github.ptitjes.lava.ui.screens.editor.StageEditorController.MarkdownStage
+                    val md2 = s2r.stageController as io.github.ptitjes.lava.ui.contracts.StageEditorController.MarkdownStage
                     md2.controller.pasteMarkdown("\nEdit from 2 after reopen").join()
 
                     withClue("Device 1 receives Edit from 2 after reopen") {

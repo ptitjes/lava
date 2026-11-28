@@ -50,6 +50,7 @@ public sealed interface StageEditorController {
 public data class TocSnapshot(
     val toc: List<TocEntry> = emptyList(),
     val tocTree: List<TocNode> = emptyList(),
+    val activeTocEntry: TocEntry? = null,
 )
 
 /**

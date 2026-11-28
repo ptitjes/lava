@@ -1,33 +1,11 @@
 package io.github.ptitjes.lava.ui.screens.settings
 
-import androidx.compose.ui.graphics.vector.ImageVector
-import com.slack.circuit.runtime.screen.Screen
-import kotlin.jvm.JvmInline
-import kotlinx.serialization.Serializable
+public typealias SettingsNodeId = io.github.ptitjes.lava.ui.contracts.SettingsNodeId
 
-@JvmInline
-@Serializable
-public value class SettingsNodeId(public val value: String) : Comparable<SettingsNodeId> {
-    override fun compareTo(other: SettingsNodeId): Int = value.compareTo(other.value)
-}
+public typealias SettingsPanelId = io.github.ptitjes.lava.ui.contracts.SettingsPanelId
 
-@JvmInline
-@Serializable
-public value class SettingsPanelId(public val value: String) : Comparable<SettingsPanelId> {
-    override fun compareTo(other: SettingsPanelId): Int = value.compareTo(other.value)
-}
+public typealias SettingsNode = io.github.ptitjes.lava.ui.contracts.SettingsNode
 
-public data class SettingsNode(
-    val id: SettingsNodeId,
-    val parentId: SettingsNodeId? = null,
-    val order: Int = 0,
-    val titleKey: String,
-    val icon: ImageVector? = null,
-)
+public typealias SettingsPanel = io.github.ptitjes.lava.ui.contracts.SettingsPanel
 
-public data class SettingsPanel(
-    val id: SettingsPanelId,
-    val nodeId: SettingsNodeId,
-    val order: Int = 0,
-    val screen: Screen,
-)
+public typealias SettingsGraphModule = io.github.ptitjes.lava.ui.contracts.SettingsGraphModule

@@ -24,8 +24,8 @@ import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.tree.navigation.NavigationHistoryManager
 import io.github.ptitjes.lava.core.tree.projection.SearchQueryService
-import io.github.ptitjes.lava.ui.screens.editor.CollaboratorPresenceStateProducer
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
+import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
+import io.github.ptitjes.lava.ui.editor.RealCollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.flow.flowOf
@@ -56,7 +56,8 @@ public class WorkbenchPresenter(
         secondaryInspectorPresenter =
             SecondaryInspectorPresenter(
                 searchQueryService = searchQueryService,
-                collaboratorPresenceProducer = CollaboratorPresenceStateProducer(presenceService),
+                collaboratorPresenceProducer =
+                    RealCollaboratorPresenceStateProducer(presenceService),
             ),
         breadcrumbProducer = BreadcrumbStateProducer(treeStore),
         defaultBootstrapper = DefaultWorkbenchBootstrapper(treeStore),
