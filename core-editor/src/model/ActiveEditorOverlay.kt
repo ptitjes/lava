@@ -1,8 +1,8 @@
 package io.github.ptitjes.lava.core.editor.model
 
-import io.github.ptitjes.lava.core.editor.style.IntRangeAsPairSerializer
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractionTarget
+import io.github.ptitjes.lava.core.foundation.IntRangeAsPairSerializer
 import io.github.ptitjes.lava.core.text.base.BlockId
 import io.github.ptitjes.lava.core.text.base.CaretAnchor
 import io.github.ptitjes.lava.core.text.base.SpanId

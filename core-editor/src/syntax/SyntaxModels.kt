@@ -1,6 +1,6 @@
 package io.github.ptitjes.lava.core.editor.syntax
 
-import io.github.ptitjes.lava.core.editor.style.IntRangeAsPairSerializer
+import io.github.ptitjes.lava.core.foundation.IntRangeAsPairSerializer
 import kotlinx.serialization.Serializable
 
 /** Syntax token category for headless code syntax highlighting. */

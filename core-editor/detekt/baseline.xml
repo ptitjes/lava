@@ -1,0 +1,50 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CyclomaticComplexMethod:CodeSyntaxHighlighter.kt:CodeSyntaxHighlighter.BashTokenizer$override fun tokenize: List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>CyclomaticComplexMethod:CodeSyntaxHighlighter.kt:CodeSyntaxHighlighter.CStyleLanguageTokenizer$override fun tokenize: List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>CyclomaticComplexMethod:CodeSyntaxHighlighter.kt:CodeSyntaxHighlighter.HtmlXmlTokenizer$override fun tokenize: List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>CyclomaticComplexMethod:CodeSyntaxHighlighter.kt:CodeSyntaxHighlighter.JsonTokenizer$override fun tokenize: List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>CyclomaticComplexMethod:CodeSyntaxHighlighter.kt:CodeSyntaxHighlighter.MarkdownMdLdTokenizer$override fun tokenize: List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>CyclomaticComplexMethod:CodeSyntaxHighlighter.kt:CodeSyntaxHighlighter.SqlTokenizer$override fun tokenize: List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>CyclomaticComplexMethod:CodeSyntaxHighlighter.kt:CodeSyntaxHighlighter.TurtleSparqlTokenizer$override fun tokenize: List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>CyclomaticComplexMethod:CodeSyntaxHighlighter.kt:CodeSyntaxHighlighter.YamlTomlTokenizer$override fun tokenize: List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>CyclomaticComplexMethod:MdEditorController.kt:MdEditorController$override fun insertNewline</ID>
+    <ID>CyclomaticComplexMethod:MdEditorController.kt:MdEditorController$private fun tryApplyBlockPrefixAutoTransform: Boolean</ID>
+    <ID>CyclomaticComplexMethod:MdEditorController.kt:MdEditorController$private fun tryApplyInlineDelimiterAutoTransform: Boolean</ID>
+    <ID>CyclomaticComplexMethod:MdldCompletionProvider.kt:CompositeMdLdCompletionProvider$override fun complete: List&lt;MdLdCompletionCandidate&gt;</ID>
+    <ID>CyclomaticComplexMethod:MdldEditorController.kt:MdLdEditorController$override fun deleteBackward</ID>
+    <ID>CyclomaticComplexMethod:MdldEditorController.kt:MdLdEditorController$override fun insertNewline</ID>
+    <ID>CyclomaticComplexMethod:MdldEditorController.kt:MdLdEditorController$private fun tryApplyMarkdownBlockPrefixAutoTransform: Boolean</ID>
+    <ID>CyclomaticComplexMethod:MdldEditorController.kt:MdLdEditorController$private fun tryApplyMarkdownInlineDelimiterAutoTransform: Boolean</ID>
+    <ID>CyclomaticComplexMethod:MdldEditorController.kt:MdLdEditorController$private fun updateOrTriggerMdLdCompletionOnType</ID>
+    <ID>CyclomaticComplexMethod:MdldEditorController.kt:MdLdEditorController$public fun executeSelectedSlashCommand: Boolean</ID>
+    <ID>CyclomaticComplexMethod:RichTextStyleProviders.kt:MarkdownStyleProvider$internal fun computeOrderedItemNumber: Int?</ID>
+    <ID>CyclomaticComplexMethod:TextEditorController.kt:BaseEditorController$protected open fun onDocumentRopeUpdated</ID>
+    <ID>LargeClass:MdEditorController.kt:MdEditorController : BaseEditorController</ID>
+    <ID>LargeClass:MdldEditorController.kt:MdLdEditorController : BaseEditorController</ID>
+    <ID>LargeClass:TextEditorController.kt:BaseEditorController&lt;S : DocumentCrdt&lt;S&gt;, R : TextRope&lt;*&gt;, E : TextEditor&lt;*&gt;, B : BlockRange&lt;*&gt;&gt; : AutoCloseable</ID>
+    <ID>LongMethod:CodeSyntaxHighlighter.kt:CodeSyntaxHighlighter.CStyleLanguageTokenizer$override fun tokenize: List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>LongMethod:CodeSyntaxHighlighter.kt:CodeSyntaxHighlighter.HtmlXmlTokenizer$override fun tokenize: List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>LongMethod:CodeSyntaxHighlighter.kt:CodeSyntaxHighlighter.TurtleSparqlTokenizer$override fun tokenize: List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>LongMethod:MdEditorController.kt:MdEditorController$override fun deleteBackward</ID>
+    <ID>LongMethod:MdEditorController.kt:MdEditorController$override fun insertNewline</ID>
+    <ID>LongMethod:MdEditorController.kt:MdEditorController$private fun tryApplyBlockPrefixAutoTransform: Boolean</ID>
+    <ID>LongMethod:MdEditorController.kt:MdEditorController$private fun tryApplyInlineDelimiterAutoTransform: Boolean</ID>
+    <ID>LongMethod:MdldCompletionProvider.kt:CompositeMdLdCompletionProvider$override fun complete: List&lt;MdLdCompletionCandidate&gt;</ID>
+    <ID>LongMethod:MdldEditorController.kt:MdLdEditorController$override fun deleteBackward</ID>
+    <ID>LongMethod:MdldEditorController.kt:MdLdEditorController$override fun insertNewline</ID>
+    <ID>LongMethod:MdldEditorController.kt:MdLdEditorController$private fun tryApplyMarkdownBlockPrefixAutoTransform: Boolean</ID>
+    <ID>LongMethod:MdldEditorController.kt:MdLdEditorController$private fun tryApplyMarkdownInlineDelimiterAutoTransform: Boolean</ID>
+    <ID>LongMethod:MdldEditorController.kt:MdLdEditorController$private fun tryApplyMdLdBracesAutoTransform: Boolean</ID>
+    <ID>LongMethod:MdldEditorController.kt:MdLdEditorController$private fun updateOrTriggerMdLdCompletionOnType</ID>
+    <ID>LongMethod:MdldEditorController.kt:MdLdEditorController$public fun acceptSelectedCompletionCandidate: Boolean</ID>
+    <ID>LongMethod:MdldEditorController.kt:MdLdEditorController$public fun executeSelectedSlashCommand: Boolean</ID>
+    <ID>LongMethod:RichTextStyleProviders.kt:MdLdStyleProvider$override fun provideStyledRuns: BlockStyledRuns</ID>
+    <ID>LongMethod:TextEditorController.kt:BaseEditorController$protected open fun onDocumentRopeUpdated</ID>
+    <ID>TooManyFunctions:MdEditorController.kt:MdEditorController : BaseEditorController</ID>
+    <ID>TooManyFunctions:MdldEditorController.kt:MdLdEditorController : BaseEditorController</ID>
+    <ID>TooManyFunctions:TextEditorController.kt:BaseEditorController&lt;S : DocumentCrdt&lt;S&gt;, R : TextRope&lt;*&gt;, E : TextEditor&lt;*&gt;, B : BlockRange&lt;*&gt;&gt; : AutoCloseable</ID>
+  </CurrentIssues>
+</SmellBaseline>

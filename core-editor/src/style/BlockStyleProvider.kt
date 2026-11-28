@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core.editor.style
 
+import io.github.ptitjes.lava.core.foundation.IntRangeAsPairSerializer
 import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.text.base.BlockRange
 import io.github.ptitjes.lava.core.text.base.SpanId
@@ -7,47 +8,7 @@ import io.github.ptitjes.lava.core.text.md.BlockWrapperProjection
 import io.github.ptitjes.lava.core.text.md.MdBlockKind
 import io.github.ptitjes.lava.core.text.mdld.MdLdPayload
 import io.github.ptitjes.lava.core.text.mdld.MdLdSemanticRole
-import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.descriptors.SerialDescriptor
-import kotlinx.serialization.descriptors.buildClassSerialDescriptor
-import kotlinx.serialization.descriptors.element
-import kotlinx.serialization.encoding.CompositeDecoder
-import kotlinx.serialization.encoding.Decoder
-import kotlinx.serialization.encoding.Encoder
-import kotlinx.serialization.encoding.decodeStructure
-import kotlinx.serialization.encoding.encodeStructure
-
-/** Custom [KSerializer] for [IntRange]. */
-public object IntRangeAsPairSerializer : KSerializer<IntRange> {
-    override val descriptor: SerialDescriptor =
-        buildClassSerialDescriptor("kotlin.ranges.IntRange") {
-            element<Int>("first")
-            element<Int>("last")
-        }
-
-    override fun serialize(encoder: Encoder, value: IntRange) {
-        encoder.encodeStructure(descriptor) {
-            encodeIntElement(descriptor, 0, value.first)
-            encodeIntElement(descriptor, 1, value.last)
-        }
-    }
-
-    override fun deserialize(decoder: Decoder): IntRange =
-        decoder.decodeStructure(descriptor) {
-            var first = 0
-            var last = -1
-            while (true) {
-                when (val idx = decodeElementIndex(descriptor)) {
-                    CompositeDecoder.DECODE_DONE -> break
-                    0 -> first = decodeIntElement(descriptor, 0)
-                    1 -> last = decodeIntElement(descriptor, 1)
-                    else -> error("Unexpected index: $idx")
-                }
-            }
-            first..last
-        }
-}
 
 /**
  * Inline formatting run within a single block's local character coordinates
