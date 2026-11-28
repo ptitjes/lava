@@ -1,18 +1,27 @@
 package io.github.ptitjes.lava.ui.theme
 
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
 import org.jetbrains.jewel.foundation.BorderColors
 import org.jetbrains.jewel.foundation.GlobalColors
 import org.jetbrains.jewel.foundation.OutlineColors
 import org.jetbrains.jewel.foundation.TextColors
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.foundation.theme.ThemeDefinition
+import org.jetbrains.jewel.intui.standalone.styling.dark
+import org.jetbrains.jewel.intui.standalone.styling.defaults
+import org.jetbrains.jewel.intui.standalone.styling.light
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
+import org.jetbrains.jewel.intui.standalone.theme.dark
 import org.jetbrains.jewel.intui.standalone.theme.darkThemeDefinition
+import org.jetbrains.jewel.intui.standalone.theme.light
 import org.jetbrains.jewel.intui.standalone.theme.lightThemeDefinition
 import org.jetbrains.jewel.ui.ComponentStyling
+import org.jetbrains.jewel.ui.component.styling.IconButtonMetrics
+import org.jetbrains.jewel.ui.component.styling.IconButtonStyle
 
 @Composable
 internal actual fun PlatformTheme(
@@ -34,9 +43,34 @@ internal actual fun PlatformTheme(
             )
         }
 
+    val styling =
+        remember(isDark) {
+            if (isDark) {
+                ComponentStyling.dark(
+                    iconButtonStyle =
+                        IconButtonStyle.dark(
+                            metrics =
+                                IconButtonMetrics.defaults(
+                                    cornerSize = CornerSize(6.dp),
+                                ),
+                        ),
+                )
+            } else {
+                ComponentStyling.light(
+                    iconButtonStyle =
+                        IconButtonStyle.light(
+                            metrics =
+                                IconButtonMetrics.defaults(
+                                    cornerSize = CornerSize(6.dp),
+                                ),
+                        ),
+                )
+            }
+        }
+
     IntUiTheme(
         theme = themeDefinition,
-        styling = ComponentStyling,
+        styling = styling,
         content = content,
     )
 }
