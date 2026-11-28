@@ -1,7 +1,8 @@
 package io.github.ptitjes.lava.core
+import io.github.ptitjes.lava.core.text.Document
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.document.text.Text
+import io.github.ptitjes.lava.core.text.Text
 import io.github.ptitjes.lava.core.document.LavaDocumentStore
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId

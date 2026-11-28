@@ -1,18 +1,10 @@
-package io.github.ptitjes.lava.core.document.text
+package io.github.ptitjes.lava.core.document
 
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.di.CoreScope
-import io.github.ptitjes.lava.core.document.DocSyncSummary
-import io.github.ptitjes.lava.core.document.DocTypeKey
-import io.github.ptitjes.lava.core.document.DocumentProjectionData
-import io.github.ptitjes.lava.core.document.DocumentTypeHandler
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdBlock
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdPayload
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
-import io.github.ptitjes.lava.core.document.util.crdt.fnv1a64
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
@@ -27,6 +19,13 @@ import io.github.ptitjes.lava.core.storage.saveMdLd
 import io.github.ptitjes.lava.core.sync.EntityBinding
 import io.github.ptitjes.lava.core.sync.EntitySyncSummary
 import io.github.ptitjes.lava.core.sync.TypedEntityBinding
+import io.github.ptitjes.lava.core.text.MdLdRichText
+import io.github.ptitjes.lava.core.text.MdLdRichTextRope
+import io.github.ptitjes.lava.core.text.RichTextCrdt
+import io.github.ptitjes.lava.core.text.crdt.fnv1a64
+import io.github.ptitjes.lava.core.text.mdld.MdLdBlock
+import io.github.ptitjes.lava.core.text.mdld.MdLdPayload
+import io.github.ptitjes.lava.core.text.mdld.MdLdSpan
 import us.tractat.kuilt.crdt.ReplicaId
 
 @SingleIn(CoreScope::class)

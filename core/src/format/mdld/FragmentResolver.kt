@@ -1,10 +1,10 @@
 package io.github.ptitjes.lava.core.format.mdld
 
-import io.github.ptitjes.lava.core.document.text.MdLdRichTextRope
-import io.github.ptitjes.lava.core.document.text.RichTextRope
-import io.github.ptitjes.lava.core.document.text.base.MarkdownBlock
 import io.github.ptitjes.lava.core.editor.navigation.resolveEntity
 import io.github.ptitjes.lava.core.format.markdown.toc
+import io.github.ptitjes.lava.core.text.MdLdRichTextRope
+import io.github.ptitjes.lava.core.text.RichTextRope
+import io.github.ptitjes.lava.core.text.base.MarkdownBlock
 import kotlinx.serialization.Serializable
 
 /**

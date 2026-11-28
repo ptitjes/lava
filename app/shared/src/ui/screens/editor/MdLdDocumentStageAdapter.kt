@@ -14,11 +14,11 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.document.DocTypeKey
-import io.github.ptitjes.lava.core.document.Document
-import io.github.ptitjes.lava.core.document.text.MdLdRichText
 import io.github.ptitjes.lava.core.editor.controller.MdLdEditorController
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.text.Document
+import io.github.ptitjes.lava.core.text.MdLdRichText
 import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayoutRegistry
 import io.github.ptitjes.lava.ui.screens.tree.TreeMarkdownLdDocumentIcon
 

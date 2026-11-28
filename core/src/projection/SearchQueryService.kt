@@ -7,7 +7,6 @@ import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.coalescing.debounceQuery
 import io.github.ptitjes.lava.core.di.CoreLifecycle
 import io.github.ptitjes.lava.core.di.CoreScope
-import io.github.ptitjes.lava.core.document.text.MdLdRichTextRope
 import io.github.ptitjes.lava.core.format.mdld.FragmentResolution
 import io.github.ptitjes.lava.core.format.mdld.FragmentResolver
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
@@ -29,6 +28,8 @@ import io.github.ptitjes.lava.core.repository.TypedRelationshipState
 import io.github.ptitjes.lava.core.repository.UnlinkedMentionItemState
 import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.repository.toDocTypeId
+import io.github.ptitjes.lava.core.text.MdLdRichTextRope
+import io.github.ptitjes.lava.core.text.RichText
 import kotlin.jvm.JvmName
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
@@ -550,7 +551,7 @@ public class LavaSearchQueryService(
             val liveDoc = projectionPipeline.documentStore.peekDocument(docId)
             @Suppress("UNCHECKED_CAST")
             val liveRope =
-                (liveDoc as? io.github.ptitjes.lava.core.document.text.RichText<*, *>)?.currentView
+                (liveDoc as? io.github.ptitjes.lava.core.text.RichText<*, *>)?.currentView
                     as? MdLdRichTextRope
             if (liveRope != null) {
                 return@withContext FragmentResolver.resolve(liveRope, fragment)

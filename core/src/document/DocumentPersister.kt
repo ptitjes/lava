@@ -6,6 +6,7 @@ import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.saveDocumentByType
+import io.github.ptitjes.lava.core.text.Document
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference

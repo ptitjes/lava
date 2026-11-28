@@ -7,8 +7,6 @@ import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.di.CoreConfig
 import io.github.ptitjes.lava.core.di.CoreLifecycle
 import io.github.ptitjes.lava.core.di.CoreScope
-import io.github.ptitjes.lava.core.document.text.TextEditor
-import io.github.ptitjes.lava.core.document.text.TextRope
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
@@ -17,6 +15,9 @@ import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
+import io.github.ptitjes.lava.core.text.Document
+import io.github.ptitjes.lava.core.text.TextEditor
+import io.github.ptitjes.lava.core.text.TextRope
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi

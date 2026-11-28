@@ -1,0 +1,23 @@
+product:
+  type: kmp/lib
+  platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
+
+apply:
+  - //config/common.module-template.yaml
+  - //config/testing.module-template.yaml
+
+dependencies:
+  - //core-foundation: exported
+  - $libs.kuilt.crdt: exported
+  - $libs.kuilt.quilter: exported
+  - $libs.kotlinx.coroutines.core
+  - $libs.kotlinx.collections.immutable
+  - $libs.kotlinx.serialization.core
+  - $libs.kotlinx.serialization.json
+  - $libs.kotlinx.serialization.cbor
+
+settings:
+  kotlin:
+    serialization: enabled
+    optIns:
+      - kotlinx.serialization.ExperimentalSerializationApi

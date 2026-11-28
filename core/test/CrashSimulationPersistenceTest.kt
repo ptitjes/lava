@@ -1,4 +1,5 @@
 package io.github.ptitjes.lava.core
+import io.github.ptitjes.lava.core.text.Document
 
 import de.infix.testBalloon.framework.core.testSuite
 import dev.whyoleg.cryptography.CryptographyProvider
@@ -8,7 +9,7 @@ import io.github.ptitjes.lava.core.access.LavaAccessPolicyStore
 import io.github.ptitjes.lava.core.access.LavaInviteService
 import io.github.ptitjes.lava.core.access.LavaKeyManagementService
 import io.github.ptitjes.lava.core.access.RootAccessPolicy
-import io.github.ptitjes.lava.core.document.text.Text
+import io.github.ptitjes.lava.core.text.Text
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId

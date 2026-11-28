@@ -1,12 +1,13 @@
 package io.github.ptitjes.lava.core.format.mdld
+import io.github.ptitjes.lava.core.text.Document
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
-import io.github.ptitjes.lava.core.document.text.md.MdSpanStyle
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdPredicateDirection
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdPrefixDeclaration
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdSubjectDeclarationKind
+import io.github.ptitjes.lava.core.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.text.md.MdSpanStyle
+import io.github.ptitjes.lava.core.text.mdld.MdLdPredicateDirection
+import io.github.ptitjes.lava.core.text.mdld.MdLdPrefixDeclaration
+import io.github.ptitjes.lava.core.text.mdld.MdLdSpan
+import io.github.ptitjes.lava.core.text.mdld.MdLdSubjectDeclarationKind
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull

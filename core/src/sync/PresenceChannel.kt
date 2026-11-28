@@ -1,10 +1,10 @@
 package io.github.ptitjes.lava.core.sync
 
 import io.github.ptitjes.lava.core.coalescing.framePaced
-import io.github.ptitjes.lava.core.document.text.TextRope
-import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.core.text.TextRope
+import io.github.ptitjes.lava.core.text.base.CaretAnchor
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope

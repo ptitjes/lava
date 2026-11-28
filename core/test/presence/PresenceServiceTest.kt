@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.presence
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.editor.model.CaretAnchor
+import io.github.ptitjes.lava.core.text.base.CaretAnchor
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.sync.CursorPosition

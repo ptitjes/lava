@@ -1,9 +1,10 @@
 package io.github.ptitjes.lava.core
+import io.github.ptitjes.lava.core.text.Document
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.document.LavaDocumentStore
-import io.github.ptitjes.lava.core.document.text.TextEditor
-import io.github.ptitjes.lava.core.document.text.TextRope
+import io.github.ptitjes.lava.core.text.TextEditor
+import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.identity.LavaDevicePairingCoordinator
 import io.github.ptitjes.lava.core.identity.LavaDeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
@@ -145,7 +146,7 @@ val CooperativeCancellationTest by testSuite {
 
             // Perform direct unpersisted mutation on document to verify close() flushes and saves it
             @Suppress("UNCHECKED_CAST")
-            (doc as io.github.ptitjes.lava.core.document.Document<*, TextRope<Unit>, TextEditor<Unit>>).edit {
+            (doc as io.github.ptitjes.lava.core.text.Document<*, TextRope<Unit>, TextEditor<Unit>>).edit {
                 insert(0, "X")
             }
             doc.edit { insert(1, "Y") }

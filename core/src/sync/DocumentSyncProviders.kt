@@ -3,11 +3,10 @@ package io.github.ptitjes.lava.core.sync
 import io.github.ptitjes.lava.core.access.AccessPolicyStore
 import io.github.ptitjes.lava.core.access.KeyManagementService
 import io.github.ptitjes.lava.core.access.RootAccessPolicy
-import io.github.ptitjes.lava.core.document.Document
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.document.DocumentTypeHandler
 import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
-import io.github.ptitjes.lava.core.document.util.crdt.CausalWatermark
+import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
 import io.github.ptitjes.lava.core.identity.ContactCard
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
@@ -17,6 +16,7 @@ import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.settings.SettingsStore
+import io.github.ptitjes.lava.core.text.Document
 import io.github.ptitjes.lava.core.tree.LavaNodeKind
 import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
 import io.github.ptitjes.lava.core.tree.RootManifest

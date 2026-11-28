@@ -8,7 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.v2.runComposeUiTest
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.document.text.md.MdCalloutKind
+import io.github.ptitjes.lava.core.text.md.MdCalloutKind
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 

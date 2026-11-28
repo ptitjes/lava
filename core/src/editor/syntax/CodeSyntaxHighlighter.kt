@@ -1,9 +1,9 @@
 package io.github.ptitjes.lava.core.editor.syntax
 
-import io.github.ptitjes.lava.core.document.text.TextRope
-import io.github.ptitjes.lava.core.document.text.base.BlockRange
 import io.github.ptitjes.lava.core.editor.style.BlockStyleProvider
 import io.github.ptitjes.lava.core.editor.style.BlockStyledRuns
+import io.github.ptitjes.lava.core.text.TextRope
+import io.github.ptitjes.lava.core.text.base.BlockRange
 
 /** Pure Kotlin Multiplatform tokenizer contract for a single syntax language family. */
 public interface SyntaxTokenizer {

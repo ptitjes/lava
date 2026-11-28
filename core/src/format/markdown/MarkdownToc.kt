@@ -1,12 +1,12 @@
 package io.github.ptitjes.lava.core.format.markdown
 
-import io.github.ptitjes.lava.core.document.text.RichTextRope
-import io.github.ptitjes.lava.core.document.text.base.BlockId
-import io.github.ptitjes.lava.core.document.text.base.MarkdownBlock
-import io.github.ptitjes.lava.core.document.text.base.Position
-import io.github.ptitjes.lava.core.document.text.md.MdBlock
-import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
 import io.github.ptitjes.lava.core.editor.style.IntRangeAsPairSerializer
+import io.github.ptitjes.lava.core.text.RichTextRope
+import io.github.ptitjes.lava.core.text.base.BlockId
+import io.github.ptitjes.lava.core.text.base.MarkdownBlock
+import io.github.ptitjes.lava.core.text.base.Position
+import io.github.ptitjes.lava.core.text.md.MdBlock
+import io.github.ptitjes.lava.core.text.md.MdBlockKind
 import kotlinx.serialization.Serializable
 
 /**

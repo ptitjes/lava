@@ -17,14 +17,14 @@ import dev.mokkery.everySuspend
 import dev.mokkery.matcher.any
 import dev.mokkery.mock
 import io.github.ptitjes.lava.app.di.createTestCoreGraph
-import io.github.ptitjes.lava.core.document.Document
+import io.github.ptitjes.lava.core.text.Document
 import io.github.ptitjes.lava.core.document.DocumentStore
-import io.github.ptitjes.lava.core.document.text.MdLdRichText
-import io.github.ptitjes.lava.core.document.text.MdRichText
-import io.github.ptitjes.lava.core.document.text.Text
-import io.github.ptitjes.lava.core.document.text.TextEditor
-import io.github.ptitjes.lava.core.document.text.TextRope
-import io.github.ptitjes.lava.core.document.text.base.BlockId
+import io.github.ptitjes.lava.core.text.MdLdRichText
+import io.github.ptitjes.lava.core.text.MdRichText
+import io.github.ptitjes.lava.core.text.Text
+import io.github.ptitjes.lava.core.text.TextEditor
+import io.github.ptitjes.lava.core.text.TextRope
+import io.github.ptitjes.lava.core.text.base.BlockId
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.format.markdown.insertMarkdown
@@ -297,7 +297,7 @@ val DocumentEditorCircuitTest by testSuite {
 
                         wsA.documentStore.mergeRemoteDocumentState(
                             DocId("doc-live"),
-                            io.github.ptitjes.lava.core.document.text.TextCrdt.encode((handleB.document as Text).currentState),
+                            io.github.ptitjes.lava.core.text.TextCrdt.encode((handleB.document as Text).currentState),
                         )
                         wsA.presenceService.updateRemotePresence(
                             DocId("doc-live"),

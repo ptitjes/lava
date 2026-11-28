@@ -1,15 +1,16 @@
 package io.github.ptitjes.lava.core.editor.model
 
-import io.github.ptitjes.lava.core.document.text.base.BlockId
-import io.github.ptitjes.lava.core.document.text.base.SpanId
-import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
-import io.github.ptitjes.lava.core.document.text.md.MdCalloutKind
-import io.github.ptitjes.lava.core.document.text.md.MdListKind
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdPayload
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdSemanticRole
 import io.github.ptitjes.lava.core.editor.style.IntRangeAsPairSerializer
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractionTarget
+import io.github.ptitjes.lava.core.text.base.BlockId
+import io.github.ptitjes.lava.core.text.base.CaretAnchor
+import io.github.ptitjes.lava.core.text.base.SpanId
+import io.github.ptitjes.lava.core.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.text.md.MdCalloutKind
+import io.github.ptitjes.lava.core.text.md.MdListKind
+import io.github.ptitjes.lava.core.text.mdld.MdLdPayload
+import io.github.ptitjes.lava.core.text.mdld.MdLdSemanticRole
 import kotlinx.serialization.Serializable
 
 /** Local uncommitted IME composition state buffered in the editor controller. */

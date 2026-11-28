@@ -8,6 +8,7 @@ apply:
 
 dependencies:
   - //core-foundation: exported
+  - //core-text: exported
   - $libs.kuilt.core: exported
   - $libs.kuilt.crdt: exported
   - $libs.kuilt.liveness: exported

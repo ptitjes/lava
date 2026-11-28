@@ -3,7 +3,6 @@ package io.github.ptitjes.lava.ui.screens.editor
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
-import io.github.ptitjes.lava.core.document.text.base.BlockId
 import io.github.ptitjes.lava.core.editor.controller.BaseEditorController
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.controller.MdLdEditorController
@@ -22,6 +21,7 @@ import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.text.base.BlockId
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.ReplicaId
 

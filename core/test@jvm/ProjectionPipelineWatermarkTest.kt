@@ -1,4 +1,5 @@
 package io.github.ptitjes.lava.core
+import io.github.ptitjes.lava.core.text.Document
 
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver

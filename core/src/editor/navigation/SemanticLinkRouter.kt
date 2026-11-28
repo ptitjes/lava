@@ -1,12 +1,12 @@
 package io.github.ptitjes.lava.core.editor.navigation
 
-import io.github.ptitjes.lava.core.document.text.MdLdRichTextRope
-import io.github.ptitjes.lava.core.document.text.base.BlockId
-import io.github.ptitjes.lava.core.document.text.base.SpanId
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.core.editor.style.IntRangeAsPairSerializer
 import io.github.ptitjes.lava.core.format.markdown.toc
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
+import io.github.ptitjes.lava.core.text.MdLdRichTextRope
+import io.github.ptitjes.lava.core.text.base.BlockId
+import io.github.ptitjes.lava.core.text.base.SpanId
+import io.github.ptitjes.lava.core.text.mdld.MdLdSpan
 import kotlinx.serialization.Serializable
 
 /** Resolved location of an entity or fragment inside an [MdLdRichTextRope]. */

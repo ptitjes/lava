@@ -1,9 +1,12 @@
 package io.github.ptitjes.lava.core.editor
+import io.github.ptitjes.lava.core.text.Document
+import io.github.ptitjes.lava.core.text.RichText
+import io.github.ptitjes.lava.core.text.TextEditor
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.document.text.MdLdRichText
-import io.github.ptitjes.lava.core.document.text.Text
-import io.github.ptitjes.lava.core.document.text.base.BlockId
+import io.github.ptitjes.lava.core.text.MdLdRichText
+import io.github.ptitjes.lava.core.text.Text
+import io.github.ptitjes.lava.core.text.base.BlockId
 import io.github.ptitjes.lava.core.editor.controller.TextEditorController
 import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
 import io.github.ptitjes.lava.core.editor.model.EditorMode

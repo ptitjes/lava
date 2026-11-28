@@ -5,9 +5,6 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Multibinds
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.di.CoreScope
-import io.github.ptitjes.lava.core.document.text.MdDocumentTypeHandler
-import io.github.ptitjes.lava.core.document.text.MdLdDocumentTypeHandler
-import io.github.ptitjes.lava.core.document.text.TextDocumentTypeHandler
 import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 

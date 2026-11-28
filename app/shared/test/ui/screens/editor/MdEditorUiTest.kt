@@ -9,9 +9,9 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runComposeUiTest
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
-import io.github.ptitjes.lava.core.document.text.md.MdBlockWrapper
-import io.github.ptitjes.lava.core.document.text.md.MdSpanStyle
+import io.github.ptitjes.lava.core.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.text.md.MdBlockWrapper
+import io.github.ptitjes.lava.core.text.md.MdSpanStyle
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec

@@ -1,10 +1,10 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.document.Document
+import io.github.ptitjes.lava.core.text.Document
 import io.github.ptitjes.lava.core.document.LavaDocumentStore
-import io.github.ptitjes.lava.core.document.text.TextEditor
-import io.github.ptitjes.lava.core.document.text.TextRope
+import io.github.ptitjes.lava.core.text.TextEditor
+import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.presence.LavaPresenceService
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId

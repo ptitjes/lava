@@ -666,7 +666,7 @@ val PlatformCompositeLoomTest by testSuite {
 
                     withClue("Device 2 document receives pasted markdown") {
                         until(15.seconds) {
-                            val doc2 = graph2.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.document.text.MdRichText
+                            val doc2 = graph2.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.text.MdRichText
                             doc2?.currentView?.text()?.contains("Hello") == true
                         }
                     }
@@ -783,7 +783,7 @@ val PlatformCompositeLoomTest by testSuite {
 
                     withClue("Device 2 receives Before reopen") {
                         until(15.seconds) {
-                            val doc2 = graph2!!.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.document.text.MdRichText
+                            val doc2 = graph2!!.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.text.MdRichText
                             doc2?.currentView?.text()?.contains("Before reopen") == true
                         }
                     }
@@ -825,7 +825,7 @@ val PlatformCompositeLoomTest by testSuite {
 
                     withClue("Reopened device 2 receives After reopen 1") {
                         until(15.seconds) {
-                            val doc2 = reopenedGraph2.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.document.text.MdRichText
+                            val doc2 = reopenedGraph2.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.text.MdRichText
                             doc2?.currentView?.text()?.contains("After reopen 1") == true
                         }
                     }
@@ -835,7 +835,7 @@ val PlatformCompositeLoomTest by testSuite {
 
                     withClue("Device 1 receives After reopen 2") {
                         until(15.seconds) {
-                            val doc1 = graph1.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.document.text.MdRichText
+                            val doc1 = graph1.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.text.MdRichText
                             doc1?.currentView?.text()?.contains("After reopen 2") == true
                         }
                     }
@@ -894,16 +894,16 @@ val PlatformCompositeLoomTest by testSuite {
 
                 val lease1 = graph1.documentStore.acquireLease(docId)
                 val lease2 = graph2!!.documentStore.acquireLease(docId)
-                (lease1.document as io.github.ptitjes.lava.core.document.text.MdRichText).edit {
+                (lease1.document as io.github.ptitjes.lava.core.text.MdRichText).edit {
                     insert(0, "Init1 ")
                 }
-                (lease2.document as io.github.ptitjes.lava.core.document.text.MdRichText).edit {
+                (lease2.document as io.github.ptitjes.lava.core.text.MdRichText).edit {
                     insert(0, "Init2 ")
                 }
                 withClue("p1Smaller=$p1Smaller: Initial sync") {
                     until(15.seconds) {
-                        val t1 = (lease1.document as io.github.ptitjes.lava.core.document.text.MdRichText).currentView.text()
-                        val t2 = (lease2.document as io.github.ptitjes.lava.core.document.text.MdRichText).currentView.text()
+                        val t1 = (lease1.document as io.github.ptitjes.lava.core.text.MdRichText).currentView.text()
+                        val t2 = (lease2.document as io.github.ptitjes.lava.core.text.MdRichText).currentView.text()
                         t1.contains("Init1") && t1.contains("Init2") && t2.contains("Init1") && t2.contains("Init2")
                     }
                 }
@@ -920,21 +920,21 @@ val PlatformCompositeLoomTest by testSuite {
 
                 val reopenedLease2 = reopenedGraph2.documentStore.acquireLease(docId)
 
-                (lease1.document as io.github.ptitjes.lava.core.document.text.MdRichText).edit {
+                (lease1.document as io.github.ptitjes.lava.core.text.MdRichText).edit {
                     insert(0, "Reopen1 ")
                 }
                 withClue("p1Smaller=$p1Smaller: Reopened device 2 receives Reopen1") {
                     until(15.seconds) {
-                        (reopenedLease2.document as io.github.ptitjes.lava.core.document.text.MdRichText).currentView.text().contains("Reopen1")
+                        (reopenedLease2.document as io.github.ptitjes.lava.core.text.MdRichText).currentView.text().contains("Reopen1")
                     }
                 }
 
-                (reopenedLease2.document as io.github.ptitjes.lava.core.document.text.MdRichText).edit {
+                (reopenedLease2.document as io.github.ptitjes.lava.core.text.MdRichText).edit {
                     insert(0, "Reopen2 ")
                 }
                 withClue("p1Smaller=$p1Smaller: Device 1 receives Reopen2") {
                     until(15.seconds) {
-                        (lease1.document as io.github.ptitjes.lava.core.document.text.MdRichText).currentView.text().contains("Reopen2")
+                        (lease1.document as io.github.ptitjes.lava.core.text.MdRichText).currentView.text().contains("Reopen2")
                     }
                 }
 
@@ -1030,7 +1030,7 @@ val PlatformCompositeLoomTest by testSuite {
 
                     withClue("Device 2 receives Hello before quit") {
                         until(15.seconds) {
-                            val doc2 = graph2!!.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.document.text.MdRichText
+                            val doc2 = graph2!!.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.text.MdRichText
                             doc2?.currentView?.text()?.contains("Hello before quit") == true
                         }
                     }
@@ -1040,7 +1040,7 @@ val PlatformCompositeLoomTest by testSuite {
 
                     withClue("Device 1 receives Device 2 initial edit") {
                         until(15.seconds) {
-                            val doc1 = graph1.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.document.text.MdRichText
+                            val doc1 = graph1.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.text.MdRichText
                             doc1?.currentView?.text()?.contains("Device 2 initial edit") == true
                         }
                     }
@@ -1077,7 +1077,7 @@ val PlatformCompositeLoomTest by testSuite {
 
                     withClue("Reopened device 2 receives Edit from 1 after reopen") {
                         until(15.seconds) {
-                            val doc2 = reopenedGraph2.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.document.text.MdRichText
+                            val doc2 = reopenedGraph2.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.text.MdRichText
                             doc2?.currentView?.text()?.contains("Edit from 1 after reopen") == true
                         }
                     }
@@ -1087,7 +1087,7 @@ val PlatformCompositeLoomTest by testSuite {
 
                     withClue("Device 1 receives Edit from 2 after reopen") {
                         until(15.seconds) {
-                            val doc1 = graph1.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.document.text.MdRichText
+                            val doc1 = graph1.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.text.MdRichText
                             doc1?.currentView?.text()?.contains("Edit from 2 after reopen") == true
                         }
                     }
@@ -1152,13 +1152,13 @@ val PlatformCompositeLoomTest by testSuite {
                 val lease2 = graph2!!.documentStore.acquireLease(docId)
                 // Send > 35 edits from device 2 so CompositeSeam outSeq exceeds NonClosingSeamView retry count
                 repeat(40) { idx ->
-                    (lease2.document as io.github.ptitjes.lava.core.document.text.MdRichText).edit(coalesce = false) {
+                    (lease2.document as io.github.ptitjes.lava.core.text.MdRichText).edit(coalesce = false) {
                         insert(0, "$idx ")
                     }
                 }
                 withClue("p1Smaller=$p1Smaller: Device 1 receives initial edits from Device 2") {
                     until(15.seconds) {
-                        (lease1.document as io.github.ptitjes.lava.core.document.text.MdRichText).currentView.text().contains("39 ")
+                        (lease1.document as io.github.ptitjes.lava.core.text.MdRichText).currentView.text().contains("39 ")
                     }
                 }
 
@@ -1177,21 +1177,21 @@ val PlatformCompositeLoomTest by testSuite {
 
                 val reopenedLease2 = reopenedGraph2.documentStore.acquireLease(docId)
 
-                (lease1.document as io.github.ptitjes.lava.core.document.text.MdRichText).edit(coalesce = false) {
+                (lease1.document as io.github.ptitjes.lava.core.text.MdRichText).edit(coalesce = false) {
                     insert(0, "AfterReopen1 ")
                 }
                 withClue("p1Smaller=$p1Smaller: Reopened device 2 receives AfterReopen1") {
                     until(15.seconds) {
-                        (reopenedLease2.document as io.github.ptitjes.lava.core.document.text.MdRichText).currentView.text().contains("AfterReopen1")
+                        (reopenedLease2.document as io.github.ptitjes.lava.core.text.MdRichText).currentView.text().contains("AfterReopen1")
                     }
                 }
 
-                (reopenedLease2.document as io.github.ptitjes.lava.core.document.text.MdRichText).edit(coalesce = false) {
+                (reopenedLease2.document as io.github.ptitjes.lava.core.text.MdRichText).edit(coalesce = false) {
                     insert(0, "AfterReopen2 ")
                 }
                 withClue("p1Smaller=$p1Smaller: Device 1 receives AfterReopen2") {
                     until(15.seconds) {
-                        (lease1.document as io.github.ptitjes.lava.core.document.text.MdRichText).currentView.text().contains("AfterReopen2")
+                        (lease1.document as io.github.ptitjes.lava.core.text.MdRichText).currentView.text().contains("AfterReopen2")
                     }
                 }
 

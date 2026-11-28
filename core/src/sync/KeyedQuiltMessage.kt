@@ -1,6 +1,6 @@
 package io.github.ptitjes.lava.core.sync
 
-import io.github.ptitjes.lava.core.document.util.crdt.CausalWatermark
+import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector

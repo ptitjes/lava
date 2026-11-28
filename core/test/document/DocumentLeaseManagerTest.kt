@@ -1,10 +1,10 @@
 package io.github.ptitjes.lava.core.document
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.document.text.RichText
-import io.github.ptitjes.lava.core.document.text.Text
-import io.github.ptitjes.lava.core.document.text.TextEditor
-import io.github.ptitjes.lava.core.document.text.TextRope
+import io.github.ptitjes.lava.core.text.RichText
+import io.github.ptitjes.lava.core.text.Text
+import io.github.ptitjes.lava.core.text.TextEditor
+import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
@@ -181,7 +181,7 @@ val DocumentLeaseManagerTest by testSuite {
                 val lease = f.leaseManager.acquireLease(DocId("close-doc"), DocTypeIds.Text)
                 val doc = lease.document
                 @Suppress("UNCHECKED_CAST")
-                (doc as io.github.ptitjes.lava.core.document.Document<*, TextRope<Unit>, TextEditor<Unit>>).edit {
+                (doc as io.github.ptitjes.lava.core.text.Document<*, TextRope<Unit>, TextEditor<Unit>>).edit {
                     insert(0, "Pending Group")
                 }
 

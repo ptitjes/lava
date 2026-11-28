@@ -23,12 +23,12 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
-import io.github.ptitjes.lava.core.document.text.TextRope
-import io.github.ptitjes.lava.core.document.text.base.BlockId
-import io.github.ptitjes.lava.core.document.text.base.SpanId
 import io.github.ptitjes.lava.core.editor.controller.VisualNavigationDelegate
 import io.github.ptitjes.lava.core.editor.model.BlockImeOverlay
 import io.github.ptitjes.lava.core.editor.style.BlockStyledRuns
+import io.github.ptitjes.lava.core.text.TextRope
+import io.github.ptitjes.lava.core.text.base.BlockId
+import io.github.ptitjes.lava.core.text.base.SpanId
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first

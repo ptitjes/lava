@@ -1,12 +1,12 @@
 package io.github.ptitjes.lava.core.editor.style
 
-import io.github.ptitjes.lava.core.document.text.TextRope
-import io.github.ptitjes.lava.core.document.text.base.BlockRange
-import io.github.ptitjes.lava.core.document.text.base.SpanId
-import io.github.ptitjes.lava.core.document.text.md.BlockWrapperProjection
-import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdPayload
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdSemanticRole
+import io.github.ptitjes.lava.core.text.TextRope
+import io.github.ptitjes.lava.core.text.base.BlockRange
+import io.github.ptitjes.lava.core.text.base.SpanId
+import io.github.ptitjes.lava.core.text.md.BlockWrapperProjection
+import io.github.ptitjes.lava.core.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.text.mdld.MdLdPayload
+import io.github.ptitjes.lava.core.text.mdld.MdLdSemanticRole
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.SerialDescriptor

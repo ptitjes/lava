@@ -1,28 +1,14 @@
 package io.github.ptitjes.lava.core.editor.model
 
-import io.github.ptitjes.lava.core.document.text.base.CaretBias
+import io.github.ptitjes.lava.core.text.base.CaretAnchor
+import io.github.ptitjes.lava.core.text.base.CaretBias
 import kotlinx.serialization.Serializable
-import us.tractat.kuilt.crdt.FugueId
 
 /** Interactive mode of a prose document editor. */
 @Serializable
 public enum class EditorMode {
     Edit,
     View,
-}
-
-/**
- * Stable [FugueId]-anchored reference to a logical caret position across remote CRDT merges,
- * undo/redo, and causal compaction.
- */
-@Serializable
-public data class CaretAnchor(
-    public val entityId: FugueId,
-    public val bias: CaretBias = CaretBias.Right,
-) {
-    public companion object {
-        public val START: CaretAnchor = CaretAnchor(FugueId.HEAD, CaretBias.Right)
-    }
 }
 
 /**

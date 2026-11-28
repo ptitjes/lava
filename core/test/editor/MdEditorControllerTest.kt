@@ -1,13 +1,15 @@
 package io.github.ptitjes.lava.core.editor
+import io.github.ptitjes.lava.core.text.RichText
+import io.github.ptitjes.lava.core.text.Text
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.document.text.MdRichText
-import io.github.ptitjes.lava.core.document.text.base.BlockId
-import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
-import io.github.ptitjes.lava.core.document.text.md.MdBlockWrapper
-import io.github.ptitjes.lava.core.document.text.md.MdCalloutKind
-import io.github.ptitjes.lava.core.document.text.md.MdListKind
-import io.github.ptitjes.lava.core.document.text.md.MdSpanStyle
+import io.github.ptitjes.lava.core.text.MdRichText
+import io.github.ptitjes.lava.core.text.base.BlockId
+import io.github.ptitjes.lava.core.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.text.md.MdBlockWrapper
+import io.github.ptitjes.lava.core.text.md.MdCalloutKind
+import io.github.ptitjes.lava.core.text.md.MdListKind
+import io.github.ptitjes.lava.core.text.md.MdSpanStyle
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
 import kotlin.test.assertEquals

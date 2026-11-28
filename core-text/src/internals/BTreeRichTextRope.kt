@@ -1,0 +1,563 @@
+package io.github.ptitjes.lava.core.text.internals
+
+import io.github.ptitjes.lava.core.text.RichTextCrdt
+import io.github.ptitjes.lava.core.text.RichTextRope
+import io.github.ptitjes.lava.core.text.base.BlockId
+import io.github.ptitjes.lava.core.text.base.CaretBias
+import io.github.ptitjes.lava.core.text.base.ExpandBehavior
+import io.github.ptitjes.lava.core.text.base.NoBlock
+import io.github.ptitjes.lava.core.text.base.RichTextItem
+import io.github.ptitjes.lava.core.text.base.SpanAnchorType
+import io.github.ptitjes.lava.core.text.base.SpanId
+import io.github.ptitjes.lava.core.text.base.SpanRange
+import io.github.ptitjes.lava.core.text.crdt.ReversibleDeletions
+import io.github.ptitjes.lava.core.text.crdt.UndoableFugue
+import io.github.ptitjes.lava.core.text.rope.MetricBTree
+import us.tractat.kuilt.crdt.Fugue
+import us.tractat.kuilt.crdt.FugueId
+import us.tractat.kuilt.crdt.Quilted
+
+/**
+ * Immutable [RichTextRope]`<Block, Span>` backed by a persistent
+ * [io.github.ptitjes.lava.core.text.rope.MetricBTree] over [RichTextItem] entities (`Text`,
+ * `BlockBreak`, and `Anchor`, including zero-weight tombstones).
+ */
+internal class BTreeRichTextRope<Block, Span>
+internal constructor(
+    tree: MetricBTree<RichTextEntity, RichTextMetric>,
+    val blockAttributes: Map<BlockId, Block> = emptyMap(),
+    val defaultBlockAttributes: Block,
+    val spanAttributes: Map<SpanId, Span> = emptyMap(),
+    idToTag: Map<FugueId, Double> = emptyMap(),
+    compactPositions: Map<FugueId, FugueId> = emptyMap(),
+) :
+    BTreeBaseTextRope<RichTextEntity, RichTextMetric, Block, BTreeRichTextRope<Block, Span>>(
+        tree,
+        idToTag,
+        compactPositions,
+    ),
+    RichTextRope<Block, Span> {
+
+    override fun blockAttributesFor(blockId: BlockId): Block =
+        blockAttributes[blockId] ?: defaultBlockAttributes
+
+    internal override fun createRope(
+        tree: MetricBTree<RichTextEntity, RichTextMetric>,
+        idToTag: Map<FugueId, Double>,
+        compactPositions: Map<FugueId, FugueId>,
+    ): BTreeRichTextRope<Block, Span> =
+        BTreeRichTextRope(
+            tree = tree,
+            blockAttributes = blockAttributes,
+            defaultBlockAttributes = defaultBlockAttributes,
+            spanAttributes = spanAttributes,
+            idToTag = idToTag,
+            compactPositions = compactPositions,
+        )
+
+    // -------------------------------------------------------------------------
+    // Peritext Entity-Index Resolution (O(log N))
+    // -------------------------------------------------------------------------
+
+    /**
+     * Resolve the `baseSequence` `entityIndex` (in `0..entityCount`) where a new character at
+     * visible character [index] (in `0..length`) should be inserted in $O(\log N)$ time.
+     *
+     * Rules (`ADR 0019`):
+     * 1. Starts immediately after the `(index - 1)`-th visible character (or `0` when `index ==
+     *    0`).
+     * 2. Steps past any span anchors at the boundary according to [bias] and each anchor's
+     *    [ExpandBehavior]:
+     *     - [CaretBias.Right] (default forward typing): steps past [SpanAnchorType.Start] anchors
+     *       with `ExpandBehavior.Before` or `ExpandBehavior.Both` (and any tombstones before them),
+     *       inserting text *inside* expanding start anchors. Does NOT step past
+     *       [SpanAnchorType.End] anchors.
+     *     - [CaretBias.Left] (backward typing / prepending at boundary): steps past
+     *       [SpanAnchorType.End] anchors with `ExpandBehavior.None` or `ExpandBehavior.Before` (and
+     *       any tombstones before them), staying to the left of [SpanAnchorType.Start] anchors and
+     *       expanding [SpanAnchorType.End] anchors.
+     */
+    fun resolveInsertEntityIndex(
+        index: Int,
+        bias: CaretBias = CaretBias.Right,
+    ): Int {
+        if (index < 0 || index > length) {
+            throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
+        }
+        var cur = rawEntityIndexAfterPrecedingChar(index)
+
+        // Walk the zero-char-weight run of anchors and tombstones between (index - 1) and index.
+        var scanIdx = cur
+        while (scanIdx < tree.size) {
+            val entity = tree[scanIdx]
+            if (entity.deleted) {
+                scanIdx++
+                continue
+            }
+            when (val item = entity.item) {
+                is RichTextItem.Text,
+                is RichTextItem.BlockBreak -> break
+
+                is RichTextItem.SpanAnchor -> {
+                    val shouldStepPast =
+                        when (item.type) {
+                            SpanAnchorType.Start ->
+                                when (bias) {
+                                    CaretBias.Right ->
+                                        item.expand == ExpandBehavior.Before ||
+                                            item.expand == ExpandBehavior.Both
+
+                                    CaretBias.Left -> false
+                                }
+
+                            SpanAnchorType.End ->
+                                item.expand == ExpandBehavior.None ||
+                                    item.expand == ExpandBehavior.Before
+                        }
+                    if (shouldStepPast) {
+                        scanIdx++
+                        cur = scanIdx
+                    } else {
+                        break
+                    }
+                }
+            }
+        }
+        return cur
+    }
+
+    /**
+     * Resolve the `baseSequence` `entityIndex` (in `0..entityCount`) where a new
+     * [SpanAnchorType.Start] anchor at visible character [startIndex] (in `0..length`) should be
+     * inserted in $O(\log N)$ time.
+     */
+    fun resolveSpanStartEntityIndex(startIndex: Int): Int {
+        if (startIndex !in 0..length) {
+            throw IndexOutOfBoundsException(
+                "Start index $startIndex out of bounds for length $length",
+            )
+        }
+        return rawEntityIndexAfterPrecedingChar(startIndex)
+    }
+
+    /**
+     * Resolve the `baseSequence` `entityIndex` (in `0..entityCount`) where a new
+     * [SpanAnchorType.End] anchor at exclusive visible character [endIndex] (in `0..length`) should
+     * be inserted in $O(\log N)$ time.
+     */
+    fun resolveSpanEndEntityIndex(endIndex: Int): Int {
+        if (endIndex !in 0..length) {
+            throw IndexOutOfBoundsException("End index $endIndex out of bounds for length $length")
+        }
+        return rawEntityIndexAfterPrecedingChar(endIndex)
+    }
+
+    /** Resolve the `(startEntityIndex, endEntityIndex)` pair for formatting a span over [range]. */
+    fun resolveSpanEntityRange(range: IntRange): Pair<Int, Int> {
+        val startChar = range.first
+        val endExclusiveChar = if (range.isEmpty()) range.first else range.last + 1
+        val startEntityIdx = resolveSpanStartEntityIndex(startChar)
+        val endEntityIdx = resolveSpanEndEntityIndex(endExclusiveChar)
+        return startEntityIdx to endEntityIdx
+    }
+
+    // -------------------------------------------------------------------------
+    // Span Queries (O(log N + K))
+    // -------------------------------------------------------------------------
+
+    override val spans: List<SpanRange<Span>>
+        get() {
+            val rootSummary = tree.summary
+            val candidateIds = rootSummary.startSpanIds.intersect(rootSummary.endSpanIds)
+            if (candidateIds.isEmpty()) return emptyList()
+            return resolveCandidateSpans(candidateIds)
+        }
+
+    override fun spanById(spanId: SpanId): SpanRange<Span>? {
+        val rootSummary = tree.summary
+        if (spanId !in rootSummary.startSpanIds || spanId !in rootSummary.endSpanIds) {
+            return null
+        }
+        return resolveSpanByIdInternal(spanId)
+    }
+
+    override fun spansAt(index: Int): List<SpanRange<Span>> {
+        if (index < 0 || index >= length) return emptyList()
+        val firstEntityAtChar =
+            if (index == 0) {
+                0
+            } else {
+                rawEntityIndexAfterPrecedingChar(index)
+            }
+        val nextCharEntityIdx = charIndexToEntityIndex(index) + 1
+        val startsBeforeOrAt = tree.prefixSummary(nextCharEntityIdx).startSpanIds
+        if (startsBeforeOrAt.isEmpty()) return emptyList()
+        val endsAtOrAfter = tree.rangeSummary(firstEntityAtChar, tree.size).endSpanIds
+        val candidates = startsBeforeOrAt.intersect(endsAtOrAfter)
+        if (candidates.isEmpty()) return emptyList()
+
+        val resolved = resolveCandidateSpans(candidates)
+        return resolved.filter { span ->
+            if (span.start == span.end) {
+                index == span.start
+            } else {
+                index in span.start until span.end
+            }
+        }
+    }
+
+    override fun spansIn(range: IntRange): List<SpanRange<Span>> {
+        if (range.isEmpty()) return emptyList()
+        val startChar = range.first.coerceAtLeast(0)
+        val endInclusiveChar = range.last.coerceAtMost(length)
+        if (startChar > endInclusiveChar) return emptyList()
+
+        val firstCharAfterEndEntityIdx =
+            if (endInclusiveChar + 1 < length) {
+                charIndexToEntityIndex(endInclusiveChar + 1)
+            } else {
+                tree.size
+            }
+        val firstEntityAtStartChar =
+            if (startChar == 0) {
+                0
+            } else {
+                rawEntityIndexAfterPrecedingChar(startChar)
+            }
+
+        val startsBeforeEnd = tree.prefixSummary(firstCharAfterEndEntityIdx).startSpanIds
+        if (startsBeforeEnd.isEmpty()) return emptyList()
+        val endsAfterStart = tree.rangeSummary(firstEntityAtStartChar, tree.size).endSpanIds
+        val candidates = startsBeforeEnd.intersect(endsAfterStart)
+        if (candidates.isEmpty()) return emptyList()
+
+        return resolveCandidateSpans(candidates).filter { span ->
+            if (span.start == span.end) {
+                span.start in range
+            } else {
+                span.start <= range.last && span.end > range.first
+            }
+        }
+    }
+
+    fun findSpanAnchorIds(spanId: SpanId): List<FugueId> {
+        if (tree.isEmpty()) return emptyList()
+        val inRoot = spanId in tree.summary.startSpanIds || spanId in tree.summary.endSpanIds
+        if (!inRoot) return emptyList()
+        val result = ArrayList<FugueId>()
+        collectSpanAnchorIdsInNode(tree.root, spanId, result)
+        return result
+    }
+
+    private fun collectSpanAnchorIdsInNode(
+        node: MetricBTree.Node<RichTextEntity, RichTextMetric>,
+        spanId: SpanId,
+        out: MutableList<FugueId>,
+    ) {
+        when (node) {
+            is MetricBTree.Node.Leaf -> {
+                for (entity in node.items) {
+                    if (!entity.deleted) {
+                        val item = entity.item
+                        if (item is RichTextItem.SpanAnchor && item.spanId == spanId) {
+                            out.add(entity.id)
+                        }
+                    }
+                }
+            }
+
+            is MetricBTree.Node.Internal -> {
+                for (child in node.children) {
+                    if (
+                        spanId in child.summary.startSpanIds || spanId in child.summary.endSpanIds
+                    ) {
+                        collectSpanAnchorIdsInNode(child, spanId, out)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun findSpanAnchor(
+        spanId: SpanId,
+        type: SpanAnchorType,
+    ): Triple<Int, RichTextItem.SpanAnchor, Int>? {
+        if (tree.isEmpty()) return null
+        val inRoot =
+            if (type == SpanAnchorType.Start) {
+                spanId in tree.summary.startSpanIds
+            } else {
+                spanId in tree.summary.endSpanIds
+            }
+        if (!inRoot) return null
+        return findSpanAnchorInNode(tree.root, spanId, type, 0, 0)
+    }
+
+    private fun findSpanAnchorInNode(
+        node: MetricBTree.Node<RichTextEntity, RichTextMetric>,
+        spanId: SpanId,
+        type: SpanAnchorType,
+        prefixEntities: Int,
+        prefixChars: Int,
+    ): Triple<Int, RichTextItem.SpanAnchor, Int>? {
+        when (node) {
+            is MetricBTree.Node.Leaf -> {
+                var runningChars = prefixChars
+                var latest: Triple<Int, RichTextItem.SpanAnchor, Int>? = null
+                for (i in node.items.indices) {
+                    val entity = node.items[i]
+                    if (!entity.deleted) {
+                        val item = entity.item
+                        if (
+                            item is RichTextItem.SpanAnchor &&
+                                item.spanId == spanId &&
+                                item.type == type
+                        ) {
+                            latest = Triple(prefixEntities + i, item, runningChars)
+                        }
+                        if (item is RichTextItem.Text || item is RichTextItem.BlockBreak) {
+                            runningChars += 1
+                        }
+                    }
+                }
+                return latest
+            }
+
+            is MetricBTree.Node.Internal -> {
+                var runningEntities = prefixEntities
+                var runningChars = prefixChars
+                var latest: Triple<Int, RichTextItem.SpanAnchor, Int>? = null
+                for (child in node.children) {
+                    val inChild =
+                        if (type == SpanAnchorType.Start) {
+                            spanId in child.summary.startSpanIds
+                        } else {
+                            spanId in child.summary.endSpanIds
+                        }
+                    if (inChild) {
+                        val res =
+                            findSpanAnchorInNode(child, spanId, type, runningEntities, runningChars)
+                        if (res != null) {
+                            latest = res
+                        }
+                    }
+                    runningEntities += child.size
+                    runningChars += child.summary.charCount
+                }
+                return latest
+            }
+        }
+    }
+
+    private fun resolveSpanByIdInternal(spanId: SpanId): SpanRange<Span>? {
+        return resolveSpanByIdWithOrder(spanId)?.second
+    }
+
+    private fun resolveSpanByIdWithOrder(spanId: SpanId): Pair<Int, SpanRange<Span>>? {
+        val payload = spanAttributes[spanId] ?: return null
+        val startAnchor = findSpanAnchor(spanId, SpanAnchorType.Start) ?: return null
+        val endAnchor = findSpanAnchor(spanId, SpanAnchorType.End) ?: return null
+        val [startEntityIdx, startAnchorItem, startChar] = startAnchor
+        val [endEntityIdx, _, endChar] = endAnchor
+        if (startEntityIdx > endEntityIdx || startChar > endChar) return null
+
+        return startEntityIdx to
+            SpanRange(
+                spanId = spanId,
+                start = startChar,
+                end = endChar,
+                payload = payload,
+                expand = startAnchorItem.expand,
+            )
+    }
+
+    private fun resolveCandidateSpans(candidateIds: Set<SpanId>): List<SpanRange<Span>> {
+        if (candidateIds.isEmpty()) return emptyList()
+        val resolvedWithOrder = ArrayList<Pair<Int, SpanRange<Span>>>(candidateIds.size)
+        for (spanId in candidateIds) {
+            val resolved = resolveSpanByIdWithOrder(spanId) ?: continue
+            resolvedWithOrder.add(resolved)
+        }
+        resolvedWithOrder.sortBy { it.first }
+        return resolvedWithOrder.map { it.second }
+    }
+
+    // -------------------------------------------------------------------------
+    // Incremental O(log N) Rope Updates (Entities, Deletions, Block/Span Attrs)
+    // -------------------------------------------------------------------------
+
+    /** Insert a single `(id, item, deleted)` entity at [entityIndex] in $O(\log N)$ time. */
+    fun insertEntity(
+        entityIndex: Int,
+        id: FugueId,
+        item: RichTextItem,
+        deleted: Boolean = false,
+    ): BTreeRichTextRope<Block, Span> =
+        insertEntity(entityIndex, RichTextEntity(id = id, item = item, deleted = deleted))
+
+    /** Insert a batch of `(id, item, deleted)` entities starting at [entityIndex]. */
+    fun insertEntities(
+        entityIndex: Int,
+        entities: List<Triple<FugueId, RichTextItem, Boolean>>,
+    ): BTreeRichTextRope<Block, Span> =
+        insertEntities(
+            entityIndex,
+            entities.map { [id, item, deleted] ->
+                RichTextEntity(id = id, item = item, deleted = deleted)
+            },
+        )
+
+    /** Return a copy of this rope with updated [blockAttributes] for [blockId] in $O(1)$ time. */
+    fun withBlockAttributes(
+        blockId: BlockId,
+        attributes: @UnsafeVariance Block,
+    ): BTreeRichTextRope<Block, Span> =
+        BTreeRichTextRope(
+            tree = tree,
+            blockAttributes = blockAttributes + (blockId to attributes),
+            defaultBlockAttributes = defaultBlockAttributes,
+            spanAttributes = spanAttributes,
+            idToTag = idToTag,
+            compactPositions = compactPositions,
+        )
+
+    /** Return a copy of this rope replacing the full [newBlockAttributes] map in $O(1)$ time. */
+    fun withBlockAttributesMap(
+        newBlockAttributes: Map<BlockId, @UnsafeVariance Block>,
+    ): BTreeRichTextRope<Block, Span> =
+        BTreeRichTextRope(
+            tree = tree,
+            blockAttributes = newBlockAttributes,
+            defaultBlockAttributes = defaultBlockAttributes,
+            spanAttributes = spanAttributes,
+            idToTag = idToTag,
+            compactPositions = compactPositions,
+        )
+
+    /** Return a copy of this rope with updated [spanAttributes] for [spanId] in $O(1)$ time. */
+    fun withSpanAttributes(
+        spanId: SpanId,
+        attributes: @UnsafeVariance Span,
+    ): BTreeRichTextRope<Block, Span> =
+        BTreeRichTextRope(
+            tree = tree,
+            blockAttributes = blockAttributes,
+            defaultBlockAttributes = defaultBlockAttributes,
+            spanAttributes = spanAttributes + (spanId to attributes),
+            idToTag = idToTag,
+            compactPositions = compactPositions,
+        )
+
+    /** Return a copy of this rope replacing the full [newSpanAttributes] map in $O(1)$ time. */
+    fun withSpanAttributesMap(
+        newSpanAttributes: Map<SpanId, @UnsafeVariance Span>,
+    ): BTreeRichTextRope<Block, Span> =
+        BTreeRichTextRope(
+            tree = tree,
+            blockAttributes = blockAttributes,
+            defaultBlockAttributes = defaultBlockAttributes,
+            spanAttributes = newSpanAttributes,
+            idToTag = idToTag,
+            compactPositions = compactPositions,
+        )
+
+    companion object {
+        /** Create an empty [BTreeRichTextRope] with [defaultBlockAttributes]. */
+        fun <Block, Span> empty(
+            defaultBlockAttributes: Block,
+            blockAttributes: Map<BlockId, Block> = emptyMap(),
+            spanAttributes: Map<SpanId, Span> = emptyMap(),
+            minDegree: Int = MetricBTree.DEFAULT_MIN_DEGREE,
+        ): BTreeRichTextRope<Block, Span> =
+            BTreeRichTextRope(
+                tree = MetricBTree.empty(RichTextMetricMonoid, RichTextEntityMeasurer, minDegree),
+                blockAttributes = blockAttributes,
+                defaultBlockAttributes = defaultBlockAttributes,
+                spanAttributes = spanAttributes,
+                idToTag = emptyMap(),
+            )
+
+        /**
+         * Reconstruct a [BTreeRichTextRope] in $O(N)$ bottom-up from a [RichTextCrdt]`<Block,
+         * Span>` and [defaultBlockAttributes].
+         */
+        fun <Block : Quilted<Block>, Span : Quilted<Span>> fromCrdt(
+            crdt: RichTextCrdt<Block, Span>,
+            defaultBlockAttributes: Block,
+            minDegree: Int = MetricBTree.DEFAULT_MIN_DEGREE,
+        ): BTreeRichTextRope<Block, Span> =
+            fromFugue(
+                fugue = crdt.fugue,
+                defaultBlockAttributes = defaultBlockAttributes,
+                blockAttributes = crdt.blockAttributes.entries,
+                spanAttributes = crdt.spanAttributes.entries,
+                minDegree = minDegree,
+            )
+
+        /**
+         * Reconstruct a [BTreeRichTextRope] in $O(N)$ bottom-up from a [RichTextCrdt]`<NoBlock,
+         * Span>` with `NoBlock` block attributes.
+         */
+        fun <Span : Quilted<Span>> fromCrdt(
+            crdt: RichTextCrdt<NoBlock, Span>,
+            minDegree: Int = MetricBTree.DEFAULT_MIN_DEGREE,
+        ): BTreeRichTextRope<NoBlock, Span> =
+            fromCrdt(
+                crdt = crdt,
+                defaultBlockAttributes = NoBlock,
+                minDegree = minDegree,
+            )
+
+        /**
+         * Reconstruct a [BTreeRichTextRope] in $O(N)$ bottom-up from an
+         * [UndoableFugue]`<RichTextItem>` and attribute maps.
+         */
+        fun <Block, Span> fromFugue(
+            fugue: UndoableFugue<RichTextItem>,
+            defaultBlockAttributes: Block,
+            blockAttributes: Map<BlockId, Block> = emptyMap(),
+            spanAttributes: Map<SpanId, Span> = emptyMap(),
+            minDegree: Int = MetricBTree.DEFAULT_MIN_DEGREE,
+        ): BTreeRichTextRope<Block, Span> =
+            fromBaseAndDeletions(
+                baseSequence = fugue.baseSequence,
+                deletions = fugue.deletions,
+                defaultBlockAttributes = defaultBlockAttributes,
+                blockAttributes = blockAttributes,
+                spanAttributes = spanAttributes,
+                minDegree = minDegree,
+            )
+
+        /**
+         * Reconstruct a [BTreeRichTextRope] in $O(N)$ bottom-up from [baseSequence], [deletions],
+         * [blockAttributes], and [spanAttributes].
+         */
+        fun <Block, Span> fromBaseAndDeletions(
+            baseSequence: Fugue<RichTextItem>,
+            deletions: ReversibleDeletions<FugueId>,
+            defaultBlockAttributes: Block,
+            blockAttributes: Map<BlockId, Block> = emptyMap(),
+            spanAttributes: Map<SpanId, Span> = emptyMap(),
+            minDegree: Int = MetricBTree.DEFAULT_MIN_DEGREE,
+        ): BTreeRichTextRope<Block, Span> {
+            val [tree, idToTag, compactPositions] =
+                buildTreeFromBaseAndDeletions(
+                    baseSequence = baseSequence,
+                    deletions = deletions,
+                    monoid = RichTextMetricMonoid,
+                    measurer = RichTextEntityMeasurer,
+                    minDegree = minDegree,
+                ) { id, item, deleted, tag ->
+                    RichTextEntity(id = id, item = item, deleted = deleted, tag = tag)
+                }
+            return BTreeRichTextRope(
+                tree = tree,
+                blockAttributes = blockAttributes,
+                defaultBlockAttributes = defaultBlockAttributes,
+                spanAttributes = spanAttributes,
+                idToTag = idToTag,
+                compactPositions = compactPositions,
+            )
+        }
+    }
+}

@@ -1,11 +1,14 @@
 package io.github.ptitjes.lava.core.editor
+import io.github.ptitjes.lava.core.text.Document
+import io.github.ptitjes.lava.core.text.RichText
+import io.github.ptitjes.lava.core.text.Text
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.document.text.MdLdRichText
-import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdPrefixDeclaration
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdSemanticRole
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
+import io.github.ptitjes.lava.core.text.MdLdRichText
+import io.github.ptitjes.lava.core.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.text.mdld.MdLdPrefixDeclaration
+import io.github.ptitjes.lava.core.text.mdld.MdLdSemanticRole
+import io.github.ptitjes.lava.core.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.core.editor.completion.BuiltInOntologyVocabularyProvider
 import io.github.ptitjes.lava.core.editor.completion.CompositeMdLdCompletionProvider
 import io.github.ptitjes.lava.core.editor.completion.LocalWorkspaceEntityItem

@@ -1,11 +1,12 @@
 package io.github.ptitjes.lava.core.document
 
-import io.github.ptitjes.lava.core.document.text.TextCrdt
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
+import io.github.ptitjes.lava.core.text.Document
+import io.github.ptitjes.lava.core.text.TextCrdt
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
 

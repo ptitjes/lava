@@ -1,4 +1,5 @@
 package io.github.ptitjes.lava.core.navigation
+import io.github.ptitjes.lava.core.text.Document
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.repository.DocId

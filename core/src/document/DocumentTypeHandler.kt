@@ -6,6 +6,7 @@ import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.PersistedDocumentSnapshot
 import io.github.ptitjes.lava.core.sync.EntityBinding
+import io.github.ptitjes.lava.core.text.Document
 import us.tractat.kuilt.crdt.ReplicaId
 
 /**

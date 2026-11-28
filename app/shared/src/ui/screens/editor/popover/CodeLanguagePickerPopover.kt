@@ -38,10 +38,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import io.github.ptitjes.lava.core.document.text.base.BlockId
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.editor.syntax.CodeSyntaxHighlighter
 import io.github.ptitjes.lava.core.editor.syntax.SyntaxLanguageDescriptor
+import io.github.ptitjes.lava.core.text.base.BlockId
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.screens.editor.layout.EditorOverlayPositionProvider

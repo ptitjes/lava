@@ -1,9 +1,9 @@
 package io.github.ptitjes.lava.core.document
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.document.text.MdLdRichText
-import io.github.ptitjes.lava.core.document.text.Text
-import io.github.ptitjes.lava.core.document.text.TextCrdt
+import io.github.ptitjes.lava.core.text.MdLdRichText
+import io.github.ptitjes.lava.core.text.Text
+import io.github.ptitjes.lava.core.text.TextCrdt
 import io.github.ptitjes.lava.core.format.mdld.insertMdLd
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId
@@ -36,7 +36,7 @@ val DocumentStoreTest by testSuite {
             val lease = docStore.acquireLease(DocId("doc-1"), DocTypeIds.MarkdownLd)
             assertEquals(DocId("doc-1"), lease.docId)
             assertEquals(DocTypeIds.MarkdownLd, lease.docTypeId)
-            assertTrue(lease.document is io.github.ptitjes.lava.core.document.text.RichText<*, *>)
+            assertTrue(lease.document is io.github.ptitjes.lava.core.text.RichText<*, *>)
             assertEquals(1, docStore.leaseCount(DocId("doc-1")))
 
             // Verify meta.json was written
@@ -384,7 +384,7 @@ val DocumentStoreTest by testSuite {
 
             val lease1 = docStore1.acquireLease(DocId("doc-md-paste"), DocTypeIds.Markdown)
             @Suppress("UNCHECKED_CAST")
-            val mdDoc1 = lease1.document as io.github.ptitjes.lava.core.document.text.MdRichText
+            val mdDoc1 = lease1.document as io.github.ptitjes.lava.core.text.MdRichText
             val controller = io.github.ptitjes.lava.core.editor.controller.MdEditorController(mdDoc1)
             controller.pasteMarkdown("# Title\n\nSome **bold** markdown").join()
             val textBeforeClose = io.github.ptitjes.lava.core.format.markdown.MarkdownCodec.serialize(mdDoc1.currentView)
@@ -397,7 +397,7 @@ val DocumentStoreTest by testSuite {
             val docStore2 = LavaDocumentStore(store = store, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"))
             val lease2 = docStore2.acquireLease(DocId("doc-md-paste"), DocTypeIds.Markdown)
             @Suppress("UNCHECKED_CAST")
-            val mdDoc2 = lease2.document as io.github.ptitjes.lava.core.document.text.MdRichText
+            val mdDoc2 = lease2.document as io.github.ptitjes.lava.core.text.MdRichText
             val serialized = io.github.ptitjes.lava.core.format.markdown.MarkdownCodec.serialize(mdDoc2.currentView)
             assertTrue(serialized.contains("Title"), "Expected Title in: $serialized")
             assertTrue(serialized.contains("**bold**"), "Expected **bold** in: $serialized")

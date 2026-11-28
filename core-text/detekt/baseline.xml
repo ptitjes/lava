@@ -1,0 +1,43 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CyclomaticComplexMethod:BTreeBaseTextRope.kt:BTreeBaseTextRope$override fun resolveCaretAnchorOrNull: Int?</ID>
+    <ID>CyclomaticComplexMethod:BTreeBaseTextRope.kt:BTreeBaseTextRope.Companion$internal fun &lt;V&gt; extractOrderedBaseIds: List&lt;FugueId&gt;</ID>
+    <ID>CyclomaticComplexMethod:BTreeRichTextRope.kt:BTreeRichTextRope$fun resolveInsertEntityIndex: Int</ID>
+    <ID>CyclomaticComplexMethod:MetricBTree.kt:MetricBTree$private fun joinNodes: Node&lt;E, M&gt;</ID>
+    <ID>CyclomaticComplexMethod:MetricBTree.kt:MetricBTree$private fun splitNodeAt: Pair&lt;Node&lt;E, M&gt;, Node&lt;E, M&gt;&gt;</ID>
+    <ID>CyclomaticComplexMethod:RichText.kt:RichText$@Suppress("UNCHECKED_CAST") override fun redo: Boolean</ID>
+    <ID>CyclomaticComplexMethod:RichText.kt:RichText$@Suppress("UNCHECKED_CAST") override fun undo: Boolean</ID>
+    <ID>CyclomaticComplexMethod:RichText.kt:RichText.RichTextEditorTransaction.RichTextEditorImpl$@Suppress("UNCHECKED_CAST") private fun rebindTrailingContinuationBlocksOnSplit</ID>
+    <ID>CyclomaticComplexMethod:RichText.kt:RichText.RichTextEditorTransaction.RichTextEditorImpl$override fun insertRichBlocks: Int</ID>
+    <ID>CyclomaticComplexMethod:RichTextCrdtSerializer.kt:RichTextCrdtSerializer$override fun deserialize: RichTextCrdt&lt;Block, Span&gt;</ID>
+    <ID>LargeClass:MetricBTree.kt:MetricBTree&lt;E, M&gt; : Iterable</ID>
+    <ID>LargeClass:RichText.kt:RichText.RichTextEditorTransaction$RichTextEditorImpl : DelegatedRichTextRopeRichTextEditor</ID>
+    <ID>LargeClass:RichTextCrdt.kt:RichTextCrdt&lt;Block : Quilted&lt;Block&gt;, Span : Quilted&lt;Span&gt;&gt; : DocumentCrdt</ID>
+    <ID>LongMethod:BTreeBaseTextRope.kt:BTreeBaseTextRope.Companion$internal fun &lt;V&gt; extractOrderedBaseIds: List&lt;FugueId&gt;</ID>
+    <ID>LongMethod:MetricBTree.kt:MetricBTree$private fun insertInNode: InsertSplit&lt;E, M&gt;</ID>
+    <ID>LongMethod:MetricBTree.kt:MetricBTree$private fun joinNodes: Node&lt;E, M&gt;</ID>
+    <ID>LongMethod:MetricBTree.kt:MetricBTree$private fun splitNodeAt: Pair&lt;Node&lt;E, M&gt;, Node&lt;E, M&gt;&gt;</ID>
+    <ID>LongMethod:RichText.kt:RichText$@Suppress("UNCHECKED_CAST") override fun redo: Boolean</ID>
+    <ID>LongMethod:RichText.kt:RichText$@Suppress("UNCHECKED_CAST") override fun undo: Boolean</ID>
+    <ID>LongMethod:RichText.kt:RichText.RichTextEditorTransaction.RichTextEditorImpl$override fun delete</ID>
+    <ID>LongMethod:RichText.kt:RichText.RichTextEditorTransaction.RichTextEditorImpl$override fun insertRichBlocks: Int</ID>
+    <ID>LongMethod:RichTextEntityMeasurer.kt:RichTextEntityMeasurer$override fun measure: RichTextMetric</ID>
+    <ID>ThrowsCount:BTreeBaseTextRope.kt:BTreeBaseTextRope$override fun get: Char</ID>
+    <ID>TooManyFunctions:AttributeMap.kt:AttributeMap&lt;K, V : Quilted&lt;V&gt;&gt; : Quilted</ID>
+    <ID>TooManyFunctions:BTreeBaseTextRope.kt:BTreeBaseTextRope&lt;E : BaseTextEntity&lt;E&gt;, M : BaseTextMetric, Block, Self : BTreeBaseTextRope&lt;E, M, Block, Self&gt;&gt; : TextRopeCharSequence</ID>
+    <ID>TooManyFunctions:BTreeRichTextRope.kt:BTreeRichTextRope&lt;Block, Span&gt; : BTreeBaseTextRopeRichTextRope</ID>
+    <ID>TooManyFunctions:DelegatedTextRope.kt:DelegatedTextRope&lt;Block&gt; : TextRope</ID>
+    <ID>TooManyFunctions:Document.kt:Document&lt;S : DocumentCrdt&lt;S&gt;, V : DocumentView, E&gt; : AutoCloseable</ID>
+    <ID>TooManyFunctions:MdBlock.kt:MdBlock : QuiltedMarkdownBlock</ID>
+    <ID>TooManyFunctions:MetricBTree.kt:MetricBTree&lt;E, M&gt; : Iterable</ID>
+    <ID>TooManyFunctions:ReversibleDeletions.kt:ReversibleDeletions&lt;Id : Comparable&lt;Id&gt;&gt; : Quilted</ID>
+    <ID>TooManyFunctions:RichText.kt:RichText.RichTextEditorTransaction$RichTextEditorImpl : DelegatedRichTextRopeRichTextEditor</ID>
+    <ID>TooManyFunctions:RichTextCrdt.kt:RichTextCrdt&lt;Block : Quilted&lt;Block&gt;, Span : Quilted&lt;Span&gt;&gt; : DocumentCrdt</ID>
+    <ID>TooManyFunctions:RichTextEditorOps.kt:io.github.ptitjes.lava.core.text.md.RichTextEditorOps.kt</ID>
+    <ID>TooManyFunctions:TextCrdt.kt:TextCrdt : DocumentCrdt</ID>
+    <ID>TooManyFunctions:UndoManager.kt:UndoManager&lt;O : UndoOperation&lt;E&gt;, E&gt;</ID>
+    <ID>TooManyFunctions:UndoableFugue.kt:UndoableFugue&lt;V : Any&gt; : Quilted</ID>
+  </CurrentIssues>
+</SmellBaseline>

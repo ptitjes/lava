@@ -1,4 +1,7 @@
 package io.github.ptitjes.lava.core.sync
+import io.github.ptitjes.lava.core.text.Document
+import io.github.ptitjes.lava.core.text.RichText
+import io.github.ptitjes.lava.core.text.Text
 
 import de.infix.testBalloon.framework.core.testSuite
 import dev.mokkery.MockMode
@@ -11,8 +14,8 @@ import io.github.ptitjes.lava.core.access.AccessPolicyStore
 import io.github.ptitjes.lava.core.access.KeyManagementService
 import io.github.ptitjes.lava.core.document.DocSyncSummary
 import io.github.ptitjes.lava.core.document.DocumentStore
-import io.github.ptitjes.lava.core.document.text.MdRichText
-import io.github.ptitjes.lava.core.document.util.crdt.CausalWatermark
+import io.github.ptitjes.lava.core.text.MdRichText
+import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
 import io.github.ptitjes.lava.core.identity.ContactCard
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore

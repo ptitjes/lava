@@ -45,15 +45,15 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.ptitjes.lava.core.document.text.base.BlockId
-import io.github.ptitjes.lava.core.document.text.base.SpanId
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdSemanticRole
 import io.github.ptitjes.lava.core.editor.layout.IncrementalLayoutCache
 import io.github.ptitjes.lava.core.editor.model.BlockImeOverlay
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.editor.style.BlockStyledRuns
 import io.github.ptitjes.lava.core.editor.syntax.SyntaxTokenCategory
+import io.github.ptitjes.lava.core.text.base.BlockId
+import io.github.ptitjes.lava.core.text.base.SpanId
+import io.github.ptitjes.lava.core.text.mdld.MdLdSemanticRole
 import io.github.ptitjes.lava.ui.screens.editor.layout.BlockLayoutKey
 import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayout
 import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayoutRegistry
@@ -445,8 +445,7 @@ public fun buildBlockAnnotatedString(
     imeOverlay: BlockImeOverlay?,
     colors: LavaColors,
 ): AnnotatedString {
-    val isHeading =
-        styledRuns.blockKind is io.github.ptitjes.lava.core.document.text.md.MdBlockKind.Heading
+    val isHeading = styledRuns.blockKind is io.github.ptitjes.lava.core.text.md.MdBlockKind.Heading
 
     return buildAnnotatedString {
         val effectiveText =

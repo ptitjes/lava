@@ -1,14 +1,17 @@
 package io.github.ptitjes.lava.core
+import io.github.ptitjes.lava.core.text.Document
+import io.github.ptitjes.lava.core.text.RichText
+import io.github.ptitjes.lava.core.text.Text
 
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.di.createTestCoreGraph
-import io.github.ptitjes.lava.core.document.text.MdLdRichText
-import io.github.ptitjes.lava.core.document.text.base.SpanId
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdClassSpec
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdPayload
-import io.github.ptitjes.lava.core.document.text.setSemanticSpan
+import io.github.ptitjes.lava.core.text.MdLdRichText
+import io.github.ptitjes.lava.core.text.base.SpanId
+import io.github.ptitjes.lava.core.text.mdld.MdLdClassSpec
+import io.github.ptitjes.lava.core.text.mdld.MdLdPayload
+import io.github.ptitjes.lava.core.text.setSemanticSpan
 import io.github.ptitjes.lava.core.format.mdld.FragmentResolver
 import io.github.ptitjes.lava.core.format.mdld.FragmentType
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec

@@ -1,4 +1,5 @@
 package io.github.ptitjes.lava.core.repository
+import io.github.ptitjes.lava.core.text.Text
 
 import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals

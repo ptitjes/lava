@@ -1,17 +1,10 @@
-package io.github.ptitjes.lava.core.document.text
+package io.github.ptitjes.lava.core.document
 
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.di.CoreScope
-import io.github.ptitjes.lava.core.document.DocSyncSummary
-import io.github.ptitjes.lava.core.document.DocTypeKey
-import io.github.ptitjes.lava.core.document.DocumentProjectionData
-import io.github.ptitjes.lava.core.document.DocumentTypeHandler
-import io.github.ptitjes.lava.core.document.text.md.MdBlock
-import io.github.ptitjes.lava.core.document.text.md.MdSpan
-import io.github.ptitjes.lava.core.document.util.crdt.fnv1a64
 import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.repository.DocId
@@ -24,6 +17,11 @@ import io.github.ptitjes.lava.core.storage.saveMd
 import io.github.ptitjes.lava.core.sync.EntityBinding
 import io.github.ptitjes.lava.core.sync.EntitySyncSummary
 import io.github.ptitjes.lava.core.sync.TypedEntityBinding
+import io.github.ptitjes.lava.core.text.MdRichText
+import io.github.ptitjes.lava.core.text.RichTextCrdt
+import io.github.ptitjes.lava.core.text.crdt.fnv1a64
+import io.github.ptitjes.lava.core.text.md.MdBlock
+import io.github.ptitjes.lava.core.text.md.MdSpan
 import us.tractat.kuilt.crdt.ReplicaId
 
 @SingleIn(CoreScope::class)

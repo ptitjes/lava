@@ -1,6 +1,6 @@
 package io.github.ptitjes.lava.core.sync
 
-import io.github.ptitjes.lava.core.document.util.crdt.CausalWatermark
+import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.cbor.Cbor

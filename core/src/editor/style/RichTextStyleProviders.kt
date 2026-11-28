@@ -1,19 +1,19 @@
 package io.github.ptitjes.lava.core.editor.style
 
-import io.github.ptitjes.lava.core.document.text.MdLdRichTextRope
-import io.github.ptitjes.lava.core.document.text.MdRichTextRope
-import io.github.ptitjes.lava.core.document.text.base.BlockRange
-import io.github.ptitjes.lava.core.document.text.base.SpanId
-import io.github.ptitjes.lava.core.document.text.md.BlockWrapperProjection
-import io.github.ptitjes.lava.core.document.text.md.MdBlock
-import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
-import io.github.ptitjes.lava.core.document.text.md.MdBlockWrapper
-import io.github.ptitjes.lava.core.document.text.md.MdListKind
-import io.github.ptitjes.lava.core.document.text.md.MdSpanStyle
-import io.github.ptitjes.lava.core.document.text.md.WrapperProjection
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdBlock
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.core.editor.syntax.CodeSyntaxHighlighter
+import io.github.ptitjes.lava.core.text.MdLdRichTextRope
+import io.github.ptitjes.lava.core.text.MdRichTextRope
+import io.github.ptitjes.lava.core.text.base.BlockRange
+import io.github.ptitjes.lava.core.text.base.SpanId
+import io.github.ptitjes.lava.core.text.md.BlockWrapperProjection
+import io.github.ptitjes.lava.core.text.md.MdBlock
+import io.github.ptitjes.lava.core.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.text.md.MdBlockWrapper
+import io.github.ptitjes.lava.core.text.md.MdListKind
+import io.github.ptitjes.lava.core.text.md.MdSpanStyle
+import io.github.ptitjes.lava.core.text.md.WrapperProjection
+import io.github.ptitjes.lava.core.text.mdld.MdLdBlock
+import io.github.ptitjes.lava.core.text.mdld.MdLdSpan
 
 /**
  * Stage 2 [BlockStyleProvider] for [MdRichTextRope] (`RichTextRope<MdBlock, MdSpan>`).

@@ -1,8 +1,8 @@
 package io.github.ptitjes.lava.net
 
-import io.github.ptitjes.lava.core.document.text.*
-import io.github.ptitjes.lava.core.document.util.crdt.*
-import io.github.ptitjes.lava.core.document.text.span.*
+import io.github.ptitjes.lava.core.text.*
+import io.github.ptitjes.lava.core.text.crdt.*
+import io.github.ptitjes.lava.core.text.span.*
 import io.github.ptitjes.lava.core.editor.block.*
 import io.github.ptitjes.lava.core.editor.command.*
 import io.github.ptitjes.lava.core.editor.coords.*

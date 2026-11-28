@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.sync
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.document.util.crdt.CausalWatermark
+import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals

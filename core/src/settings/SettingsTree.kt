@@ -1,6 +1,6 @@
 package io.github.ptitjes.lava.core.settings
 
-import io.github.ptitjes.lava.core.document.util.crdt.LWWRegister
+import io.github.ptitjes.lava.core.text.crdt.LWWRegister
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.Dot
 import us.tractat.kuilt.crdt.ORMap

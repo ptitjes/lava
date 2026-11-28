@@ -2,9 +2,6 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
-    <ID>CyclomaticComplexMethod:BTreeBaseTextRope.kt:BTreeBaseTextRope$override fun resolveCaretAnchorOrNull: Int?</ID>
-    <ID>CyclomaticComplexMethod:BTreeBaseTextRope.kt:BTreeBaseTextRope.Companion$internal fun &lt;V&gt; extractOrderedBaseIds: List&lt;FugueId&gt;</ID>
-    <ID>CyclomaticComplexMethod:BTreeRichTextRope.kt:BTreeRichTextRope$fun resolveInsertEntityIndex: Int</ID>
     <ID>CyclomaticComplexMethod:CodeSyntaxHighlighter.kt:CodeSyntaxHighlighter.BashTokenizer$override fun tokenize: List&lt;SyntaxTokenRange&gt;</ID>
     <ID>CyclomaticComplexMethod:CodeSyntaxHighlighter.kt:CodeSyntaxHighlighter.CStyleLanguageTokenizer$override fun tokenize: List&lt;SyntaxTokenRange&gt;</ID>
     <ID>CyclomaticComplexMethod:CodeSyntaxHighlighter.kt:CodeSyntaxHighlighter.HtmlXmlTokenizer$override fun tokenize: List&lt;SyntaxTokenRange&gt;</ID>
@@ -39,16 +36,8 @@
     <ID>CyclomaticComplexMethod:MdldEditorController.kt:MdLdEditorController$private fun tryApplyMarkdownInlineDelimiterAutoTransform: Boolean</ID>
     <ID>CyclomaticComplexMethod:MdldEditorController.kt:MdLdEditorController$private fun updateOrTriggerMdLdCompletionOnType</ID>
     <ID>CyclomaticComplexMethod:MdldEditorController.kt:MdLdEditorController$public fun executeSelectedSlashCommand: Boolean</ID>
-    <ID>CyclomaticComplexMethod:MetricBTree.kt:MetricBTree$private fun joinNodes: Node&lt;E, M&gt;</ID>
-    <ID>CyclomaticComplexMethod:MetricBTree.kt:MetricBTree$private fun splitNodeAt: Pair&lt;Node&lt;E, M&gt;, Node&lt;E, M&gt;&gt;</ID>
     <ID>CyclomaticComplexMethod:ProfileDirectoryResolver.kt:ProfileDirectoryResolver$public fun resolve: String</ID>
     <ID>CyclomaticComplexMethod:ProjectionPipeline.kt:ProjectionPipeline$override suspend fun rebuildAll: Unit</ID>
-    <ID>CyclomaticComplexMethod:ProjectionPipeline.kt:ProjectionPipeline$public suspend fun catchUp: Unit</ID>
-    <ID>CyclomaticComplexMethod:RichText.kt:RichText$@Suppress("UNCHECKED_CAST") override fun redo: Boolean</ID>
-    <ID>CyclomaticComplexMethod:RichText.kt:RichText$@Suppress("UNCHECKED_CAST") override fun undo: Boolean</ID>
-    <ID>CyclomaticComplexMethod:RichText.kt:RichText.RichTextEditorTransaction.RichTextEditorImpl$@Suppress("UNCHECKED_CAST") private fun rebindTrailingContinuationBlocksOnSplit</ID>
-    <ID>CyclomaticComplexMethod:RichText.kt:RichText.RichTextEditorTransaction.RichTextEditorImpl$override fun insertRichBlocks: Int</ID>
-    <ID>CyclomaticComplexMethod:RichTextCrdtSerializer.kt:RichTextCrdtSerializer$override fun deserialize: RichTextCrdt&lt;Block, Span&gt;</ID>
     <ID>CyclomaticComplexMethod:RichTextStyleProviders.kt:MarkdownStyleProvider$internal fun computeOrderedItemNumber: Int?</ID>
     <ID>CyclomaticComplexMethod:SearchQueryService.kt:LavaSearchQueryService$override suspend fun getOutgoingReferences: List&lt;OutgoingReferenceState&gt;</ID>
     <ID>CyclomaticComplexMethod:SemanticLinkRouter.kt:public fun MdLdRichTextRope.resolveEntity: MdLdEntityLocation?</ID>
@@ -60,25 +49,18 @@
     <ID>EmptyFunctionBlock:DocumentSyncProviders.kt:TreeEntityBinding${}</ID>
     <ID>LargeClass:MdEditorController.kt:MdEditorController : BaseEditorController</ID>
     <ID>LargeClass:MdldEditorController.kt:MdLdEditorController : BaseEditorController</ID>
-    <ID>LargeClass:MetricBTree.kt:MetricBTree&lt;E, M&gt; : Iterable</ID>
     <ID>LargeClass:ProjectionPipeline.kt:ProjectionPipeline : ProjectionServiceAutoCloseable</ID>
-    <ID>LargeClass:RichText.kt:RichText.RichTextEditorTransaction$RichTextEditorImpl : DelegatedRichTextRopeRichTextEditor</ID>
-    <ID>LargeClass:RichTextCrdt.kt:RichTextCrdt&lt;Block : Quilted&lt;Block&gt;, Span : Quilted&lt;Span&gt;&gt; : DocumentCrdt</ID>
     <ID>LargeClass:TextEditorController.kt:BaseEditorController&lt;S : DocumentCrdt&lt;S&gt;, R : TextRope&lt;*&gt;, E : TextEditor&lt;*&gt;, B : BlockRange&lt;*&gt;&gt; : AutoCloseable</ID>
     <ID>LargeClass:TreeStore.kt:LavaTreeStore : TreeStore</ID>
     <ID>LongMethod:AccessPolicyStore.kt:LavaAccessPolicyStore$override suspend fun grantAccess: Unit</ID>
-    <ID>LongMethod:BTreeBaseTextRope.kt:BTreeBaseTextRope.Companion$internal fun &lt;V&gt; extractOrderedBaseIds: List&lt;FugueId&gt;</ID>
     <ID>LongMethod:CodeSyntaxHighlighter.kt:CodeSyntaxHighlighter.CStyleLanguageTokenizer$override fun tokenize: List&lt;SyntaxTokenRange&gt;</ID>
     <ID>LongMethod:CodeSyntaxHighlighter.kt:CodeSyntaxHighlighter.HtmlXmlTokenizer$override fun tokenize: List&lt;SyntaxTokenRange&gt;</ID>
     <ID>LongMethod:CodeSyntaxHighlighter.kt:CodeSyntaxHighlighter.TurtleSparqlTokenizer$override fun tokenize: List&lt;SyntaxTokenRange&gt;</ID>
-    <ID>LongMethod:DeviceRegistryStore.kt:LavaDeviceRegistryStore$override suspend fun loadDevices: LWWMap&lt;String, EnrolledDevice&gt;</ID>
     <ID>LongMethod:DocumentSyncProviders.kt:UserSyncEntityProvider$override suspend fun openBinding: EntityBinding?</ID>
     <ID>LongMethod:FTS5SearchProjection.kt:FTS5SearchProjection.Companion$internal fun sanitizeFtsQuery: String</ID>
     <ID>LongMethod:FragmentResolver.kt:FragmentResolver$public fun resolve: FragmentResolution?</ID>
     <ID>LongMethod:IdentityStore.kt:LavaIdentityStore$override suspend fun getOrLoadIdentity: Pair&lt;UserIdentity, DeviceKeyPair&gt;</ID>
     <ID>LongMethod:KeyedQuilter.kt:KeyedQuilter$private suspend fun handleDelta</ID>
-    <ID>LongMethod:LavaDevicePairingCoordinator.kt:LavaDevicePairingCoordinator.CoordinatorPairingHoster$fun startHosting: DevicePairingSession</ID>
-    <ID>LongMethod:LavaDevicePairingCoordinator.kt:LavaDevicePairingCoordinator.CoordinatorPairingJoiner$fun startJoining: DevicePairingSession</ID>
     <ID>LongMethod:LavaNetworkRoomManager.kt:LavaNetworkRoomManager$private fun startRoomLifecycle</ID>
     <ID>LongMethod:MDLDCodec.kt:MDLDAttributeGrammar$public fun parseAttributes: MdLdPayload?</ID>
     <ID>LongMethod:MDLDCodec.kt:MDLDCodec$fun walk</ID>
@@ -103,34 +85,19 @@
     <ID>LongMethod:MdldEditorController.kt:MdLdEditorController$private fun updateOrTriggerMdLdCompletionOnType</ID>
     <ID>LongMethod:MdldEditorController.kt:MdLdEditorController$public fun acceptSelectedCompletionCandidate: Boolean</ID>
     <ID>LongMethod:MdldEditorController.kt:MdLdEditorController$public fun executeSelectedSlashCommand: Boolean</ID>
-    <ID>LongMethod:MetricBTree.kt:MetricBTree$private fun insertInNode: InsertSplit&lt;E, M&gt;</ID>
-    <ID>LongMethod:MetricBTree.kt:MetricBTree$private fun joinNodes: Node&lt;E, M&gt;</ID>
-    <ID>LongMethod:MetricBTree.kt:MetricBTree$private fun splitNodeAt: Pair&lt;Node&lt;E, M&gt;, Node&lt;E, M&gt;&gt;</ID>
     <ID>LongMethod:ProjectionManager.kt:ProjectionManager$public suspend fun catchUp</ID>
     <ID>LongMethod:ProjectionManager.kt:ProjectionManager$public suspend fun rebuildAll</ID>
     <ID>LongMethod:ProjectionPipeline.kt:ProjectionPipeline$override suspend fun rebuildAll: Unit</ID>
-    <ID>LongMethod:ProjectionPipeline.kt:ProjectionPipeline$public suspend fun catchUp: Unit</ID>
     <ID>LongMethod:ProjectionPipeline.kt:ProjectionPipeline$public suspend fun projectDocRefCreated</ID>
     <ID>LongMethod:ProjectionPipeline.kt:ProjectionPipeline$public suspend fun projectDocument</ID>
     <ID>LongMethod:ProjectionPipeline.kt:ProjectionPipeline$public suspend fun projectNode: Unit</ID>
-    <ID>LongMethod:RichText.kt:RichText$@Suppress("UNCHECKED_CAST") override fun redo: Boolean</ID>
-    <ID>LongMethod:RichText.kt:RichText$@Suppress("UNCHECKED_CAST") override fun undo: Boolean</ID>
-    <ID>LongMethod:RichText.kt:RichText.RichTextEditorTransaction.RichTextEditorImpl$override fun delete</ID>
-    <ID>LongMethod:RichText.kt:RichText.RichTextEditorTransaction.RichTextEditorImpl$override fun insertRichBlocks: Int</ID>
-    <ID>LongMethod:RichTextEntityMeasurer.kt:RichTextEntityMeasurer$override fun measure: RichTextMetric</ID>
     <ID>LongMethod:RichTextStyleProviders.kt:MdLdStyleProvider$override fun provideStyledRuns: BlockStyledRuns</ID>
     <ID>LongMethod:TextEditorController.kt:BaseEditorController$protected open fun onDocumentRopeUpdated</ID>
     <ID>LongMethod:TreeStore.kt:LavaTreeStore$override suspend fun createRoot: RootItemState</ID>
     <ID>MatchingDeclarationName:TextPersistence.kt:PersistedDocumentSnapshot</ID>
-    <ID>ThrowsCount:BTreeBaseTextRope.kt:BTreeBaseTextRope$override fun get: Char</ID>
     <ID>TooManyFunctions:Access.kt:RootAccessPolicy : Quilted</ID>
     <ID>TooManyFunctions:AccessPolicyStore.kt:LavaAccessPolicyStore : AccessPolicyStore</ID>
-    <ID>TooManyFunctions:AttributeMap.kt:AttributeMap&lt;K, V : Quilted&lt;V&gt;&gt; : Quilted</ID>
-    <ID>TooManyFunctions:BTreeBaseTextRope.kt:BTreeBaseTextRope&lt;E : BaseTextEntity&lt;E&gt;, M : BaseTextMetric, Block, Self : BTreeBaseTextRope&lt;E, M, Block, Self&gt;&gt; : TextRopeCharSequence</ID>
-    <ID>TooManyFunctions:BTreeRichTextRope.kt:BTreeRichTextRope&lt;Block, Span&gt; : BTreeBaseTextRopeRichTextRope</ID>
-    <ID>TooManyFunctions:DelegatedTextRope.kt:DelegatedTextRope&lt;Block&gt; : TextRope</ID>
     <ID>TooManyFunctions:DeviceRegistryStore.kt:LavaDeviceRegistryStore : DeviceRegistryStoreAutoCloseable</ID>
-    <ID>TooManyFunctions:Document.kt:Document&lt;S : DocumentCrdt&lt;S&gt;, V : DocumentView, E&gt; : AutoCloseable</ID>
     <ID>TooManyFunctions:DocumentLeaseManager.kt:DocumentLeaseManager</ID>
     <ID>TooManyFunctions:DocumentPersister.kt:DocumentPersister</ID>
     <ID>TooManyFunctions:DocumentStore.kt:DocumentStore</ID>
@@ -146,33 +113,24 @@
     <ID>TooManyFunctions:LavaRoot.kt:LavaRoot</ID>
     <ID>TooManyFunctions:LavaSyncCoordinator.kt:LavaSyncCoordinator : SyncCoordinatorAutoCloseable</ID>
     <ID>TooManyFunctions:MarkdownCodec.kt:MarkdownCodec</ID>
-    <ID>TooManyFunctions:MdBlock.kt:MdBlock : QuiltedMarkdownBlock</ID>
     <ID>TooManyFunctions:MdDocumentTypeHandler.kt:MdDocumentTypeHandler : DocumentTypeHandler</ID>
     <ID>TooManyFunctions:MdEditorController.kt:MdEditorController : BaseEditorController</ID>
     <ID>TooManyFunctions:MdLdDocumentTypeHandler.kt:MdLdDocumentTypeHandler : DocumentTypeHandler</ID>
     <ID>TooManyFunctions:MdldEditorController.kt:MdLdEditorController : BaseEditorController</ID>
-    <ID>TooManyFunctions:MetricBTree.kt:MetricBTree&lt;E, M&gt; : Iterable</ID>
     <ID>TooManyFunctions:PresenceChannel.kt:PresenceChannel</ID>
     <ID>TooManyFunctions:PresenceService.kt:LavaPresenceService : PresenceService</ID>
     <ID>TooManyFunctions:PresenceService.kt:PresenceService : AutoCloseable</ID>
     <ID>TooManyFunctions:ProjectionPipeline.kt:ProjectionPipeline : ProjectionServiceAutoCloseable</ID>
     <ID>TooManyFunctions:QuadStoreProjection.kt:QuadStoreProjection : AutoCloseable</ID>
     <ID>TooManyFunctions:ReplicatedTree.kt:ReplicatedTree&lt;K, M&gt;</ID>
-    <ID>TooManyFunctions:ReversibleDeletions.kt:ReversibleDeletions&lt;Id : Comparable&lt;Id&gt;&gt; : Quilted</ID>
-    <ID>TooManyFunctions:RichText.kt:RichText.RichTextEditorTransaction$RichTextEditorImpl : DelegatedRichTextRopeRichTextEditor</ID>
-    <ID>TooManyFunctions:RichTextCrdt.kt:RichTextCrdt&lt;Block : Quilted&lt;Block&gt;, Span : Quilted&lt;Span&gt;&gt; : DocumentCrdt</ID>
-    <ID>TooManyFunctions:RichTextEditorOps.kt:io.github.ptitjes.lava.core.document.text.md.RichTextEditorOps.kt</ID>
     <ID>TooManyFunctions:SearchQueryService.kt:LavaSearchQueryService : SearchQueryService</ID>
     <ID>TooManyFunctions:SearchQueryService.kt:SearchQueryService : AutoCloseable</ID>
-    <ID>TooManyFunctions:TextCrdt.kt:TextCrdt : DocumentCrdt</ID>
     <ID>TooManyFunctions:TextDocumentTypeHandler.kt:TextDocumentTypeHandler : DocumentTypeHandler</ID>
     <ID>TooManyFunctions:TextEditorController.kt:BaseEditorController&lt;S : DocumentCrdt&lt;S&gt;, R : TextRope&lt;*&gt;, E : TextEditor&lt;*&gt;, B : BlockRange&lt;*&gt;&gt; : AutoCloseable</ID>
     <ID>TooManyFunctions:TreeProjection.kt:TreeProjection</ID>
     <ID>TooManyFunctions:TreeState.kt:TreeState&lt;K, M&gt; : Quilted</ID>
     <ID>TooManyFunctions:TreeStore.kt:LavaTreeStore : TreeStore</ID>
     <ID>TooManyFunctions:TreeStore.kt:TreeStore : AutoCloseable</ID>
-    <ID>TooManyFunctions:UndoManager.kt:UndoManager&lt;O : UndoOperation&lt;E&gt;, E&gt;</ID>
-    <ID>TooManyFunctions:UndoableFugue.kt:UndoableFugue&lt;V : Any&gt; : Quilted</ID>
     <ID>UnusedPrivateClass:KeyedQuilter.kt:KeyedQuilter$PendingInboundDelta&lt;K&gt;</ID>
   </CurrentIssues>
 </SmellBaseline>

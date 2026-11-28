@@ -1,16 +1,5 @@
 package io.github.ptitjes.lava.core.editor.controller
 
-import io.github.ptitjes.lava.core.document.Document
-import io.github.ptitjes.lava.core.document.DocumentCrdt
-import io.github.ptitjes.lava.core.document.text.Text
-import io.github.ptitjes.lava.core.document.text.TextCrdt
-import io.github.ptitjes.lava.core.document.text.TextEditor
-import io.github.ptitjes.lava.core.document.text.TextRope
-import io.github.ptitjes.lava.core.document.text.base.BlockId
-import io.github.ptitjes.lava.core.document.text.base.BlockRange
-import io.github.ptitjes.lava.core.document.text.base.CaretBias
-import io.github.ptitjes.lava.core.document.text.base.Position
-import io.github.ptitjes.lava.core.document.text.base.SpanId
 import io.github.ptitjes.lava.core.editor.layout.IncrementalLayoutCache
 import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
 import io.github.ptitjes.lava.core.editor.model.CaretPosition
@@ -20,6 +9,17 @@ import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.editor.model.RopeImeCompositionState
 import io.github.ptitjes.lava.core.editor.style.BlockStyleProvider
 import io.github.ptitjes.lava.core.editor.style.PlainTextStyleProvider
+import io.github.ptitjes.lava.core.text.Document
+import io.github.ptitjes.lava.core.text.DocumentCrdt
+import io.github.ptitjes.lava.core.text.Text
+import io.github.ptitjes.lava.core.text.TextCrdt
+import io.github.ptitjes.lava.core.text.TextEditor
+import io.github.ptitjes.lava.core.text.TextRope
+import io.github.ptitjes.lava.core.text.base.BlockId
+import io.github.ptitjes.lava.core.text.base.BlockRange
+import io.github.ptitjes.lava.core.text.base.CaretBias
+import io.github.ptitjes.lava.core.text.base.Position
+import io.github.ptitjes.lava.core.text.base.SpanId
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.ExperimentalAtomicApi

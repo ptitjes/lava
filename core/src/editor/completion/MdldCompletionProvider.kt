@@ -1,12 +1,12 @@
 package io.github.ptitjes.lava.core.editor.completion
 
-import io.github.ptitjes.lava.core.document.text.MdLdRichTextRope
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdSemanticRole
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.core.editor.model.MdLdCompletionCandidate
 import io.github.ptitjes.lava.core.editor.model.MdLdCompletionKind
 import io.github.ptitjes.lava.core.editor.model.MdLdCompletionSource
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
+import io.github.ptitjes.lava.core.text.MdLdRichTextRope
+import io.github.ptitjes.lava.core.text.mdld.MdLdSemanticRole
+import io.github.ptitjes.lava.core.text.mdld.MdLdSpan
 import kotlinx.serialization.Serializable
 
 /**

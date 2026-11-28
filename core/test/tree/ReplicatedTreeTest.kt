@@ -1,4 +1,6 @@
 package io.github.ptitjes.lava.core.tree
+import io.github.ptitjes.lava.core.text.Document
+import io.github.ptitjes.lava.core.text.Text
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.repository.DocId
