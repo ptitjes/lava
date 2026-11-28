@@ -4,6 +4,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.PathFillType
@@ -11,6 +13,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.group
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.unit.Dp
@@ -66,6 +69,67 @@ object LavaIcons {
                     verticalLineTo(6f)
                     verticalLineTo(8f)
                     verticalLineTo(18f)
+                    close()
+                }
+            }
+            .build()
+    }
+
+    public val outline: ImageVector by lazy {
+        ImageVector.Builder(
+                name = "toc",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            )
+            .apply {
+                path(
+                    fill = SolidColor(Color.Black),
+                    fillAlpha = 1f,
+                    stroke = null,
+                    strokeAlpha = 1f,
+                    strokeLineWidth = 1f,
+                    strokeLineCap = StrokeCap.Butt,
+                    strokeLineJoin = StrokeJoin.Bevel,
+                    strokeLineMiter = 1f,
+                    pathFillType = PathFillType.Companion.NonZero,
+                ) {
+                    moveTo(3f, 9f)
+                    horizontalLineToRelative(14f)
+                    verticalLineTo(7f)
+                    horizontalLineTo(3f)
+                    verticalLineToRelative(2f)
+                    close()
+                    moveTo(3f, 13f)
+                    horizontalLineToRelative(14f)
+                    verticalLineToRelative(-2f)
+                    horizontalLineTo(3f)
+                    verticalLineToRelative(2f)
+                    close()
+                    moveTo(3f, 17f)
+                    horizontalLineToRelative(14f)
+                    verticalLineToRelative(-2f)
+                    horizontalLineTo(3f)
+                    verticalLineToRelative(2f)
+                    close()
+                    moveTo(19f, 17f)
+                    horizontalLineToRelative(2f)
+                    verticalLineToRelative(-2f)
+                    horizontalLineToRelative(-2f)
+                    verticalLineToRelative(2f)
+                    close()
+                    moveTo(19f, 7f)
+                    verticalLineToRelative(2f)
+                    horizontalLineToRelative(2f)
+                    verticalLineTo(7f)
+                    horizontalLineToRelative(-2f)
+                    close()
+                    moveTo(19f, 13f)
+                    horizontalLineToRelative(2f)
+                    verticalLineToRelative(-2f)
+                    horizontalLineToRelative(-2f)
+                    verticalLineToRelative(2f)
                     close()
                 }
             }
@@ -1578,6 +1642,20 @@ public fun ExplorerIcon(
 }
 
 @Composable
+public fun OutlineIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = LavaTheme.colors.textPrimary,
+    size: Dp = 18.dp,
+) {
+    LavaVectorIcon(
+        imageVector = LavaIcons.outline,
+        contentDescription = null,
+        modifier = modifier.size(size),
+        tint = tint,
+    )
+}
+
+@Composable
 public fun SearchIcon(
     modifier: Modifier = Modifier,
     tint: Color = LavaTheme.colors.textPrimary,
@@ -1926,6 +2004,301 @@ public fun RefreshIcon(
         contentDescription = null,
         modifier = modifier.size(size),
         tint = tint,
+    )
+}
+
+public val LavaLogoImageVector: ImageVector by lazy {
+    ImageVector.Builder(
+            name = "lava_logo",
+            defaultWidth = 89.45706f.dp,
+            defaultHeight = 86.17494f.dp,
+            viewportWidth = 89.45706f,
+            viewportHeight = 86.17494f,
+        )
+        .apply {
+            group(
+                translationX = -33.51561f,
+                translationY = -105.61736f,
+            ) {
+                path(
+                    fill =
+                        Brush.linearGradient(
+                            0f to Color(0xFF7D89BD),
+                            1f to Color(0xFF6ED3BF),
+                            start = Offset(109.32968f, 162.43358f),
+                            end = Offset(75.978935f, 132.62224f),
+                        ),
+                    fillAlpha = 1f,
+                    pathFillType = PathFillType.NonZero,
+                ) {
+                    moveTo(38.45198f, 138.91133f)
+                    curveToRelative(
+                        8.034175f,
+                        -14.81492f,
+                        24.172178f,
+                        -26.00752f,
+                        45.276088f,
+                        -31.89458f,
+                    )
+                    curveToRelative(
+                        25.870821f,
+                        -7.216835f,
+                        40.617291f,
+                        14.67976f,
+                        39.143711f,
+                        38.15152f,
+                    )
+                    curveToRelative(
+                        -1.47357f,
+                        23.47176f,
+                        -27.930221f,
+                        47.35075f,
+                        -61.275175f,
+                        39.99631f,
+                    )
+                    curveToRelative(
+                        -33.036109f,
+                        -7.28632f,
+                        -31.178799f,
+                        -31.43833f,
+                        -23.144624f,
+                        -46.25325f,
+                    )
+                    close()
+                }
+                path(
+                    fill =
+                        Brush.linearGradient(
+                            0f to Color(0xFF8134CF),
+                            1f to Color(0xFF54CFB3),
+                            start = Offset(104.7604f, 187.70221f),
+                            end = Offset(66.207626f, 142.6044f),
+                        ),
+                    fillAlpha = 0.850837f,
+                    pathFillType = PathFillType.NonZero,
+                ) {
+                    moveTo(115.25174f, 179.34638f)
+                    curveToRelative(
+                        9.35067f,
+                        -14.89736f,
+                        5.84359f,
+                        -34.42296f,
+                        -0.1311f,
+                        -46.62892f,
+                    )
+                    curveToRelative(
+                        -2.98734f,
+                        -6.10298f,
+                        -12.01922f,
+                        -15.82513f,
+                        -25.520171f,
+                        -18.81511f,
+                    )
+                    curveToRelative(
+                        -13.500949f,
+                        -2.98998f,
+                        -31.470953f,
+                        0.75222f,
+                        -40.179395f,
+                        13.29974f,
+                    )
+                    curveToRelative(
+                        -17.416886f,
+                        25.09505f,
+                        -3.08724f,
+                        44.51713f,
+                        2.020486f,
+                        49.05295f,
+                    )
+                    curveToRelative(
+                        5.107724f,
+                        4.5358f,
+                        19.435036f,
+                        14.90011f,
+                        34.890039f,
+                        15.48486f,
+                    )
+                    curveToRelative(
+                        15.455001f,
+                        0.58475f,
+                        22.559301f,
+                        -3.73552f,
+                        28.920141f,
+                        -12.39352f,
+                    )
+                    close()
+                }
+                path(
+                    fill = SolidColor(Color(0xFFFFF4F4)),
+                    fillAlpha = 1f,
+                    pathFillType = PathFillType.NonZero,
+                ) {
+                    moveTo(87.56998f, 123.27072f)
+                    arcToRelative(
+                        6.747981f,
+                        6.655297f,
+                        0f,
+                        isMoreThanHalf = false,
+                        isPositiveArc = false,
+                        -6.747913f,
+                        6.65539f,
+                    )
+                    arcToRelative(
+                        6.747981f,
+                        6.655297f,
+                        0f,
+                        isMoreThanHalf = false,
+                        isPositiveArc = false,
+                        0.869714f,
+                        3.26337f,
+                    )
+                    lineToRelative(-14.388269f, 13.16717f)
+                    arcToRelative(
+                        6.655297f,
+                        6.655297f,
+                        0f,
+                        isMoreThanHalf = false,
+                        isPositiveArc = false,
+                        -4.378027f,
+                        -1.64281f,
+                    )
+                    arcToRelative(
+                        6.655297f,
+                        6.655297f,
+                        0f,
+                        isMoreThanHalf = false,
+                        isPositiveArc = false,
+                        -6.655408f,
+                        6.65541f,
+                    )
+                    arcToRelative(
+                        6.655297f,
+                        6.655297f,
+                        0f,
+                        isMoreThanHalf = false,
+                        isPositiveArc = false,
+                        6.655408f,
+                        6.65489f,
+                    )
+                    arcToRelative(
+                        6.655297f,
+                        6.655297f,
+                        0f,
+                        isMoreThanHalf = false,
+                        isPositiveArc = false,
+                        5.449796f,
+                        -2.83962f,
+                    )
+                    lineToRelative(18.888769f, 7.91528f)
+                    arcToRelative(
+                        6.655297f,
+                        6.655297f,
+                        0f,
+                        isMoreThanHalf = false,
+                        isPositiveArc = false,
+                        -0.18965f,
+                        1.56528f,
+                    )
+                    arcToRelative(
+                        6.655297f,
+                        6.655297f,
+                        0f,
+                        isMoreThanHalf = false,
+                        isPositiveArc = false,
+                        6.65541f,
+                        6.65489f,
+                    )
+                    arcToRelative(
+                        6.655297f,
+                        6.655297f,
+                        0f,
+                        isMoreThanHalf = false,
+                        isPositiveArc = false,
+                        6.654891f,
+                        -6.65489f,
+                    )
+                    arcToRelative(
+                        6.655297f,
+                        6.655297f,
+                        0f,
+                        isMoreThanHalf = false,
+                        isPositiveArc = false,
+                        -6.654891f,
+                        -6.6554f,
+                    )
+                    arcToRelative(
+                        6.655297f,
+                        6.655297f,
+                        0f,
+                        isMoreThanHalf = false,
+                        isPositiveArc = false,
+                        -5.36918f,
+                        2.73059f,
+                    )
+                    lineToRelative(-18.948203f, -7.88531f)
+                    arcToRelative(
+                        6.655297f,
+                        6.655297f,
+                        0f,
+                        isMoreThanHalf = false,
+                        isPositiveArc = false,
+                        0.168466f,
+                        -1.48571f,
+                    )
+                    arcToRelative(
+                        6.655297f,
+                        6.655297f,
+                        0f,
+                        isMoreThanHalf = false,
+                        isPositiveArc = false,
+                        -0.867648f,
+                        -3.28507f,
+                    )
+                    lineToRelative(14.574825f, -13.01833f)
+                    arcToRelative(
+                        6.747981f,
+                        6.655297f,
+                        0f,
+                        isMoreThanHalf = false,
+                        isPositiveArc = false,
+                        4.28191f,
+                        1.51567f,
+                    )
+                    arcToRelative(
+                        6.747981f,
+                        6.655297f,
+                        0f,
+                        isMoreThanHalf = false,
+                        isPositiveArc = false,
+                        6.7479f,
+                        -6.6554f,
+                    )
+                    arcToRelative(
+                        6.747981f,
+                        6.655297f,
+                        0f,
+                        isMoreThanHalf = false,
+                        isPositiveArc = false,
+                        -6.7479f,
+                        -6.6554f,
+                    )
+                    close()
+                }
+            }
+        }
+        .build()
+}
+
+@Composable
+public fun LavaLogoIcon(
+    modifier: Modifier = Modifier,
+    size: Dp = 24.dp,
+) {
+    LavaVectorIcon(
+        imageVector = LavaLogoImageVector,
+        contentDescription = null,
+        modifier = modifier.size(size),
+        tint = Color.Unspecified,
     )
 }
 

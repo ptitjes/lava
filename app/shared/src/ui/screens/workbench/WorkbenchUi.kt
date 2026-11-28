@@ -84,7 +84,7 @@ public fun WorkbenchUi(
     val colors = LavaTheme.colors
 
     BoxWithConstraints(
-        modifier = modifier.fillMaxSize().background(colors.surface),
+        modifier = modifier.fillMaxSize(),
     ) {
         val isCompact = maxWidth < 600.dp
 
@@ -244,8 +244,7 @@ private fun ExpandedWorkbenchShell(
 
         // Main Workspace Row (Activity Bar + Floating Islands)
         Row(
-            modifier =
-                Modifier.fillMaxWidth().weight(1f).padding(top = spacing.islandBodyTopPadding),
+            modifier = Modifier.fillMaxWidth().weight(1f),
         ) {
             ActivityBar(state = state)
 

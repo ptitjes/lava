@@ -125,3 +125,17 @@ public actual fun ToolWindowHideIcon(
         tint = tint,
     )
 }
+
+@Composable
+public actual fun ToolWindowOutlineIcon(
+    tint: Color,
+    modifier: Modifier,
+    size: Dp,
+) {
+    Icon(
+        key = AllIconsKeys.Toolwindows.ToolWindowStructure,
+        contentDescription = "Outline",
+        modifier = modifier.size(size),
+        tint = tint,
+    )
+}

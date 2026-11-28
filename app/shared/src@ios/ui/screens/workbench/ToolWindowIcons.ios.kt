@@ -69,3 +69,12 @@ public actual fun ToolWindowHideIcon(
 ) {
     CloseIcon(tint = tint, modifier = modifier, size = size)
 }
+
+@Composable
+public actual fun ToolWindowOutlineIcon(
+    tint: Color,
+    modifier: Modifier,
+    size: Dp,
+) {
+    OutlineIcon(tint = tint, modifier = modifier, size = size)
+}
