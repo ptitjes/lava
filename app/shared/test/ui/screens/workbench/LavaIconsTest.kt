@@ -41,6 +41,7 @@ val LavaIconsTest by testSuite {
                             ShieldCheckIcon(modifier = Modifier.testTag("icon_shield_check"))
                             NetworkIcon(modifier = Modifier.testTag("icon_network"))
                             RefreshIcon(modifier = Modifier.testTag("icon_refresh"))
+                            LavaLogoIcon(modifier = Modifier.testTag("icon_lava_logo"))
                         }
                     }
                 }
@@ -68,6 +69,7 @@ val LavaIconsTest by testSuite {
                 onNodeWithTag("icon_shield_check").assertIsDisplayed()
                 onNodeWithTag("icon_network").assertIsDisplayed()
                 onNodeWithTag("icon_refresh").assertIsDisplayed()
+                onNodeWithTag("icon_lava_logo").assertIsDisplayed()
             }
         }
     }

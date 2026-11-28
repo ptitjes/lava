@@ -5,8 +5,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -29,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.ui.components.AvatarCircle
 import io.github.ptitjes.lava.ui.kit.LavaDropdownMenu
 import io.github.ptitjes.lava.ui.kit.LavaIconButton
+import io.github.ptitjes.lava.ui.kit.LavaIndicatorLed
+import io.github.ptitjes.lava.ui.kit.LavaSelectableIconButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
@@ -49,20 +52,17 @@ public fun IntegratedTitleBar(
 public fun WorkbenchTopBarContent(
     state: WorkbenchScreen.State,
     modifier: Modifier = Modifier,
-    height: Dp = Dp.Unspecified,
-    backgroundColor: Color = LavaTheme.colors.surfaceTitleBar,
+    height: Dp = LavaTheme.spacing.titleBarHeightDesktop,
 ) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
-                .then(if (height != Dp.Unspecified) Modifier.height(height) else Modifier)
-                .background(backgroundColor)
-                .padding(horizontal = spacing.md),
+                .heightIn(min = height)
+                .height(height)
+                .padding(horizontal = spacing.md, vertical = spacing.xs),
     ) {
         WorkbenchTopBarLeading(
             state = state,
@@ -84,81 +84,136 @@ public fun WorkbenchTopBarLeading(
     state: WorkbenchScreen.State,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
-    var isUserMenuOpen by remember { mutableStateOf(false) }
-    val syncColor =
-        when (state.syncStatus) {
-            SyncStatus.SYNCED,
-            SyncStatus.CONNECTED -> colors.syncConnected
-            SyncStatus.CONNECTING -> colors.syncConnecting
-            SyncStatus.OFFLINE -> colors.syncOffline
-        }
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        LavaLogoIcon(
+            modifier = Modifier.padding(start = spacing.xs),
+            size = 20.dp,
+        )
 
-    // Leading section: User menu button
-    Box(modifier = modifier) {
+        // Leading section: User menu button
+        UserMenu(state)
+    }
+}
+
+@Composable
+private fun UserMenu(
+    state: WorkbenchScreen.State,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = LavaTheme.spacing
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+
+    var isUserMenuOpen by remember { mutableStateOf(false) }
+
+    fun closeMenu() {
+        isUserMenuOpen = false
+    }
+
+    LavaSelectableIconButton(
+        modifier = modifier.padding(spacing.sm),
+        selected = isUserMenuOpen,
+        onClick = { isUserMenuOpen = !isUserMenuOpen },
+    ) {
         Row(
             modifier =
                 Modifier.clip(RoundedCornerShape(spacing.smallCornerRadius))
                     .clickable { isUserMenuOpen = true }
-                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                    .padding(horizontal = spacing.md, vertical = spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
-            AvatarCircle(
-                text = state.localUsername,
-                size = 20.dp,
-            )
-            Box(
-                modifier =
-                    Modifier.size(7.dp)
-                        .clip(androidx.compose.foundation.shape.CircleShape)
-                        .background(syncColor),
-            )
-            SyncIcon(
-                tint = colors.textSecondary,
-                size = 14.dp,
-            )
+            Box {
+                AvatarCircle(
+                    modifier = Modifier.align(Alignment.Center).padding(vertical = spacing.xxs),
+                    text = state.localUsername,
+                    style = typography.labelMedium,
+                    backgroundColor = colors.accentPrimary,
+                    textColor = colors.textPrimary,
+                    size = 20.dp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+
+                LavaIndicatorLed(
+                    modifier = Modifier.align(Alignment.TopEnd),
+                    color =
+                        when (state.syncStatus) {
+                            SyncStatus.SYNCED,
+                            SyncStatus.CONNECTED -> colors.syncConnected
+                            SyncStatus.CONNECTING -> colors.syncConnecting
+                            SyncStatus.OFFLINE -> colors.syncOffline
+                        },
+                )
+            }
+
+            Spacer(modifier = Modifier.width(spacing.md))
+
             LavaText(
                 text = state.localUsername,
-                style = typography.bodySmall,
+                style = typography.bodyMedium,
                 color = colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+
+            Spacer(modifier = Modifier.width(spacing.xxs))
+
+            ChevronDownIcon(
+                tint = colors.textPrimary,
+                size = 18.dp,
+            )
         }
 
-        LavaDropdownMenu(
-            expanded = isUserMenuOpen,
-            onDismissRequest = { isUserMenuOpen = false },
-            modifier = Modifier.background(colors.surfaceElevated),
+        UserDropdownMenu(
+            isUserMenuOpen = isUserMenuOpen,
+            state = state,
+            onCloseMenu = ::closeMenu,
+        )
+    }
+}
+
+@Composable
+private fun UserDropdownMenu(
+    isUserMenuOpen: Boolean,
+    state: WorkbenchScreen.State,
+    onCloseMenu: () -> Unit,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+
+    LavaDropdownMenu(
+        expanded = isUserMenuOpen,
+        onDismissRequest = { onCloseMenu() },
+        modifier = Modifier.background(colors.surfaceElevated),
+    ) {
+        item(
+            onClick = {
+                onCloseMenu()
+                state.eventSink(WorkbenchScreen.Event.ToggleDiagnosticsDrawer)
+            },
         ) {
-            item(
-                onClick = {
-                    isUserMenuOpen = false
-                    state.eventSink(WorkbenchScreen.Event.ToggleDiagnosticsDrawer)
-                },
-            ) {
-                LavaText(
-                    text = "Network Diagnostics",
-                    style = typography.bodySmall,
-                    color = colors.textPrimary,
-                )
-            }
-            item(
-                onClick = {
-                    isUserMenuOpen = false
-                    state.eventSink(WorkbenchScreen.Event.OpenSettings)
-                },
-            ) {
-                LavaText(
-                    text = "Settings",
-                    style = typography.bodySmall,
-                    color = colors.textPrimary,
-                )
-            }
+            LavaText(
+                text = "Network Diagnostics",
+                style = typography.bodySmall,
+                color = colors.textPrimary,
+            )
+        }
+        item(
+            onClick = {
+                onCloseMenu()
+                state.eventSink(WorkbenchScreen.Event.OpenSettings)
+            },
+        ) {
+            LavaText(
+                text = "Settings",
+                style = typography.bodySmall,
+                color = colors.textPrimary,
+            )
         }
     }
 }
@@ -177,7 +232,7 @@ public fun WorkbenchTopBarOmnibar(
         modifier =
             modifier
                 .width(280.dp)
-                .height(24.dp)
+                .height(30.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .background(colors.surfaceSidebar)
                 .clickable { state.eventSink(WorkbenchScreen.Event.TriggerQuickSwitcher) }

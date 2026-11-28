@@ -305,25 +305,32 @@ private fun NucleusApplicationScope.MainWorkbenchWindow(
     val geometry by coordinator.geometry.collectAsState()
     val windowState = rememberRestoredWindowState(initialBounds = geometry.mainWindowBounds)
 
+    val baseTitleBarStyle = rememberJewelTitleBarStyle()
+    val titleBarBg = LavaTheme.colors.surfaceTitleBar
+    val spacing = LavaTheme.spacing
+
+    val titleBarStyle =
+        remember(baseTitleBarStyle, titleBarBg) {
+            baseTitleBarStyle.copy(
+                colors =
+                    baseTitleBarStyle.colors.copy(
+                        background = titleBarBg,
+                        inactiveBackground = titleBarBg,
+                    ),
+                metrics =
+                    baseTitleBarStyle.metrics.copy(
+                        height = spacing.titleBarHeightDesktop,
+                    ),
+            )
+        }
+
     JewelDecoratedWindow(
         onCloseRequest = onExit,
         state = windowState,
         title = "Lava",
+        titleBarStyle = titleBarStyle,
     ) {
         CircuitCompositionLocals(circuit = appGraph.circuit) {
-            val baseTitleBarStyle = rememberJewelTitleBarStyle()
-            val titleBarBg = LavaTheme.colors.surfaceTitleBar
-            val titleBarStyle =
-                remember(baseTitleBarStyle, titleBarBg) {
-                    baseTitleBarStyle.copy(
-                        colors =
-                            baseTitleBarStyle.colors.copy(
-                                background = titleBarBg,
-                                inactiveBackground = titleBarBg,
-                            ),
-                    )
-                }
-
             SyncWindowBounds(
                 windowState = windowState,
                 onBoundsChanged = { bounds -> coordinator.updateMainWindowBounds(bounds) },

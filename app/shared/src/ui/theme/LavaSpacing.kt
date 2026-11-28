@@ -18,7 +18,7 @@ public data class LavaSpacing(
     val xxxl: Dp = 32.dp,
 
     // Layout dimension tokens
-    val titleBarHeightDesktop: Dp = 36.dp,
+    val titleBarHeightDesktop: Dp = 46.dp,
     val titleBarHeightTouch: Dp = 44.dp,
     val activityBarWidthDesktop: Dp = 42.dp,
     val activityBarWidthTouch: Dp = 56.dp,
