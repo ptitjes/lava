@@ -68,10 +68,14 @@ RUN mkdir -p \
       "$KOTLIN_CLI_BOOTSTRAP_CACHE_DIR" \
       "$KOTLIN_SHARED_CACHE_DIR" \
       "$GRADLE_USER_HOME" \
-      "$ANDROID_HOME" \
+      "$ANDROID_HOME/licenses" \
       "$ANDROID_USER_HOME" \
       "$PLAYWRIGHT_BROWSERS_PATH" \
-      "$XDG_DATA_HOME"
+      "$XDG_DATA_HOME" \
+    && printf '\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n' \
+      > "$ANDROID_HOME/licenses/android-sdk-license" \
+    && printf '\n84831b9409646a918e30573bab4c9c91346d8abd\n' \
+      > "$ANDROID_HOME/licenses/android-sdk-preview-license"
 
 WORKDIR /tmp/warmup
 COPY . /tmp/warmup
