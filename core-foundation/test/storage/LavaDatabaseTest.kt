@@ -7,8 +7,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlinx.io.files.Path
-import kotlinx.io.files.SystemFileSystem
 
 val LavaDatabaseTest by testSuite {
 
@@ -167,7 +165,6 @@ val LavaDatabaseTest by testSuite {
 
     test("Persistent temp-file database close, reopen, and cleanup") {
         val tempDb = TestDatabaseFactory.openTempFileDatabase("lava_persist_test_")
-        val filePath = Path(tempDb.path)
         try {
             tempDb.database.withConnection { conn ->
                 conn.execSQL("CREATE TABLE notes (id INTEGER PRIMARY KEY, content TEXT)")
@@ -178,7 +175,7 @@ val LavaDatabaseTest by testSuite {
                 }
             }
 
-            assertTrue(SystemFileSystem.exists(filePath), "Database file should exist on disk")
+            assertTrue(tempDb.exists(), "Database file should exist on disk")
 
             // Reopen database connection to the same file
             val reopenedDb = tempDb.reopenDatabase()
@@ -195,7 +192,7 @@ val LavaDatabaseTest by testSuite {
             tempDb.cleanup()
         }
 
-        assertFalse(SystemFileSystem.exists(filePath), "Database file should be deleted after cleanup")
+        assertFalse(tempDb.exists(), "Database file should be deleted after cleanup")
     }
 
     test("Calling withConnection on closed database fails") {

@@ -5,11 +5,14 @@ public interface TestTempDatabase : AutoCloseable {
     public val database: LavaDatabase
     public val path: String
 
+    /** Returns whether the database file exists. */
+    public suspend fun exists(): Boolean
+
     /**
      * Closes the database and deletes the temporary database file and any related journal/WAL
      * files.
      */
-    public fun cleanup()
+    public suspend fun cleanup()
 
     /** Closes the active [database] connection without deleting the file. */
     public fun closeDatabase()

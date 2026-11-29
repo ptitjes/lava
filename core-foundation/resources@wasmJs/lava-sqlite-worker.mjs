@@ -146,20 +146,22 @@ function handleClose(requestData) {
     }
 }
 
+async function handleExists(requestData) {
+    const sqlite3 = await getSqlite3();
+    const poolUtil = await getPoolUtil(sqlite3);
+    const fileName = requestData.fileName;
+    const normalizedName = fileName.startsWith('/') ? fileName : '/' + fileName;
+    const files = poolUtil.getFileNames();
+    return { exists: files.includes(normalizedName) };
+}
+
 async function handleUnlink(requestData) {
     const sqlite3 = await getSqlite3();
     const poolUtil = await getPoolUtil(sqlite3);
     const fileName = requestData.fileName;
     const normalizedName = fileName.startsWith('/') ? fileName : '/' + fileName;
     try {
-        if (typeof poolUtil.unlink === 'function') {
-            poolUtil.unlink(normalizedName);
-        } else if (typeof poolUtil.removeFile === 'function') {
-            poolUtil.removeFile(normalizedName);
-        } else {
-            // Fallback: check if file exists and wipe or export
-            poolUtil.wipeFilesFromOpfs?.();
-        }
+        poolUtil.unlink(normalizedName);
     } catch (e) {
         // Best effort file unlink
     }
@@ -195,6 +197,9 @@ self.onmessage = async (event) => {
             case 'close':
                 handleClose(data);
                 return; // Close is a one-way command in WebWorkerSQLiteDriver protocol
+            case 'exists':
+                result = await handleExists(data);
+                break;
             case 'unlink':
                 result = await handleUnlink(data);
                 break;
