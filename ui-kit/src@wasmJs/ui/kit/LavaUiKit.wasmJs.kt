@@ -1,19 +1,39 @@
 package io.github.ptitjes.lava.ui.kit
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlinx.coroutines.delay
 
 @Composable
 public actual fun LavaText(
@@ -129,12 +149,56 @@ public actual fun LavaIcon(
     tint: Color,
 ) = MaterialLavaIcon(imageVector, contentDescription, modifier, tint)
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 public actual fun LavaTooltip(
     tooltip: @Composable () -> Unit,
     modifier: Modifier,
     content: @Composable () -> Unit,
-) = MaterialLavaTooltip(tooltip, modifier, content)
+) {
+    val colors = LavaTheme.colors
+    var hovered by remember { mutableStateOf(false) }
+    var visible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(hovered) {
+        if (hovered) {
+            delay(500)
+            visible = true
+        } else {
+            visible = false
+        }
+    }
+
+    Box(
+        modifier =
+            modifier
+                .onPointerEvent(PointerEventType.Enter) { hovered = true }
+                .onPointerEvent(PointerEventType.Exit) { hovered = false }
+                .onPointerEvent(PointerEventType.Press) { hovered = false },
+    ) {
+        content()
+        if (visible) {
+            Popup(
+                alignment = Alignment.TopCenter,
+                offset = IntOffset(0, -8),
+                onDismissRequest = { hovered = false },
+                properties = PopupProperties(focusable = false),
+            ) {
+                val shape = RoundedCornerShape(4.dp)
+                Box(
+                    modifier =
+                        Modifier.background(colors.surfaceElevated, shape)
+                            .border(1.dp, colors.borderSubtle, shape)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    ProvideLavaContentColor(colors.textPrimary) {
+                        tooltip()
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 public actual fun <T> LavaSegmentedControl(
