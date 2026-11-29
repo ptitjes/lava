@@ -90,6 +90,7 @@ jobs:
         run: ./kotlin build
 
   check:
+    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
