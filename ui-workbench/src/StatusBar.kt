@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.ui.kit.LavaText
@@ -80,7 +79,7 @@ public fun StatusBar(
             // Lamport clock
             LavaText(
                 text = "Epoch: ${state.lamportEpoch}",
-                style = typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                style = typography.labelSmall.copy(fontFamily = typography.codeMono.fontFamily),
                 color = colors.textMuted,
             )
 
@@ -97,7 +96,7 @@ public fun StatusBar(
             state.cursorPosition?.let { cursor ->
                 LavaText(
                     text = "Ln ${cursor.line}, Col ${cursor.column}",
-                    style = typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    style = typography.labelSmall.copy(fontFamily = typography.codeMono.fontFamily),
                     color = colors.textSecondary,
                 )
             }

@@ -2,19 +2,24 @@ package io.github.ptitjes.lava.ui.theme
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.text.font.FontFamily
 import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 
 val LavaTypographyTest by testSuite {
     testSuite("Default Lava Typography") {
-        test("uses Inter font family by default across UI and editor styles.") {
+        test("uses bundled Inter and JetBrains Mono font families by default.") {
             @OptIn(ExperimentalTestApi::class)
             runComposeUiTest {
                 var typography: LavaTypography? = null
+                var expectedInter: FontFamily? = null
+                var expectedMono: FontFamily? = null
                 setContent {
                     LavaTheme {
                         typography = LavaTheme.typography
+                        expectedInter = interFontFamily()
+                        expectedMono = jetbrainsMonoFontFamily()
                     }
                 }
 
@@ -22,8 +27,9 @@ val LavaTypographyTest by testSuite {
                 val currentTypography = typography
                 requireNotNull(currentTypography) { "Typography must be provided by LavaTheme" }
 
-                val inter = currentTypography.bodyLarge.fontFamily
-                requireNotNull(inter) { "Default typography must configure an explicit fontFamily" }
+                val inter = requireNotNull(expectedInter) { "Inter font family must be resolved" }
+                val mono =
+                    requireNotNull(expectedMono) { "JetBrains Mono font family must be resolved" }
 
                 // Assert that default UI and editor typography styles use the configured Inter font family
                 assertEquals(inter, currentTypography.titleLarge.fontFamily)
@@ -36,8 +42,10 @@ val LavaTypographyTest by testSuite {
                 assertEquals(inter, currentTypography.labelSmall.fontFamily)
                 assertEquals(inter, currentTypography.statusLabel.fontFamily)
 
-                // Code mono remains monospace
+                // Code mono uses bundled JetBrains Mono rather than system FontFamily.Monospace
+                assertEquals(mono, currentTypography.codeMono.fontFamily)
                 assertNotEquals(inter, currentTypography.codeMono.fontFamily)
+                assertNotEquals(FontFamily.Monospace, currentTypography.codeMono.fontFamily)
             }
         }
     }

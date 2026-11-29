@@ -26,6 +26,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PlainTooltip
@@ -258,11 +259,17 @@ internal fun MaterialLavaText(
     maxLines: Int,
     overflow: TextOverflow,
 ) {
+    val resolvedStyle =
+        if (style == TextStyle.Default) {
+            LocalTextStyle.current
+        } else {
+            LocalTextStyle.current.copy(color = Color.Unspecified).merge(style)
+        }
     Text(
         text = text,
         modifier = modifier,
         color = color,
-        style = style,
+        style = resolvedStyle,
         maxLines = maxLines,
         overflow = overflow,
     )
