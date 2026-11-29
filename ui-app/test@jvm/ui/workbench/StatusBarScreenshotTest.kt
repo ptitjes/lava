@@ -2,6 +2,8 @@ package io.github.ptitjes.lava.ui.workbench
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.ui.runDesktopScreenshotTest
+import io.github.ptitjes.lava.ui.workbench.BreadcrumbKind
+import io.github.ptitjes.lava.ui.workbench.BreadcrumbSegment
 import io.github.ptitjes.lava.ui.workbench.CursorPosition
 import io.github.ptitjes.lava.ui.workbench.StatusBar
 import io.github.ptitjes.lava.ui.workbench.SyncStatus
@@ -70,6 +72,42 @@ val StatusBarScreenshotTest by testSuite {
                         collaboratorCount = 0,
                         lamportEpoch = 15L,
                         overlay = WorkbenchOverlay.DiagnosticsDrawer,
+                    ),
+            )
+        }
+    }
+
+    test("renders status bar with breadcrumb dropdown hovered in dark theme.") {
+        runDesktopScreenshotTest(
+            name = "workbench/status_bar_breadcrumb_hovered_dark",
+            width = 800,
+            height = 48,
+            paddingDp = 0,
+            themeMode = ThemeMode.DARK,
+            beforeCapture = { hoverText("Architecture") },
+        ) {
+            StatusBar(
+                state =
+                    WorkbenchScreen.State(
+                        syncStatus = SyncStatus.SYNCED,
+                        networkTopology = "Direct P2P Mesh",
+                        collaboratorCount = 3,
+                        lamportEpoch = 42L,
+                        wordCount = 1280,
+                        cursorPosition = CursorPosition(line = 14, column = 22),
+                        breadcrumbSegments =
+                            listOf(
+                                BreadcrumbSegment(
+                                    id = "seg-root",
+                                    title = "Workspace",
+                                    kind = BreadcrumbKind.ROOT,
+                                ),
+                                BreadcrumbSegment(
+                                    id = "seg-folder",
+                                    title = "Architecture",
+                                    kind = BreadcrumbKind.FOLDER,
+                                ),
+                            ),
                     ),
             )
         }

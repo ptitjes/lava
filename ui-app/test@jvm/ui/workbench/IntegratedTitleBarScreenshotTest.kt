@@ -2,14 +2,12 @@ package io.github.ptitjes.lava.ui.workbench
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.ui.runDesktopScreenshotTest
-import io.github.ptitjes.lava.ui.workbench.BreadcrumbKind
-import io.github.ptitjes.lava.ui.workbench.BreadcrumbSegment
 import io.github.ptitjes.lava.ui.workbench.IntegratedTitleBar
 import io.github.ptitjes.lava.ui.workbench.WorkbenchScreen
 import io.github.ptitjes.lava.ui.theme.ThemeMode
 
 val IntegratedTitleBarScreenshotTest by testSuite {
-    test("renders title bar with breadcrumbs and navigation in dark theme.") {
+    test("renders title bar with navigation in dark theme.") {
         runDesktopScreenshotTest(
             name = "workbench/title_bar_dark",
             width = 960,
@@ -22,26 +20,13 @@ val IntegratedTitleBarScreenshotTest by testSuite {
                     WorkbenchScreen.State(
                         canGoBack = true,
                         canGoForward = false,
-                        breadcrumbSegments =
-                            listOf(
-                                BreadcrumbSegment(
-                                    id = "seg-root",
-                                    title = "Workspace",
-                                    kind = BreadcrumbKind.ROOT,
-                                ),
-                                BreadcrumbSegment(
-                                    id = "seg-folder",
-                                    title = "Architecture",
-                                    kind = BreadcrumbKind.FOLDER,
-                                ),
-                            ),
                         activeDocumentTitle = "ADR-0014.md",
                     ),
             )
         }
     }
 
-    test("renders title bar with breadcrumbs and navigation in light theme.") {
+    test("renders title bar with navigation in light theme.") {
         runDesktopScreenshotTest(
             name = "workbench/title_bar_light",
             width = 960,
@@ -54,19 +39,6 @@ val IntegratedTitleBarScreenshotTest by testSuite {
                     WorkbenchScreen.State(
                         canGoBack = true,
                         canGoForward = true,
-                        breadcrumbSegments =
-                            listOf(
-                                BreadcrumbSegment(
-                                    id = "seg-root",
-                                    title = "Workspace",
-                                    kind = BreadcrumbKind.ROOT,
-                                ),
-                                BreadcrumbSegment(
-                                    id = "seg-folder",
-                                    title = "Architecture",
-                                    kind = BreadcrumbKind.FOLDER,
-                                ),
-                            ),
                         activeDocumentTitle = "ADR-0014.md",
                     ),
             )
@@ -87,52 +59,6 @@ val IntegratedTitleBarScreenshotTest by testSuite {
                     WorkbenchScreen.State(
                         canGoBack = true,
                         canGoForward = false,
-                        breadcrumbSegments =
-                            listOf(
-                                BreadcrumbSegment(
-                                    id = "seg-root",
-                                    title = "Workspace",
-                                    kind = BreadcrumbKind.ROOT,
-                                ),
-                                BreadcrumbSegment(
-                                    id = "seg-folder",
-                                    title = "Architecture",
-                                    kind = BreadcrumbKind.FOLDER,
-                                ),
-                            ),
-                        activeDocumentTitle = "ADR-0014.md",
-                    ),
-            )
-        }
-    }
-
-    test("renders title bar with breadcrumb dropdown hovered in dark theme.") {
-        runDesktopScreenshotTest(
-            name = "workbench/title_bar_breadcrumb_hovered_dark",
-            width = 960,
-            height = 64,
-            paddingDp = 0,
-            themeMode = ThemeMode.DARK,
-            beforeCapture = { hoverText("Architecture") },
-        ) {
-            IntegratedTitleBar(
-                state =
-                    WorkbenchScreen.State(
-                        canGoBack = true,
-                        canGoForward = false,
-                        breadcrumbSegments =
-                            listOf(
-                                BreadcrumbSegment(
-                                    id = "seg-root",
-                                    title = "Workspace",
-                                    kind = BreadcrumbKind.ROOT,
-                                ),
-                                BreadcrumbSegment(
-                                    id = "seg-folder",
-                                    title = "Architecture",
-                                    kind = BreadcrumbKind.FOLDER,
-                                ),
-                            ),
                         activeDocumentTitle = "ADR-0014.md",
                     ),
             )
@@ -153,19 +79,6 @@ val IntegratedTitleBarScreenshotTest by testSuite {
                     WorkbenchScreen.State(
                         canGoBack = true,
                         canGoForward = false,
-                        breadcrumbSegments =
-                            listOf(
-                                BreadcrumbSegment(
-                                    id = "seg-root",
-                                    title = "Workspace",
-                                    kind = BreadcrumbKind.ROOT,
-                                ),
-                                BreadcrumbSegment(
-                                    id = "seg-folder",
-                                    title = "Architecture",
-                                    kind = BreadcrumbKind.FOLDER,
-                                ),
-                            ),
                         activeDocumentTitle = "ADR-0014.md",
                     ),
             )
