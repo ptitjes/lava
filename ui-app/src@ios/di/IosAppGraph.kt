@@ -6,6 +6,7 @@ import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore
 import io.github.ptitjes.lava.net.NwPlatformLoom
 import io.ktor.client.*
@@ -35,9 +36,15 @@ public object IosAppGraphs {
     public fun create(
         dataDir: String = "lava-ios",
         driver: SqlDriver? = null,
+        database: LavaDatabase? = null,
         loom: Loom? = null,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): Pair<CoreGraph, AppGraph> {
+        val dirPath = Path(dataDir)
+        SystemFileSystem.createDirectories(dirPath)
+        val dbPath = Path(dirPath, "lava.db")
+        val activeDatabase = database ?: runBlocking { LavaDatabase.open(dbPath.toString()) }
+
         val store: DurableStore =
             if (driver != null) SqliteDurableStore(driver) else InMemoryDurableStore()
         val peerId = runBlocking {
@@ -48,6 +55,7 @@ public object IosAppGraphs {
         val coreGraph = createGraphFactory<CoreGraph.Factory>().create(
             store = store,
             projectionDriver = driver,
+            database = activeDatabase,
             peerId = peerId,
             loom = activeLoom,
             dispatcher = dispatcher,
@@ -62,12 +70,15 @@ public object IosAppGraphs {
         peerId: String = "peer-ios-1",
         store: DurableStore = InMemoryDurableStore(),
         driver: SqlDriver? = null,
+        database: LavaDatabase? = null,
         loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): Pair<CoreGraph, AppGraph> {
+        val activeDatabase = database ?: runBlocking { LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH) }
         val coreGraph = createGraphFactory<CoreGraph.Factory>().create(
             store = store,
             projectionDriver = driver,
+            database = activeDatabase,
             peerId = peerId,
             loom = loom,
             dispatcher = dispatcher,

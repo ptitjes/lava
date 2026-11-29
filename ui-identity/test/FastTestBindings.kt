@@ -17,12 +17,14 @@ import io.github.ptitjes.lava.core.foundation.di.CoreConfig
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.ui.contracts.SettingsNode
 import io.github.ptitjes.lava.ui.contracts.SettingsPanel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
 
@@ -45,6 +47,7 @@ internal class FastTestBindings(
 internal fun createTestCoreGraph(
     store: DurableStore = InMemoryDurableStore(),
     projectionDriver: SqlDriver? = null,
+    database: LavaDatabase = runBlocking { LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH) },
     peerId: String = "peer-default",
     loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -64,6 +67,7 @@ internal fun createTestCoreGraph(
             .create(
                 store = store,
                 projectionDriver = projectionDriver,
+                database = database,
                 peerId = peerId,
                 loom = loom,
                 dispatcher = dispatcher,

@@ -6,6 +6,7 @@ import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.ui.identity.IdentityTestGraph
 import io.github.ptitjes.lava.ui.contracts.SettingsNodeId
 import io.github.ptitjes.lava.ui.contracts.SettingsPanelId
@@ -14,6 +15,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import us.tractat.kuilt.core.PeerId
 
 val DevicePairingSettingsCircuitTest by testSuite {
@@ -24,6 +26,7 @@ val DevicePairingSettingsCircuitTest by testSuite {
                     .create(
                         store = InMemoryDurableStore(),
                         projectionDriver = null,
+                        database = runBlocking { LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH) },
                         peerId = "peer-pairing-settings-test",
                         loom = InMemoryMeshLoom(selfPeerId = PeerId("peer-pairing-settings-test")),
                         dispatcher = Dispatchers.Default,
