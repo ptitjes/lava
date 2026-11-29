@@ -82,11 +82,9 @@ COPY . /tmp/warmup
 
 # Warm up toolchains, Android SDK, Gradle, pnpm, Maven dependencies, plugin classpaths,
 # JUnit console launcher, and Playwright Chromium/FFmpeg browsers.
-# `./kotlin build` must succeed; `./kotlin check` is allowed to have test failures during
-# warmup so a flaky test does not block image publication, followed by explicit cache checks.
 RUN chmod +x ./kotlin ./.github/ci/cache-hash.sh \
     && ./kotlin build \
-    && (./kotlin check || true) \
+    && ./kotlin test -m core-foundation -p wasmJs \
     && test -d "$KOTLIN_CLI_BOOTSTRAP_CACHE_DIR" \
     && test -d "$KOTLIN_SHARED_CACHE_DIR/.m2.cache" \
     && test -d "$KOTLIN_SHARED_CACHE_DIR/extract.cache" \

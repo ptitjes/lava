@@ -6,128 +6,47 @@ on:
   pull_request:
 
 jobs:
-  detect-image-changes:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: read
-    outputs:
-      should_build: ${{ steps.check.outputs.should_build }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Check whether CI image needs rebuilding
-        id: check
-        env:
-          BEFORE_SHA: ${{ github.event.before }}
-          AFTER_SHA: ${{ github.sha }}
-          REPO_OWNER: ${{ github.repository_owner }}
-          GH_ACTOR: ${{ github.actor }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -eu
-
-          owner="$(printf '%s' "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')"
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GH_ACTOR" --password-stdin >/dev/null 2>&1
-
-          if ! docker manifest inspect "ghcr.io/${owner}/lava-ci:latest" >/dev/null 2>&1; then
-            echo "Image ghcr.io/${owner}/lava-ci:latest not found; rebuilding."
-            echo "should_build=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
-            echo "Previous commit unavailable ($BEFORE_SHA); rebuilding image."
-            echo "should_build=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if git diff --name-only "$BEFORE_SHA" "$AFTER_SHA" | grep -Eq '^(kotlin|libs\.versions\.toml|project\.yaml|\.dockerignore|\.github/workflows/ci-image\.yml|\.github/ci/.*|config/[^/]+\.yaml|(.*/)?module\.yaml)$'; then
-            echo "Image-relevant files changed; rebuilding image."
-            echo "should_build=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No image-relevant files changed; reusing existing image."
-            echo "should_build=false" >> "$GITHUB_OUTPUT"
-          fi
-
-  build-image:
-    needs: detect-image-changes
-    if: needs.detect-image-changes.outputs.should_build == 'true'
-    permissions:
-      contents: read
-      packages: write
-    uses: ./.github/workflows/ci-image.yml
-
   check:
-    needs: [detect-image-changes, build-image]
-    if: >-
-      always() && !cancelled()
-      && (needs.detect-image-changes.result == 'success' || needs.detect-image-changes.result == 'skipped')
-      && (needs.build-image.result == 'success' || needs.build-image.result == 'skipped')
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: read
-    container:
-      image: ghcr.io/${{ github.repository_owner }}/lava-ci:latest
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check pre-baked cache hashes
-        id: cache-check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Compute cache keys
+        id: cache-keys
         run: |
-          toolchain_hash="$(sh .github/ci/cache-hash.sh toolchain)"
-          deps_hash="$(sh .github/ci/cache-hash.sh deps)"
-          baked_toolchain_hash="$(cat "${CI_CACHE_ROOT:-/opt/ci-cache}/.toolchain-hash" 2>/dev/null || true)"
-          baked_deps_hash="$(cat "${CI_CACHE_ROOT:-/opt/ci-cache}/.deps-hash" 2>/dev/null || true)"
+          echo "toolchain=$(sh .github/ci/cache-hash.sh toolchain)" >> "$GITHUB_OUTPUT"
+          echo "deps=$(sh .github/ci/cache-hash.sh deps)" >> "$GITHUB_OUTPUT"
 
-          echo "toolchain_hash=$toolchain_hash" >> "$GITHUB_OUTPUT"
-          echo "deps_hash=$deps_hash" >> "$GITHUB_OUTPUT"
-
-          if [ "$toolchain_hash" = "$baked_toolchain_hash" ]; then
-            echo "toolchain_changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "toolchain_changed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-          if [ "$deps_hash" = "$baked_deps_hash" ]; then
-            echo "deps_changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "deps_changed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Cache Kotlin CLI & toolchains (when newer than CI image)
-        if: steps.cache-check.outputs.toolchain_changed == 'true'
+      - name: Cache Kotlin CLI & toolchains
         uses: actions/cache@v4
         with:
           path: |
-            /opt/ci-cache/JetBrains/Kotlin/cli
-            /opt/ci-cache/JetBrains/Kotlin/download.cache
-            /opt/ci-cache/JetBrains/Kotlin/extract.cache
-            /opt/ci-cache/JetBrains/Kotlin/kotlin
-            /opt/ci-cache/android-sdk
-            /opt/ci-cache/ms-playwright
-          key: kotlin-toolchain-${{ runner.os }}-${{ steps.cache-check.outputs.toolchain_hash }}
+            ~/.cache/JetBrains/Kotlin/cli
+            ~/.cache/JetBrains/Kotlin/download.cache
+            ~/.cache/JetBrains/Kotlin/extract.cache
+            ~/.cache/JetBrains/Kotlin/kotlin
+            ~/.cache/ms-playwright
+          key: kotlin-toolchain-${{ runner.os }}-${{ steps.cache-keys.outputs.toolchain }}
           restore-keys: |
             kotlin-toolchain-${{ runner.os }}-
 
-      - name: Cache Maven, Gradle, and pnpm dependencies (when newer than CI image)
-        if: steps.cache-check.outputs.deps_changed == 'true'
+      - name: Cache Maven, Gradle, and pnpm dependencies
         uses: actions/cache@v4
         with:
           path: |
-            /opt/ci-cache/JetBrains/Kotlin/.m2.cache
-            /opt/ci-cache/gradle/caches
-            /opt/ci-cache/data/pnpm
-          key: kotlin-deps-${{ runner.os }}-${{ steps.cache-check.outputs.deps_hash }}
+            ~/.cache/JetBrains/Kotlin/.m2.cache
+            ~/.gradle/caches
+            ~/.local/share/pnpm
+          key: kotlin-deps-${{ runner.os }}-${{ steps.cache-keys.outputs.deps }}
           restore-keys: |
             kotlin-deps-${{ runner.os }}-
 
       - name: Run project checks and tests
+        env:
+          KOTLIN_CLI_NO_WELCOME_BANNER: "1"
         run: ./kotlin check
