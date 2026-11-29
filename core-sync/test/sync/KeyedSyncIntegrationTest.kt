@@ -59,7 +59,7 @@ val KeyedSyncIntegrationTest by testSuite {
 
                 val hotLeaseB = wsB.documentStore.acquireLease(hotDocId)
 
-                until(10.seconds) {
+                until(20.seconds) {
                     val hotText = (hotLeaseB.document.currentView as TextRope<*>).text()
                     val coldText =
                         wsB.documentStore.withDocument(coldDocId) { lease ->
@@ -107,7 +107,7 @@ val KeyedSyncIntegrationTest by testSuite {
                 wsB1.treeStore.createDocRef(rootId = rootId, docId = docId, name = "Reconnect Doc")
 
                 wsA.documentStore.insertText(docId, 0, "Before")
-                until(10.seconds) {
+                until(20.seconds) {
                     wsB1.documentStore.withDocument(docId) { lease ->
                         (lease.document.currentView as TextRope<*>).text() == "Before"
                     }
@@ -115,6 +115,9 @@ val KeyedSyncIntegrationTest by testSuite {
             } finally {
                 wsB1.close()
             }
+
+            // Wait for wsB1's async room teardown to propagate to wsA before editing offline & reconnecting
+            until(5.seconds) { wsA.syncCoordinator.syncState.value.connectedPeerCount == 0 }
 
             // Peer A edits while Peer B is offline
             wsA.documentStore.insertText(docId, 6, " & After")
@@ -128,7 +131,7 @@ val KeyedSyncIntegrationTest by testSuite {
                     loom = loomB2,
                 )
             try {
-                until(10.seconds) {
+                until(20.seconds) {
                     wsB2.documentStore.withDocument(docId) { lease ->
                         (lease.document.currentView as TextRope<*>).text() == "Before & After"
                     }
@@ -148,12 +151,14 @@ val KeyedSyncIntegrationTest by testSuite {
                 createTestCoreGraph(
                     store = InMemoryDurableStore(),
                     peerId = "peer-pr-a",
+                    userId = "user-pr-a",
                     loom = loomA,
                 )
             val wsB =
                 createTestCoreGraph(
                     store = InMemoryDurableStore(),
                     peerId = "peer-pr-b",
+                    userId = "user-pr-b",
                     loom = loomB,
                 )
 

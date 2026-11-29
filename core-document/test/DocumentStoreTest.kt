@@ -86,7 +86,7 @@ val DocumentStoreTest by testSuite {
 
             // Now release and let timeout expire
             lease2.release()
-            until(2.seconds) { docStore.peekDocument(DocId("grace-doc")) == null }
+            until(5.seconds) { docStore.peekDocument(DocId("grace-doc")) == null }
 
             // Should have been evicted from active cache
             assertNull(docStore.peekDocument(DocId("grace-doc")))

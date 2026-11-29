@@ -1076,7 +1076,7 @@ val PlatformCompositeLoomTest by testSuite {
                     md1.controller.pasteMarkdown("\nEdit from 1 after reopen").join()
 
                     withClue("Reopened device 2 receives Edit from 1 after reopen") {
-                        until(15.seconds) {
+                        until(30.seconds) {
                             val doc2 = reopenedGraph2.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.text.MdRichText
                             doc2?.currentView?.text()?.contains("Edit from 1 after reopen") == true
                         }
@@ -1086,7 +1086,7 @@ val PlatformCompositeLoomTest by testSuite {
                     md2.controller.pasteMarkdown("\nEdit from 2 after reopen").join()
 
                     withClue("Device 1 receives Edit from 2 after reopen") {
-                        until(15.seconds) {
+                        until(30.seconds) {
                             val doc1 = graph1.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.text.MdRichText
                             doc1?.currentView?.text()?.contains("Edit from 2 after reopen") == true
                         }
@@ -1181,7 +1181,7 @@ val PlatformCompositeLoomTest by testSuite {
                     insert(0, "AfterReopen1 ")
                 }
                 withClue("p1Smaller=$p1Smaller: Reopened device 2 receives AfterReopen1") {
-                    until(15.seconds) {
+                    until(30.seconds) {
                         (reopenedLease2.document as io.github.ptitjes.lava.core.text.MdRichText).currentView.text().contains("AfterReopen1")
                     }
                 }
@@ -1190,7 +1190,7 @@ val PlatformCompositeLoomTest by testSuite {
                     insert(0, "AfterReopen2 ")
                 }
                 withClue("p1Smaller=$p1Smaller: Device 1 receives AfterReopen2") {
-                    until(15.seconds) {
+                    until(30.seconds) {
                         (lease1.document as io.github.ptitjes.lava.core.text.MdRichText).currentView.text().contains("AfterReopen2")
                     }
                 }

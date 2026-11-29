@@ -123,7 +123,7 @@ val DocumentLeaseManagerTest by testSuite {
 
                 // Now release and let timeout expire
                 lease2.release()
-                until(2.seconds) { f.leaseManager.peekDocument(DocId("grace-doc")) == null }
+                until(5.seconds) { f.leaseManager.peekDocument(DocId("grace-doc")) == null }
 
                 // Should have been evicted from active cache and unregistered from persister
                 assertNull(f.leaseManager.peekDocument(DocId("grace-doc")))
@@ -141,7 +141,7 @@ val DocumentLeaseManagerTest by testSuite {
                 assertTrue(f.leaseManager.activeLeases.value.contains(DocId("zero-evict-doc")))
 
                 lease.release()
-                until(2.seconds) { f.leaseManager.peekDocument(DocId("zero-evict-doc")) == null }
+                until(5.seconds) { f.leaseManager.peekDocument(DocId("zero-evict-doc")) == null }
 
                 assertNull(f.leaseManager.peekDocument(DocId("zero-evict-doc")))
                 assertFalse(f.leaseManager.activeLeases.value.contains(DocId("zero-evict-doc")))

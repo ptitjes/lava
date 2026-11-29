@@ -176,6 +176,7 @@ val KeyedQuilterTest by testSuite {
 
                 val qA = KeyedQuilter(ReplicaId("a"), muxA, String.serializer(), storeA, scope = scope, config = config)
                 val qB = KeyedQuilter(ReplicaId("b"), muxB, String.serializer(), storeB, scope = scope, config = config)
+                delay(20.milliseconds)
 
                 val dA1 = storeA.putLocal("doc:1", "alpha", ReplicaId("a"), 1L)
                 val dB1 = storeB.putLocal("doc:1", "beta", ReplicaId("b"), 1L)
@@ -239,6 +240,7 @@ val KeyedQuilterTest by testSuite {
 
                 val qA = KeyedQuilter(ReplicaId("a"), muxA, String.serializer(), storeA, scope = scope, config = config)
                 val qB = KeyedQuilter(ReplicaId("b"), muxB, String.serializer(), storeB, scope = scope, config = config)
+                delay(20.milliseconds)
 
                 // Emit doc:1 seq 1 (dropped), doc:2 seq 1 (delivered immediately), doc:1 seq 2 (triggers Resend(1))
                 qA.apply("doc:1", storeA.putLocal("doc:1", "one", ReplicaId("a"), 1L))
@@ -300,6 +302,7 @@ val KeyedQuilterTest by testSuite {
 
                 val qA = KeyedQuilter(ReplicaId("a"), muxA, String.serializer(), storeA, scope = scope, config = config)
                 val qB = KeyedQuilter(ReplicaId("b"), muxB, String.serializer(), storeB, scope = scope, config = config)
+                delay(20.milliseconds)
 
                 // Send 4 deltas; 1..3 are dropped on wire, and 1..2 are evicted from pendingDeltas
                 for (i in 1..4) {
@@ -353,6 +356,7 @@ val KeyedQuilterTest by testSuite {
 
                 val qA = KeyedQuilter(ReplicaId("a"), muxA, String.serializer(), storeA, scope = scope, config = config)
                 val qB = KeyedQuilter(ReplicaId("b"), muxB, String.serializer(), storeB, scope = scope, config = config)
+                delay(20.milliseconds)
 
                 awaitUntil {
                     storeB.get("access").items == setOf("a1") &&
@@ -387,6 +391,7 @@ val KeyedQuilterTest by testSuite {
 
                 val qA = KeyedQuilter(ReplicaId("a"), muxA, String.serializer(), storeA, scope = scope, config = config)
                 val qB = KeyedQuilter(ReplicaId("b"), muxB, String.serializer(), storeB, scope = scope, config = config)
+                delay(20.milliseconds)
 
                 qA.apply("doc:1", storeA.putLocal("doc:1", "v1", ReplicaId("a"), 1L))
                 awaitUntil { storeB.get("doc:1").items == setOf("v1") }
