@@ -1,18 +1,16 @@
 package io.github.ptitjes.lava.core.settings
 
+import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import kotlin.jvm.JvmInline
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.Contextual
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -24,169 +22,165 @@ import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.contextual
 
-class HierarchicalSettingsTest {
+private enum class HierarchicalThemeMode {
+    LIGHT,
+    DARK,
+    SYSTEM,
+}
 
-    enum class ThemeMode {
-        LIGHT,
-        DARK,
-        SYSTEM,
+@JvmInline @Serializable private value class PortNumber(val value: Int)
+
+@Serializable private object MarkerObject
+
+private data class CustomTag(val raw: String)
+
+private object CustomTagSerializer : KSerializer<CustomTag> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("CustomTag", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: CustomTag) {
+        encoder.encodeString("tag:${value.raw}")
     }
 
-    @JvmInline @Serializable value class PortNumber(val value: Int)
+    override fun deserialize(decoder: Decoder): CustomTag {
+        val s = decoder.decodeString()
+        return CustomTag(s.removePrefix("tag:"))
+    }
+}
 
-    @Serializable object MarkerObject
+@Serializable
+private data class DeepLeaf(
+    val flag: Boolean = false,
+    val byteVal: Byte = 1,
+    val shortVal: Short = 2,
+    val charVal: Char = 'a',
+    val port: PortNumber = PortNumber(8080),
+    val mode: HierarchicalThemeMode = HierarchicalThemeMode.SYSTEM,
+    val marker: MarkerObject = MarkerObject,
+    @Contextual val tag: CustomTag = CustomTag("init"),
+)
 
-    data class CustomTag(val raw: String)
+@Serializable private data class MidNode(val name: String = "mid", val leaf: DeepLeaf = DeepLeaf())
 
-    object CustomTagSerializer : KSerializer<CustomTag> {
-        override val descriptor: SerialDescriptor =
-            PrimitiveSerialDescriptor("CustomTag", PrimitiveKind.STRING)
+@Serializable private data class RootWithRequiredParams(val title: String, val mid: MidNode)
 
-        override fun serialize(encoder: Encoder, value: CustomTag) {
-            encoder.encodeString("tag:${value.raw}")
+@Serializable private data class LocalNested(val secret: String = "s", val count: Int = 0)
+
+@Serializable
+private data class WithLocalAndFallback(
+    @LocalOnly val local: LocalNested = LocalNested(),
+    @FallbackKeys("legacyTitle") val title: String = "default",
+)
+
+@Serializable private data class NullableChild(val a: Int = 1, val b: String = "x")
+
+@Serializable private data class WithNullableChild(val child: NullableChild? = null)
+
+@Serializable private data class AtomicPayload(val x: Int = 1, val nested: NullableChild = NullableChild())
+
+@Serializable
+private data class WithAtomicAndLists(
+    @Atomic val atomicObj: AtomicPayload = AtomicPayload(),
+    @Atomic val atomicNullable: AtomicPayload? = AtomicPayload(),
+    val intList: List<Int> = emptyList(),
+    val objList: List<NullableChild> = emptyList(),
+    val nestedList: List<List<String>> = emptyList(),
+)
+
+@Serializable
+private data class BadAtomicWithLocal(
+    @Atomic val bad: WithLocalAndFallback = WithLocalAndFallback(),
+)
+
+@Serializable
+private data class BadListWithLocal(
+    val bad: List<WithLocalAndFallback> = emptyList(),
+)
+
+@Serializable
+private data class BadAtomicPrimitive(
+    @Atomic val count: Int = 0,
+)
+
+private class HierarchicalAdvancingClock(private var nowMs: Long = 1000L) : Clock {
+    override fun now(): Instant = Instant.fromEpochMilliseconds(nowMs++)
+}
+
+private fun createStore(
+    store: InMemoryDurableStore = InMemoryDurableStore(),
+    identityStore: IdentityStore = LavaIdentityStore(InMemoryDurableStore()),
+    clock: Clock = HierarchicalAdvancingClock(),
+): LavaSettingsStore = LavaSettingsStore(store = store, identityStore = identityStore, clock = clock)
+
+val HierarchicalSettingsTest by testSuite {
+    test("supports nested data classes, primitives, value classes, objects, and contextual serializers.") {
+        val module = SerializersModule { contextual(CustomTagSerializer) }
+        val key =
+            SettingsKey(
+                name = "deep",
+                serializer = RootWithRequiredParams.serializer(),
+                defaultValue =
+                    RootWithRequiredParams(
+                        title = "parent-default",
+                        mid =
+                            MidNode(
+                                name = "parent-mid",
+                                leaf =
+                                    DeepLeaf(
+                                        flag = true,
+                                        byteVal = 42,
+                                        shortVal = 1234,
+                                        charVal = 'Z',
+                                        port = PortNumber(9090),
+                                        mode = HierarchicalThemeMode.DARK,
+                                        marker = MarkerObject,
+                                        tag = CustomTag("custom"),
+                                    ),
+                            ),
+                    ),
+                serializersModule = module,
+            )
+
+        val storeA = createStore()
+        val storeB = createStore()
+        val sliceA = storeA.slice(key)
+        val sliceB = storeB.slice(key)
+
+        // Default overlay works even with required constructor params
+        assertEquals("parent-default", sliceA.state.value.title)
+        assertEquals(PortNumber(9090), sliceA.state.value.mid.leaf.port)
+        assertEquals('Z', sliceA.state.value.mid.leaf.charVal)
+        assertEquals(CustomTag("custom"), sliceA.state.value.mid.leaf.tag)
+
+        // Concurrent sibling edits on A and B
+        sliceA.update { it.copy(mid = it.mid.copy(name = "from-A")) }
+        sliceB.update {
+            it.copy(
+                mid =
+                    it.mid.copy(
+                        leaf = it.mid.leaf.copy(byteVal = 99, shortVal = 4321, charVal = 'Q'),
+                    ),
+            )
         }
 
-        override fun deserialize(decoder: Decoder): CustomTag {
-            val s = decoder.decodeString()
-            return CustomTag(s.removePrefix("tag:"))
-        }
+        storeA.applyRemoteState(storeB.encodeState())
+        storeB.applyRemoteState(storeA.encodeState())
+
+        assertEquals(
+            "from-A",
+            sliceA.state.first { it.mid.name == "from-A" && it.mid.leaf.byteVal == 99.toByte() }.mid.name,
+        )
+        assertEquals(sliceA.state.value, sliceB.state.first { it == sliceA.state.value })
+        assertEquals("from-A", sliceA.state.value.mid.name)
+        assertEquals(99.toByte(), sliceA.state.value.mid.leaf.byteVal)
+        assertEquals(4321.toShort(), sliceA.state.value.mid.leaf.shortVal)
+        assertEquals('Q', sliceA.state.value.mid.leaf.charVal)
+
+        storeA.close()
+        storeB.close()
     }
 
-    @Serializable
-    data class DeepLeaf(
-        val flag: Boolean = false,
-        val byteVal: Byte = 1,
-        val shortVal: Short = 2,
-        val charVal: Char = 'a',
-        val port: PortNumber = PortNumber(8080),
-        val mode: ThemeMode = ThemeMode.SYSTEM,
-        val marker: MarkerObject = MarkerObject,
-        @Contextual val tag: CustomTag = CustomTag("init"),
-    )
-
-    @Serializable data class MidNode(val name: String = "mid", val leaf: DeepLeaf = DeepLeaf())
-
-    @Serializable
-    data class RootWithRequiredParams(val title: String, val mid: MidNode)
-
-    @Serializable
-    data class LocalNested(val secret: String = "s", val count: Int = 0)
-
-    @Serializable
-    data class WithLocalAndFallback(
-        @LocalOnly val local: LocalNested = LocalNested(),
-        @FallbackKeys("legacyTitle") val title: String = "default",
-    )
-
-    @Serializable
-    data class NullableChild(val a: Int = 1, val b: String = "x")
-
-    @Serializable
-    data class WithNullableChild(val child: NullableChild? = null)
-
-    @Serializable
-    data class AtomicPayload(val x: Int = 1, val nested: NullableChild = NullableChild())
-
-    @Serializable
-    data class WithAtomicAndLists(
-        @Atomic val atomicObj: AtomicPayload = AtomicPayload(),
-        @Atomic val atomicNullable: AtomicPayload? = AtomicPayload(),
-        val intList: List<Int> = emptyList(),
-        val objList: List<NullableChild> = emptyList(),
-        val nestedList: List<List<String>> = emptyList(),
-    )
-
-    @Serializable
-    data class BadAtomicWithLocal(
-        @Atomic val bad: WithLocalAndFallback = WithLocalAndFallback(),
-    )
-
-    @Serializable
-    data class BadListWithLocal(
-        val bad: List<WithLocalAndFallback> = emptyList(),
-    )
-
-    @Serializable
-    data class BadAtomicPrimitive(
-        @Atomic val count: Int = 0,
-    )
-
-    private class AdvancingClock(private var nowMs: Long = 1000L) : Clock {
-        override fun now() = kotlin.time.Instant.fromEpochMilliseconds(nowMs++)
-    }
-
-    private suspend fun createStore(
-        store: InMemoryDurableStore = InMemoryDurableStore(),
-        identityStore: IdentityStore = LavaIdentityStore(InMemoryDurableStore()),
-        clock: Clock = AdvancingClock(),
-    ): LavaSettingsStore =
-        LavaSettingsStore(store = store, identityStore = identityStore, clock = clock)
-
-    @Test
-    fun `nested data classes primitives value classes objects and contextual serializers`() =
-        runTest {
-            val module = SerializersModule { contextual(CustomTagSerializer) }
-            val key =
-                SettingsKey(
-                    name = "deep",
-                    serializer = RootWithRequiredParams.serializer(),
-                    defaultValue =
-                        RootWithRequiredParams(
-                            title = "parent-default",
-                            mid =
-                                MidNode(
-                                    name = "parent-mid",
-                                    leaf =
-                                        DeepLeaf(
-                                            flag = true,
-                                            byteVal = 42,
-                                            shortVal = 1234,
-                                            charVal = 'Z',
-                                            port = PortNumber(9090),
-                                            mode = ThemeMode.DARK,
-                                            marker = MarkerObject,
-                                            tag = CustomTag("custom"),
-                                        ),
-                                ),
-                        ),
-                    serializersModule = module,
-                )
-
-            val storeA = createStore()
-            val storeB = createStore()
-            val sliceA = storeA.slice(key)
-            val sliceB = storeB.slice(key)
-
-            // Default overlay works even with required constructor params
-            assertEquals("parent-default", sliceA.state.value.title)
-            assertEquals(PortNumber(9090), sliceA.state.value.mid.leaf.port)
-            assertEquals('Z', sliceA.state.value.mid.leaf.charVal)
-            assertEquals(CustomTag("custom"), sliceA.state.value.mid.leaf.tag)
-
-            // Concurrent sibling edits on A and B
-            sliceA.update { it.copy(mid = it.mid.copy(name = "from-A")) }
-            sliceB.update {
-                it.copy(
-                    mid =
-                        it.mid.copy(
-                            leaf = it.mid.leaf.copy(byteVal = 99, shortVal = 4321, charVal = 'Q'),
-                        ),
-                )
-            }
-
-            storeA.applyRemoteState(storeB.encodeState())
-            storeB.applyRemoteState(storeA.encodeState())
-
-            assertEquals("from-A", sliceA.state.first { it.mid.name == "from-A" && it.mid.leaf.byteVal == 99.toByte() }.mid.name)
-            assertEquals(sliceA.state.value, sliceB.state.first { it == sliceA.state.value })
-            assertEquals("from-A", sliceA.state.value.mid.name)
-            assertEquals(99.toByte(), sliceA.state.value.mid.leaf.byteVal)
-            assertEquals(4321.toShort(), sliceA.state.value.mid.leaf.shortVal)
-            assertEquals('Q', sliceA.state.value.mid.leaf.charVal)
-        }
-
-    @Test
-    fun `localOnly nested subtree never replicates and survives restart`() = runTest {
+    test("never replicates localOnly nested subtree and preserves it across restart.") {
         val durableA = InMemoryDurableStore()
         val identityA = LavaIdentityStore(InMemoryDurableStore())
         val key =
@@ -213,16 +207,20 @@ class HierarchicalSettingsTest {
         assertEquals("replicated-title", sliceB.state.first { it.title == "replicated-title" }.title)
         assertEquals(LocalNested(secret = "s", count = 0), sliceB.state.value.local)
 
+        storeA.close()
+        storeB.close()
+
         // Restart A: localOnly nested subtree survives
         val storeA2 = createStore(store = durableA, identityStore = identityA)
         val sliceA2 = storeA2.slice(key)
         // Wait for async load
         sliceA2.update { it }
         assertEquals(LocalNested(secret = "top-secret", count = 7), sliceA2.state.value.local)
+
+        storeA2.close()
     }
 
-    @Test
-    fun `nullable nested object null-wins against concurrent child edit`() = runTest {
+    test("resolves nullable nested object null-wins against concurrent child edit.") {
         val key =
             SettingsKey(
                 name = "nullable_nested",
@@ -230,8 +228,8 @@ class HierarchicalSettingsTest {
                 defaultValue = WithNullableChild(child = NullableChild(a = 10, b = "init")),
             )
 
-        val storeA = createStore(clock = AdvancingClock(1000L))
-        val storeB = createStore(clock = AdvancingClock(1000L))
+        val storeA = createStore(clock = HierarchicalAdvancingClock(1000L))
+        val storeB = createStore(clock = HierarchicalAdvancingClock(1000L))
         val sliceA = storeA.slice(key)
         val sliceB = storeB.slice(key)
 
@@ -254,10 +252,12 @@ class HierarchicalSettingsTest {
         sliceA.update { WithNullableChild(NullableChild(a = 99, b = "restored")) }
         storeB.applyRemoteState(storeA.encodeState())
         assertEquals(NullableChild(a = 99, b = "restored"), sliceB.state.first { it.child?.a == 99 }.child)
+
+        storeA.close()
+        storeB.close()
     }
 
-    @Test
-    fun `atomic nested objects and arbitrary lists converge via LWW`() = runTest {
+    test("converges atomic nested objects and arbitrary lists via LWW.") {
         val key =
             SettingsKey(
                 name = "atomic_lists",
@@ -265,8 +265,8 @@ class HierarchicalSettingsTest {
                 defaultValue = WithAtomicAndLists(),
             )
 
-        val storeA = createStore(clock = AdvancingClock(1000L))
-        val storeB = createStore(clock = AdvancingClock(2000L))
+        val storeA = createStore(clock = HierarchicalAdvancingClock(1000L))
+        val storeB = createStore(clock = HierarchicalAdvancingClock(2000L))
         val sliceA = storeA.slice(key)
         val sliceB = storeB.slice(key)
 
@@ -298,10 +298,12 @@ class HierarchicalSettingsTest {
         assertEquals(listOf(4, 5), sliceA.state.value.intList)
         assertEquals(2, sliceA.state.value.objList.size)
         assertEquals(listOf(listOf("x")), sliceA.state.value.nestedList)
+
+        storeA.close()
+        storeB.close()
     }
 
-    @Test
-    fun `descriptor validation fails fast on invalid annotation pairings`() = runTest {
+    test("fails fast in descriptor validation on invalid annotation pairings.") {
         val store = createStore()
 
         assertFailsWith<IllegalArgumentException> {
@@ -333,5 +335,7 @@ class HierarchicalSettingsTest {
                 ),
             )
         }
+
+        store.close()
     }
 }
