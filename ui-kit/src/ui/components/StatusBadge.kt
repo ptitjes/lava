@@ -42,7 +42,11 @@ public fun StatusBadge(
     ) {
         LavaText(
             text = text,
-            style = style.copy(fontWeight = fontWeight, fontFamily = fontFamily),
+            style =
+                style.copy(
+                    fontWeight = fontWeight,
+                    fontFamily = fontFamily ?: style.fontFamily,
+                ),
             color = textColor,
         )
     }

@@ -17,6 +17,14 @@ import io.github.ptitjes.lava.resources.inter_medium_italic
 import io.github.ptitjes.lava.resources.inter_regular
 import io.github.ptitjes.lava.resources.inter_semibold
 import io.github.ptitjes.lava.resources.inter_semibold_italic
+import io.github.ptitjes.lava.resources.jetbrains_mono_bold
+import io.github.ptitjes.lava.resources.jetbrains_mono_bold_italic
+import io.github.ptitjes.lava.resources.jetbrains_mono_italic
+import io.github.ptitjes.lava.resources.jetbrains_mono_medium
+import io.github.ptitjes.lava.resources.jetbrains_mono_medium_italic
+import io.github.ptitjes.lava.resources.jetbrains_mono_regular
+import io.github.ptitjes.lava.resources.jetbrains_mono_semibold
+import io.github.ptitjes.lava.resources.jetbrains_mono_semibold_italic
 import org.jetbrains.compose.resources.Font
 
 @Composable
@@ -32,10 +40,24 @@ public fun interFontFamily(): FontFamily =
         Font(Res.font.inter_bold_italic, FontWeight.Bold, FontStyle.Italic),
     )
 
+@Composable
+public fun jetbrainsMonoFontFamily(): FontFamily =
+    FontFamily(
+        Font(Res.font.jetbrains_mono_regular, FontWeight.Normal, FontStyle.Normal),
+        Font(Res.font.jetbrains_mono_italic, FontWeight.Normal, FontStyle.Italic),
+        Font(Res.font.jetbrains_mono_medium, FontWeight.Medium, FontStyle.Normal),
+        Font(Res.font.jetbrains_mono_medium_italic, FontWeight.Medium, FontStyle.Italic),
+        Font(Res.font.jetbrains_mono_semibold, FontWeight.SemiBold, FontStyle.Normal),
+        Font(Res.font.jetbrains_mono_semibold_italic, FontWeight.SemiBold, FontStyle.Italic),
+        Font(Res.font.jetbrains_mono_bold, FontWeight.Bold, FontStyle.Normal),
+        Font(Res.font.jetbrains_mono_bold_italic, FontWeight.Bold, FontStyle.Italic),
+    )
+
 @Suppress("LongMethod")
 @Composable
 public fun defaultLavaTypography(
     defaultFontFamily: FontFamily = interFontFamily(),
+    monoFontFamily: FontFamily = jetbrainsMonoFontFamily(),
 ): LavaTypography =
     LavaTypography(
         titleLarge =
@@ -103,7 +125,7 @@ public fun defaultLavaTypography(
             ),
         codeMono =
             TextStyle(
-                fontFamily = FontFamily.Monospace,
+                fontFamily = monoFontFamily,
                 fontWeight = FontWeight.Normal,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,

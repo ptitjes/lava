@@ -91,11 +91,17 @@ public actual fun LavaText(
     maxLines: Int,
     overflow: TextOverflow,
 ) {
+    val resolvedStyle =
+        if (style == TextStyle.Default) {
+            JewelTheme.defaultTextStyle
+        } else {
+            JewelTheme.defaultTextStyle.copy(color = Color.Unspecified).merge(style)
+        }
     Text(
         text = text,
         modifier = modifier,
         color = color,
-        style = style,
+        style = resolvedStyle,
         maxLines = maxLines,
         overflow = overflow,
     )
