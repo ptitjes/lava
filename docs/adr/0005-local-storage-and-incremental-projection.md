@@ -4,7 +4,7 @@ Lava standardizes on a dual-tier local storage architecture that couples crash-s
 
 ## Status
 
-Accepted
+Accepted — *Driver and concurrency layer amended by [ADR-0027](0027-all-platform-sqlite-androidx-and-wasm-worker.md) (direct `androidx.sqlite`, `LavaDatabase`, `BundledSQLiteDriver`, and WasmJS `opfs-sahpool` Web Worker replacing SQLDelight).*
 
 ## Context
 
