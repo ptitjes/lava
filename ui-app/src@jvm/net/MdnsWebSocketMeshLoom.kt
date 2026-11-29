@@ -91,7 +91,7 @@ public class MdnsWebSocketMeshLoom(
     private val serverLazy:
         Lazy<EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>> =
         lazy {
-            embeddedServer(CIO, host = host, port = initialPort) {
+            embeddedServer(CIO, host = host, port = initialPort, watchPaths = emptyList()) {
                     install(WebSockets)
                     routing {
                         webSocket(wsPath) {
