@@ -5,6 +5,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.foundation.storage.ProfileDirectoryResolver
 import io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
@@ -69,6 +70,7 @@ public object JvmAppGraphs {
         SystemFileSystem.createDirectories(dirPath)
         val dbPath = Path(dirPath, "lava.db")
 
+        val database = runBlocking { LavaDatabase.open(dbPath.toString()) }
         val driver = JdbcSqliteDriver("jdbc:sqlite:$dbPath")
         val store = SqliteDurableStore(driver)
 
@@ -86,6 +88,7 @@ public object JvmAppGraphs {
                 .create(
                     store = store,
                     projectionDriver = driver,
+                    database = database,
                     peerId = peerId,
                     loom = activeLoom,
                     dispatcher = dispatcher,
@@ -98,14 +101,18 @@ public object JvmAppGraphs {
         peerId: String = "peer-jvm-1",
         store: DurableStore = InMemoryDurableStore(),
         driver: SqlDriver? = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY),
+        database: LavaDatabase? = null,
         loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): Pair<CoreGraph, AppGraph> {
+        val activeDatabase =
+            database ?: runBlocking { LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH) }
         val coreGraph =
             createGraphFactory<CoreGraph.Factory>()
                 .create(
                     store = store,
                     projectionDriver = driver,
+                    database = activeDatabase,
                     peerId = peerId,
                     loom = loom,
                     dispatcher = dispatcher,

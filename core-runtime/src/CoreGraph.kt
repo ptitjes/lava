@@ -14,6 +14,7 @@ import io.github.ptitjes.lava.core.foundation.di.CoreConfig
 import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.foundation.storage.DurableStore
+import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.DevicePairingCoordinator
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
@@ -37,6 +38,7 @@ import us.tractat.kuilt.crdt.ReplicaId
 public interface CoreGraph {
     public val store: DurableStore
     public val projectionDriver: SqlDriver?
+    public val database: LavaDatabase
     public val peerId: String
     public val replicaId: ReplicaId
     public val dispatcher: CoroutineDispatcher
@@ -76,6 +78,7 @@ public interface CoreGraph {
             val _ = runCatching { (loom as? AutoCloseable)?.close() }
             val _ = runCatching { store.close() }
             val _ = runCatching { projectionDriver?.close() }
+            val _ = runCatching { database.close() }
         }
     }
 
@@ -84,6 +87,7 @@ public interface CoreGraph {
         public fun create(
             @Provides store: DurableStore,
             @Provides projectionDriver: SqlDriver?,
+            @Provides database: LavaDatabase,
             @Provides peerId: String,
             @Provides loom: Loom,
             @Provides dispatcher: CoroutineDispatcher,

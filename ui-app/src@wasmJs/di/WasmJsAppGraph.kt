@@ -2,10 +2,11 @@ package io.github.ptitjes.lava.ui.di
 
 import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.createGraphFactory
-import io.github.ptitjes.lava.core.runtime.CoreGraph
-import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
+import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
+import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.ktor.client.*
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -20,19 +21,23 @@ public object WasmJsAppGraphs {
         return InMemoryMeshLoom(selfPeerId = PeerId(peerId))
     }
 
-    public fun createDefault(): Pair<CoreGraph, AppGraph> = create()
+    public suspend fun createDefault(): Pair<CoreGraph, AppGraph> = create()
 
-    public fun create(
+    public suspend fun create(
+        dbName: String = "lava.db",
         store: DurableStore = InMemoryDurableStore(),
         driver: SqlDriver? = null,
+        database: LavaDatabase? = null,
         peerId: String = "peer-wasm-1",
         loom: Loom? = null,
         dispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
     ): Pair<CoreGraph, AppGraph> {
+        val activeDatabase = database ?: LavaDatabase.open(dbName)
         val activeLoom = loom ?: createDefaultLoom(peerId)
         val coreGraph = createGraphFactory<CoreGraph.Factory>().create(
             store = store,
             projectionDriver = driver,
+            database = activeDatabase,
             peerId = peerId,
             loom = activeLoom,
             dispatcher = dispatcher,
@@ -41,5 +46,22 @@ public object WasmJsAppGraphs {
             createGraphFactory<AppGraph.Factory>()
                 .create(coreGraph = coreGraph)
         return coreGraph to appGraph
+    }
+
+    public suspend fun createInMemory(
+        peerId: String = "peer-wasm-1",
+        store: DurableStore = InMemoryDurableStore(),
+        driver: SqlDriver? = null,
+        loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
+        dispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+    ): Pair<CoreGraph, AppGraph> {
+        return create(
+            database = LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH),
+            store = store,
+            driver = driver,
+            peerId = peerId,
+            loom = loom,
+            dispatcher = dispatcher,
+        )
     }
 }
