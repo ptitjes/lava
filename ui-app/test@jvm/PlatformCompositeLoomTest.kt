@@ -688,24 +688,22 @@ val PlatformCompositeLoomTest by testSuite {
         val dir1 = java.nio.file.Files.createTempDirectory("lava-pres-reopen-1").toFile().absolutePath
         val dir2 = java.nio.file.Files.createTempDirectory("lava-pres-reopen-2").toFile().absolutePath
 
-        val id1Stored = app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver("jdbc:sqlite:$dir1/lava.db").let { driver ->
-            try {
-                io.github.ptitjes.lava.core.identity.IdentityStore.bootstrap(
-                    io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore(driver)
-                )
-            } finally {
-                driver.close()
+        val id1Stored =
+            kotlinx.coroutines.runBlocking {
+                io.github.ptitjes.lava.core.foundation.storage.LavaDatabase.open("$dir1/lava.db").use { database ->
+                    io.github.ptitjes.lava.core.identity.IdentityStore.bootstrap(
+                        io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore(database),
+                    )
+                }
             }
-        }
-        val id2Stored = app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver("jdbc:sqlite:$dir2/lava.db").let { driver ->
-            try {
-                io.github.ptitjes.lava.core.identity.IdentityStore.bootstrap(
-                    io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore(driver)
-                )
-            } finally {
-                driver.close()
+        val id2Stored =
+            kotlinx.coroutines.runBlocking {
+                io.github.ptitjes.lava.core.foundation.storage.LavaDatabase.open("$dir2/lava.db").use { database ->
+                    io.github.ptitjes.lava.core.identity.IdentityStore.bootstrap(
+                        io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore(database),
+                    )
+                }
             }
-        }
 
         val loom1 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(id1Stored.peerId.value), useLoopbackRegistry = false)
         var loom2 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(id2Stored.peerId.value), useLoopbackRegistry = false)

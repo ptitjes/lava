@@ -8,6 +8,7 @@ import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore
 import io.github.ptitjes.lava.core.foundation.toDocId
 import io.github.ptitjes.lava.core.foundation.toRootId
@@ -293,8 +294,9 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                 val dbFile = File(tempDir, "lava.db")
 
                 // Session 1: Create workspace backed by shared lava.db SQLite database
+                var database = LavaDatabase.open(dbFile.absolutePath)
                 var driver = JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}")
-                var store = SqliteDurableStore(driver)
+                var store = SqliteDurableStore(database)
                 var ws = createTestTreeGraph(store = store, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
 
                 ws.treeStore.createRoot("Research Workspace", RootId("root-research"))
@@ -313,10 +315,12 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                 // Close Session 1
                 ws.close()
                 driver.close()
+                database.close()
 
                 // Session 2: Reopen from disk without deleting database
+                database = LavaDatabase.open(dbFile.absolutePath)
                 driver = JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}")
-                store = SqliteDurableStore(driver)
+                store = SqliteDurableStore(database)
                 ws = createTestTreeGraph(store = store, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
 
                 // Verify search index survived restart
@@ -343,6 +347,7 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
 
                 ws.close()
                 driver.close()
+                database.close()
             } finally {
                 tempDir.deleteRecursively()
             }
