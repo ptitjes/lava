@@ -18,7 +18,7 @@ import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.core.settings.ThemeMode
 import io.github.ptitjes.lava.ui.di.AppGraph
-import io.github.ptitjes.lava.ui.screens.onboarding.SplashScreen
+import io.github.ptitjes.lava.ui.identity.onboarding.SplashScreen
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

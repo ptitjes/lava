@@ -47,12 +47,12 @@ import io.github.ptitjes.lava.ui.contracts.WindowBounds
 import io.github.ptitjes.lava.ui.contracts.WorkbenchGeometry
 import io.github.ptitjes.lava.ui.contracts.allTabs
 import io.github.ptitjes.lava.ui.di.AppGraph
+import io.github.ptitjes.lava.ui.identity.onboarding.OnboardingHubScreen
+import io.github.ptitjes.lava.ui.identity.onboarding.SplashScreen
+import io.github.ptitjes.lava.ui.identity.onboarding.SplashUi
 import io.github.ptitjes.lava.ui.kit.LavaDialogHost
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LocalLavaDialogHost
-import io.github.ptitjes.lava.ui.screens.onboarding.OnboardingHubScreen
-import io.github.ptitjes.lava.ui.screens.onboarding.SplashScreen
-import io.github.ptitjes.lava.ui.screens.onboarding.SplashUi
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.theme.ThemeMode
 import io.github.ptitjes.lava.ui.workbench.WorkbenchScreen

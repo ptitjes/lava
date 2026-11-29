@@ -17,6 +17,7 @@ dependencies:
   - //ui-editor: exported
   - //ui-grid: exported
   - //ui-icons
+  - //ui-identity: exported
   - //ui-kit: exported
   - //ui-tree: exported
   - //ui-workbench: exported

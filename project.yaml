@@ -20,6 +20,7 @@ modules:
   - ui-editor
   - ui-grid
   - ui-icons
+  - ui-identity
   - ui-kit
   - ui-tree
   - ui-workbench

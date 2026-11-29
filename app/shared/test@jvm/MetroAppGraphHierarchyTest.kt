@@ -11,12 +11,12 @@ import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.toDocId
 import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.ui.di.JvmAppGraphs
-import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
+import io.github.ptitjes.lava.ui.identity.access.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.workbench.diagnostics.NetworkDiagnosticsScreen
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.contracts.EditorGridScreen
-import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen
-import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen
+import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringScreen
+import io.github.ptitjes.lava.ui.identity.pairing.DevicePairingScreen
 import io.github.ptitjes.lava.ui.workbench.search.OmnisearchScreen
 import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen
 import io.github.ptitjes.lava.ui.workbench.WorkbenchScreen
