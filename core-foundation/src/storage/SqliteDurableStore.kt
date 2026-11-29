@@ -1,139 +1,101 @@
 package io.github.ptitjes.lava.core.foundation.storage
 
-import app.cash.sqldelight.db.QueryResult
-import app.cash.sqldelight.db.SqlDriver
-import io.github.ptitjes.lava.core.foundation.util.defaultSqliteDispatcher
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.withContext
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.execSQL
 
 /**
  * A persistent implementation of [DurableStore] backed by the `durable_store` table in SQLite over
- * a shared [SqlDriver] (`lava.db`).
- *
- * All queries and mutations are confined to [sqliteDispatcher].
+ * a shared [LavaDatabase] (`lava.db`).
  */
 public class SqliteDurableStore(
-    private val driver: SqlDriver,
-    private val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
+    private val database: LavaDatabase,
 ) : DurableStore {
     private var tableCreated = false
 
-    private fun ensureTableOnDispatcher() {
+    private suspend fun ensureTable(conn: SQLiteConnection) {
         if (!tableCreated) {
-            driver.execute(
-                identifier = null,
-                sql =
-                    """
-                    CREATE TABLE IF NOT EXISTS durable_store (
-                      key TEXT NOT NULL PRIMARY KEY,
-                      value BLOB NOT NULL
-                    )
-                    """
-                        .trimIndent(),
-                parameters = 0,
+            conn.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS durable_store (
+                  key TEXT NOT NULL PRIMARY KEY,
+                  value BLOB NOT NULL
+                )
+                """
+                    .trimIndent(),
             )
             tableCreated = true
         }
     }
 
-    override suspend fun <T : Any> read(key: StoreKey<T>): T? =
-        withContext(sqliteDispatcher) {
-            ensureTableOnDispatcher()
-            val bytes =
-                driver
-                    .executeQuery(
-                        identifier = null,
-                        sql = "SELECT value FROM durable_store WHERE key = ?",
-                        mapper = { cursor ->
-                            val value = if (cursor.next().value) cursor.getBytes(0) else null
-                            QueryResult.Value(value)
-                        },
-                        parameters = 1,
-                        binders = { bindString(0, key.path) },
-                    )
-                    .value
-            bytes?.let { key.decode(it) }
-        }
+    override suspend fun <T : Any> read(key: StoreKey<T>): T? = database.withConnection { conn ->
+        ensureTable(conn)
+        val bytes =
+            conn.prepare("SELECT value FROM durable_store WHERE key = ?").use { stmt ->
+                stmt.bindText(1, key.path)
+                if (stmt.step()) {
+                    stmt.getBlob(0)
+                } else {
+                    null
+                }
+            }
+        bytes?.let { key.decode(it) }
+    }
 
     override suspend fun <T : Any> write(key: StoreKey<T>, value: T): Unit =
-        withContext(sqliteDispatcher) {
-            ensureTableOnDispatcher()
+        database.withConnection { conn ->
+            ensureTable(conn)
             val bytes = key.encode(value)
-            driver.execute(
-                identifier = null,
-                sql =
+            conn
+                .prepare(
                     """
                     INSERT INTO durable_store (key, value) VALUES (?, ?)
                     ON CONFLICT(key) DO UPDATE SET value = excluded.value
                     """
                         .trimIndent(),
-                parameters = 2,
-                binders = {
-                    bindString(0, key.path)
-                    bindBytes(1, bytes)
-                },
-            )
+                )
+                .use { stmt ->
+                    stmt.bindText(1, key.path)
+                    stmt.bindBlob(2, bytes)
+                    stmt.step()
+                }
         }
 
-    override suspend fun delete(key: StoreKey<*>): Unit =
-        withContext(sqliteDispatcher) {
-            ensureTableOnDispatcher()
-            driver.execute(
-                identifier = null,
-                sql = "DELETE FROM durable_store WHERE key = ?",
-                parameters = 1,
-                binders = { bindString(0, key.path) },
-            )
+    override suspend fun delete(key: StoreKey<*>): Unit = database.withConnection { conn ->
+        ensureTable(conn)
+        conn.prepare("DELETE FROM durable_store WHERE key = ?").use { stmt ->
+            stmt.bindText(1, key.path)
+            stmt.step()
         }
+    }
 
-    override suspend fun list(prefix: String): List<String> =
-        withContext(sqliteDispatcher) {
-            ensureTableOnDispatcher()
-            if (prefix.isEmpty()) {
-                driver
-                    .executeQuery(
-                        identifier = null,
-                        sql = "SELECT key FROM durable_store ORDER BY key ASC",
-                        mapper = { cursor ->
-                            val keys = mutableListOf<String>()
-                            while (cursor.next().value) {
-                                val path = cursor.getString(0)
-                                if (path != null) {
-                                    keys.add(path)
-                                }
-                            }
-                            QueryResult.Value(keys)
-                        },
-                        parameters = 0,
-                    )
-                    .value
-            } else {
-                driver
-                    .executeQuery(
-                        identifier = null,
-                        sql =
-                            "SELECT key FROM durable_store WHERE substr(key, 1, ?) = ? ORDER BY key ASC",
-                        mapper = { cursor ->
-                            val keys = mutableListOf<String>()
-                            while (cursor.next().value) {
-                                val path = cursor.getString(0)
-                                if (path != null) {
-                                    keys.add(path)
-                                }
-                            }
-                            QueryResult.Value(keys)
-                        },
-                        parameters = 2,
-                        binders = {
-                            bindLong(0, prefix.length.toLong())
-                            bindString(1, prefix)
-                        },
-                    )
-                    .value
+    override suspend fun list(prefix: String): List<String> = database.withConnection { conn ->
+        ensureTable(conn)
+        if (prefix.isEmpty()) {
+            conn.prepare("SELECT key FROM durable_store ORDER BY key ASC").use { stmt ->
+                val keys = mutableListOf<String>()
+                while (stmt.step()) {
+                    keys.add(stmt.getText(0))
+                }
+                keys
             }
+        } else {
+            conn
+                .prepare(
+                    "SELECT key FROM durable_store WHERE substr(key, 1, ?) = ? ORDER BY key ASC",
+                )
+                .use { stmt ->
+                    stmt.bindLong(1, prefix.length.toLong())
+                    stmt.bindText(2, prefix)
+                    val keys = mutableListOf<String>()
+                    while (stmt.step()) {
+                        keys.add(stmt.getText(0))
+                    }
+                    keys
+                }
         }
+    }
 
     override fun close() {
-        // Shared SqlDriver is closed by CoreGraph.close()
+        // Shared LavaDatabase is closed by CoreGraph.close()
     }
 }

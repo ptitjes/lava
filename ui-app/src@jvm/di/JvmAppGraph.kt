@@ -63,6 +63,8 @@ public object JvmAppGraphs {
         dataDir: String =
             ProfileDirectoryResolver(System.getProperty("user.home") + "/.lava")
                 .resolve(profile = "default"),
+        driver: SqlDriver? = null,
+        database: LavaDatabase? = null,
         loom: Loom? = null,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): Pair<CoreGraph, AppGraph> {
@@ -70,9 +72,8 @@ public object JvmAppGraphs {
         SystemFileSystem.createDirectories(dirPath)
         val dbPath = Path(dirPath, "lava.db")
 
-        val database = runBlocking { LavaDatabase.open(dbPath.toString()) }
-        val driver = JdbcSqliteDriver("jdbc:sqlite:$dbPath")
-        val store = SqliteDurableStore(driver)
+        val activeDatabase = database ?: runBlocking { LavaDatabase.open(dbPath.toString()) }
+        val store = SqliteDurableStore(activeDatabase)
 
         // Read persisted peerId if available; do not auto-generate a User Master Identity before
         // onboarding
@@ -88,7 +89,7 @@ public object JvmAppGraphs {
                 .create(
                     store = store,
                     projectionDriver = driver,
-                    database = database,
+                    database = activeDatabase,
                     peerId = peerId,
                     loom = activeLoom,
                     dispatcher = dispatcher,

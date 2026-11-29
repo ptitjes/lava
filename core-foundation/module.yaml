@@ -9,7 +9,6 @@ apply:
 dependencies:
   - $libs.kuilt.crdt: exported
   - $libs.kuilt.quilter: exported
-  - $libs.sqldelight.runtime
   - $libs.androidx.sqlite
   - $libs.androidx.sqlite.async
   - $libs.kotlinx.coroutines.core
@@ -43,7 +42,3 @@ settings:
     compilerPlugins:
       - id: dev.zacsweers.metro.compiler
         dependency: $libs.metro.compiler.plugin
-
-test-dependencies@jvm:
-  - $libs.sqldelight.sqlite.driver
-  - $libs.sqlite.jdbc

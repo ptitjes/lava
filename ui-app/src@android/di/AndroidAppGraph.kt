@@ -53,8 +53,7 @@ public object AndroidAppGraphs {
         val dbPath = Path(dirPath, "lava.db")
         val activeDatabase = database ?: runBlocking { LavaDatabase.open(dbPath.toString()) }
 
-        val store: DurableStore =
-            if (driver != null) SqliteDurableStore(driver) else InMemoryDurableStore()
+        val store: DurableStore = SqliteDurableStore(activeDatabase)
         val peerId = runBlocking {
             IdentityStore.getPersistedPeerId(store)
         } ?: "peer-${java.util.UUID.randomUUID().toString().take(8)}"

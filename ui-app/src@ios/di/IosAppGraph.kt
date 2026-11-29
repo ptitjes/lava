@@ -45,8 +45,7 @@ public object IosAppGraphs {
         val dbPath = Path(dirPath, "lava.db")
         val activeDatabase = database ?: runBlocking { LavaDatabase.open(dbPath.toString()) }
 
-        val store: DurableStore =
-            if (driver != null) SqliteDurableStore(driver) else InMemoryDurableStore()
+        val store: DurableStore = SqliteDurableStore(activeDatabase)
         val peerId = runBlocking {
             IdentityStore.getPersistedPeerId(store)
         } ?: "peer-${kotlin.random.Random.nextInt(100000, 999999)}"
