@@ -14,6 +14,8 @@ internal class NativeJvmTestTempDatabase(
     override val database: LavaDatabase
         get() = activeDb ?: error("Database connection is currently closed on $path")
 
+    override suspend fun exists(): Boolean = SystemFileSystem.exists(filePath)
+
     override fun closeDatabase() {
         activeDb?.close()
         activeDb = null
@@ -26,13 +28,14 @@ internal class NativeJvmTestTempDatabase(
         return db
     }
 
-    override fun cleanup() {
+    override suspend fun cleanup() {
         closeDatabase()
         deleteDatabaseFiles(filePath)
     }
 
     override fun close() {
-        cleanup()
+        closeDatabase()
+        deleteDatabaseFiles(filePath)
     }
 
     companion object {
