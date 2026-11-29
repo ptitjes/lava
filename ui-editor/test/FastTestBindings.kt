@@ -5,12 +5,12 @@ import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.createDynamicGraphFactory
-import io.github.ptitjes.lava.core.di.CoreConfig
-import io.github.ptitjes.lava.core.runtime.CoreGraph
-import io.github.ptitjes.lava.core.di.CoreScope
+import io.github.ptitjes.lava.core.foundation.di.CoreConfig
+import io.github.ptitjes.lava.core.foundation.di.CoreScope
+import io.github.ptitjes.lava.core.foundation.storage.DurableStore
+import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
-import io.github.ptitjes.lava.core.storage.DurableStore
-import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.runtime.CoreGraph
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import us.tractat.kuilt.core.Loom
