@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.screens.settings
+package io.github.ptitjes.lava.ui.settings
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -14,61 +14,22 @@ import com.slack.circuit.runtime.screen.Screen
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
-import dev.zacsweers.metro.createGraphFactory
-import io.github.ptitjes.lava.core.runtime.CoreGraph
-import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
-import io.github.ptitjes.lava.ui.di.AppGraph
+import io.github.ptitjes.lava.ui.contracts.SettingsNode
+import io.github.ptitjes.lava.ui.contracts.SettingsNodeId
+import io.github.ptitjes.lava.ui.contracts.SettingsPanel
+import io.github.ptitjes.lava.ui.contracts.SettingsPanelId
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.Serializable
-import us.tractat.kuilt.core.PeerId
 
 @Serializable
 private data class DummyPanelScreen(val name: String) : Screen
 
 val SettingsCircuitTest by testSuite {
-    testSuite("Circuit DI Registration") {
-        test("resolves presenter and ui factories from AppGraph.") {
-            val coreGraph =
-                createGraphFactory<CoreGraph.Factory>()
-                    .create(
-                        store = InMemoryDurableStore(),
-                        projectionDriver = null,
-                        peerId = "peer-settings-test",
-                        loom = InMemoryMeshLoom(selfPeerId = PeerId("peer-settings-test")),
-                        dispatcher = Dispatchers.Default,
-                    )
-            val appGraph =
-                createGraphFactory<AppGraph.Factory>()
-                    .create(
-                        coreGraph = coreGraph,
-                    )
-            coreGraph.start()
-            try {
-                val circuit = appGraph.circuit
-                assertNotNull(circuit)
-
-                val screen = SettingsScreen()
-                val navigator = FakeNavigator(screen)
-
-                val presenter = circuit.presenter(screen, navigator)
-                assertNotNull(presenter, "SettingsPresenter should be registered in Circuit")
-
-                val ui = circuit.ui(screen)
-                assertNotNull(ui, "SettingsUi should be registered in Circuit")
-            } finally {
-                appGraph.close()
-                coreGraph.close()
-            }
-        }
-    }
-
     testSuite("Tree Assembly & Deterministic Ordering") {
         test("assembles hierarchical tree with correct sibling, panel, and depth ordering.") {
             val rootGeneral =

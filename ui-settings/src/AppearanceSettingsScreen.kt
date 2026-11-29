@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.screens.settings
+package io.github.ptitjes.lava.ui.settings
 
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
@@ -9,6 +9,10 @@ import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.IntoSet
 import dev.zacsweers.metro.Provides
 import io.github.ptitjes.lava.core.settings.ThemeMode
+import io.github.ptitjes.lava.ui.contracts.SettingsNode
+import io.github.ptitjes.lava.ui.contracts.SettingsNodeId
+import io.github.ptitjes.lava.ui.contracts.SettingsPanel
+import io.github.ptitjes.lava.ui.contracts.SettingsPanelId
 import kotlinx.serialization.Serializable
 
 @Serializable

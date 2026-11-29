@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.screens.settings
+package io.github.ptitjes.lava.ui.settings
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState

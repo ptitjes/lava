@@ -20,6 +20,7 @@ dependencies:
   - //ui-identity: exported
   - //ui-kit: exported
   - //ui-tree: exported
+  - //ui-settings: exported
   - //ui-workbench: exported
   - $libs.ktor.client.core
   - $libs.ktor.client.websockets

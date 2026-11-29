@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.screens.settings
+package io.github.ptitjes.lava.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column

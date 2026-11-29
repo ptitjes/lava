@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.screens.settings
+package io.github.ptitjes.lava.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,12 +30,12 @@ import androidx.compose.ui.unit.dp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import com.slack.circuit.foundation.CircuitContent
 import dev.zacsweers.metro.AppScope
+import io.github.ptitjes.lava.ui.contracts.SettingsNodeId
+import io.github.ptitjes.lava.ui.icons.LavaIcons
 import io.github.ptitjes.lava.ui.kit.LavaIcon
 import io.github.ptitjes.lava.ui.kit.LavaSurface
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextButton
-import io.github.ptitjes.lava.ui.screens.workbench.CloseIcon
-import io.github.ptitjes.lava.ui.screens.workbench.LavaIcons
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 public val LocalOnSettingsTitleChanged: ProvidableCompositionLocal<((String) -> Unit)?> =
@@ -167,7 +167,11 @@ private fun SettingsDetailPane(
                 )
 
                 LavaTextButton(onClick = { state.eventSink(SettingsScreen.Event.Close) }) {
-                    CloseIcon(tint = colors.textMuted)
+                    LavaText(
+                        text = "✕",
+                        style = typography.bodyMedium,
+                        color = colors.textMuted,
+                    )
                 }
             }
 
@@ -499,7 +503,11 @@ private fun CompactSettingsHeader(
         }
 
         LavaTextButton(onClick = onClose) {
-            CloseIcon(tint = colors.textMuted)
+            LavaText(
+                text = "✕",
+                style = typography.bodyMedium,
+                color = colors.textMuted,
+            )
         }
     }
 }

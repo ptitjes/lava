@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.screens.settings
+package io.github.ptitjes.lava.ui.settings
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -12,6 +12,9 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
+import io.github.ptitjes.lava.ui.contracts.SettingsNode
+import io.github.ptitjes.lava.ui.contracts.SettingsNodeId
+import io.github.ptitjes.lava.ui.contracts.SettingsPanel
 
 @AssistedInject
 public class SettingsPresenter(
