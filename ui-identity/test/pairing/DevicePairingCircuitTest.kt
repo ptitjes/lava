@@ -30,7 +30,7 @@ import io.github.ptitjes.lava.core.identity.UserIdentityState
 import io.github.ptitjes.lava.core.settings.DeviceProfileSettings
 import io.github.ptitjes.lava.core.settings.SettingsScope
 import io.github.ptitjes.lava.ui.util.defaultDeviceName
-import io.github.ptitjes.lava.ui.workbench.WorkbenchScreen
+import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import us.tractat.kuilt.crdt.ReplicaId

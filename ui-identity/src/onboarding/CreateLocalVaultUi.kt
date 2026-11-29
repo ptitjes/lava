@@ -18,15 +18,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaCheckbox
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
@@ -42,6 +44,8 @@ import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.ui.util.createClipEntry
+import kotlinx.coroutines.launch
 
 @CircuitInject(CreateLocalVaultScreen::class, AppScope::class)
 @Composable
@@ -143,10 +147,11 @@ private fun StepHeader(step: CreateLocalVaultScreen.Step) {
     }
 }
 
-@Suppress("DEPRECATION")
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun RecoveryPhraseStep(state: CreateLocalVaultScreen.State) {
-    val clipboardManager = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val coroutineScope = rememberCoroutineScope()
 
     BasicText(
         text =
@@ -159,7 +164,10 @@ private fun RecoveryPhraseStep(state: CreateLocalVaultScreen.State) {
 
     LavaOutlinedButton(
         onClick = {
-            clipboardManager.setText(AnnotatedString(state.recoveryWords.joinToString(" ")))
+            val phrase = state.recoveryWords.joinToString(" ")
+            coroutineScope.launch {
+                val _ = runSuspendCatching { clipboard.setClipEntry(createClipEntry(phrase)) }
+            }
             state.eventSink(CreateLocalVaultScreen.Event.CopyPhrase)
         },
         enabled = state.recoveryWords.isNotEmpty(),

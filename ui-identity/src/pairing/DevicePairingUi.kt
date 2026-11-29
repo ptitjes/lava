@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.ui.components.SectionCard
 import io.github.ptitjes.lava.ui.components.SettingBox
 import io.github.ptitjes.lava.ui.kit.LavaButton
@@ -331,7 +332,11 @@ private fun QrCopySection(
         LavaButton(
             onClick = {
                 if (pairingUri.isNotBlank()) {
-                    coroutineScope.launch { clipboard.setClipEntry(createClipEntry(pairingUri)) }
+                    coroutineScope.launch {
+                        val _ = runSuspendCatching {
+                            clipboard.setClipEntry(createClipEntry(pairingUri))
+                        }
+                    }
                 }
                 copied = true
             },
@@ -473,7 +478,9 @@ private fun SasCopySection(sasCode: String) {
     Spacer(modifier = Modifier.height(spacing.xs))
     LavaButton(
         onClick = {
-            coroutineScope.launch { clipboard.setClipEntry(createClipEntry(sasCode)) }
+            coroutineScope.launch {
+                val _ = runSuspendCatching { clipboard.setClipEntry(createClipEntry(sasCode)) }
+            }
             copied = true
         },
         modifier = Modifier.fillMaxWidth(),

@@ -35,6 +35,7 @@ import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
@@ -221,7 +222,9 @@ private fun InviteUriSection(
             onClick = {
                 if (inviteUri.isNotBlank()) {
                     coroutineScope.launch {
-                        clipboard.setClipEntry(createClipEntry(inviteUri))
+                        val _ = runSuspendCatching {
+                            clipboard.setClipEntry(createClipEntry(inviteUri))
+                        }
                     }
                 }
                 onCopy()

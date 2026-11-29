@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaDialog
 import io.github.ptitjes.lava.ui.kit.LavaInputOutline
@@ -79,7 +80,7 @@ internal fun ShareContactCardDialog(
             onCopy = {
                 if (uri.isNotBlank()) {
                     coroutineScope.launch {
-                        clipboard.setClipEntry(createClipEntry(uri))
+                        val _ = runSuspendCatching { clipboard.setClipEntry(createClipEntry(uri)) }
                     }
                 }
                 isCopied = true
