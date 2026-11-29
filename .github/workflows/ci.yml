@@ -13,107 +13,39 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  build:
-    name: Build (${{ matrix.platform }})
-    runs-on: ${{ matrix.runs-on }}
+  platform:
+    name: ${{ matrix.platform }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: jvm
             runs-on: ubuntu-latest
-            args: -p jvm
+            build-args: -p jvm
+            test-args: -p jvm
             cache-konan: false
           - platform: android
             runs-on: ubuntu-latest
-            args: -p android
+            build-args: -p android
+            test-args: -p android
             cache-konan: false
           - platform: ios
             runs-on: macos-latest
-            args: -p iosSimulatorArm64 -p iosArm64
+            build-args: -p iosSimulatorArm64 -p iosArm64
+            test-args: -p iosSimulatorArm64
             cache-konan: true
           - platform: wasmJs
             runs-on: ubuntu-latest
-            args: -p wasmJs
+            build-args: -p wasmJs
+            test-args: -p wasmJs
             cache-konan: false
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Restore git file timestamps
-        run: python3 .github/ci/restore-mtime.py
-
-      - name: Setup Kotlin Toolchain
-        uses: Heapy/setup-ktc@v1
-        with:
-          version: auto
-          cache: true
-          cache-konan: ${{ matrix.cache-konan }}
-          cache-key-suffix: ${{ matrix.platform }}
-
-      - name: Configure Android SDK path
-        if: matrix.platform == 'android'
-        run: |
-          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
-
-      - name: Cache Android SDK
-        id: android-sdk-cache
-        if: matrix.platform == 'android'
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.ANDROID_HOME }}
-          key: android-sdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'app/androidApp/module.yaml', 'config/*.yaml') }}
-          restore-keys: |
-            android-sdk-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Accept Android SDK licenses
-        if: matrix.platform == 'android' && steps.android-sdk-cache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p "$ANDROID_HOME/licenses"
-          if [ -d /usr/local/lib/android/sdk/licenses ]; then
-            cp -a /usr/local/lib/android/sdk/licenses/. "$ANDROID_HOME/licenses/"
-          fi
-          for hash in 8933bad161af4178b1185d1a37fbf41ea5269c55 d56f5187479451eabf01fb78af6dfcb131a6481e 24333f8a63b6825ea9c5514f83c2829b004d1fee; do
-            grep -qxF "$hash" "$ANDROID_HOME/licenses/android-sdk-license" 2>/dev/null \
-              || printf '\n%s\n' "$hash" >> "$ANDROID_HOME/licenses/android-sdk-license"
-          done
-          grep -qxF "84831b9409646a918e30573bab4c9c91346d8abd" "$ANDROID_HOME/licenses/android-sdk-preview-license" 2>/dev/null \
-            || printf '\n%s\n' "84831b9409646a918e30573bab4c9c91346d8abd" >> "$ANDROID_HOME/licenses/android-sdk-preview-license"
-
-      - name: Cache Gradle
-        if: matrix.platform == 'android'
-        uses: actions/cache@v4
-        with:
-          path: ~/.gradle/caches
-          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'libs.versions.toml', 'project.yaml', 'config/*.yaml', '**/module.yaml') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Cache pnpm
-        if: matrix.platform == 'wasmJs'
-        uses: actions/cache@v4
-        with:
-          path: ~/.local/share/pnpm
-          key: pnpm-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'libs.versions.toml', 'project.yaml', 'config/*.yaml', '**/module.yaml') }}
-          restore-keys: |
-            pnpm-build-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Cache build outputs
-        uses: actions/cache@v4
-        with:
-          path: |
-            build
-            !build/logs
-            !build/temp
-            !build/reports
-          key: build-${{ matrix.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-${{ github.sha }}
-          restore-keys: |
-            build-${{ matrix.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-
-
-      - name: Build project
-        run: ./kotlin build ${{ matrix.args }}
+    uses: ./.github/workflows/_ci-platform.yml
+    with:
+      platform: ${{ matrix.platform }}
+      runs-on: ${{ matrix.runs-on }}
+      build-args: ${{ matrix.build-args }}
+      test-args: ${{ matrix.test-args }}
+      cache-konan: ${{ matrix.cache-konan }}
 
   check:
     name: Check
@@ -148,109 +80,3 @@ jobs:
 
       - name: Run static checks
         run: ./kotlin check --skip tests
-
-  test:
-    name: Test (${{ matrix.platform }})
-    needs: build
-    runs-on: ${{ matrix.runs-on }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: jvm
-            runs-on: ubuntu-latest
-            args: -p jvm
-            cache-konan: false
-          - platform: android
-            runs-on: ubuntu-latest
-            args: -p android
-            cache-konan: false
-          - platform: ios
-            runs-on: macos-latest
-            args: -p iosSimulatorArm64
-            cache-konan: true
-          - platform: wasmJs
-            runs-on: ubuntu-latest
-            args: -p wasmJs
-            cache-konan: false
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Restore git file timestamps
-        run: python3 .github/ci/restore-mtime.py
-
-      - name: Setup Kotlin Toolchain
-        uses: Heapy/setup-ktc@v1
-        with:
-          version: auto
-          cache: true
-          cache-konan: ${{ matrix.cache-konan }}
-          cache-key-suffix: ${{ matrix.platform }}
-
-      - name: Configure Android SDK path
-        if: matrix.platform == 'android'
-        run: |
-          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
-
-      - name: Restore Android SDK
-        id: android-sdk-cache
-        if: matrix.platform == 'android'
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ env.ANDROID_HOME }}
-          key: android-sdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'app/androidApp/module.yaml', 'config/*.yaml') }}
-          restore-keys: |
-            android-sdk-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Accept Android SDK licenses
-        if: matrix.platform == 'android' && steps.android-sdk-cache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p "$ANDROID_HOME/licenses"
-          if [ -d /usr/local/lib/android/sdk/licenses ]; then
-            cp -a /usr/local/lib/android/sdk/licenses/. "$ANDROID_HOME/licenses/"
-          fi
-          for hash in 8933bad161af4178b1185d1a37fbf41ea5269c55 d56f5187479451eabf01fb78af6dfcb131a6481e 24333f8a63b6825ea9c5514f83c2829b004d1fee; do
-            grep -qxF "$hash" "$ANDROID_HOME/licenses/android-sdk-license" 2>/dev/null \
-              || printf '\n%s\n' "$hash" >> "$ANDROID_HOME/licenses/android-sdk-license"
-          done
-          grep -qxF "84831b9409646a918e30573bab4c9c91346d8abd" "$ANDROID_HOME/licenses/android-sdk-preview-license" 2>/dev/null \
-            || printf '\n%s\n' "84831b9409646a918e30573bab4c9c91346d8abd" >> "$ANDROID_HOME/licenses/android-sdk-preview-license"
-
-      - name: Restore Gradle
-        if: matrix.platform == 'android'
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.gradle/caches
-          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'libs.versions.toml', 'project.yaml', 'config/*.yaml', '**/module.yaml') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Cache Playwright browsers and pnpm
-        if: matrix.platform == 'wasmJs'
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/ms-playwright
-            ~/.local/share/pnpm
-          key: test-web-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'libs.versions.toml', 'project.yaml', 'config/*.yaml', '**/module.yaml') }}
-          restore-keys: |
-            test-web-${{ runner.os }}-${{ runner.arch }}-
-            pnpm-build-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Restore build outputs
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            build
-            !build/logs
-            !build/temp
-            !build/reports
-          key: build-${{ matrix.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-${{ github.sha }}
-          restore-keys: |
-            build-${{ matrix.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-
-
-      - name: Run tests
-        run: ./kotlin test ${{ matrix.args }}
