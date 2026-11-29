@@ -15,6 +15,7 @@ import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -23,6 +24,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +35,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import us.tractat.kuilt.core.CloseReason
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.MuxSeam
@@ -67,7 +70,7 @@ public class LavaNetworkRoomManager(
 ) : NetworkRoomManager, AutoCloseable {
 
     init {
-        lifecycle.registerCloseable { close() }
+        lifecycle.registerCloseable { closeSuspending() }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -284,6 +287,41 @@ public class LavaNetworkRoomManager(
         }
     }
 
+    private suspend fun closeSuspending() {
+        val resources = mutex.withLock {
+            val jobs = roomJobs.values.toList()
+            val muxes = muxSeams.values.toList()
+            val rts = roomRuntimes.values.toList()
+            muxSeams.clear()
+            roomRuntimes.clear()
+            roomJobs.clear()
+            roomFlows.clear()
+            updateActiveRoomsState()
+            ClosedAllResources(jobs, muxes, rts)
+        }
+        withContext(NonCancellable) {
+            withTimeoutOrNull(2.seconds) {
+                for (mux in resources.muxes) {
+                    runSuspendCatching { mux.closeBase() }
+                }
+                for (job in resources.jobs) {
+                    job.cancelAndJoin()
+                }
+                for (rt in resources.runtimes) {
+                    rt.seamView.shutdown()
+                    runSuspendCatching { rt.rawSeam.close(CloseReason.Normal) }
+                }
+            }
+        }
+        scope.cancel()
+    }
+
+    private class ClosedAllResources(
+        val jobs: List<Job>,
+        val muxes: List<MuxSeam>,
+        val runtimes: List<RoomRuntime>,
+    )
+
     override fun close() {
         val muxList = muxSeams.values.toList()
         val runtimeList = roomRuntimes.values.toList()
@@ -295,15 +333,15 @@ public class LavaNetworkRoomManager(
         updateActiveRoomsState()
         scope.cancel()
         val cleanupScope = CoroutineScope(SupervisorJob() + dispatcher)
+        for (room in roomList) {
+            cleanupScope.launch { runSuspendCatching { room.leave(LeaveReason.Normal) } }
+        }
         for (mux in muxList) {
             cleanupScope.launch { runSuspendCatching { mux.closeBase() } }
         }
         for (rt in runtimeList) {
             rt.seamView.shutdown()
             cleanupScope.launch { runSuspendCatching { rt.rawSeam.close(CloseReason.Normal) } }
-        }
-        for (room in roomList) {
-            cleanupScope.launch { runSuspendCatching { room.leave(LeaveReason.Normal) } }
         }
     }
 }

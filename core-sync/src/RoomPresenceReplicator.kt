@@ -130,7 +130,9 @@ public class RoomPresenceReplicator(
 
                 val currentLocal = presenceService.currentLocalPresence()
                 for ((docId, presence) in currentLocal) {
-                    publishLocalUpdate(docId, presence)
+                    if (docFilter(docId)) {
+                        publishLocalUpdate(docId, presence)
+                    }
                 }
                 sweepExpiredRemotePeers()
             }
@@ -193,7 +195,7 @@ public class RoomPresenceReplicator(
             presenceService.removePeerPresence(frame.docId, peerId)
         }
 
-        if (hasNewRemotePeer) {
+        if (hasNewRemotePeer && docFilter(frame.docId)) {
             val localPresence = presenceService.currentLocalPresence()[frame.docId]
             if (localPresence != null) {
                 publishLocalUpdate(frame.docId, localPresence)
