@@ -6,7 +6,7 @@ apply:
 
 dependencies:
   - //core-runtime
-  - //app/shared
+  - //ui-app
   - $libs.androidx.activity.compose
   - $compose.preview
   - $compose.uiTooling

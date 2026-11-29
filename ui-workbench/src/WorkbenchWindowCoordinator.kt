@@ -415,7 +415,7 @@ internal class WorkbenchWindowCoordinator(
 
     public fun activeLeaseDocIds(): Set<DocId> = activeLeases.keys.toSet()
 
-    public suspend fun flush() {
+    override suspend fun flush() {
         saveJob?.cancel()
         storage.saveGeometry(_geometry.value)
     }

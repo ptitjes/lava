@@ -310,6 +310,7 @@ internal class MdnsWebSocketMeshSeam(
 
     @Volatile private var registerJob: kotlinx.coroutines.Job? = null
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod")
     fun startDiscovery() {
         if (useLoopbackRegistry) {
             LoopbackDiscoveryRegistry.register(advertisement)
@@ -375,6 +376,7 @@ internal class MdnsWebSocketMeshSeam(
         }
     }
 
+    @Suppress("CyclomaticComplexMethod")
     private suspend fun connectToPeer(ad: MDNSAdvertisement) {
         if (isClosed.get()) return
         val adInstance = ad.txtExtensions["instance"]
@@ -435,6 +437,7 @@ internal class MdnsWebSocketMeshSeam(
         )
     }
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod")
     private suspend fun pumpSessionFrames(
         peerId: PeerId,
         wsSession: WebSocketSession,

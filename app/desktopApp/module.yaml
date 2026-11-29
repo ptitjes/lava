@@ -10,7 +10,7 @@ repositories:
 
 dependencies:
   - //core-runtime
-  - //app/shared
+  - //ui-app
   - $compose.desktop.currentOs
   - $compose.preview
   - $libs.kotlinx.coroutines.swing

@@ -45,7 +45,6 @@ import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen
 import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.contracts.SettingsScreen
 import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen
-import io.github.ptitjes.lava.ui.contracts.EditorGridScreen
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.workbench.DraggableSplitter

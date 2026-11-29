@@ -83,6 +83,8 @@ public interface WorkbenchWindowCoordinator : AutoCloseable {
         quadrant: DockQuadrant = DockQuadrant.CENTER,
     )
 
+    public suspend fun flush() {}
+
     override fun close() {}
 }
 

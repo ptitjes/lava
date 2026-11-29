@@ -2,7 +2,6 @@ modules:
   - app/androidApp
   - app/desktopApp
   - app/iosApp
-  - app/shared
   - app/webApp
   - build-logic/detekt
   - build-logic/ktfmt
@@ -16,6 +15,7 @@ modules:
   - core-sync
   - core-text
   - core-tree
+  - ui-app
   - ui-contracts
   - ui-editor
   - ui-grid

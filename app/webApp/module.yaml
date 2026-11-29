@@ -6,5 +6,5 @@ apply:
 
 dependencies:
   - //core-runtime
-  - //app/shared
+  - //ui-app
   - $compose.ui

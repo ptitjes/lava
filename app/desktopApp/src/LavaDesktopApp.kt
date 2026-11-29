@@ -45,6 +45,7 @@ import io.github.ptitjes.lava.ui.contracts.DetachedEditorWindowScreen
 import io.github.ptitjes.lava.ui.contracts.DetachedWindow
 import io.github.ptitjes.lava.ui.contracts.WindowBounds
 import io.github.ptitjes.lava.ui.contracts.WorkbenchGeometry
+import io.github.ptitjes.lava.ui.contracts.WorkbenchWindowCoordinator
 import io.github.ptitjes.lava.ui.contracts.allTabs
 import io.github.ptitjes.lava.ui.di.AppGraph
 import io.github.ptitjes.lava.ui.identity.onboarding.OnboardingHubScreen
@@ -60,7 +61,6 @@ import io.github.ptitjes.lava.ui.workbench.WorkbenchTopBarLeading
 import io.github.ptitjes.lava.ui.workbench.WorkbenchTopBarOmnibar
 import io.github.ptitjes.lava.ui.workbench.WorkbenchTopBarTrailing
 import io.github.ptitjes.lava.ui.workbench.WorkbenchUi
-import io.github.ptitjes.lava.ui.workbench.WorkbenchWindowCoordinator
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import org.jetbrains.jewel.ui.component.Text
