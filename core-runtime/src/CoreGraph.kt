@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.core.di
+package io.github.ptitjes.lava.core.runtime
 
 import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.DependencyGraph
@@ -91,5 +91,3 @@ public interface CoreGraph {
         ): CoreGraph
     }
 }
-
-public typealias CoreLifecycle = io.github.ptitjes.lava.core.foundation.di.CoreLifecycle

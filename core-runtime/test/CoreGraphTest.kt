@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.core.di
+package io.github.ptitjes.lava.core.runtime
 import io.github.ptitjes.lava.core.text.Document
 import io.github.ptitjes.lava.core.text.Text
 
@@ -6,7 +6,8 @@ import de.infix.testBalloon.framework.core.testSuite
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.document.LavaDocumentStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
-import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.di.CoreConfig
+import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import kotlinx.coroutines.Dispatchers
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.ReplicaId

@@ -3,13 +3,13 @@ package io.github.ptitjes.lava.ui.di
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import dev.zacsweers.metro.createGraphFactory
-import io.github.ptitjes.lava.core.di.CoreGraph
+import io.github.ptitjes.lava.core.foundation.storage.DurableStore
+import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.ProfileDirectoryResolver
+import io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
-import io.github.ptitjes.lava.core.storage.DurableStore
-import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
-import io.github.ptitjes.lava.core.storage.ProfileDirectoryResolver
-import io.github.ptitjes.lava.core.storage.SqliteDurableStore
+import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.net.MdnsWebSocketMeshLoom
 import io.github.ptitjes.lava.net.NwPlatformLoom
 import io.ktor.client.HttpClient
@@ -56,13 +56,12 @@ public object JvmAppGraphs {
         return CloseableCompositeLoom(plies = plies, httpClient = httpClient)
     }
 
+    @Suppress("UnusedParameter")
     public fun create(
         args: Array<String> = emptyArray(),
         dataDir: String =
-            ProfileDirectoryResolver.resolve(
-                args = args,
-                userHome = System.getProperty("user.home"),
-            ),
+            ProfileDirectoryResolver(System.getProperty("user.home") + "/.lava")
+                .resolve(profile = "default"),
         loom: Loom? = null,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): Pair<CoreGraph, AppGraph> {

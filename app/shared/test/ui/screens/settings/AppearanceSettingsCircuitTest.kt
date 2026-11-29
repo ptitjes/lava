@@ -8,7 +8,7 @@ import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import dev.zacsweers.metro.createGraphFactory
-import io.github.ptitjes.lava.core.di.CoreGraph
+import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.settings.AppearanceSettings
 import io.github.ptitjes.lava.core.settings.SettingsKey
@@ -17,7 +17,7 @@ import io.github.ptitjes.lava.core.settings.SettingsSlice
 import io.github.ptitjes.lava.core.settings.SettingsStore
 import io.github.ptitjes.lava.core.settings.SettingsTree
 import io.github.ptitjes.lava.core.settings.ThemeMode
-import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.ui.di.AppGraph
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals

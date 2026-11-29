@@ -4,9 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.ptitjes.lava.core.foundation.toRootId
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.tree.TreeStore
-import io.github.ptitjes.lava.core.util.runSuspendCatching
 import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch

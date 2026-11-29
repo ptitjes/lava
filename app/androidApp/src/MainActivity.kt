@@ -6,7 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
-import io.github.ptitjes.lava.core.di.CoreGraph
+import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.ui.App
 import io.github.ptitjes.lava.ui.AppPreview
 import io.github.ptitjes.lava.ui.di.AndroidAppGraphs

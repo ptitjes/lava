@@ -14,7 +14,7 @@ import io.github.ptitjes.lava.core.identity.DeviceCertificate
 import io.github.ptitjes.lava.core.identity.DeviceCertificatePayload
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.identity.StoredProfileIdentity
-import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import us.tractat.kuilt.crdt.ReplicaId
 import io.github.ptitjes.lava.ui.di.AppGraph
 import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen

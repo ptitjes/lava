@@ -6,12 +6,12 @@ modules:
   - app/webApp
   - build-logic/detekt
   - build-logic/ktfmt
-  - core
   - core-document
   - core-editor
   - core-format
   - core-foundation
   - core-identity
+  - core-runtime
   - core-settings
   - core-sync
   - core-text

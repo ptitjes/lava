@@ -12,7 +12,7 @@ repositories:
   - https://www.jetbrains.com/intellij-repository/snapshots
 
 dependencies:
-  - //core
+  - //core-runtime
   - //ui-contracts: exported
   - //ui-editor: exported
   - //ui-grid: exported

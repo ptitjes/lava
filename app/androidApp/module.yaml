@@ -5,7 +5,7 @@ apply:
   - //config/compose.module-template.yaml
 
 dependencies:
-  - //core
+  - //core-runtime
   - //app/shared
   - $libs.androidx.activity.compose
   - $compose.preview

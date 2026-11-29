@@ -16,7 +16,7 @@ import dev.mokkery.matcher.any
 import dev.mokkery.mock
 import dev.mokkery.verifySuspend
 import dev.zacsweers.metro.createGraphFactory
-import io.github.ptitjes.lava.core.di.CoreGraph
+import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.sync.ChannelSyncMetricsState
 import io.github.ptitjes.lava.core.sync.NetworkSyncState
@@ -24,7 +24,7 @@ import io.github.ptitjes.lava.core.sync.NetworkTransportMode
 import io.github.ptitjes.lava.core.sync.PeerMetricsState
 import io.github.ptitjes.lava.core.tree.ProjectionService
 import io.github.ptitjes.lava.core.foundation.RootId
-import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.ui.di.AppGraph
 import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage

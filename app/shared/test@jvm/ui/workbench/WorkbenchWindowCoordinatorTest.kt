@@ -14,7 +14,7 @@ import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.tree.projection.ProjectionManager
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
-import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.ui.contracts.DetachedEditorWindowScreen
 import io.github.ptitjes.lava.ui.contracts.DetachedWindow
 import io.github.ptitjes.lava.ui.contracts.DockQuadrant

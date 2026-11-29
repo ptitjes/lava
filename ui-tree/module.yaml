@@ -8,7 +8,7 @@ apply:
   - //config/testing.module-template.yaml
 
 dependencies:
-  - //core
+  - //core-runtime
   - //core-foundation: exported
   - //core-tree: exported
   - //ui-contracts: exported

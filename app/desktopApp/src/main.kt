@@ -17,7 +17,10 @@ import kotlinx.coroutines.launch
 fun main(args: Array<String>) {
     val activeGraphsRef =
         AtomicReference<
-            Pair<io.github.ptitjes.lava.core.di.CoreGraph, io.github.ptitjes.lava.ui.di.AppGraph>?,
+            Pair<
+                io.github.ptitjes.lava.core.runtime.CoreGraph,
+                io.github.ptitjes.lava.ui.di.AppGraph,
+            >?,
         >(
             null,
         )

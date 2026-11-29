@@ -12,7 +12,7 @@ repositories:
   - https://www.jetbrains.com/intellij-repository/snapshots
 
 dependencies:
-  - //core: exported
+  - //core-runtime: exported
   - //core-foundation: exported
   - //core-text: exported
   - //core-format: exported

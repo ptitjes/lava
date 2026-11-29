@@ -4,9 +4,9 @@ import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
-import io.github.ptitjes.lava.core.storage.DurableStore
-import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
-import io.github.ptitjes.lava.core.storage.SqliteDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.DurableStore
+import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore
 import io.github.ptitjes.lava.net.NwPlatformLoom
 import io.ktor.client.*
 import kotlinx.coroutines.CoroutineDispatcher

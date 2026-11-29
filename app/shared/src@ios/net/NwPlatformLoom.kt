@@ -12,7 +12,7 @@ import io.github.ptitjes.lava.core.editor.transform.*
 import io.github.ptitjes.lava.core.format.mdld.*
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.tree.projection.*
-import io.github.ptitjes.lava.core.storage.*
+import io.github.ptitjes.lava.core.foundation.storage.*
 import io.github.ptitjes.lava.core.sync.*
 import io.github.ptitjes.lava.core.tree.*
 import us.tractat.kuilt.core.FabricAvailability

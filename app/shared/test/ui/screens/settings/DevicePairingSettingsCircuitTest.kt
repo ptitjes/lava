@@ -3,9 +3,9 @@ package io.github.ptitjes.lava.ui.screens.settings
 import com.slack.circuit.test.FakeNavigator
 import de.infix.testBalloon.framework.core.testSuite
 import dev.zacsweers.metro.createGraphFactory
-import io.github.ptitjes.lava.core.di.CoreGraph
+import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
-import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.ui.di.AppGraph
 import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen
 import kotlin.test.assertEquals

@@ -5,6 +5,6 @@ apply:
   - //config/compose.module-template.yaml
 
 dependencies:
-  - //core
+  - //core-runtime
   - //app/shared
   - $compose.ui

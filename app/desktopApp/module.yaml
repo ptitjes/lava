@@ -9,7 +9,7 @@ repositories:
   - https://www.jetbrains.com/intellij-repository/snapshots
 
 dependencies:
-  - //core
+  - //core-runtime
   - //app/shared
   - $compose.desktop.currentOs
   - $compose.preview

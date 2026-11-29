@@ -11,7 +11,7 @@ import dev.zacsweers.metro.Includes
 import dev.zacsweers.metro.Multibinds
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
-import io.github.ptitjes.lava.core.di.CoreGraph
+import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.ui.contracts.AppBootstrap
 import io.github.ptitjes.lava.ui.contracts.AppLifecycle
 import io.github.ptitjes.lava.ui.contracts.InMemoryWorkbenchGeometryStorage

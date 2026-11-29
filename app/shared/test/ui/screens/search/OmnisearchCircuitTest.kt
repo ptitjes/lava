@@ -13,7 +13,7 @@ import dev.mokkery.answering.calls
 import dev.mokkery.every
 import dev.mokkery.matcher.any
 import dev.mokkery.mock
-import io.github.ptitjes.lava.core.coalescing.debounceQuery
+import io.github.ptitjes.lava.core.foundation.coalescing.debounceQuery
 import io.github.ptitjes.lava.core.format.mdld.FragmentResolution
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.tree.projection.SearchQueryService

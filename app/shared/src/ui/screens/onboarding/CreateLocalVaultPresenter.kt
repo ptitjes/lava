@@ -14,10 +14,11 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
-import io.github.ptitjes.lava.core.di.CoreGraph
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.identity.UserIdentity
+import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.core.settings.DeviceProfileSettings
 import io.github.ptitjes.lava.core.settings.SecuritySettings
 import io.github.ptitjes.lava.core.settings.SettingsScope
@@ -25,7 +26,6 @@ import io.github.ptitjes.lava.core.settings.SettingsStore
 import io.github.ptitjes.lava.core.settings.UserProfileSettings
 import io.github.ptitjes.lava.core.settings.set
 import io.github.ptitjes.lava.core.tree.TreeStore
-import io.github.ptitjes.lava.core.util.runSuspendCatching
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
 import io.github.ptitjes.lava.ui.util.defaultDeviceName
 import kotlinx.coroutines.launch

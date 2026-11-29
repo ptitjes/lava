@@ -20,7 +20,7 @@ dependencies:
   - //core-tree: exported
   - //core-identity: exported
   - //core-settings: exported
-  - //core
+  - //core-runtime
   - //ui-icons: exported
   - //ui-kit: exported
   - //ui-contracts: exported

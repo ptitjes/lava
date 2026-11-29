@@ -39,7 +39,7 @@ import dev.nucleusframework.window.jewel.JewelDecoratedWindow
 import dev.nucleusframework.window.jewel.JewelDialogTitleBar
 import dev.nucleusframework.window.jewel.JewelTitleBar
 import dev.nucleusframework.window.jewel.rememberJewelTitleBarStyle
-import io.github.ptitjes.lava.core.di.CoreGraph
+import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.core.settings.AppearanceSettings
 import io.github.ptitjes.lava.ui.contracts.DetachedEditorWindowScreen
 import io.github.ptitjes.lava.ui.contracts.DetachedWindow
