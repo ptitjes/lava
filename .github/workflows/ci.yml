@@ -14,7 +14,28 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    name: Build (${{ matrix.platform }})
+    runs-on: ${{ matrix.runs-on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: jvm
+            runs-on: ubuntu-latest
+            args: -p jvm
+            cache-konan: false
+          - platform: android
+            runs-on: ubuntu-latest
+            args: -p android
+            cache-konan: false
+          - platform: ios
+            runs-on: macos-latest
+            args: -p iosSimulatorArm64 -p iosArm64
+            cache-konan: true
+          - platform: wasmJs
+            runs-on: ubuntu-latest
+            args: -p wasmJs
+            cache-konan: false
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,15 +49,18 @@ jobs:
         with:
           version: auto
           cache: true
-          cache-konan: true
+          cache-konan: ${{ matrix.cache-konan }}
+          cache-key-suffix: ${{ matrix.platform }}
 
       - name: Configure Android SDK path
+        if: matrix.platform == 'android'
         run: |
           echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
 
       - name: Cache Android SDK
         id: android-sdk-cache
+        if: matrix.platform == 'android'
         uses: actions/cache@v4
         with:
           path: ${{ env.ANDROID_HOME }}
@@ -45,7 +69,7 @@ jobs:
             android-sdk-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Accept Android SDK licenses
-        if: steps.android-sdk-cache.outputs.cache-hit != 'true'
+        if: matrix.platform == 'android' && steps.android-sdk-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p "$ANDROID_HOME/licenses"
           if [ -d /usr/local/lib/android/sdk/licenses ]; then
@@ -59,6 +83,7 @@ jobs:
             || printf '\n%s\n' "84831b9409646a918e30573bab4c9c91346d8abd" >> "$ANDROID_HOME/licenses/android-sdk-preview-license"
 
       - name: Cache Gradle
+        if: matrix.platform == 'android'
         uses: actions/cache@v4
         with:
           path: ~/.gradle/caches
@@ -67,6 +92,7 @@ jobs:
             gradle-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Cache pnpm
+        if: matrix.platform == 'wasmJs'
         uses: actions/cache@v4
         with:
           path: ~/.local/share/pnpm
@@ -82,15 +108,15 @@ jobs:
             !build/logs
             !build/temp
             !build/reports
-          key: build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-${{ github.sha }}
+          key: build-${{ matrix.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-${{ github.sha }}
           restore-keys: |
-            build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-
+            build-${{ matrix.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-
 
       - name: Build project
-        run: ./kotlin build
+        run: ./kotlin build ${{ matrix.args }}
 
   check:
-    needs: build
+    name: Check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -124,8 +150,29 @@ jobs:
         run: ./kotlin check --skip tests
 
   test:
+    name: Test (${{ matrix.platform }})
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runs-on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: jvm
+            runs-on: ubuntu-latest
+            args: -p jvm
+            cache-konan: false
+          - platform: android
+            runs-on: ubuntu-latest
+            args: -p android
+            cache-konan: false
+          - platform: ios
+            runs-on: macos-latest
+            args: -p iosSimulatorArm64
+            cache-konan: true
+          - platform: wasmJs
+            runs-on: ubuntu-latest
+            args: -p wasmJs
+            cache-konan: false
     steps:
       - uses: actions/checkout@v4
         with:
@@ -139,15 +186,18 @@ jobs:
         with:
           version: auto
           cache: true
-          cache-konan: true
+          cache-konan: ${{ matrix.cache-konan }}
+          cache-key-suffix: ${{ matrix.platform }}
 
       - name: Configure Android SDK path
+        if: matrix.platform == 'android'
         run: |
           echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
 
       - name: Restore Android SDK
         id: android-sdk-cache
+        if: matrix.platform == 'android'
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.ANDROID_HOME }}
@@ -156,7 +206,7 @@ jobs:
             android-sdk-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Accept Android SDK licenses
-        if: steps.android-sdk-cache.outputs.cache-hit != 'true'
+        if: matrix.platform == 'android' && steps.android-sdk-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p "$ANDROID_HOME/licenses"
           if [ -d /usr/local/lib/android/sdk/licenses ]; then
@@ -170,6 +220,7 @@ jobs:
             || printf '\n%s\n' "84831b9409646a918e30573bab4c9c91346d8abd" >> "$ANDROID_HOME/licenses/android-sdk-preview-license"
 
       - name: Restore Gradle
+        if: matrix.platform == 'android'
         uses: actions/cache/restore@v4
         with:
           path: ~/.gradle/caches
@@ -178,6 +229,7 @@ jobs:
             gradle-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Cache Playwright browsers and pnpm
+        if: matrix.platform == 'wasmJs'
         uses: actions/cache@v4
         with:
           path: |
@@ -196,9 +248,9 @@ jobs:
             !build/logs
             !build/temp
             !build/reports
-          key: build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-${{ github.sha }}
+          key: build-${{ matrix.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-${{ github.sha }}
           restore-keys: |
-            build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-
+            build-${{ matrix.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-
 
       - name: Run tests
-        run: ./kotlin test
+        run: ./kotlin test ${{ matrix.args }}
