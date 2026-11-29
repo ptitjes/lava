@@ -31,6 +31,10 @@ dependencies@iosArm64:
 dependencies@iosSimulatorArm64:
   - $libs.androidx.sqlite.bundled
 
+dependencies@wasmJs:
+  - $libs.androidx.sqlite.web
+  - org.jetbrains.kotlinx:kotlinx-browser:0.3
+
 settings:
   kotlin:
     serialization: enabled

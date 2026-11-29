@@ -82,4 +82,4 @@ public class LavaDatabase(
     }
 }
 
-internal expect fun openDriverConnection(fileName: String): SQLiteConnection
+internal expect suspend fun openDriverConnection(fileName: String): SQLiteConnection
