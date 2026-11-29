@@ -1,0 +1,60 @@
+product:
+  type: kmp/lib
+  platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
+
+apply:
+  - //config/common.module-template.yaml
+  - //config/compose.module-template.yaml
+  - //config/testing.module-template.yaml
+
+repositories:
+  - https://www.jetbrains.com/intellij-repository/releases
+  - https://www.jetbrains.com/intellij-repository/snapshots
+
+dependencies:
+  - //core-foundation: exported
+  - //core-text: exported
+  - //core-format: exported
+  - //core-editor: exported
+  - //core-document: exported
+  - //core-tree: exported
+  - //core-identity: exported
+  - //core-settings: exported
+  - //core-sync: exported
+  - //core
+  - //ui-icons: exported
+  - //ui-kit: exported
+  - //ui-contracts: exported
+  - $compose.runtime
+  - $compose.foundation
+  - $compose.ui
+  - $libs.sqldelight.runtime
+  - $libs.metro.runtime
+  - $libs.circuit.foundation: exported
+  - $libs.circuit.codegen.annotations
+  - $libs.circuit.overlay
+  - $libs.circuit.serialization
+  - $libs.kotlinx.serialization.json
+
+settings:
+  kotlin:
+    serialization: enabled
+    freeCompilerArgs:
+      - "-Xcompiler-plugin-order=dev.zacsweers.metro.compiler>androidx.compose.compiler.plugins.kotlin"
+    compilerPlugins:
+      - id: dev.zacsweers.metro.compiler
+        dependency: $libs.metro.compiler.plugin
+        options:
+          enable-circuit-codegen: true
+  compose:
+    version: 1.13.0-rc01
+    enabled: true
+
+test-dependencies:
+  - $libs.sqldelight.runtime
+  - $libs.circuit.test
+  - $compose.uiTest
+
+test-dependencies@jvm:
+  - $compose.desktop.currentOs
+  - $libs.sqldelight.sqlite.driver

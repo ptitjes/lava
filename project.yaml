@@ -22,6 +22,7 @@ modules:
   - ui-icons
   - ui-kit
   - ui-tree
+  - ui-workbench
 
 plugins:
   - //build-logic/detekt

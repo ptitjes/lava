@@ -1,0 +1,386 @@
+package io.github.ptitjes.lava.ui.workbench
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.slack.circuit.codegen.annotations.CircuitInject
+import com.slack.circuit.retained.collectAsRetainedState
+import com.slack.circuit.runtime.presenter.Presenter
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
+import io.github.ptitjes.lava.core.document.DocumentStore
+import io.github.ptitjes.lava.core.editor.model.EditorSelection
+import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.toDocId
+import io.github.ptitjes.lava.core.foundation.toRootId
+import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
+import io.github.ptitjes.lava.core.sync.NetworkTransportMode
+import io.github.ptitjes.lava.core.text.TextRope
+import io.github.ptitjes.lava.core.text.base.BlockId
+import io.github.ptitjes.lava.core.tree.TreeNodeItemState
+import io.github.ptitjes.lava.core.tree.TreeStore
+import io.github.ptitjes.lava.core.tree.navigation.NavigationHistoryManager
+import io.github.ptitjes.lava.core.tree.projection.SearchQueryService
+import io.github.ptitjes.lava.ui.contracts.CollaboratorPresenceStateProducer
+import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
+import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
+import io.github.ptitjes.lava.ui.utils.retain
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+
+@AssistedInject
+public class WorkbenchPresenter(
+    private val treeStore: TreeStore,
+    private val documentStore: DocumentStore,
+    private val networkDiagnosticsService: NetworkDiagnosticsService,
+    private val secondaryInspectorPresenter: SecondaryInspectorPresenter,
+    private val breadcrumbProducer: BreadcrumbStateProducer,
+    private val defaultBootstrapper: DefaultWorkbenchBootstrapper,
+    @Assisted private val screen: WorkbenchScreen,
+) : Presenter<WorkbenchScreen.State> {
+
+    public constructor(
+        treeStore: TreeStore,
+        documentStore: DocumentStore,
+        searchQueryService: SearchQueryService,
+        networkDiagnosticsService: NetworkDiagnosticsService,
+        screen: WorkbenchScreen = WorkbenchScreen(),
+        collaboratorPresenceProducer: CollaboratorPresenceStateProducer =
+            object : CollaboratorPresenceStateProducer {
+                @Composable
+                override fun produce(
+                    docId: DocId,
+                    rope: TextRope<*>?,
+                    onRevealBlock: ((BlockId) -> Unit)?,
+                    getCurrentSelection: (() -> EditorSelection)?,
+                ): CollaboratorPresenceStateProducer.State =
+                    CollaboratorPresenceStateProducer.State()
+            },
+    ) : this(
+        treeStore = treeStore,
+        documentStore = documentStore,
+        networkDiagnosticsService = networkDiagnosticsService,
+        secondaryInspectorPresenter =
+            SecondaryInspectorPresenter(
+                searchQueryService = searchQueryService,
+                collaboratorPresenceProducer = collaboratorPresenceProducer,
+            ),
+        breadcrumbProducer = BreadcrumbStateProducer(treeStore),
+        defaultBootstrapper = DefaultWorkbenchBootstrapper(treeStore),
+        screen = screen,
+    )
+
+    @CircuitInject(WorkbenchScreen::class, AppScope::class)
+    @AssistedFactory
+    public fun interface Factory {
+        public fun create(
+            screen: WorkbenchScreen,
+        ): WorkbenchPresenter
+    }
+
+    public val historyManager: NavigationHistoryManager = NavigationHistoryManager()
+
+    @Composable
+    override fun present(): WorkbenchScreen.State {
+        val scope = rememberStableCoroutineScope()
+        val navHistory =
+            rememberNavigationHistoryState(
+                historyManager = historyManager,
+                initialRootId = screen.initialRootId,
+                initialDocId = screen.initialDocId,
+            )
+
+        var activeActivity by retain { mutableStateOf(ActivityItem.EXPLORER) }
+        var isSidebarVisible by retain { mutableStateOf(true) }
+        var sidebarWidthDp by retain { mutableStateOf(240f) }
+        var isInspectorVisible by retain { mutableStateOf(false) }
+        var inspectorWidthDp by retain { mutableStateOf(280f) }
+        var overlay by retain { mutableStateOf<WorkbenchOverlay?>(null) }
+        var cursorPosition by retain { mutableStateOf<CursorPosition?>(null) }
+        var wordCount by retain { mutableStateOf(0) }
+        var statusText by retain { mutableStateOf("Ready") }
+        var isUsageTourPromptVisible by retain { mutableStateOf(false) }
+        var isUsageTourPromptDismissed by retain { mutableStateOf(false) }
+        var isUsageTourActive by retain { mutableStateOf(false) }
+
+        // Reactive repository data
+        val roots by treeStore.roots.collectAsRetainedState(initial = emptyList())
+        var hasBootstrapped by retain { mutableStateOf(false) }
+
+        // Default workspace bootstrapping
+        LaunchedEffect(roots) {
+            if (!hasBootstrapped) {
+                hasBootstrapped = true
+                if (navHistory.activeDocId == null && screen.initialDocId == null) {
+                    val coords =
+                        defaultBootstrapper.bootstrapIfNeeded(
+                            activeRootId = navHistory.activeRootId,
+                            activeDocId = navHistory.activeDocId,
+                        )
+                    if (coords != null) {
+                        navHistory.recordNavigation(coords.rootId, coords.docId)
+                    }
+                }
+                if (screen.showUsageTourPrompt && !isUsageTourPromptDismissed) {
+                    isUsageTourPromptVisible = true
+                }
+            }
+        }
+
+        val activeDocState by
+            remember(navHistory.activeRootId, navHistory.activeDocId) {
+                    val root = navHistory.activeRootId
+                    val doc = navHistory.activeDocId
+                    if (root != null && doc != null) {
+                        documentStore.observeDocument(doc.toDocId(), root.toRootId())
+                    } else {
+                        flowOf(null)
+                    }
+                }
+                .collectAsRetainedState(initial = null)
+
+        val syncState by networkDiagnosticsService.syncState.collectAsRetainedState(initial = null)
+
+        val activeTreeNodes by
+            remember(navHistory.activeRootId) {
+                    val root = navHistory.activeRootId
+                    if (root != null) {
+                        treeStore.observeTree(root.toRootId())
+                    } else {
+                        flowOf(emptyList())
+                    }
+                }
+                .collectAsRetainedState(initial = emptyList())
+
+        val activeTreeDocName =
+            remember(activeTreeNodes, navHistory.activeDocId) {
+                activeTreeNodes
+                    .filterIsInstance<TreeNodeItemState.DocRef>()
+                    .firstOrNull { it.docId.value == navHistory.activeDocId }
+                    ?.name
+            }
+
+        val activeDocumentTitle =
+            activeDocState?.title?.ifBlank { activeTreeDocName ?: navHistory.activeDocId ?: "" }
+                ?: activeTreeDocName
+                ?: (navHistory.activeDocId ?: "")
+
+        // Breadcrumbs calculation
+        val breadcrumbSegments =
+            breadcrumbProducer(
+                activeRootId = navHistory.activeRootId,
+                activeDocId = navHistory.activeDocId,
+                activeDocumentTitle = activeDocumentTitle,
+                activeHeading = navHistory.activeHeading,
+            )
+
+        // Secondary Inspector data
+        val isBacklinksActive = isSidebarVisible && activeActivity == ActivityItem.BACKLINKS
+        val inspectorState =
+            secondaryInspectorPresenter(
+                currentDocId = navHistory.activeDocId,
+                currentDocTitle = activeDocState?.title,
+                currentDocText = activeDocState?.text,
+                isInspectorVisible = isInspectorVisible,
+                isBacklinksActive = isBacklinksActive,
+            )
+
+        return WorkbenchScreen.State(
+            activeRootId = navHistory.activeRootId,
+            activeDocId = navHistory.activeDocId,
+            activeDocumentTitle = activeDocumentTitle,
+            activeHeading = navHistory.activeHeading,
+            breadcrumbSegments = breadcrumbSegments,
+            canGoBack = navHistory.canGoBack,
+            canGoForward = navHistory.canGoForward,
+            activeActivity = activeActivity,
+            isSidebarVisible = isSidebarVisible,
+            sidebarWidthDp = sidebarWidthDp,
+            isInspectorVisible = isInspectorVisible,
+            inspectorWidthDp = inspectorWidthDp,
+            overlay = overlay,
+            syncStatus =
+                if (syncState?.isConnected == true) SyncStatus.SYNCED else SyncStatus.OFFLINE,
+            networkTopology =
+                when (syncState?.transportMode) {
+                    NetworkTransportMode.DirectP2P -> "Direct P2P Mesh"
+                    NetworkTransportMode.Relay -> "Relay Fallback"
+                    NetworkTransportMode.Offline -> "Offline"
+                    null -> "P2P Mesh"
+                },
+            collaboratorCount =
+                maxOf(syncState?.connectedPeerCount ?: 0, inspectorState.collaborators.size),
+            lamportEpoch = activeDocState?.lamportClock ?: 0L,
+            cursorPosition = cursorPosition,
+            wordCount = wordCount,
+            statusText = statusText,
+            inspectorState = inspectorState,
+            isUsageTourPromptVisible = isUsageTourPromptVisible,
+            isUsageTourActive = isUsageTourActive,
+            eventSink = { event ->
+                when (event) {
+                    is WorkbenchScreen.Event.NavigateTo -> {
+                        val target = event.screen
+                        if (target is DocumentEditorScreen) {
+                            navHistory.recordNavigation(
+                                rootId = target.rootId.value,
+                                docId = target.docId.value,
+                            )
+                        }
+                    }
+                    is WorkbenchScreen.Event.SelectDocument -> {
+                        if (event.rootId != null && event.docId != null) {
+                            navHistory.recordNavigation(
+                                rootId = event.rootId,
+                                docId = event.docId,
+                                headingFragment = event.initialFragment,
+                            )
+                        } else if (event.docId == null) {
+                            navHistory.clearActiveDocument()
+                        }
+                    }
+                    is WorkbenchScreen.Event.NavigateBack -> {
+                        navHistory.goBack()
+                    }
+                    is WorkbenchScreen.Event.NavigateForward -> {
+                        navHistory.goForward()
+                    }
+                    is WorkbenchScreen.Event.RecordNavPosition -> {
+                        navHistory.recordNavPosition(event.position)
+                    }
+                    is WorkbenchScreen.Event.SelectBreadcrumbSibling -> {
+                        if (event.sibling.docId != null) {
+                            navHistory.recordNavigation(
+                                rootId = event.sibling.rootId,
+                                docId = event.sibling.docId,
+                            )
+                        } else {
+                            navHistory.recordNavigation(
+                                rootId = event.sibling.rootId,
+                                docId = navHistory.activeDocId ?: "",
+                            )
+                        }
+                    }
+                    is WorkbenchScreen.Event.NavigateToBreadcrumb -> {
+                        if (event.segment.docId != null && event.segment.rootId != null) {
+                            navHistory.recordNavigation(
+                                rootId = event.segment.rootId,
+                                docId = event.segment.docId,
+                                headingFragment = event.segment.fragment,
+                            )
+                        } else if (event.segment.rootId != null) {
+                            navHistory.recordNavigation(
+                                rootId = event.segment.rootId,
+                                docId = navHistory.activeDocId ?: "",
+                                headingFragment = event.segment.fragment,
+                            )
+                        } else if (event.segment.fragment != null) {
+                            navHistory.updateActiveHeading(event.segment.fragment)
+                        }
+                    }
+                    is WorkbenchScreen.Event.UpdateActiveHeading -> {
+                        navHistory.updateActiveHeading(event.heading)
+                    }
+                    is WorkbenchScreen.Event.SelectActivity -> {
+                        if (activeActivity == event.activity && isSidebarVisible) {
+                            isSidebarVisible = false
+                        } else {
+                            activeActivity = event.activity
+                            isSidebarVisible = true
+                        }
+                    }
+                    is WorkbenchScreen.Event.ToggleSidebar -> {
+                        isSidebarVisible = !isSidebarVisible
+                    }
+                    is WorkbenchScreen.Event.SetSidebarWidth -> {
+                        sidebarWidthDp = event.widthDp.coerceIn(160f, 600f)
+                    }
+                    is WorkbenchScreen.Event.ToggleInspector -> {
+                        isInspectorVisible = !isInspectorVisible
+                    }
+                    is WorkbenchScreen.Event.SelectInspectorTab -> {
+                        inspectorState.eventSink(
+                            SecondaryInspectorPresenter.Event.SelectTab(event.tab),
+                        )
+                        isInspectorVisible = true
+                    }
+                    is WorkbenchScreen.Event.ToggleInspectorSection -> {
+                        inspectorState.eventSink(
+                            SecondaryInspectorPresenter.Event.ToggleSection(event.section),
+                        )
+                    }
+                    is WorkbenchScreen.Event.SetInspectorWidth -> {
+                        inspectorWidthDp = event.widthDp.coerceIn(200f, 600f)
+                    }
+                    is WorkbenchScreen.Event.TriggerQuickSwitcher -> {
+                        overlay = WorkbenchOverlay.QuickSwitcher
+                    }
+                    is WorkbenchScreen.Event.DismissQuickSwitcher -> {
+                        if (overlay is WorkbenchOverlay.QuickSwitcher) {
+                            overlay = null
+                        }
+                    }
+                    is WorkbenchScreen.Event.ToggleDiagnosticsDrawer -> {
+                        overlay =
+                            if (overlay is WorkbenchOverlay.DiagnosticsDrawer) {
+                                null
+                            } else {
+                                WorkbenchOverlay.DiagnosticsDrawer
+                            }
+                    }
+                    is WorkbenchScreen.Event.SetDiagnosticsDrawerOpen -> {
+                        overlay =
+                            if (event.isOpen) {
+                                WorkbenchOverlay.DiagnosticsDrawer
+                            } else if (overlay is WorkbenchOverlay.DiagnosticsDrawer) {
+                                null
+                            } else {
+                                overlay
+                            }
+                    }
+                    is WorkbenchScreen.Event.OpenShareRoot -> {
+                        scope.launch {
+                            treeStore.setRootShared(event.rootId.toRootId(), true)
+                        }
+                        overlay = WorkbenchOverlay.ShareRoot(event.rootId)
+                    }
+                    is WorkbenchScreen.Event.DismissShareRoot -> {
+                        if (overlay is WorkbenchOverlay.ShareRoot) {
+                            overlay = null
+                        }
+                    }
+                    is WorkbenchScreen.Event.OpenSettings -> {
+                        overlay = WorkbenchOverlay.Settings
+                    }
+                    is WorkbenchScreen.Event.ShowOverlay -> {
+                        overlay = event.overlay
+                    }
+                    is WorkbenchScreen.Event.DismissOverlay -> {
+                        overlay = null
+                    }
+                    is WorkbenchScreen.Event.UpdateCursorPosition -> {
+                        cursorPosition = event.position
+                    }
+                    is WorkbenchScreen.Event.UpdateWordCount -> {
+                        wordCount = event.count
+                    }
+                    is WorkbenchScreen.Event.StartUsageTour -> {
+                        isUsageTourPromptVisible = false
+                        isUsageTourPromptDismissed = true
+                        isUsageTourActive = true
+                    }
+                    is WorkbenchScreen.Event.SkipUsageTour -> {
+                        isUsageTourPromptVisible = false
+                        isUsageTourPromptDismissed = true
+                        isUsageTourActive = false
+                    }
+                }
+            },
+        )
+    }
+}

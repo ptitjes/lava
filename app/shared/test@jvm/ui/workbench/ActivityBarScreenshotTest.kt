@@ -2,9 +2,9 @@ package io.github.ptitjes.lava.ui.workbench
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.ui.runDesktopScreenshotTest
-import io.github.ptitjes.lava.ui.screens.workbench.ActivityBar
-import io.github.ptitjes.lava.ui.screens.workbench.ActivityItem
-import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
+import io.github.ptitjes.lava.ui.workbench.ActivityBar
+import io.github.ptitjes.lava.ui.workbench.ActivityItem
+import io.github.ptitjes.lava.ui.workbench.WorkbenchScreen
 import io.github.ptitjes.lava.ui.theme.ThemeMode
 
 val ActivityBarScreenshotTest by testSuite {

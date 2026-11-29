@@ -955,8 +955,8 @@ val PlatformCompositeLoomTest by testSuite {
         var graph2: CoreGraph? = createStartedCoreGraph(dataDir = dir2)
 
         try {
-            io.github.ptitjes.lava.ui.screens.workbench.DefaultWorkbenchBootstrapper(graph1.treeStore).bootstrapIfNeeded(null, null)
-            io.github.ptitjes.lava.ui.screens.workbench.DefaultWorkbenchBootstrapper(graph2!!.treeStore).bootstrapIfNeeded(null, null)
+            io.github.ptitjes.lava.ui.workbench.DefaultWorkbenchBootstrapper(graph1.treeStore).bootstrapIfNeeded(null, null)
+            io.github.ptitjes.lava.ui.workbench.DefaultWorkbenchBootstrapper(graph2!!.treeStore).bootstrapIfNeeded(null, null)
 
             val payload = graph2!!.devicePairingCoordinator.generatePairingPayload(ttlSeconds = 180)
             val hostSession = graph2!!.devicePairingCoordinator.startPairingHostSession(payload)
@@ -1054,7 +1054,7 @@ val PlatformCompositeLoomTest by testSuite {
                 // Reopen device 2
                 val reopenedGraph2 = createStartedCoreGraph(dataDir = dir2)
                 graph2 = reopenedGraph2
-                io.github.ptitjes.lava.ui.screens.workbench.DefaultWorkbenchBootstrapper(reopenedGraph2.treeStore).bootstrapIfNeeded(null, null)
+                io.github.ptitjes.lava.ui.workbench.DefaultWorkbenchBootstrapper(reopenedGraph2.treeStore).bootstrapIfNeeded(null, null)
 
                 val presenter2Reopened = io.github.ptitjes.lava.ui.editor.DocumentEditorPresenter(
                     documentStore = reopenedGraph2.documentStore,

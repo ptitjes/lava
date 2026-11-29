@@ -12,14 +12,14 @@ import io.github.ptitjes.lava.core.foundation.toDocId
 import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
-import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsScreen
+import io.github.ptitjes.lava.ui.workbench.diagnostics.NetworkDiagnosticsScreen
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.contracts.EditorGridScreen
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen
 import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen
-import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen
+import io.github.ptitjes.lava.ui.workbench.search.OmnisearchScreen
 import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen
-import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
+import io.github.ptitjes.lava.ui.workbench.WorkbenchScreen
 import java.nio.file.Files
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -129,7 +129,7 @@ val MetroAppGraphHierarchyTest by testSuite {
         initialGraph.start()
         try {
             val bootstrapper =
-                io.github.ptitjes.lava.ui.screens.workbench.DefaultWorkbenchBootstrapper(
+                io.github.ptitjes.lava.ui.workbench.DefaultWorkbenchBootstrapper(
                     treeStore = initialGraph.treeStore,
                 )
             val coords = bootstrapper.bootstrapIfNeeded(null, null)
@@ -161,7 +161,7 @@ val MetroAppGraphHierarchyTest by testSuite {
         reopenedGraph.start()
         try {
             val bootstrapper =
-                io.github.ptitjes.lava.ui.screens.workbench.DefaultWorkbenchBootstrapper(
+                io.github.ptitjes.lava.ui.workbench.DefaultWorkbenchBootstrapper(
                     treeStore = reopenedGraph.treeStore,
                 )
             val coords = bootstrapper.bootstrapIfNeeded(null, null)

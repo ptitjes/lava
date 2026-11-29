@@ -18,7 +18,7 @@ import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import us.tractat.kuilt.crdt.ReplicaId
 import io.github.ptitjes.lava.ui.di.AppGraph
 import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen
-import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
+import io.github.ptitjes.lava.ui.workbench.WorkbenchScreen
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

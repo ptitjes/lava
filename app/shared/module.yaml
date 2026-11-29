@@ -19,6 +19,7 @@ dependencies:
   - //ui-icons
   - //ui-kit: exported
   - //ui-tree: exported
+  - //ui-workbench: exported
   - $libs.ktor.client.core
   - $libs.ktor.client.websockets
   - $libs.kotlinx.io.core

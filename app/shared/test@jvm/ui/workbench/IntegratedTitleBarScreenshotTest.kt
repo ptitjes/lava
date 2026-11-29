@@ -2,10 +2,10 @@ package io.github.ptitjes.lava.ui.workbench
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.ui.runDesktopScreenshotTest
-import io.github.ptitjes.lava.ui.screens.workbench.BreadcrumbKind
-import io.github.ptitjes.lava.ui.screens.workbench.BreadcrumbSegment
-import io.github.ptitjes.lava.ui.screens.workbench.IntegratedTitleBar
-import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
+import io.github.ptitjes.lava.ui.workbench.BreadcrumbKind
+import io.github.ptitjes.lava.ui.workbench.BreadcrumbSegment
+import io.github.ptitjes.lava.ui.workbench.IntegratedTitleBar
+import io.github.ptitjes.lava.ui.workbench.WorkbenchScreen
 import io.github.ptitjes.lava.ui.theme.ThemeMode
 
 val IntegratedTitleBarScreenshotTest by testSuite {
