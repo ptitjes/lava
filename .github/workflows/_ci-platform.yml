@@ -104,7 +104,24 @@ jobs:
             build-${{ inputs.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-
 
       - name: Build project
+        if: inputs.platform != 'wasmJs'
         run: ./kotlin build ${{ inputs.build-args }}
+
+      - name: Build project (serial per module)
+        if: inputs.platform == 'wasmJs'
+        run: |
+          set -euo pipefail
+          modules=$(./kotlin show tasks | awk '$1 == "task" && $2 ~ /^:[^:]+:compileWasmJs$/ { split($2, a, ":"); print a[2] }' | sort -u)
+          if [ -z "$modules" ]; then
+            echo "No wasmJs modules found" >&2
+            exit 1
+          fi
+          for module in $modules; do
+            echo "::group::Build $module"
+            ./kotlin build ${{ inputs.build-args }} -m "$module" && rc=0 || rc=$?
+            echo "::endgroup::"
+            [ "$rc" -eq 0 ] || exit "$rc"
+          done
 
   test:
     name: Test
