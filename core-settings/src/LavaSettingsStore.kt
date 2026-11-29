@@ -282,8 +282,10 @@ public class LavaSettingsStore(
 
         val refresh: () -> Unit = {
             this@LavaSettingsStore.scope.launch {
-                val decoded = mutex.withLock { readSliceLocked() }
-                stateFlow.value = decoded
+                mutex.withLock {
+                    ensureLoadedLocked()
+                    stateFlow.value = readSliceLocked()
+                }
             }
         }
         refreshCallbacks.add(refresh)
