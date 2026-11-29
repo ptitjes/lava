@@ -169,7 +169,7 @@ The crash-safe local key-to-bytes storage layer (`kuilt-store`) providing atomic
 _Avoid_: Document database, app storage, local cache
 
 **Derived Projection**:
-A secondary, non-authoritative relational or search index (maintained in SQLite via SQLDelight) continuously reconstructed from authoritative CRDT streams.
+A secondary, non-authoritative relational or search index (maintained in SQLite via `LavaDatabase`) continuously reconstructed from authoritative CRDT streams.
 _Avoid_: Source of truth, persistent state, master record
 
 **Projection Pipeline**:
@@ -365,15 +365,19 @@ A reassuring, jargon-free confirmation interface explaining forward secrecy in n
 _Avoid_: Forward secrecy alert, key ratchet modal, crypto warning
 
 **AppGraph**:
-The root Metro compile-time dependency injection graph interface in `ui-app` (`io.github.ptitjes.lava.ui.app`), instantiated by platform graph builders (`JvmAppGraphs`, `AndroidAppGraphs`, `IosAppGraphs`, `WasmJsAppGraphs`) that supply platform `Loom`, `DurableStore`, and `SqlDriver` bindings into `CoreGraph` (`core-runtime`) and assemble the multibound Slack `Circuit` runtime instance from `@CircuitInject`-annotated `Presenter` classes and top-level `Ui` functions across `ui-*` feature modules.
+The root Metro compile-time dependency injection graph interface in `ui-app` (`io.github.ptitjes.lava.ui.app`), instantiated by platform graph builders (`JvmAppGraphs`, `AndroidAppGraphs`, `IosAppGraphs`, `WasmJsAppGraphs`) that supply platform `Loom`, `DurableStore`, and `LavaDatabase` bindings into `CoreGraph` (`core-runtime`) and assemble the multibound Slack `Circuit` runtime instance from `@CircuitInject`-annotated `Presenter` classes and top-level `Ui` functions across `ui-*` feature modules.
 _Avoid_: ServiceLocator, AppContainer, AppModule
 
 **CompositeLoom**:
 A symmetric Kuilt `Loom` bonding multiple constituent transport fabrics ("plies" such as `mdns`, `nw`, `nearby`, `in-memory`) into a single logical mesh `Seam` per room pattern (`sessionName` + `roomKey`), where `weave(Rendezvous.New(pattern))` simultaneously advertises and discovers peers across all active platform fabrics.
 _Avoid_: MultiTransport, TransportManager, MultipeerLoom
 
+**LavaDatabase**:
+The shared, `Mutex`-serialized owner of a profile's SQLite connection (`lava.db`) in `core-foundation`, unifying lifecycle, transactions, and cross-platform access across `BundledSQLiteDriver` (JVM/Android/iOS) and `WebWorkerSQLiteDriver` (WasmJS).
+_Avoid_: SqlDriver, DatabaseHelper, ConnectionPool
+
 **SqliteDurableStore**:
-The SQLite (`SqlDriver`) implementation of `DurableStore` persisting authoritative CRDT snapshots, root manifests, and identity keys in the `durable_store` table of the user's profile SQLite database (`lava.db`) via atomic `write` upserts.
+The SQLite (`LavaDatabase`) implementation of `DurableStore` persisting authoritative CRDT snapshots, root manifests, and identity keys in the `durable_store` table of the user's profile SQLite database (`lava.db`) via atomic `write` upserts.
 _Avoid_: FileSystemDurableStore, FileCache, DiskDatabase, LocalFileStore
 
 **Root Invite URI**:
