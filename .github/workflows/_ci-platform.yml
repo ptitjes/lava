@@ -1,0 +1,193 @@
+name: CI Platform
+
+on:
+  workflow_call:
+    inputs:
+      platform:
+        required: true
+        type: string
+      runs-on:
+        required: true
+        type: string
+      build-args:
+        required: true
+        type: string
+      test-args:
+        required: true
+        type: string
+      cache-konan:
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    runs-on: ${{ inputs.runs-on }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Restore git file timestamps
+        run: python3 .github/ci/restore-mtime.py
+
+      - name: Setup Kotlin Toolchain
+        uses: Heapy/setup-ktc@v1
+        with:
+          version: auto
+          cache: true
+          cache-konan: ${{ inputs.cache-konan }}
+          cache-key-suffix: ${{ inputs.platform }}
+
+      - name: Configure Android SDK path
+        if: inputs.platform == 'android'
+        run: |
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+
+      - name: Cache Android SDK
+        id: android-sdk-cache
+        if: inputs.platform == 'android'
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.ANDROID_HOME }}
+          key: android-sdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'app/androidApp/module.yaml', 'config/*.yaml') }}
+          restore-keys: |
+            android-sdk-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Accept Android SDK licenses
+        if: inputs.platform == 'android' && steps.android-sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$ANDROID_HOME/licenses"
+          if [ -d /usr/local/lib/android/sdk/licenses ]; then
+            cp -a /usr/local/lib/android/sdk/licenses/. "$ANDROID_HOME/licenses/"
+          fi
+          for hash in 8933bad161af4178b1185d1a37fbf41ea5269c55 d56f5187479451eabf01fb78af6dfcb131a6481e 24333f8a63b6825ea9c5514f83c2829b004d1fee; do
+            grep -qxF "$hash" "$ANDROID_HOME/licenses/android-sdk-license" 2>/dev/null \
+              || printf '\n%s\n' "$hash" >> "$ANDROID_HOME/licenses/android-sdk-license"
+          done
+          grep -qxF "84831b9409646a918e30573bab4c9c91346d8abd" "$ANDROID_HOME/licenses/android-sdk-preview-license" 2>/dev/null \
+            || printf '\n%s\n' "84831b9409646a918e30573bab4c9c91346d8abd" >> "$ANDROID_HOME/licenses/android-sdk-preview-license"
+
+      - name: Cache Gradle
+        if: inputs.platform == 'android'
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/caches
+          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'libs.versions.toml', 'project.yaml', 'config/*.yaml', '**/module.yaml') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Cache pnpm
+        if: inputs.platform == 'wasmJs'
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/pnpm
+          key: pnpm-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'libs.versions.toml', 'project.yaml', 'config/*.yaml', '**/module.yaml') }}
+          restore-keys: |
+            pnpm-build-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Cache build outputs
+        uses: actions/cache@v4
+        with:
+          path: |
+            build
+            !build/logs
+            !build/temp
+            !build/reports
+          key: build-${{ inputs.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-${{ github.sha }}
+          restore-keys: |
+            build-${{ inputs.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-
+
+      - name: Build project
+        run: ./kotlin build ${{ inputs.build-args }}
+
+  test:
+    name: Test
+    needs: build
+    runs-on: ${{ inputs.runs-on }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Restore git file timestamps
+        run: python3 .github/ci/restore-mtime.py
+
+      - name: Setup Kotlin Toolchain
+        uses: Heapy/setup-ktc@v1
+        with:
+          version: auto
+          cache: true
+          cache-konan: ${{ inputs.cache-konan }}
+          cache-key-suffix: ${{ inputs.platform }}
+
+      - name: Configure Android SDK path
+        if: inputs.platform == 'android'
+        run: |
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+
+      - name: Restore Android SDK
+        id: android-sdk-cache
+        if: inputs.platform == 'android'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.ANDROID_HOME }}
+          key: android-sdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'app/androidApp/module.yaml', 'config/*.yaml') }}
+          restore-keys: |
+            android-sdk-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Accept Android SDK licenses
+        if: inputs.platform == 'android' && steps.android-sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$ANDROID_HOME/licenses"
+          if [ -d /usr/local/lib/android/sdk/licenses ]; then
+            cp -a /usr/local/lib/android/sdk/licenses/. "$ANDROID_HOME/licenses/"
+          fi
+          for hash in 8933bad161af4178b1185d1a37fbf41ea5269c55 d56f5187479451eabf01fb78af6dfcb131a6481e 24333f8a63b6825ea9c5514f83c2829b004d1fee; do
+            grep -qxF "$hash" "$ANDROID_HOME/licenses/android-sdk-license" 2>/dev/null \
+              || printf '\n%s\n' "$hash" >> "$ANDROID_HOME/licenses/android-sdk-license"
+          done
+          grep -qxF "84831b9409646a918e30573bab4c9c91346d8abd" "$ANDROID_HOME/licenses/android-sdk-preview-license" 2>/dev/null \
+            || printf '\n%s\n' "84831b9409646a918e30573bab4c9c91346d8abd" >> "$ANDROID_HOME/licenses/android-sdk-preview-license"
+
+      - name: Restore Gradle
+        if: inputs.platform == 'android'
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.gradle/caches
+          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'libs.versions.toml', 'project.yaml', 'config/*.yaml', '**/module.yaml') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Cache Playwright browsers and pnpm
+        if: inputs.platform == 'wasmJs'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/.local/share/pnpm
+          key: test-web-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'libs.versions.toml', 'project.yaml', 'config/*.yaml', '**/module.yaml') }}
+          restore-keys: |
+            test-web-${{ runner.os }}-${{ runner.arch }}-
+            pnpm-build-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Restore build outputs
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build
+            !build/logs
+            !build/temp
+            !build/reports
+          key: build-${{ inputs.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-${{ github.sha }}
+          restore-keys: |
+            build-${{ inputs.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-
+
+      - name: Run tests
+        run: ./kotlin test ${{ inputs.test-args }}
