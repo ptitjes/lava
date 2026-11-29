@@ -15,9 +15,6 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      ANDROID_HOME: ${{ runner.temp }}/android-sdk
-      ANDROID_SDK_ROOT: ${{ runner.temp }}/android-sdk
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,11 +30,16 @@ jobs:
           cache: true
           cache-konan: true
 
+      - name: Configure Android SDK path
+        run: |
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+
       - name: Cache Android SDK
         id: android-sdk-cache
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/android-sdk
+          path: ${{ env.ANDROID_HOME }}
           key: android-sdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'app/androidApp/module.yaml', 'config/*.yaml') }}
           restore-keys: |
             android-sdk-${{ runner.os }}-${{ runner.arch }}-
@@ -123,9 +125,6 @@ jobs:
   test:
     needs: build
     runs-on: ubuntu-latest
-    env:
-      ANDROID_HOME: ${{ runner.temp }}/android-sdk
-      ANDROID_SDK_ROOT: ${{ runner.temp }}/android-sdk
     steps:
       - uses: actions/checkout@v4
         with:
@@ -141,11 +140,16 @@ jobs:
           cache: true
           cache-konan: true
 
+      - name: Configure Android SDK path
+        run: |
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+
       - name: Restore Android SDK
         id: android-sdk-cache
         uses: actions/cache/restore@v4
         with:
-          path: ${{ runner.temp }}/android-sdk
+          path: ${{ env.ANDROID_HOME }}
           key: android-sdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'app/androidApp/module.yaml', 'config/*.yaml') }}
           restore-keys: |
             android-sdk-${{ runner.os }}-${{ runner.arch }}-
