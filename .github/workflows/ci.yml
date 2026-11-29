@@ -5,48 +5,195 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: ${{ runner.temp }}/android-sdk
+      ANDROID_SDK_ROOT: ${{ runner.temp }}/android-sdk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Restore git file timestamps
+        run: python3 .github/ci/restore-mtime.py
+
+      - name: Setup Kotlin Toolchain
+        uses: Heapy/setup-ktc@v1
+        with:
+          version: auto
+          cache: true
+          cache-konan: true
+
+      - name: Cache Android SDK
+        id: android-sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/android-sdk
+          key: android-sdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'app/androidApp/module.yaml', 'config/*.yaml') }}
+          restore-keys: |
+            android-sdk-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Accept Android SDK licenses
+        if: steps.android-sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$ANDROID_HOME/licenses"
+          if [ -d /usr/local/lib/android/sdk/licenses ]; then
+            cp -a /usr/local/lib/android/sdk/licenses/. "$ANDROID_HOME/licenses/"
+          fi
+          for hash in 8933bad161af4178b1185d1a37fbf41ea5269c55 d56f5187479451eabf01fb78af6dfcb131a6481e 24333f8a63b6825ea9c5514f83c2829b004d1fee; do
+            grep -qxF "$hash" "$ANDROID_HOME/licenses/android-sdk-license" 2>/dev/null \
+              || printf '\n%s\n' "$hash" >> "$ANDROID_HOME/licenses/android-sdk-license"
+          done
+          grep -qxF "84831b9409646a918e30573bab4c9c91346d8abd" "$ANDROID_HOME/licenses/android-sdk-preview-license" 2>/dev/null \
+            || printf '\n%s\n' "84831b9409646a918e30573bab4c9c91346d8abd" >> "$ANDROID_HOME/licenses/android-sdk-preview-license"
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/caches
+          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'libs.versions.toml', 'project.yaml', 'config/*.yaml', '**/module.yaml') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Cache pnpm
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/pnpm
+          key: pnpm-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'libs.versions.toml', 'project.yaml', 'config/*.yaml', '**/module.yaml') }}
+          restore-keys: |
+            pnpm-build-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Cache build outputs
+        uses: actions/cache@v4
+        with:
+          path: |
+            build
+            !build/logs
+            !build/temp
+            !build/reports
+          key: build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-${{ github.sha }}
+          restore-keys: |
+            build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-
+
+      - name: Build project
+        run: ./kotlin build
+
   check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: 21
+          fetch-depth: 0
 
-      - name: Compute cache keys
-        id: cache-keys
+      - name: Restore git file timestamps
+        run: python3 .github/ci/restore-mtime.py
+
+      - name: Setup Kotlin Toolchain
+        uses: Heapy/setup-ktc@v1
+        with:
+          version: auto
+          cache: true
+          cache-konan: false
+          cache-key-suffix: check
+
+      - name: Cache check outputs
+        uses: actions/cache@v4
+        with:
+          path: |
+            build
+            !build/logs
+            !build/temp
+            !build/reports
+          key: check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-${{ github.sha }}
+          restore-keys: |
+            check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-
+
+      - name: Run static checks
+        run: ./kotlin check --skip tests
+
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: ${{ runner.temp }}/android-sdk
+      ANDROID_SDK_ROOT: ${{ runner.temp }}/android-sdk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Restore git file timestamps
+        run: python3 .github/ci/restore-mtime.py
+
+      - name: Setup Kotlin Toolchain
+        uses: Heapy/setup-ktc@v1
+        with:
+          version: auto
+          cache: true
+          cache-konan: true
+
+      - name: Restore Android SDK
+        id: android-sdk-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/android-sdk
+          key: android-sdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'app/androidApp/module.yaml', 'config/*.yaml') }}
+          restore-keys: |
+            android-sdk-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Accept Android SDK licenses
+        if: steps.android-sdk-cache.outputs.cache-hit != 'true'
         run: |
-          echo "toolchain=$(sh .github/ci/cache-hash.sh toolchain)" >> "$GITHUB_OUTPUT"
-          echo "deps=$(sh .github/ci/cache-hash.sh deps)" >> "$GITHUB_OUTPUT"
+          mkdir -p "$ANDROID_HOME/licenses"
+          if [ -d /usr/local/lib/android/sdk/licenses ]; then
+            cp -a /usr/local/lib/android/sdk/licenses/. "$ANDROID_HOME/licenses/"
+          fi
+          for hash in 8933bad161af4178b1185d1a37fbf41ea5269c55 d56f5187479451eabf01fb78af6dfcb131a6481e 24333f8a63b6825ea9c5514f83c2829b004d1fee; do
+            grep -qxF "$hash" "$ANDROID_HOME/licenses/android-sdk-license" 2>/dev/null \
+              || printf '\n%s\n' "$hash" >> "$ANDROID_HOME/licenses/android-sdk-license"
+          done
+          grep -qxF "84831b9409646a918e30573bab4c9c91346d8abd" "$ANDROID_HOME/licenses/android-sdk-preview-license" 2>/dev/null \
+            || printf '\n%s\n' "84831b9409646a918e30573bab4c9c91346d8abd" >> "$ANDROID_HOME/licenses/android-sdk-preview-license"
 
-      - name: Cache Kotlin CLI & toolchains
+      - name: Restore Gradle
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.gradle/caches
+          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'libs.versions.toml', 'project.yaml', 'config/*.yaml', '**/module.yaml') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Cache Playwright browsers and pnpm
         uses: actions/cache@v4
         with:
           path: |
-            ~/.cache/JetBrains/Kotlin/cli
-            ~/.cache/JetBrains/Kotlin/download.cache
-            ~/.cache/JetBrains/Kotlin/extract.cache
-            ~/.cache/JetBrains/Kotlin/kotlin
             ~/.cache/ms-playwright
-          key: kotlin-toolchain-${{ runner.os }}-${{ steps.cache-keys.outputs.toolchain }}
+            ~/.local/share/pnpm
+          key: test-web-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'libs.versions.toml', 'project.yaml', 'config/*.yaml', '**/module.yaml') }}
           restore-keys: |
-            kotlin-toolchain-${{ runner.os }}-
+            test-web-${{ runner.os }}-${{ runner.arch }}-
+            pnpm-build-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Cache Maven, Gradle, and pnpm dependencies
-        uses: actions/cache@v4
+      - name: Restore build outputs
+        uses: actions/cache/restore@v4
         with:
           path: |
-            ~/.cache/JetBrains/Kotlin/.m2.cache
-            ~/.gradle/caches
-            ~/.local/share/pnpm
-          key: kotlin-deps-${{ runner.os }}-${{ steps.cache-keys.outputs.deps }}
+            build
+            !build/logs
+            !build/temp
+            !build/reports
+          key: build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-${{ github.sha }}
           restore-keys: |
-            kotlin-deps-${{ runner.os }}-
+            build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-
 
-      - name: Run project checks and tests
-        env:
-          KOTLIN_CLI_NO_WELCOME_BANNER: "1"
-        run: ./kotlin check
+      - name: Run tests
+        run: ./kotlin test
