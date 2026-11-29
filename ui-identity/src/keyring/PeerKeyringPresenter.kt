@@ -54,32 +54,7 @@ public class PeerKeyringPresenter(
 
         val filteredContacts =
             remember(contactsState.contactItems, searchQuery) {
-                if (searchQuery.isBlank()) {
-                    contactsState.contactItems
-                } else {
-                    val q = searchQuery.trim().lowercase()
-                    contactsState.contactItems.filter { item ->
-                        item.displayName.lowercase().contains(q) ||
-                            item.userId.lowercase().contains(q) ||
-                            item.formattedFingerprint.lowercase().contains(q)
-                    }
-                }
-            }
-
-        val dialog =
-            when (activeDialog) {
-                ActiveDialog.SHARE ->
-                    PeerKeyringScreen.Dialog.ShareCard(
-                        uri = contactsState.localContactCardUri,
-                        fingerprint = contactsState.localFingerprint,
-                    )
-                ActiveDialog.IMPORT ->
-                    PeerKeyringScreen.Dialog.ImportCard(
-                        form = importFormState,
-                        inputText = importFormState.inputText,
-                        errorMessage = importFormState.errorMessage,
-                    )
-                null -> null
+                filterContacts(contactsState.contactItems, searchQuery)
             }
 
         return PeerKeyringScreen.State(
@@ -90,49 +65,88 @@ public class PeerKeyringPresenter(
             searchQuery = searchQuery,
             filteredContacts = filteredContacts,
             selectedContact = selectedContact,
-            dialog = dialog,
+            dialog = buildDialog(activeDialog, contactsState, importFormState),
             eventSink = { event ->
-                when (event) {
-                    is PeerKeyringScreen.Event.AddContact -> {
-                        scope.launch {
-                            contactStore.addContact(event.contact)
-                        }
-                    }
-                    is PeerKeyringScreen.Event.RemoveContact -> {
-                        scope.launch {
-                            contactStore.removeContact(event.userId)
-                            if (selectedContact?.userId == event.userId) {
-                                selectedContact = null
-                            }
-                        }
-                    }
-                    is PeerKeyringScreen.Event.UpdateSearchQuery -> {
-                        searchQuery = event.query
-                    }
-                    is PeerKeyringScreen.Event.SelectContact -> {
-                        selectedContact = event.contact
-                    }
-                    is PeerKeyringScreen.Event.OpenShareDialog -> {
-                        activeDialog = ActiveDialog.SHARE
-                    }
-                    is PeerKeyringScreen.Event.DismissShareDialog,
-                    is PeerKeyringScreen.Event.DismissImportDialog,
-                    is PeerKeyringScreen.Event.DismissDialog -> {
-                        activeDialog = null
-                        importFormState.reset()
-                    }
-                    is PeerKeyringScreen.Event.OpenImportDialog -> {
-                        importFormState.reset()
-                        activeDialog = ActiveDialog.IMPORT
-                    }
-                    is PeerKeyringScreen.Event.UpdateImportInput -> {
-                        importFormState.updateInput(event.input)
-                    }
-                    is PeerKeyringScreen.Event.ImportContact -> {
-                        importFormState.submit(event.rawUriOrText)
-                    }
-                }
+                handleEvent(
+                    event = event,
+                    scope = scope,
+                    importFormState = importFormState,
+                    getSelectedContact = { selectedContact },
+                    setSelectedContact = { selectedContact = it },
+                    setSearchQuery = { searchQuery = it },
+                    setActiveDialog = { activeDialog = it },
+                )
             },
         )
+    }
+
+    private fun filterContacts(
+        contacts: List<ContactCardItemState>,
+        searchQuery: String,
+    ): List<ContactCardItemState> {
+        if (searchQuery.isBlank()) return contacts
+        val q = searchQuery.trim().lowercase()
+        return contacts.filter { item ->
+            item.displayName.lowercase().contains(q) ||
+                item.userId.lowercase().contains(q) ||
+                item.formattedFingerprint.lowercase().contains(q)
+        }
+    }
+
+    private fun buildDialog(
+        activeDialog: ActiveDialog?,
+        contactsState: ContactsStateProducer.State,
+        importFormState: ImportContactFormState,
+    ): PeerKeyringScreen.Dialog? =
+        when (activeDialog) {
+            ActiveDialog.SHARE ->
+                PeerKeyringScreen.Dialog.ShareCard(
+                    uri = contactsState.localContactCardUri,
+                    fingerprint = contactsState.localFingerprint,
+                )
+            ActiveDialog.IMPORT ->
+                PeerKeyringScreen.Dialog.ImportCard(
+                    form = importFormState,
+                    inputText = importFormState.inputText,
+                    errorMessage = importFormState.errorMessage,
+                )
+            null -> null
+        }
+
+    private fun handleEvent(
+        event: PeerKeyringScreen.Event,
+        scope: kotlinx.coroutines.CoroutineScope,
+        importFormState: ImportContactFormState,
+        getSelectedContact: () -> ContactCardItemState?,
+        setSelectedContact: (ContactCardItemState?) -> Unit,
+        setSearchQuery: (String) -> Unit,
+        setActiveDialog: (ActiveDialog?) -> Unit,
+    ) {
+        when (event) {
+            is PeerKeyringScreen.Event.AddContact ->
+                scope.launch { contactStore.addContact(event.contact) }
+            is PeerKeyringScreen.Event.RemoveContact ->
+                scope.launch {
+                    contactStore.removeContact(event.userId)
+                    if (getSelectedContact()?.userId == event.userId) {
+                        setSelectedContact(null)
+                    }
+                }
+            is PeerKeyringScreen.Event.UpdateSearchQuery -> setSearchQuery(event.query)
+            is PeerKeyringScreen.Event.SelectContact -> setSelectedContact(event.contact)
+            is PeerKeyringScreen.Event.OpenShareDialog -> setActiveDialog(ActiveDialog.SHARE)
+            is PeerKeyringScreen.Event.DismissShareDialog,
+            is PeerKeyringScreen.Event.DismissImportDialog,
+            is PeerKeyringScreen.Event.DismissDialog -> {
+                setActiveDialog(null)
+                importFormState.reset()
+            }
+            is PeerKeyringScreen.Event.OpenImportDialog -> {
+                importFormState.reset()
+                setActiveDialog(ActiveDialog.IMPORT)
+            }
+            is PeerKeyringScreen.Event.UpdateImportInput -> importFormState.updateInput(event.input)
+            is PeerKeyringScreen.Event.ImportContact -> importFormState.submit(event.rawUriOrText)
+        }
     }
 }

@@ -9,7 +9,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
 import dev.nucleusframework.application.NucleusDecoratedWindowScope
-import io.github.ptitjes.lava.ui.workbench.WindowBounds
+import io.github.ptitjes.lava.ui.contracts.WindowBounds
 import java.awt.GraphicsEnvironment
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.distinctUntilChanged

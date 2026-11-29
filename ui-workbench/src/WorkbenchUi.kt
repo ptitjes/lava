@@ -41,6 +41,7 @@ import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.ui.components.DrawerCard
 import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen
 import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen
 import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.contracts.SettingsScreen

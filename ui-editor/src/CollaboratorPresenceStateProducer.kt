@@ -19,7 +19,6 @@ import io.github.ptitjes.lava.core.presence.PresenceLifecycleCalculator
 import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.presence.ScrollbarMarker
 import io.github.ptitjes.lava.core.presence.ScrollbarMarkerCalculator
-import io.github.ptitjes.lava.core.sync.PresenceCaret
 import io.github.ptitjes.lava.core.sync.PresenceState
 import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.text.base.BlockId

@@ -16,7 +16,6 @@ dependencies:
   - //core-identity: exported
   - //core-settings: exported
   - //core-sync: exported
-  - //core
   - //ui-icons: exported
   - //ui-kit: exported
   - //ui-contracts: exported

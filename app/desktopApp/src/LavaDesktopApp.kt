@@ -199,7 +199,7 @@ private fun NucleusApplicationScope.DesktopLaunchContent(
     workbenchScreen: WorkbenchScreen,
     appGraph: AppGraph,
     coordinator: WorkbenchWindowCoordinator,
-    geometry: io.github.ptitjes.lava.ui.workbench.WorkbenchGeometry,
+    geometry: WorkbenchGeometry,
     focusTrigger: Int,
     onOnboardingComplete: (WorkbenchScreen) -> Unit,
     onExit: () -> Unit,

@@ -11,7 +11,7 @@ import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.ui.contracts.AppBootstrap
-import io.github.ptitjes.lava.ui.workbench.WorkbenchScreen
+import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 
 public class SplashPresenter(
     private val bootstrap: AppBootstrap,

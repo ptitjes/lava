@@ -27,10 +27,10 @@ import io.github.ptitjes.lava.core.settings.DeviceProfileSettings
 import io.github.ptitjes.lava.core.settings.SettingsScope
 import io.github.ptitjes.lava.core.settings.SettingsStore
 import io.github.ptitjes.lava.core.settings.set
+import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.util.defaultDeviceName
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
-import io.github.ptitjes.lava.ui.workbench.WorkbenchScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
@@ -190,60 +190,21 @@ public class DevicePairingPresenter(
         var pairingPayload by retain { mutableStateOf<PairingPayloadState?>(null) }
         var refreshTrigger by retain { mutableStateOf(0L) }
 
-        // Declarative host payload generation
-        LaunchedEffect(refreshTrigger) {
-            errorMessage = null
-            isPairingSuccessful = false
-            val payload = devicePairingCoordinator.generatePairingPayload(totalTtlSeconds.toLong())
-            pairingPayload = payload
-            remainingSeconds = totalTtlSeconds
-        }
-
-        // Keyed countdown timer: runs while payload is active and not successful
-        LaunchedEffect(pairingPayload, isPairingSuccessful) {
-            val payload = pairingPayload ?: return@LaunchedEffect
-            if (isPairingSuccessful) return@LaunchedEffect
-            while (isActive && remainingSeconds > 0) {
-                delay(1000)
-                if (remainingSeconds > 0) {
-                    remainingSeconds--
-                }
-            }
-        }
-
-        // Keyed host pairing session: manages session lifetime declaratively
-        LaunchedEffect(pairingPayload) {
-            val payload = pairingPayload ?: return@LaunchedEffect
-            val session = devicePairingCoordinator.startPairingHostSession(payload)
-            try {
-                session.state.collect { sessionState ->
-                    when (sessionState) {
-                        is DevicePairingState.Completed -> {
-                            isPairingSuccessful = true
-                            errorMessage = null
-                            if (screen.enrollOnly) {
-                                deviceRegistryStore.updateCurrentDeviceName(currentDeviceName)
-                                settingsStore
-                                    ?.slice(DeviceProfileSettings.Key, SettingsScope.CurrentDevice)
-                                    ?.set(DeviceProfileSettings(deviceName = currentDeviceName))
-                                onStartCore()
-                                navigator?.resetRoot(WorkbenchScreen(showUsageTourPrompt = true))
-                            }
-                        }
-                        is DevicePairingState.Failed -> {
-                            errorMessage = sessionState.message
-                        }
-                        else -> {}
-                    }
-                }
-            } finally {
-                session.close()
-            }
-        }
+        HostEnrollEffects(
+            refreshTrigger = refreshTrigger,
+            totalTtlSeconds = totalTtlSeconds,
+            pairingPayload = pairingPayload,
+            isPairingSuccessful = isPairingSuccessful,
+            currentDeviceName = currentDeviceName,
+            getRemainingSeconds = { remainingSeconds },
+            setRemainingSeconds = { remainingSeconds = it },
+            setPairingPayload = { pairingPayload = it },
+            setPairingSuccessful = { isPairingSuccessful = it },
+            setErrorMessage = { errorMessage = it },
+        )
 
         val countdownProgress =
             if (totalTtlSeconds > 0) remainingSeconds.toFloat() / totalTtlSeconds.toFloat() else 0f
-        val isExpired = remainingSeconds <= 0
 
         return DevicePairingScreen.State.HostEnroll(
             currentDeviceName = currentDeviceName,
@@ -255,39 +216,135 @@ public class DevicePairingPresenter(
             remainingSeconds = remainingSeconds,
             totalTtlSeconds = totalTtlSeconds,
             countdownProgress = countdownProgress,
-            isExpired = isExpired,
+            isExpired = remainingSeconds <= 0,
             sasCode = pairingPayload?.sasCode.orEmpty(),
             targetDeviceFingerprint = pairingPayload?.deviceFingerprint,
             isPairingSuccessful = isPairingSuccessful,
             errorMessage = errorMessage,
             eventSink = { event ->
-                when (event) {
-                    is DevicePairingScreen.Event.UpdateCurrentDeviceName ->
-                        onUpdateCurrentDeviceName(event.name)
-                    is DevicePairingScreen.Event.SetMode -> {
-                        if (event.mode == DevicePairingScreen.Mode.HOST_ENROLL) {
-                            selectedTab = DevicePairingScreen.Tab.QR_CODE
-                        }
-                        onSetMode(event.mode)
-                    }
-                    is DevicePairingScreen.Event.SelectTab -> selectedTab = event.tab
-                    is DevicePairingScreen.Event.StartHostEnrollment -> {
-                        totalTtlSeconds = event.ttlSeconds.toInt()
-                        remainingSeconds = event.ttlSeconds.toInt()
-                        refreshTrigger++
-                    }
-                    is DevicePairingScreen.Event.TickTimer ->
-                        remainingSeconds = event.remainingSeconds.coerceAtLeast(0)
-                    is DevicePairingScreen.Event.RefreshPairingPayload -> refreshTrigger++
-                    is DevicePairingScreen.Event.CancelPairing -> refreshTrigger++
-                    is DevicePairingScreen.Event.RevokeDevice -> onRevokeDevice(event.deviceId)
-                    else -> {}
-                }
+                handleHostEnrollEvent(
+                    event = event,
+                    onSetMode = onSetMode,
+                    onUpdateCurrentDeviceName = onUpdateCurrentDeviceName,
+                    onRevokeDevice = onRevokeDevice,
+                    setSelectedTab = { selectedTab = it },
+                    setTotalTtlSeconds = { totalTtlSeconds = it },
+                    setRemainingSeconds = { remainingSeconds = it },
+                    incrementRefreshTrigger = { refreshTrigger++ },
+                )
             },
         )
     }
 
-    private class SessionHolder {
+    @Composable
+    private fun HostEnrollEffects(
+        refreshTrigger: Long,
+        totalTtlSeconds: Int,
+        pairingPayload: PairingPayloadState?,
+        isPairingSuccessful: Boolean,
+        currentDeviceName: String,
+        getRemainingSeconds: () -> Int,
+        setRemainingSeconds: (Int) -> Unit,
+        setPairingPayload: (PairingPayloadState?) -> Unit,
+        setPairingSuccessful: (Boolean) -> Unit,
+        setErrorMessage: (String?) -> Unit,
+    ) {
+        LaunchedEffect(refreshTrigger) {
+            setErrorMessage(null)
+            setPairingSuccessful(false)
+            val payload = devicePairingCoordinator.generatePairingPayload(totalTtlSeconds.toLong())
+            setPairingPayload(payload)
+            setRemainingSeconds(totalTtlSeconds)
+        }
+
+        LaunchedEffect(pairingPayload, isPairingSuccessful) {
+            if (pairingPayload == null || isPairingSuccessful) return@LaunchedEffect
+            while (isActive && getRemainingSeconds() > 0) {
+                delay(1000)
+                val current = getRemainingSeconds()
+                if (current > 0) setRemainingSeconds(current - 1)
+            }
+        }
+
+        LaunchedEffect(pairingPayload) {
+            val payload = pairingPayload ?: return@LaunchedEffect
+            val session = devicePairingCoordinator.startPairingHostSession(payload)
+            try {
+                session.state.collect { sessionState ->
+                    when (sessionState) {
+                        is DevicePairingState.Completed -> {
+                            setPairingSuccessful(true)
+                            setErrorMessage(null)
+                            if (screen.enrollOnly) {
+                                completeEnrollOnly(currentDeviceName)
+                            }
+                        }
+                        is DevicePairingState.Failed -> setErrorMessage(sessionState.message)
+                        else -> {}
+                    }
+                }
+            } finally {
+                session.close()
+            }
+        }
+    }
+
+    private suspend fun completeEnrollOnly(currentDeviceName: String) {
+        deviceRegistryStore.updateCurrentDeviceName(currentDeviceName)
+        settingsStore
+            ?.slice(DeviceProfileSettings.Key, SettingsScope.CurrentDevice)
+            ?.set(DeviceProfileSettings(deviceName = currentDeviceName))
+        onStartCore()
+        navigator?.resetRoot(WorkbenchScreen(showUsageTourPrompt = true))
+    }
+
+    private fun handleHostEnrollEvent(
+        event: DevicePairingScreen.Event,
+        onSetMode: (DevicePairingScreen.Mode) -> Unit,
+        onUpdateCurrentDeviceName: (String) -> Unit,
+        onRevokeDevice: (String) -> Unit,
+        setSelectedTab: (DevicePairingScreen.Tab) -> Unit,
+        setTotalTtlSeconds: (Int) -> Unit,
+        setRemainingSeconds: (Int) -> Unit,
+        incrementRefreshTrigger: () -> Unit,
+    ) {
+        when (event) {
+            is DevicePairingScreen.Event.UpdateCurrentDeviceName ->
+                onUpdateCurrentDeviceName(event.name)
+            is DevicePairingScreen.Event.SetMode -> {
+                if (event.mode == DevicePairingScreen.Mode.HOST_ENROLL) {
+                    setSelectedTab(DevicePairingScreen.Tab.QR_CODE)
+                }
+                onSetMode(event.mode)
+            }
+            is DevicePairingScreen.Event.SelectTab -> setSelectedTab(event.tab)
+            is DevicePairingScreen.Event.StartHostEnrollment -> {
+                setTotalTtlSeconds(event.ttlSeconds.toInt())
+                setRemainingSeconds(event.ttlSeconds.toInt())
+                incrementRefreshTrigger()
+            }
+            is DevicePairingScreen.Event.TickTimer ->
+                setRemainingSeconds(event.remainingSeconds.coerceAtLeast(0))
+            is DevicePairingScreen.Event.RefreshPairingPayload,
+            is DevicePairingScreen.Event.CancelPairing -> incrementRefreshTrigger()
+            is DevicePairingScreen.Event.RevokeDevice -> onRevokeDevice(event.deviceId)
+            else -> {}
+        }
+    }
+
+    internal class ScannerAuthorizeHolder {
+        var selectedTab by mutableStateOf(DevicePairingScreen.Tab.CAMERA_SCANNER)
+        var scannedPayload by mutableStateOf<PairingPayloadState?>(null)
+        var targetDeviceFingerprint by mutableStateOf<String?>(null)
+        var targetDeviceName by mutableStateOf<String?>(null)
+        var deviceNameInput by mutableStateOf("New Secondary Device")
+        var sasInput by mutableStateOf("")
+        var isSasValid by mutableStateOf(false)
+        var isTorchEnabled by mutableStateOf(false)
+        var isAuthorizing by mutableStateOf(false)
+        var isPairingSuccessful by mutableStateOf(false)
+        var errorMessage by mutableStateOf<String?>(null)
+        var pendingConfirmDeviceName by mutableStateOf<String?>(null)
         var session: io.github.ptitjes.lava.core.identity.DevicePairingSession? = null
     }
 
@@ -300,142 +357,60 @@ public class DevicePairingPresenter(
         onUpdateCurrentDeviceName: (String) -> Unit,
         onRevokeDevice: (String) -> Unit,
     ): DevicePairingScreen.State.ScannerAuthorize {
-        var selectedTab by retain { mutableStateOf(DevicePairingScreen.Tab.CAMERA_SCANNER) }
-        var scannedPayload by retain { mutableStateOf<PairingPayloadState?>(null) }
-        var targetDeviceFingerprint by retain { mutableStateOf<String?>(null) }
-        var targetDeviceName by retain { mutableStateOf<String?>(null) }
-        var deviceNameInput by retain { mutableStateOf("New Secondary Device") }
-        var sasInput by retain { mutableStateOf("") }
-        var isSasValid by retain { mutableStateOf(false) }
-        var isTorchEnabled by retain { mutableStateOf(false) }
-        var isAuthorizing by retain { mutableStateOf(false) }
-        var isPairingSuccessful by retain { mutableStateOf(false) }
-        var errorMessage by retain { mutableStateOf<String?>(null) }
-        var pendingConfirmDeviceName by retain { mutableStateOf<String?>(null) }
-        val sessionHolder = remember { SessionHolder() }
+        val state = retain { ScannerAuthorizeHolder() }
 
-        // Keyed joiner pairing session: manages joiner session keyed on scannedPayload
-        LaunchedEffect(scannedPayload) {
-            val payload = scannedPayload ?: return@LaunchedEffect
-            val session = devicePairingCoordinator.createPairingJoinerSession(payload)
-            sessionHolder.session = session
-            val pendingName = pendingConfirmDeviceName
-            if (pendingName != null) {
-                session.confirmDelegation(pendingName)
-            }
-            try {
-                session.state.collect { sessionState ->
-                    when (sessionState) {
-                        is DevicePairingState.WaitingForConfirmation -> {
-                            targetDeviceFingerprint = sessionState.deviceFingerprint
-                            targetDeviceName = sessionState.deviceName
-                            if (
-                                (deviceNameInput.isBlank() ||
-                                    deviceNameInput == "New Secondary Device") &&
-                                    pendingConfirmDeviceName == null
-                            ) {
-                                deviceNameInput = sessionState.deviceName
-                            }
-                        }
-                        is DevicePairingState.Delegating -> {
-                            isAuthorizing = true
-                        }
-                        is DevicePairingState.Completed -> {
-                            isAuthorizing = false
-                            isPairingSuccessful = true
-                            errorMessage = null
-                        }
-                        is DevicePairingState.Failed -> {
-                            isAuthorizing = false
-                            errorMessage = sessionState.message
-                        }
-                        else -> {}
-                    }
-                }
-            } finally {
-                sessionHolder.session = null
-                session.close()
-            }
-        }
-
-        LaunchedEffect(scannedPayload, pendingConfirmDeviceName) {
-            val pendingName = pendingConfirmDeviceName ?: return@LaunchedEffect
-            sessionHolder.session?.confirmDelegation(pendingName)
-        }
+        ScannerAuthorizeEffects(state)
 
         return DevicePairingScreen.State.ScannerAuthorize(
             currentDeviceName = currentDeviceName,
             localUser = localUser,
             scrollable = screen.scrollable,
-            selectedTab = selectedTab,
-            scannedPayload = scannedPayload,
-            targetDeviceFingerprint = targetDeviceFingerprint ?: scannedPayload?.deviceFingerprint,
-            targetDeviceName = targetDeviceName,
-            deviceNameInput = deviceNameInput,
-            sasInput = sasInput,
-            isSasValid = isSasValid,
-            isTorchEnabled = isTorchEnabled,
-            isAuthorizing = isAuthorizing,
-            isPairingSuccessful = isPairingSuccessful,
-            errorMessage = errorMessage,
+            selectedTab = state.selectedTab,
+            scannedPayload = state.scannedPayload,
+            targetDeviceFingerprint =
+                state.targetDeviceFingerprint ?: state.scannedPayload?.deviceFingerprint,
+            targetDeviceName = state.targetDeviceName,
+            deviceNameInput = state.deviceNameInput,
+            sasInput = state.sasInput,
+            isSasValid = state.isSasValid,
+            isTorchEnabled = state.isTorchEnabled,
+            isAuthorizing = state.isAuthorizing,
+            isPairingSuccessful = state.isPairingSuccessful,
+            errorMessage = state.errorMessage,
             eventSink = { event ->
-                when (event) {
-                    is DevicePairingScreen.Event.UpdateCurrentDeviceName ->
-                        onUpdateCurrentDeviceName(event.name)
-                    is DevicePairingScreen.Event.SetMode -> {
-                        if (event.mode == DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
-                            selectedTab = DevicePairingScreen.Tab.CAMERA_SCANNER
-                        }
-                        onSetMode(event.mode)
-                    }
-                    is DevicePairingScreen.Event.SelectTab -> selectedTab = event.tab
-                    is DevicePairingScreen.Event.ScanQrPayload -> {
-                        val uri = event.uri.trim()
-                        val payload = LavaRendezvous.parsePairingUri(uri)
-                        if (payload != null) {
-                            pendingConfirmDeviceName = null
-                            scannedPayload = payload
-                            isSasValid = true
-                            targetDeviceFingerprint = payload.deviceFingerprint
-                            errorMessage = null
-                        } else {
-                            errorMessage = "Invalid pairing QR code format"
-                        }
-                    }
-                    is DevicePairingScreen.Event.UpdateSasInput -> {
-                        sasInput = event.code
-                        val currentPayload = scannedPayload
-                        if (currentPayload != null) {
-                            isSasValid =
-                                event.code
-                                    .trim()
-                                    .equals(currentPayload.sasCode.trim(), ignoreCase = true)
-                        }
-                    }
-                    is DevicePairingScreen.Event.SetDeviceNameInput -> {
-                        deviceNameInput = event.name
-                    }
-                    is DevicePairingScreen.Event.ConfirmAuthorization -> {
-                        val name =
-                            event.deviceName
-                                .ifBlank { targetDeviceName?.ifBlank { null } ?: deviceNameInput }
-                                .takeIf { it.isNotBlank() }
-                        pendingConfirmDeviceName = name
-                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                            sessionHolder.session?.confirmDelegation(name)
-                        }
-                    }
-                    is DevicePairingScreen.Event.ToggleTorch -> isTorchEnabled = !isTorchEnabled
-                    is DevicePairingScreen.Event.CancelPairing -> {
-                        scannedPayload = null
-                        pendingConfirmDeviceName = null
-                        onSetMode(DevicePairingScreen.Mode.HOST_ENROLL)
-                    }
-                    is DevicePairingScreen.Event.RevokeDevice -> onRevokeDevice(event.deviceId)
-                    else -> {}
-                }
+                handleScannerAuthorizeEvent(
+                    event = event,
+                    scope = scope,
+                    state = state,
+                    onSetMode = onSetMode,
+                    onUpdateCurrentDeviceName = onUpdateCurrentDeviceName,
+                    onRevokeDevice = onRevokeDevice,
+                )
             },
         )
+    }
+
+    @Composable
+    private fun ScannerAuthorizeEffects(state: ScannerAuthorizeHolder) {
+        LaunchedEffect(state.scannedPayload) {
+            val payload = state.scannedPayload ?: return@LaunchedEffect
+            val session = devicePairingCoordinator.createPairingJoinerSession(payload)
+            state.session = session
+            state.pendingConfirmDeviceName?.let { session.confirmDelegation(it) }
+            try {
+                session.state.collect { sessionState ->
+                    handleJoinerSessionState(sessionState, state)
+                }
+            } finally {
+                state.session = null
+                session.close()
+            }
+        }
+
+        LaunchedEffect(state.scannedPayload, state.pendingConfirmDeviceName) {
+            val pendingName = state.pendingConfirmDeviceName ?: return@LaunchedEffect
+            state.session?.confirmDelegation(pendingName)
+        }
     }
 
     @Composable
@@ -465,4 +440,102 @@ public class DevicePairingPresenter(
             },
         )
     }
+
+    private fun handleJoinerSessionState(
+        sessionState: DevicePairingState,
+        state: ScannerAuthorizeHolder,
+    ) {
+        when (sessionState) {
+            is DevicePairingState.WaitingForConfirmation -> {
+                state.targetDeviceFingerprint = sessionState.deviceFingerprint
+                state.targetDeviceName = sessionState.deviceName
+                val isDefaultInput =
+                    state.deviceNameInput.isBlank() ||
+                        state.deviceNameInput == "New Secondary Device"
+                if (isDefaultInput && state.pendingConfirmDeviceName == null) {
+                    state.deviceNameInput = sessionState.deviceName
+                }
+            }
+            is DevicePairingState.Delegating -> state.isAuthorizing = true
+            is DevicePairingState.Completed -> {
+                state.isAuthorizing = false
+                state.isPairingSuccessful = true
+                state.errorMessage = null
+            }
+            is DevicePairingState.Failed -> {
+                state.isAuthorizing = false
+                state.errorMessage = sessionState.message
+            }
+            else -> {}
+        }
+    }
+
+    private fun handleScannerAuthorizeEvent(
+        event: DevicePairingScreen.Event,
+        scope: CoroutineScope,
+        state: ScannerAuthorizeHolder,
+        onSetMode: (DevicePairingScreen.Mode) -> Unit,
+        onUpdateCurrentDeviceName: (String) -> Unit,
+        onRevokeDevice: (String) -> Unit,
+    ) {
+        when (event) {
+            is DevicePairingScreen.Event.UpdateCurrentDeviceName ->
+                onUpdateCurrentDeviceName(event.name)
+            is DevicePairingScreen.Event.SetMode -> {
+                if (event.mode == DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
+                    state.selectedTab = DevicePairingScreen.Tab.CAMERA_SCANNER
+                }
+                onSetMode(event.mode)
+            }
+            is DevicePairingScreen.Event.SelectTab -> state.selectedTab = event.tab
+            is DevicePairingScreen.Event.ScanQrPayload -> handleScanQrPayload(event.uri, state)
+            is DevicePairingScreen.Event.UpdateSasInput -> {
+                state.sasInput = event.code
+                state.scannedPayload?.let { currentPayload ->
+                    state.isSasValid =
+                        event.code.trim().equals(currentPayload.sasCode.trim(), ignoreCase = true)
+                }
+            }
+            is DevicePairingScreen.Event.SetDeviceNameInput -> state.deviceNameInput = event.name
+            is DevicePairingScreen.Event.ConfirmAuthorization ->
+                handleConfirmAuthorization(event.deviceName, scope, state)
+            is DevicePairingScreen.Event.ToggleTorch -> state.isTorchEnabled = !state.isTorchEnabled
+            is DevicePairingScreen.Event.CancelPairing -> {
+                state.scannedPayload = null
+                state.pendingConfirmDeviceName = null
+                onSetMode(DevicePairingScreen.Mode.HOST_ENROLL)
+            }
+            is DevicePairingScreen.Event.RevokeDevice -> onRevokeDevice(event.deviceId)
+            else -> {}
+        }
+    }
+}
+
+private fun handleScanQrPayload(
+    rawUri: String,
+    state: DevicePairingPresenter.ScannerAuthorizeHolder,
+) {
+    val payload = LavaRendezvous.parsePairingUri(rawUri.trim())
+    if (payload != null) {
+        state.pendingConfirmDeviceName = null
+        state.scannedPayload = payload
+        state.isSasValid = true
+        state.targetDeviceFingerprint = payload.deviceFingerprint
+        state.errorMessage = null
+    } else {
+        state.errorMessage = "Invalid pairing QR code format"
+    }
+}
+
+private fun handleConfirmAuthorization(
+    eventDeviceName: String,
+    scope: CoroutineScope,
+    state: DevicePairingPresenter.ScannerAuthorizeHolder,
+) {
+    val name =
+        eventDeviceName
+            .ifBlank { state.targetDeviceName?.ifBlank { null } ?: state.deviceNameInput }
+            .takeIf { it.isNotBlank() }
+    state.pendingConfirmDeviceName = name
+    scope.launch(start = CoroutineStart.UNDISPATCHED) { state.session?.confirmDelegation(name) }
 }

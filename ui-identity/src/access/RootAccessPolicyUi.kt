@@ -35,13 +35,7 @@ import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.access.AccessRole
-import io.github.ptitjes.lava.ui.identity.keyring.ContactCardItemState
 import io.github.ptitjes.lava.ui.kit.LavaButton
-import io.github.ptitjes.lava.ui.kit.LavaDialog
-import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
-import io.github.ptitjes.lava.ui.kit.LavaProgressIndicator
-import io.github.ptitjes.lava.ui.kit.LavaSegment
-import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
@@ -76,8 +70,6 @@ public fun RootAccessPolicyContent(
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
-    val clipboard = LocalClipboard.current
-    val coroutineScope = rememberCoroutineScope()
 
     Box(
         modifier = modifier,
@@ -92,148 +84,39 @@ public fun RootAccessPolicyContent(
                     .clickable(enabled = false) {}
                     .padding(spacing.xl),
         ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column {
-                    LavaText(
-                        text = "Share Root: ${state.rootId}",
-                        style =
-                            typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = colors.textPrimary,
-                            ),
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    LavaText(
-                        text = "Manage collaborator permissions and root encryption keys",
-                        style = typography.bodySmall.copy(color = colors.textSecondary),
-                    )
-                }
-
-                // Epoch Badge
-                Box(
-                    modifier =
-                        Modifier.clip(RoundedCornerShape(6.dp))
-                            .background(colors.accentSelected)
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                ) {
-                    LavaText(
-                        text = "Key Epoch ${state.activeEpoch}",
-                        style =
-                            typography.bodySmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = colors.accentPrimary,
-                                fontSize = 11.sp,
-                            ),
-                    )
-                }
-            }
+            RootAccessPolicyHeader(rootId = state.rootId, activeEpoch = state.activeEpoch)
 
             Spacer(modifier = Modifier.height(spacing.md))
 
-            // Invite URI section
-            LavaText(
-                text = "Root Invite Link",
-                style =
-                    typography.bodySmall.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textSecondary,
-                    ),
+            InviteUriSection(
+                inviteUri = state.inviteUri,
+                isInviteCopied = state.isInviteCopied,
+                onCopy = { state.eventSink(RootAccessPolicyScreen.Event.CopyInviteUri) },
             )
-            Spacer(modifier = Modifier.height(spacing.xs))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-            ) {
-                val inviteUriState =
-                    rememberSyncedTextFieldState(value = state.inviteUri, onValueChange = {})
-                LavaTextField(
-                    state = inviteUriState,
-                    readOnly = true,
-                    modifier = Modifier.weight(1f),
-                )
-
-                LavaButton(
-                    onClick = {
-                        if (state.inviteUri.isNotBlank()) {
-                            coroutineScope.launch {
-                                clipboard.setClipEntry(createClipEntry(state.inviteUri))
-                            }
-                        }
-                        state.eventSink(RootAccessPolicyScreen.Event.CopyInviteUri)
-                    },
-                ) {
-                    LavaText(
-                        text = if (state.isInviteCopied) "Copied!" else "Copy",
-                        style = typography.bodyMedium.copy(color = colors.textOnAccent),
-                    )
-                }
-            }
 
             Spacer(modifier = Modifier.height(spacing.lg))
 
-            // Collaborators List Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                LavaText(
-                    text = "Collaborators (${state.members.size})",
-                    style =
-                        typography.bodySmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.textSecondary,
-                        ),
-                )
-
-                if (state.isOwner) {
-                    LavaButton(
-                        onClick = {
-                            state.eventSink(RootAccessPolicyScreen.Event.OpenAddMemberDialog)
-                        },
-                    ) {
-                        LavaText(
-                            text = "+ Add Collaborator",
-                            style = typography.bodySmall.copy(color = colors.textPrimary),
-                        )
-                    }
-                }
-            }
+            CollaboratorsListHeader(
+                memberCount = state.members.size,
+                isOwner = state.isOwner,
+                onAddMember = { state.eventSink(RootAccessPolicyScreen.Event.OpenAddMemberDialog) },
+            )
 
             Spacer(modifier = Modifier.height(spacing.sm))
 
-            // Member list
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().height(160.dp),
-                verticalArrangement = Arrangement.spacedBy(spacing.xs),
-            ) {
-                items(state.members, key = { it.userId }) { member ->
-                    MemberRowItem(
-                        member = member,
-                        isOwner = state.isOwner,
-                        onRoleChange = { role ->
-                            state.eventSink(
-                                RootAccessPolicyScreen.Event.GrantRole(member.userId, role),
-                            )
-                        },
-                        onRevoke = {
-                            state.eventSink(
-                                RootAccessPolicyScreen.Event.RequestRevokeMember(member),
-                            )
-                        },
-                    )
-                }
-            }
+            CollaboratorsList(
+                members = state.members,
+                isOwner = state.isOwner,
+                onRoleChange = { userId, role ->
+                    state.eventSink(RootAccessPolicyScreen.Event.GrantRole(userId, role))
+                },
+                onRevoke = { member ->
+                    state.eventSink(RootAccessPolicyScreen.Event.RequestRevokeMember(member))
+                },
+            )
 
             Spacer(modifier = Modifier.height(spacing.lg))
 
-            // Footer
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
@@ -249,48 +132,209 @@ public fun RootAccessPolicyContent(
             }
         }
 
-        // Dialogs
-        when (val dialog = state.dialog) {
-            is RootAccessPolicyScreen.Dialog.AddMember -> {
-                AddCollaboratorDialog(
-                    contacts = state.availableContacts,
-                    selectedContact = dialog.selectedContact,
-                    userIdInput = dialog.userIdInput,
-                    role = dialog.role,
-                    onSelectContact = {
-                        state.eventSink(RootAccessPolicyScreen.Event.SelectContactToAdd(it))
-                    },
-                    onUserIdChange = {
-                        state.eventSink(RootAccessPolicyScreen.Event.UpdateAddMemberInput(it))
-                    },
-                    onRoleChange = {
-                        state.eventSink(RootAccessPolicyScreen.Event.UpdateAddMemberRole(it))
-                    },
-                    onSubmit = { userId, role ->
-                        state.eventSink(RootAccessPolicyScreen.Event.AddMember(userId, role))
-                    },
-                    onDismiss = {
-                        state.eventSink(RootAccessPolicyScreen.Event.DismissAddMemberDialog)
-                    },
-                )
-            }
-            is RootAccessPolicyScreen.Dialog.ConfirmRevoke -> {
-                RevocationConfirmationDialog(
-                    target = dialog.target,
-                    explanation = dialog.explanation,
-                    isRevoking = dialog.isRevoking,
-                    onConfirm = {
-                        state.eventSink(
-                            RootAccessPolicyScreen.Event.ConfirmRevokeMember(dialog.target.userId),
-                        )
-                    },
-                    onDismiss = {
-                        state.eventSink(RootAccessPolicyScreen.Event.DismissRevokeConfirmation)
-                    },
-                )
-            }
-            null -> {}
+        RootAccessPolicyDialogs(state = state)
+    }
+}
+
+@Composable
+private fun RootAccessPolicyHeader(
+    rootId: String,
+    activeEpoch: Long,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column {
+            LavaText(
+                text = "Share Root: $rootId",
+                style =
+                    typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary,
+                    ),
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            LavaText(
+                text = "Manage collaborator permissions and root encryption keys",
+                style = typography.bodySmall.copy(color = colors.textSecondary),
+            )
         }
+
+        Box(
+            modifier =
+                Modifier.clip(RoundedCornerShape(6.dp))
+                    .background(colors.accentSelected)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+        ) {
+            LavaText(
+                text = "Key Epoch $activeEpoch",
+                style =
+                    typography.bodySmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = colors.accentPrimary,
+                        fontSize = 11.sp,
+                    ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun InviteUriSection(
+    inviteUri: String,
+    isInviteCopied: Boolean,
+    onCopy: () -> Unit,
+) {
+    val colors = LavaTheme.colors
+    val spacing = LavaTheme.spacing
+    val typography = LavaTheme.typography
+    val clipboard = LocalClipboard.current
+    val coroutineScope = rememberCoroutineScope()
+
+    LavaText(
+        text = "Root Invite Link",
+        style =
+            typography.bodySmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textSecondary,
+            ),
+    )
+    Spacer(modifier = Modifier.height(spacing.xs))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        val inviteUriState = rememberSyncedTextFieldState(value = inviteUri, onValueChange = {})
+        LavaTextField(
+            state = inviteUriState,
+            readOnly = true,
+            modifier = Modifier.weight(1f),
+        )
+
+        LavaButton(
+            onClick = {
+                if (inviteUri.isNotBlank()) {
+                    coroutineScope.launch {
+                        clipboard.setClipEntry(createClipEntry(inviteUri))
+                    }
+                }
+                onCopy()
+            },
+        ) {
+            LavaText(
+                text = if (isInviteCopied) "Copied!" else "Copy",
+                style = typography.bodyMedium.copy(color = colors.textOnAccent),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CollaboratorsListHeader(
+    memberCount: Int,
+    isOwner: Boolean,
+    onAddMember: () -> Unit,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        LavaText(
+            text = "Collaborators ($memberCount)",
+            style =
+                typography.bodySmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textSecondary,
+                ),
+        )
+
+        if (isOwner) {
+            LavaButton(onClick = onAddMember) {
+                LavaText(
+                    text = "+ Add Collaborator",
+                    style = typography.bodySmall.copy(color = colors.textPrimary),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollaboratorsList(
+    members: List<MemberPolicyItemState>,
+    isOwner: Boolean,
+    onRoleChange: (String, AccessRole) -> Unit,
+    onRevoke: (MemberPolicyItemState) -> Unit,
+) {
+    val spacing = LavaTheme.spacing
+
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth().height(160.dp),
+        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
+        items(members, key = { it.userId }) { member ->
+            MemberRowItem(
+                member = member,
+                isOwner = isOwner,
+                onRoleChange = { role -> onRoleChange(member.userId, role) },
+                onRevoke = { onRevoke(member) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun RootAccessPolicyDialogs(state: RootAccessPolicyScreen.State) {
+    when (val dialog = state.dialog) {
+        is RootAccessPolicyScreen.Dialog.AddMember -> {
+            AddCollaboratorDialog(
+                contacts = state.availableContacts,
+                selectedContact = dialog.selectedContact,
+                userIdInput = dialog.userIdInput,
+                role = dialog.role,
+                onSelectContact = {
+                    state.eventSink(RootAccessPolicyScreen.Event.SelectContactToAdd(it))
+                },
+                onUserIdChange = {
+                    state.eventSink(RootAccessPolicyScreen.Event.UpdateAddMemberInput(it))
+                },
+                onRoleChange = {
+                    state.eventSink(RootAccessPolicyScreen.Event.UpdateAddMemberRole(it))
+                },
+                onSubmit = { userId, role ->
+                    state.eventSink(RootAccessPolicyScreen.Event.AddMember(userId, role))
+                },
+                onDismiss = {
+                    state.eventSink(RootAccessPolicyScreen.Event.DismissAddMemberDialog)
+                },
+            )
+        }
+        is RootAccessPolicyScreen.Dialog.ConfirmRevoke -> {
+            RevocationConfirmationDialog(
+                target = dialog.target,
+                explanation = dialog.explanation,
+                isRevoking = dialog.isRevoking,
+                onConfirm = {
+                    state.eventSink(
+                        RootAccessPolicyScreen.Event.ConfirmRevokeMember(dialog.target.userId),
+                    )
+                },
+                onDismiss = {
+                    state.eventSink(RootAccessPolicyScreen.Event.DismissRevokeConfirmation)
+                },
+            )
+        }
+        null -> {}
     }
 }
 
@@ -303,7 +347,6 @@ private fun MemberRowItem(
 ) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
-    val typography = LavaTheme.typography
 
     Box(
         modifier =
@@ -318,109 +361,137 @@ private fun MemberRowItem(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                Box(
-                    modifier =
-                        Modifier.size(32.dp).clip(CircleShape).background(colors.surfaceElevated),
-                    contentAlignment = Alignment.Center,
-                ) {
+            MemberIdentityInfo(member = member, modifier = Modifier.weight(1f))
+
+            MemberRoleControls(
+                member = member,
+                isOwner = isOwner,
+                onRoleChange = onRoleChange,
+                onRevoke = onRevoke,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MemberIdentityInfo(
+    member: MemberPolicyItemState,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LavaTheme.colors
+    val spacing = LavaTheme.spacing
+    val typography = LavaTheme.typography
+
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
+        Box(
+            modifier = Modifier.size(32.dp).clip(CircleShape).background(colors.surfaceElevated),
+            contentAlignment = Alignment.Center,
+        ) {
+            LavaText(
+                text = member.displayName.take(1).uppercase(),
+                style =
+                    typography.bodySmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary,
+                    ),
+            )
+        }
+
+        Spacer(modifier = Modifier.width(spacing.sm))
+
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LavaText(
+                    text = member.displayName,
+                    style =
+                        typography.bodySmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary,
+                        ),
+                )
+                if (member.isCurrentMember) {
+                    Spacer(modifier = Modifier.width(4.dp))
                     LavaText(
-                        text = member.displayName.take(1).uppercase(),
+                        text = "(You)",
                         style =
                             typography.bodySmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = colors.textPrimary,
-                            ),
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(spacing.sm))
-
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        LavaText(
-                            text = member.displayName,
-                            style =
-                                typography.bodySmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.textPrimary,
-                                ),
-                        )
-                        if (member.isCurrentMember) {
-                            Spacer(modifier = Modifier.width(4.dp))
-                            LavaText(
-                                text = "(You)",
-                                style =
-                                    typography.bodySmall.copy(
-                                        color = colors.accentPrimary,
-                                        fontSize = 10.sp,
-                                    ),
-                            )
-                        }
-                    }
-                    LavaText(
-                        text = member.formattedFingerprint,
-                        style =
-                            typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                color = colors.textSecondary,
+                                color = colors.accentPrimary,
                                 fontSize = 10.sp,
                             ),
                     )
                 }
             }
+            LavaText(
+                text = member.formattedFingerprint,
+                style =
+                    typography.bodySmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        color = colors.textSecondary,
+                        fontSize = 10.sp,
+                    ),
+            )
+        }
+    }
+}
 
-            // Role Selector & Revoke Action
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+@Composable
+private fun MemberRoleControls(
+    member: MemberPolicyItemState,
+    isOwner: Boolean,
+    onRoleChange: (AccessRole) -> Unit,
+    onRevoke: () -> Unit,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (isOwner && !member.isCurrentMember) {
+            RoleBadgeButton(
+                role = AccessRole.Owner,
+                isSelected = member.role == AccessRole.Owner,
+                onClick = { onRoleChange(AccessRole.Owner) },
+            )
+            RoleBadgeButton(
+                role = AccessRole.Editor,
+                isSelected = member.role == AccessRole.Editor,
+                onClick = { onRoleChange(AccessRole.Editor) },
+            )
+            RoleBadgeButton(
+                role = AccessRole.Viewer,
+                isSelected = member.role == AccessRole.Viewer,
+                onClick = { onRoleChange(AccessRole.Viewer) },
+            )
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            Box(
+                modifier =
+                    Modifier.clip(RoundedCornerShape(4.dp))
+                        .clickable { onRevoke() }
+                        .semantics { contentDescription = "Revoke ${member.displayName}" }
+                        .padding(4.dp),
             ) {
-                if (isOwner && !member.isCurrentMember) {
-                    RoleBadgeButton(
-                        role = AccessRole.Owner,
-                        isSelected = member.role == AccessRole.Owner,
-                        onClick = { onRoleChange(AccessRole.Owner) },
-                    )
-                    RoleBadgeButton(
-                        role = AccessRole.Editor,
-                        isSelected = member.role == AccessRole.Editor,
-                        onClick = { onRoleChange(AccessRole.Editor) },
-                    )
-                    RoleBadgeButton(
-                        role = AccessRole.Viewer,
-                        isSelected = member.role == AccessRole.Viewer,
-                        onClick = { onRoleChange(AccessRole.Viewer) },
-                    )
-
-                    Spacer(modifier = Modifier.width(4.dp))
-
-                    Box(
-                        modifier =
-                            Modifier.clip(RoundedCornerShape(4.dp))
-                                .clickable { onRevoke() }
-                                .semantics { contentDescription = "Revoke ${member.displayName}" }
-                                .padding(4.dp),
-                    ) {
-                        TrashIcon(tint = Color(0xFFE57373), size = 16.dp)
-                    }
-                } else {
-                    Box(
-                        modifier =
-                            Modifier.clip(RoundedCornerShape(4.dp))
-                                .background(colors.surfaceElevated)
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                    ) {
-                        LavaText(
-                            text = member.role.name,
-                            style =
-                                typography.bodySmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.accentPrimary,
-                                    fontSize = 11.sp,
-                                ),
-                        )
-                    }
-                }
+                TrashIcon(tint = Color(0xFFE57373), size = 16.dp)
+            }
+        } else {
+            Box(
+                modifier =
+                    Modifier.clip(RoundedCornerShape(4.dp))
+                        .background(colors.surfaceElevated)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+            ) {
+                LavaText(
+                    text = member.role.name,
+                    style =
+                        typography.bodySmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.accentPrimary,
+                            fontSize = 11.sp,
+                        ),
+                )
             }
         }
     }
@@ -456,259 +527,5 @@ private fun RoleBadgeButton(
                     color = if (isSelected) colors.accentPrimary else colors.textSecondary,
                 ),
         )
-    }
-}
-
-@Composable
-private fun AddCollaboratorDialog(
-    contacts: List<ContactCardItemState>,
-    selectedContact: ContactCardItemState?,
-    userIdInput: String,
-    role: AccessRole,
-    onSelectContact: (ContactCardItemState?) -> Unit,
-    onUserIdChange: (String) -> Unit,
-    onRoleChange: (AccessRole) -> Unit,
-    onSubmit: (String, AccessRole) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val colors = LavaTheme.colors
-    val spacing = LavaTheme.spacing
-    val typography = LavaTheme.typography
-
-    val userIdState =
-        rememberSyncedTextFieldState(
-            value = userIdInput,
-            onValueChange = onUserIdChange,
-        )
-
-    LavaDialog(
-        onDismissRequest = onDismiss,
-        title = "Add Collaborator",
-        subtitle =
-            "Select from trusted contacts or enter a user ID to grant root access permissions.",
-    ) {
-        // Contact Picker List (if available)
-        if (contacts.isNotEmpty()) {
-            LavaText(
-                text = "Pick from Keyring",
-                style =
-                    typography.bodySmall.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textSecondary,
-                    ),
-            )
-            Spacer(modifier = Modifier.height(spacing.xs))
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().height(100.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                items(contacts, key = { it.userId }) { contact ->
-                    val isSelected = selectedContact?.userId == contact.userId
-                    Box(
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(
-                                    if (isSelected) colors.accentSelected
-                                    else colors.surfaceContainer,
-                                )
-                                .clickable {
-                                    onSelectContact(if (isSelected) null else contact)
-                                }
-                                .padding(horizontal = spacing.sm, vertical = 6.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            LavaText(
-                                text = "${contact.displayName} (${contact.userId})",
-                                style =
-                                    typography.bodySmall.copy(
-                                        color =
-                                            if (isSelected) colors.accentPrimary
-                                            else colors.textPrimary,
-                                        fontWeight =
-                                            if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    ),
-                            )
-                            LavaText(
-                                text = contact.formattedFingerprint,
-                                style =
-                                    typography.bodySmall.copy(
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 10.sp,
-                                        color = colors.textSecondary,
-                                    ),
-                            )
-                        }
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(spacing.md))
-        }
-
-        // User ID Input
-        LavaText(
-            text = "User ID",
-            style =
-                typography.bodySmall.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textSecondary,
-                ),
-        )
-        Spacer(modifier = Modifier.height(spacing.xs))
-        LavaTextField(
-            state = userIdState,
-            placeholder = { LavaText("e.g. user-alice-123", style = typography.bodySmall) },
-            onKeyboardAction = {
-                if (userIdInput.isNotBlank()) {
-                    onSubmit(userIdInput.trim(), role)
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        Spacer(modifier = Modifier.height(spacing.md))
-
-        // Role Picker
-        LavaText(
-            text = "Role",
-            style =
-                typography.bodySmall.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textSecondary,
-                ),
-        )
-        Spacer(modifier = Modifier.height(spacing.xs))
-        val roles = listOf(AccessRole.Editor, AccessRole.Viewer, AccessRole.Owner)
-        LavaSegmentedControl(
-            segments = roles.map { LavaSegment(value = it, label = it.name) },
-            selected = role,
-            onSelect = onRoleChange,
-        )
-
-        Spacer(modifier = Modifier.height(spacing.lg))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-        ) {
-            LavaOutlinedButton(
-                onClick = onDismiss,
-            ) {
-                LavaText(
-                    text = "Cancel",
-                    style = typography.bodyMedium.copy(color = colors.textPrimary),
-                )
-            }
-
-            Spacer(modifier = Modifier.width(spacing.sm))
-
-            LavaButton(
-                onClick = { onSubmit(userIdInput.trim(), role) },
-                enabled = userIdInput.isNotBlank(),
-            ) {
-                LavaText(
-                    text = "Grant Access",
-                    style = typography.bodyMedium.copy(color = colors.textOnAccent),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun RevocationConfirmationDialog(
-    target: MemberPolicyItemState,
-    explanation: String,
-    isRevoking: Boolean,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val colors = LavaTheme.colors
-    val spacing = LavaTheme.spacing
-    val typography = LavaTheme.typography
-
-    LavaDialog(
-        onDismissRequest = { if (!isRevoking) onDismiss() },
-        title = "Revoke Collaborator Access",
-        subtitle = "Are you sure you want to remove ${target.displayName} (${target.userId})?",
-        width = 460.dp,
-    ) {
-        // Forward secrecy security explanation callout
-        Box(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFFEF5350).copy(alpha = 0.08f))
-                    .border(
-                        1.dp,
-                        Color(0xFFEF5350).copy(alpha = 0.2f),
-                        RoundedCornerShape(8.dp),
-                    )
-                    .padding(spacing.md),
-        ) {
-            Column {
-                LavaText(
-                    text = "🔒 Cryptographic Forward Secrecy",
-                    style =
-                        typography.bodySmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFEF5350),
-                        ),
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                LavaText(
-                    text = explanation,
-                    style =
-                        typography.bodySmall.copy(
-                            color = colors.textSecondary,
-                            fontSize = 11.sp,
-                        ),
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(spacing.lg))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LavaOutlinedButton(
-                onClick = onDismiss,
-                enabled = !isRevoking,
-            ) {
-                LavaText(
-                    text = "Cancel",
-                    style = typography.bodyMedium.copy(color = colors.textPrimary),
-                )
-            }
-
-            Spacer(modifier = Modifier.width(spacing.sm))
-
-            LavaButton(
-                onClick = onConfirm,
-                enabled = !isRevoking,
-            ) {
-                if (isRevoking) {
-                    LavaProgressIndicator(
-                        modifier = Modifier.size(14.dp).padding(end = 6.dp),
-                    )
-                    LavaText(
-                        text = "Rotating Keys...",
-                        style = typography.bodyMedium.copy(color = Color.White),
-                    )
-                } else {
-                    LavaText(
-                        text = "Revoke & Rotate Keys",
-                        style = typography.bodyMedium.copy(color = Color.White),
-                    )
-                }
-            }
-        }
     }
 }

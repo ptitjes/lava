@@ -26,8 +26,8 @@ import io.github.ptitjes.lava.core.settings.SettingsStore
 import io.github.ptitjes.lava.core.settings.UserProfileSettings
 import io.github.ptitjes.lava.core.settings.set
 import io.github.ptitjes.lava.core.tree.TreeStore
+import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.util.defaultDeviceName
-import io.github.ptitjes.lava.ui.workbench.WorkbenchScreen
 import kotlinx.coroutines.launch
 
 public class CreateLocalVaultPresenter(

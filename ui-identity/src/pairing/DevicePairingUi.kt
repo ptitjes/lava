@@ -1,15 +1,8 @@
 package io.github.ptitjes.lava.ui.identity.pairing
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,8 +34,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -51,21 +42,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
-import io.github.ptitjes.lava.core.identity.EnrolledDeviceState
 import io.github.ptitjes.lava.ui.components.SectionCard
 import io.github.ptitjes.lava.ui.components.SettingBox
 import io.github.ptitjes.lava.ui.kit.LavaButton
-import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaSegment
 import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
-import io.github.ptitjes.lava.ui.screens.workbench.DeviceLaptopIcon
-import io.github.ptitjes.lava.ui.screens.workbench.DevicePhoneIcon
-import io.github.ptitjes.lava.ui.screens.workbench.ShieldCheckIcon
-import io.github.ptitjes.lava.ui.screens.workbench.TorchIcon
-import io.github.ptitjes.lava.ui.screens.workbench.TrashIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.util.createClipEntry
 import kotlinx.coroutines.launch
@@ -257,26 +241,17 @@ private fun PairingQrWithCountdown(
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
-    val clipboard = LocalClipboard.current
-    val coroutineScope = rememberCoroutineScope()
-    var copied by remember { mutableStateOf(false) }
     val pairingUri = state.pairingPayload?.pairingUri ?: ""
+    val ringColor =
+        when {
+            state.remainingSeconds > 60 -> Color(0xFF388E3C)
+            state.remainingSeconds > 20 -> Color(0xFFF57C00)
+            else -> Color(0xFFD32F2F)
+        }
 
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.size(240.dp),
-        ) {
-            // Circular countdown ring
-            CircularCountdownRing(
-                progress = state.countdownProgress,
-                remainingSeconds = state.remainingSeconds,
-                size = 230.dp,
-            )
-
-            // Inner QR Code Matrix
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(240.dp)) {
+            CircularCountdownRing(state.countdownProgress, state.remainingSeconds, size = 230.dp)
             Box(
                 modifier =
                     Modifier.size(170.dp)
@@ -294,21 +269,11 @@ private fun PairingQrWithCountdown(
 
         Spacer(modifier = Modifier.height(spacing.md))
 
-        // Timer badge
-        val ringColor =
-            when {
-                state.remainingSeconds > 60 -> Color(0xFF388E3C)
-                state.remainingSeconds > 20 -> Color(0xFFF57C00)
-                else -> Color(0xFFD32F2F)
-            }
-
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            Box(
-                modifier = Modifier.size(8.dp).clip(CircleShape).background(ringColor),
-            )
+            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(ringColor))
             Spacer(modifier = Modifier.width(6.dp))
             LavaText(
                 text = if (state.isExpired) "Expired" else "${state.remainingSeconds}s remaining",
@@ -318,7 +283,6 @@ private fun PairingQrWithCountdown(
         }
 
         Spacer(modifier = Modifier.height(spacing.xs))
-
         LavaText(
             text = "Scan this QR code from an authorizing device to enroll.",
             style =
@@ -328,46 +292,55 @@ private fun PairingQrWithCountdown(
                 ),
         )
 
-        if (state.isExpired) {
-            Spacer(modifier = Modifier.height(spacing.xs))
-            LavaButton(
-                onClick = { state.eventSink(DevicePairingScreen.Event.RefreshPairingPayload) },
-            ) {
-                LavaText(
-                    "Generate New Code",
-                    style = typography.bodySmall.copy(color = Color.White),
-                )
-            }
-        } else if (pairingUri.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(spacing.md))
+        QrCopySection(
+            isExpired = state.isExpired,
+            pairingUri = pairingUri,
+            onRefresh = { state.eventSink(DevicePairingScreen.Event.RefreshPairingPayload) },
+        )
+    }
+}
 
-            val pairingUriState =
-                rememberSyncedTextFieldState(value = pairingUri, onValueChange = {})
-            LavaTextField(
-                state = pairingUriState,
-                readOnly = true,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun QrCopySection(
+    isExpired: Boolean,
+    pairingUri: String,
+    onRefresh: () -> Unit,
+) {
+    val typography = LavaTheme.typography
+    val spacing = LavaTheme.spacing
+    val clipboard = LocalClipboard.current
+    val coroutineScope = rememberCoroutineScope()
+    var copied by remember { mutableStateOf(false) }
+
+    if (isExpired) {
+        Spacer(modifier = Modifier.height(spacing.xs))
+        LavaButton(onClick = onRefresh) {
+            LavaText("Generate New Code", style = typography.bodySmall.copy(color = Color.White))
+        }
+    } else if (pairingUri.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(spacing.md))
+        val pairingUriState = rememberSyncedTextFieldState(value = pairingUri, onValueChange = {})
+        LavaTextField(
+            state = pairingUriState,
+            readOnly = true,
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(modifier = Modifier.height(spacing.xs))
+        LavaButton(
+            onClick = {
+                if (pairingUri.isNotBlank()) {
+                    coroutineScope.launch { clipboard.setClipEntry(createClipEntry(pairingUri)) }
+                }
+                copied = true
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            LavaText(
+                text = if (copied) "Copied Pairing URI!" else "Copy Pairing URI",
+                style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
             )
-
-            Spacer(modifier = Modifier.height(spacing.xs))
-
-            LavaButton(
-                onClick = {
-                    if (pairingUri.isNotBlank()) {
-                        coroutineScope.launch {
-                            clipboard.setClipEntry(createClipEntry(pairingUri))
-                        }
-                    }
-                    copied = true
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                LavaText(
-                    text = if (copied) "Copied Pairing URI!" else "Copy Pairing URI",
-                    style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                )
-            }
         }
     }
 }
@@ -413,7 +386,6 @@ private fun CircularCountdownRing(
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun SasCodeFallbackView(
     state: DevicePairingScreen.State.HostEnroll,
@@ -421,9 +393,6 @@ private fun SasCodeFallbackView(
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
-    val clipboard = LocalClipboard.current
-    val coroutineScope = rememberCoroutineScope()
-    var copied by remember { mutableStateOf(false) }
     val sasCode = state.sasCode
 
     Column(
@@ -438,9 +407,7 @@ private fun SasCodeFallbackView(
                     color = colors.textPrimary,
                 ),
         )
-
         Spacer(modifier = Modifier.height(spacing.xs))
-
         LavaText(
             text = "Compare or enter this 8-character verification code on the authorizing device.",
             style =
@@ -449,10 +416,8 @@ private fun SasCodeFallbackView(
                     textAlign = TextAlign.Center,
                 ),
         )
-
         Spacer(modifier = Modifier.height(spacing.lg))
 
-        // Monospace large display box
         Box(
             modifier =
                 Modifier.clip(RoundedCornerShape(12.dp))
@@ -475,9 +440,7 @@ private fun SasCodeFallbackView(
         }
 
         Spacer(modifier = Modifier.height(spacing.md))
-
-        val fingerprint = state.targetDeviceFingerprint
-        if (fingerprint != null) {
+        state.targetDeviceFingerprint?.let { fingerprint ->
             LavaText(
                 text = "Device Fingerprint: $fingerprint",
                 style = typography.codeMono.copy(fontSize = 11.sp, color = colors.textSecondary),
@@ -485,574 +448,40 @@ private fun SasCodeFallbackView(
         }
 
         if (sasCode.isNotEmpty() && !state.isExpired) {
-            Spacer(modifier = Modifier.height(spacing.md))
-
-            val sasCodeState = rememberSyncedTextFieldState(value = sasCode, onValueChange = {})
-            LavaTextField(
-                state = sasCodeState,
-                readOnly = true,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Spacer(modifier = Modifier.height(spacing.xs))
-
-            LavaButton(
-                onClick = {
-                    coroutineScope.launch {
-                        clipboard.setClipEntry(createClipEntry(sasCode))
-                    }
-                    copied = true
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                LavaText(
-                    text = if (copied) "Copied SAS Code!" else "Copy SAS Code",
-                    style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                )
-            }
+            SasCopySection(sasCode = sasCode)
         }
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun ScannerAuthorizationPanel(
-    state: DevicePairingScreen.State.ScannerAuthorize,
-) {
-    val colors = LavaTheme.colors
+private fun SasCopySection(sasCode: String) {
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
-    var qrUriInput by remember { mutableStateOf("") }
+    val clipboard = LocalClipboard.current
+    val coroutineScope = rememberCoroutineScope()
+    var copied by remember { mutableStateOf(false) }
 
-    Column(
+    Spacer(modifier = Modifier.height(spacing.md))
+    val sasCodeState = rememberSyncedTextFieldState(value = sasCode, onValueChange = {})
+    LavaTextField(
+        state = sasCodeState,
+        readOnly = true,
+        singleLine = true,
         modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        // Sub-tabs: Camera Viewfinder vs Manual SAS Entry
-        LavaSegmentedControl(
-            segments =
-                listOf(
-                    LavaSegment(
-                        value = DevicePairingScreen.Tab.CAMERA_SCANNER,
-                        label = "Camera Scanner",
-                    ),
-                    LavaSegment(
-                        value = DevicePairingScreen.Tab.MANUAL_ENTRY,
-                        label = "Manual SAS Code",
-                    ),
-                ),
-            selected = state.selectedTab,
-            onSelect = { tab ->
-                state.eventSink(DevicePairingScreen.Event.SelectTab(tab))
-            },
-            modifier = Modifier.padding(vertical = spacing.xs),
-        )
-
-        Spacer(modifier = Modifier.height(spacing.md))
-
-        if (state.selectedTab == DevicePairingScreen.Tab.CAMERA_SCANNER) {
-            CameraScannerViewfinder(
-                isTorchEnabled = state.isTorchEnabled,
-                onToggleTorch = { state.eventSink(DevicePairingScreen.Event.ToggleTorch) },
-            )
-        } else {
-            ManualSasEntryView(state = state)
-        }
-
-        Spacer(modifier = Modifier.height(spacing.md))
-
-        // Simulated QR scan payload input field
-        val qrUriState =
-            rememberSyncedTextFieldState(
-                value = qrUriInput,
-                onValueChange = { qrUriInput = it },
-            )
-        LavaTextField(
-            state = qrUriState,
-            placeholder = {
-                LavaText(
-                    "Paste 'lava:pair?...' QR URI to simulate camera scan",
-                    style = typography.bodySmall,
-                )
-            },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        Spacer(modifier = Modifier.height(spacing.xs))
-
-        LavaButton(
-            onClick = {
-                if (qrUriInput.isNotBlank()) {
-                    state.eventSink(DevicePairingScreen.Event.ScanQrPayload(qrUriInput))
-                }
-            },
-        ) {
-            LavaText("Process QR Code", style = typography.bodySmall.copy(color = Color.White))
-        }
-
-        Spacer(modifier = Modifier.height(spacing.xl))
-
-        // Device Confirmation & Delegation Section
-        if (state.isSasValid || state.scannedPayload != null) {
-            AuthorizationConfirmationSection(state = state)
-        }
-
-        if (state.isPairingSuccessful) {
-            Spacer(modifier = Modifier.height(spacing.md))
-            SuccessDelegationBanner()
-        }
-
-        val err = state.errorMessage
-        if (err != null) {
-            Spacer(modifier = Modifier.height(spacing.xs))
-            LavaText(
-                text = err,
-                style = typography.bodySmall.copy(color = Color(0xFFD32F2F)),
-            )
-        }
-    }
-}
-
-@Composable
-private fun CameraScannerViewfinder(
-    isTorchEnabled: Boolean,
-    onToggleTorch: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LavaTheme.colors
-    val transition = rememberInfiniteTransition()
-    val scanLineProgress by
-        transition.animateFloat(
-            initialValue = 0.1f,
-            targetValue = 0.9f,
-            animationSpec =
-                infiniteRepeatable(
-                    animation = tween(1800, easing = LinearEasing),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-        )
-
-    Box(
-        modifier =
-            modifier
-                .size(220.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF1E1E1E))
-                .border(2.dp, colors.accentPrimary.copy(alpha = 0.8f), RoundedCornerShape(16.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = this.size.width
-            val h = this.size.height
-
-            // Animated scanning laser line
-            val lineY = h * scanLineProgress
-            drawLine(
-                color = Color(0xFF00E676),
-                start = Offset(w * 0.1f, lineY),
-                end = Offset(w * 0.9f, lineY),
-                strokeWidth = 2.dp.toPx(),
-                cap = StrokeCap.Round,
-            )
-
-            // Corner guide brackets
-            val cornerLen = 20.dp.toPx()
-            val stroke = 3.dp.toPx()
-            val guideColor = Color.White.copy(alpha = 0.85f)
-
-            // Top-left
-            drawLine(
-                guideColor,
-                Offset(16.dp.toPx(), 16.dp.toPx()),
-                Offset(16.dp.toPx() + cornerLen, 16.dp.toPx()),
-                stroke,
-            )
-            drawLine(
-                guideColor,
-                Offset(16.dp.toPx(), 16.dp.toPx()),
-                Offset(16.dp.toPx(), 16.dp.toPx() + cornerLen),
-                stroke,
-            )
-
-            // Top-right
-            drawLine(
-                guideColor,
-                Offset(w - 16.dp.toPx(), 16.dp.toPx()),
-                Offset(w - 16.dp.toPx() - cornerLen, 16.dp.toPx()),
-                stroke,
-            )
-            drawLine(
-                guideColor,
-                Offset(w - 16.dp.toPx(), 16.dp.toPx()),
-                Offset(w - 16.dp.toPx(), 16.dp.toPx() + cornerLen),
-                stroke,
-            )
-
-            // Bottom-left
-            drawLine(
-                guideColor,
-                Offset(16.dp.toPx(), h - 16.dp.toPx()),
-                Offset(16.dp.toPx() + cornerLen, h - 16.dp.toPx()),
-                stroke,
-            )
-            drawLine(
-                guideColor,
-                Offset(16.dp.toPx(), h - 16.dp.toPx()),
-                Offset(16.dp.toPx(), h - 16.dp.toPx() - cornerLen),
-                stroke,
-            )
-
-            // Bottom-right
-            drawLine(
-                guideColor,
-                Offset(w - 16.dp.toPx(), h - 16.dp.toPx()),
-                Offset(w - 16.dp.toPx() - cornerLen, h - 16.dp.toPx()),
-                stroke,
-            )
-            drawLine(
-                guideColor,
-                Offset(w - 16.dp.toPx(), h - 16.dp.toPx()),
-                Offset(w - 16.dp.toPx(), h - 16.dp.toPx() - cornerLen),
-                stroke,
-            )
-        }
-
-        // Torch toggle button with accessible semantics
-        Box(
-            modifier =
-                Modifier.align(Alignment.BottomEnd)
-                    .padding(12.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (isTorchEnabled) colors.accentPrimary
-                        else Color.Black.copy(alpha = 0.6f),
-                    )
-                    .semantics { contentDescription = "Toggle Torch" }
-                    .clickable(onClick = onToggleTorch)
-                    .padding(8.dp),
-        ) {
-            TorchIcon(tint = Color.White, size = 18.dp)
-        }
-    }
-}
-
-@Composable
-private fun ManualSasEntryView(
-    state: DevicePairingScreen.State.ScannerAuthorize,
-) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-    val spacing = LavaTheme.spacing
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+    )
+    Spacer(modifier = Modifier.height(spacing.xs))
+    LavaButton(
+        onClick = {
+            coroutineScope.launch { clipboard.setClipEntry(createClipEntry(sasCode)) }
+            copied = true
+        },
         modifier = Modifier.fillMaxWidth(),
     ) {
         LavaText(
-            text = "Enter 8-Character Short Auth Code",
-            style = typography.bodySmall.copy(color = colors.textSecondary),
+            text = if (copied) "Copied SAS Code!" else "Copy SAS Code",
+            style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
         )
-
-        Spacer(modifier = Modifier.height(spacing.xs))
-
-        val sasInputState =
-            rememberSyncedTextFieldState(
-                value = state.sasInput,
-                onValueChange = { state.eventSink(DevicePairingScreen.Event.UpdateSasInput(it)) },
-            )
-        LavaTextField(
-            state = sasInputState,
-            placeholder = { LavaText("e.g. 8A3F-2C9B", style = typography.codeMono) },
-            singleLine = true,
-            modifier = Modifier.width(220.dp),
-        )
-    }
-}
-
-@Composable
-private fun AuthorizationConfirmationSection(
-    state: DevicePairingScreen.State.ScannerAuthorize,
-) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-    val spacing = LavaTheme.spacing
-
-    Column(
-        modifier =
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(colors.surfaceContainer)
-                .border(1.dp, colors.borderDefault, RoundedCornerShape(10.dp))
-                .padding(spacing.md),
-        horizontalAlignment = Alignment.Start,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ShieldCheckIcon(tint = Color(0xFF388E3C), size = 20.dp)
-            Spacer(modifier = Modifier.width(8.dp))
-            LavaText(
-                text = "Authorize Device Delegation",
-                style =
-                    typography.titleMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textPrimary,
-                    ),
-            )
-        }
-
-        Spacer(modifier = Modifier.height(spacing.xs))
-
-        val fingerprint = state.targetDeviceFingerprint
-        if (fingerprint != null) {
-            LavaText(
-                text = "Target Fingerprint: $fingerprint",
-                style = typography.codeMono.copy(fontSize = 11.sp, color = colors.textSecondary),
-            )
-        }
-
-        Spacer(modifier = Modifier.height(spacing.xs))
-
-        val advertisedName =
-            state.targetDeviceName ?: state.deviceNameInput.ifBlank { "Secondary Device" }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier =
-                Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(colors.surfaceElevated)
-                    .padding(horizontal = spacing.md, vertical = spacing.sm),
-        ) {
-            DeviceLaptopIcon(tint = colors.accentPrimary, size = 16.dp)
-            Spacer(modifier = Modifier.width(8.dp))
-            Column {
-                LavaText(
-                    text = "Enrolling Device",
-                    style = typography.labelSmall.copy(color = colors.textSecondary),
-                )
-                LavaText(
-                    text = advertisedName,
-                    style =
-                        typography.titleSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.textPrimary,
-                        ),
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(spacing.md))
-
-        LavaButton(
-            onClick = {
-                state.eventSink(DevicePairingScreen.Event.ConfirmAuthorization(advertisedName))
-            },
-            enabled = !state.isAuthorizing,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            LavaText(
-                text =
-                    if (state.isAuthorizing) "Authorizing & Signing..."
-                    else "Authorize & Issue Certificate",
-                style =
-                    typography.bodySmall.copy(
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-            )
-        }
-    }
-}
-
-@Composable
-private fun SuccessDelegationBanner() {
-    val typography = LavaTheme.typography
-    val spacing = LavaTheme.spacing
-
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF2E7D32).copy(alpha = 0.15f))
-                .border(1.dp, Color(0xFF2E7D32), RoundedCornerShape(8.dp))
-                .padding(spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ShieldCheckIcon(tint = Color(0xFF2E7D32), size = 20.dp)
-        Spacer(modifier = Modifier.width(8.dp))
-        LavaText(
-            text = "Device successfully authorized! Certificate signed and transmitted.",
-            style =
-                typography.bodySmall.copy(
-                    color = Color(0xFF2E7D32),
-                    fontWeight = FontWeight.Medium,
-                ),
-        )
-    }
-}
-
-@Composable
-private fun DeviceManagementPanel(
-    state: DevicePairingScreen.State.DeviceManagement,
-) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-    val spacing = LavaTheme.spacing
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.Start,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LavaText(
-                text = "Enrolled Devices (${state.enrolledDevices.size})",
-                style =
-                    typography.titleMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textPrimary,
-                    ),
-            )
-
-            LavaButton(
-                onClick = {
-                    state.eventSink(
-                        DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.HOST_ENROLL),
-                    )
-                },
-            ) {
-                LavaText(
-                    "Pair Another Device",
-                    style = typography.bodySmall.copy(color = Color.White),
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(spacing.md))
-
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            for (device in state.enrolledDevices) {
-                androidx.compose.runtime.key(device.deviceId) {
-                    EnrolledDeviceRow(
-                        device = device,
-                        onRevoke = {
-                            state.eventSink(DevicePairingScreen.Event.RevokeDevice(device.deviceId))
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EnrolledDeviceRow(
-    device: EnrolledDeviceState,
-    onRevoke: () -> Unit,
-) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-    val spacing = LavaTheme.spacing
-
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.surfaceContainer)
-                .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
-                .padding(spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (device.isCurrentDevice) {
-                DeviceLaptopIcon(tint = colors.accentPrimary, size = 22.dp)
-            } else {
-                DevicePhoneIcon(tint = colors.textSecondary, size = 22.dp)
-            }
-
-            Spacer(modifier = Modifier.width(spacing.md))
-
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    LavaText(
-                        text = device.deviceName,
-                        style =
-                            typography.bodySmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.textPrimary,
-                            ),
-                    )
-                    if (device.isCurrentDevice) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Box(
-                            modifier =
-                                Modifier.clip(RoundedCornerShape(4.dp))
-                                    .background(colors.accentPrimary.copy(alpha = 0.2f))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                        ) {
-                            LavaText(
-                                text = "This Device",
-                                style =
-                                    typography.codeMono.copy(
-                                        fontSize = 10.sp,
-                                        color = colors.accentPrimary,
-                                    ),
-                            )
-                        }
-                    }
-                    if (device.isRevoked) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Box(
-                            modifier =
-                                Modifier.clip(RoundedCornerShape(4.dp))
-                                    .background(Color(0xFFD32F2F).copy(alpha = 0.2f))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                        ) {
-                            LavaText(
-                                text = "Revoked",
-                                style =
-                                    typography.codeMono.copy(
-                                        fontSize = 10.sp,
-                                        color = Color(0xFFD32F2F),
-                                    ),
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-
-                LavaText(
-                    text = "ID: ${device.deviceId}",
-                    style =
-                        typography.codeMono.copy(fontSize = 11.sp, color = colors.textSecondary),
-                )
-            }
-        }
-
-        if (!device.isCurrentDevice && !device.isRevoked) {
-            LavaOutlinedButton(
-                onClick = onRevoke,
-                compact = true,
-            ) {
-                TrashIcon(tint = colors.error, size = 14.dp)
-                Spacer(modifier = Modifier.width(4.dp))
-                LavaText(
-                    text = "Revoke",
-                    style =
-                        typography.bodySmall.copy(
-                            color = colors.error,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                )
-            }
-        }
     }
 }
 

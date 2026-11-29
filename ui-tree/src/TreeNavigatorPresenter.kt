@@ -21,7 +21,6 @@ import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.contracts.DocumentStageRegistry
-import io.github.ptitjes.lava.ui.editor.DEFAULT_STAGE_ADAPTERS
 import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.contracts.TreeItemRow
 import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen
@@ -38,8 +37,7 @@ public class TreeNavigatorPresenter(
     private val treeStore: TreeStore,
     private val treeViewStateStore: TreeViewStateStore,
     private val workspaceTreeProducer: WorkbenchTreeStateProducer,
-    private val stageRegistry: DocumentStageRegistry =
-        DocumentStageRegistry(DEFAULT_STAGE_ADAPTERS),
+    private val stageRegistry: DocumentStageRegistry = DocumentStageRegistry(),
     @Assisted private val screen: TreeNavigatorScreen,
     @Assisted private val navigator: Navigator,
 ) : Presenter<TreeNavigatorScreen.State> {
@@ -53,7 +51,7 @@ public class TreeNavigatorPresenter(
         treeStore = treeStore,
         treeViewStateStore = treeViewStateStore,
         workspaceTreeProducer = LavaWorkbenchTreeStateProducer(treeStore),
-        stageRegistry = DocumentStageRegistry(DEFAULT_STAGE_ADAPTERS),
+        stageRegistry = DocumentStageRegistry(),
         screen = screen,
         navigator = navigator,
     )
