@@ -905,24 +905,30 @@ val WorkbenchCircuitTest by testSuite {
         runComposeUiTest {
             setContent {
                 LavaTheme {
-                    WorkbenchUi(
-                        state = WorkbenchScreen.State(
-                            activeRootId = "vault-1",
-                            isUsageTourPromptVisible = true,
-                            eventSink = { events.add(it) },
-                        ),
-                        childContent = { _, _, _ -> },
-                    )
+                    androidx.compose.foundation.layout.Box(
+                        modifier = androidx.compose.ui.Modifier.size(width = 1024.dp, height = 768.dp),
+                    ) {
+                        WorkbenchUi(
+                            state = WorkbenchScreen.State(
+                                activeRootId = "vault-1",
+                                isUsageTourPromptVisible = true,
+                                eventSink = { events.add(it) },
+                            ),
+                            childContent = { _, _, _ -> },
+                        )
+                    }
                 }
             }
 
+            waitForIdle()
             onNode(androidx.compose.ui.test.hasText("Start Usage Tour")).assertExists()
             onNode(androidx.compose.ui.test.hasText("Skip")).assertExists()
             onNode(androidx.compose.ui.test.hasText("Start Usage Tour")).performClick()
             onNode(androidx.compose.ui.test.hasText("Skip")).performClick()
+            waitForIdle()
+            assertTrue(events.contains(WorkbenchScreen.Event.StartUsageTour))
+            assertTrue(events.contains(WorkbenchScreen.Event.SkipUsageTour))
         }
-        assertTrue(events.contains(WorkbenchScreen.Event.StartUsageTour))
-        assertTrue(events.contains(WorkbenchScreen.Event.SkipUsageTour))
     }
 }
 
