@@ -1,7 +1,6 @@
 package io.github.ptitjes.lava.ui.workbench
 
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
-import com.slack.circuit.test.presenterTestOf
+import androidx.sqlite.execSQL
 import de.infix.testBalloon.framework.core.testSuite
 import dev.mokkery.answering.calls
 import dev.mokkery.answering.returns
@@ -11,24 +10,19 @@ import dev.mokkery.matcher.any
 import dev.mokkery.mock
 import io.github.ptitjes.lava.core.document.DocumentLease
 import io.github.ptitjes.lava.core.document.DocumentStore
-import io.github.ptitjes.lava.core.tree.projection.ProjectionManager
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
-import io.github.ptitjes.lava.ui.contracts.DetachedEditorWindowScreen
-import io.github.ptitjes.lava.ui.contracts.DetachedWindow
-import io.github.ptitjes.lava.ui.contracts.DockQuadrant
-import io.github.ptitjes.lava.ui.contracts.EditorTab
+import io.github.ptitjes.lava.core.foundation.storage.TestDatabaseFactory
+import io.github.ptitjes.lava.core.settings.ThemeMode
+import io.github.ptitjes.lava.core.tree.projection.ProjectionManager
 import io.github.ptitjes.lava.ui.contracts.InMemoryWorkbenchGeometryStorage
 import io.github.ptitjes.lava.ui.contracts.PaneNode
-import io.github.ptitjes.lava.ui.contracts.SplitOrientation
 import io.github.ptitjes.lava.ui.contracts.WindowBounds
 import io.github.ptitjes.lava.ui.contracts.WorkbenchGeometry
 import io.github.ptitjes.lava.ui.contracts.WorkbenchGeometrySerializer
 import io.github.ptitjes.lava.ui.contracts.allDocIds
 import io.github.ptitjes.lava.ui.contracts.allTabs
-import io.github.ptitjes.lava.ui.contracts.findLeaf
-import io.github.ptitjes.lava.ui.theme.ThemeMode
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -53,9 +47,9 @@ val WorkbenchWindowCoordinatorTest by testSuite {
 
     testSuite("SqliteWorkbenchGeometryStorage") {
         test("saves and loads geometry in SQLite and recovers gracefully from missing or corrupted payloads.") {
-            val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+            val database = TestDatabaseFactory.openInMemoryDatabase()
             try {
-                val storage = SqliteWorkbenchGeometryStorage(driver = driver)
+                val storage = SqliteWorkbenchGeometryStorage(database = database)
 
                 // Missing row recovers gracefully
                 assertNull(storage.loadGeometry())
@@ -72,21 +66,19 @@ val WorkbenchWindowCoordinatorTest by testSuite {
                 assertEquals(geometry, storage.loadGeometry())
 
                 // Corrupted payload recovers gracefully
-                driver.execute(
-                    identifier = null,
-                    sql = "UPDATE workbench_geometry SET payload = '{not-valid-json' WHERE id = 1",
-                    parameters = 0,
-                )
+                database.withConnection { conn ->
+                    conn.execSQL("UPDATE workbench_geometry SET payload = '{not-valid-json' WHERE id = 1")
+                }
                 assertNull(storage.loadGeometry())
             } finally {
-                driver.close()
+                database.close()
             }
         }
 
         test("ProjectionManager.rebuildAll preserves workbench_geometry table.") {
-            val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+            val database = TestDatabaseFactory.openInMemoryDatabase()
             try {
-                val storage = SqliteWorkbenchGeometryStorage(driver = driver)
+                val storage = SqliteWorkbenchGeometryStorage(database = database)
                 val geometry =
                     WorkbenchGeometry(
                         rootPane = PaneNode.Leaf(id = "leaf-main"),
@@ -98,20 +90,20 @@ val WorkbenchWindowCoordinatorTest by testSuite {
 
                 val projectionManager =
                     ProjectionManager(
-                        driver = driver,
                         store = InMemoryDurableStore(),
+                        database = database,
                         peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"),
                     )
                 projectionManager.rebuildAll()
 
                 assertEquals(geometry, storage.loadGeometry())
             } finally {
-                driver.close()
+                database.close()
             }
         }
 
         test("WorkbenchWindowCoordinator persists and reloads WorkbenchGeometry end-to-end via SqliteWorkbenchGeometryStorage.") {
-            val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+            val database = TestDatabaseFactory.openInMemoryDatabase()
             val documentStore =
                 mock<DocumentStore> {
                     everySuspend { acquireLease(any()) } calls
@@ -123,7 +115,7 @@ val WorkbenchWindowCoordinatorTest by testSuite {
                         }
                 }
             try {
-                val storage1 = SqliteWorkbenchGeometryStorage(driver = driver)
+                val storage1 = SqliteWorkbenchGeometryStorage(database = database)
                 val coordinator1 =
                     WorkbenchWindowCoordinator(
                         documentStore = documentStore,
@@ -139,7 +131,7 @@ val WorkbenchWindowCoordinatorTest by testSuite {
                 coordinator1.flush()
                 coordinator1.close()
 
-                val storage2 = SqliteWorkbenchGeometryStorage(driver = driver)
+                val storage2 = SqliteWorkbenchGeometryStorage(database = database)
                 val coordinator2 =
                     WorkbenchWindowCoordinator(
                         documentStore = documentStore,
@@ -155,7 +147,7 @@ val WorkbenchWindowCoordinatorTest by testSuite {
                     coordinator2.close()
                 }
             } finally {
-                driver.close()
+                database.close()
             }
         }
     }
@@ -220,7 +212,10 @@ val WorkbenchWindowCoordinatorTest by testSuite {
                     coordinator.pendingDeepLinks.value,
                 )
                 coordinator.consumeDeepLink("lava:doc:123")
-                assertEquals(listOf("lava:doc:456"), coordinator.pendingDeepLinks.value)
+                assertEquals(
+                    listOf("lava:doc:456"),
+                    coordinator.pendingDeepLinks.value,
+                )
 
                 coordinator.setThemeMode(ThemeMode.DARK)
                 assertEquals(ThemeMode.DARK, coordinator.geometry.value.themeMode)
