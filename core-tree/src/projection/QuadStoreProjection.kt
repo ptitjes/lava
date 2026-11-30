@@ -8,10 +8,12 @@
 
 package io.github.ptitjes.lava.core.tree.projection
 
-import app.cash.sqldelight.db.SqlDriver
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.execSQL
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.foundation.toDocId
 import io.github.ptitjes.lava.core.foundation.util.defaultSqliteDispatcher
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
@@ -43,7 +45,7 @@ import kotlinx.serialization.Serializable
  */
 @OptIn(ExperimentalAtomicApi::class)
 public class QuadStoreProjection(
-    private val driver: SqlDriver,
+    public val database: LavaDatabase,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val debounceMs: Long = 300L,
     private val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
@@ -80,18 +82,20 @@ public class QuadStoreProjection(
 
         /** Create the ld_quads table and all required indices. */
         public suspend fun createTables(
-            driver: SqlDriver,
+            database: LavaDatabase,
             sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
         ): Unit =
             withContext(sqliteDispatcher) {
-                createTablesOnDispatcher(driver)
+                database.withConnection { connection ->
+                    createTablesOnConnection(connection)
+                }
             }
 
-        internal fun createTablesOnDispatcher(driver: SqlDriver) {
-            driver.execute(identifier = null, sql = CREATE_LD_QUADS, parameters = 0)
-            driver.execute(identifier = null, sql = CREATE_IDX_SPO, parameters = 0)
-            driver.execute(identifier = null, sql = CREATE_IDX_OPS, parameters = 0)
-            driver.execute(identifier = null, sql = CREATE_IDX_PSO, parameters = 0)
+        internal suspend fun createTablesOnConnection(connection: SQLiteConnection) {
+            connection.execSQL(CREATE_LD_QUADS)
+            connection.execSQL(CREATE_IDX_SPO)
+            connection.execSQL(CREATE_IDX_OPS)
+            connection.execSQL(CREATE_IDX_PSO)
         }
     }
 
@@ -103,27 +107,27 @@ public class QuadStoreProjection(
     init {
         scope.launch(sqliteDispatcher) {
             runSuspendCatching {
-                createTablesOnDispatcher(driver)
+                database.withConnection { connection ->
+                    createTablesOnConnection(connection)
+                }
             }
         }
     }
 
     /**
-     * Queue a batch of RDF quads for a document for debounced projection.
+     * Queue extracted semantic quads for debounced projection into the `ld_quads` table.
      *
-     * Rapid calls for the same [docId] will coalesce — only the latest batch is retained until the
-     * debounce window fires. This ensures that when the text carrier of an entity span is deleted,
-     * the projection emits zero RDF quads to prevent phantom assertions.
+     * Rapid calls for the same [docId] coalesce — only the latest quads list is retained until the
+     * debounce window fires.
      *
      * @param docId the immutable document identifier
-     * @param quads the list of RDF quads extracted from the document's entity spans
+     * @param quads the complete set of quads currently active in the document (empty to clear)
      */
     public fun queueQuads(docId: DocId, quads: List<Quad>) {
         pendingUpdates.update { current ->
             current + (docId to quads)
         }
 
-        // Cancel any pending debounce and schedule a new one (trailing-edge)
         debounceJobRef.exchange(null)?.cancel()
         val newJob = scope.launch {
             delay(debounceMs.coerceAtLeast(1L))
@@ -137,7 +141,7 @@ public class QuadStoreProjection(
     }
 
     /**
-     * Immediately flush all pending quad updates to the Quad Store. Used for testing and explicit
+     * Immediately flush all pending quad updates to SQLite. Used for testing and explicit
      * synchronization.
      */
     public suspend fun flush() {
@@ -145,7 +149,9 @@ public class QuadStoreProjection(
         withContext(sqliteDispatcher) {
             val updates = pendingUpdates.exchange(emptyMap())
             if (updates.isNotEmpty()) {
-                flushUpdatesOnDispatcher(updates)
+                database.withConnection { connection ->
+                    flushUpdatesOnConnection(connection, updates)
+                }
             }
         }
     }
@@ -154,310 +160,304 @@ public class QuadStoreProjection(
         withContext(sqliteDispatcher) {
             val updates = pendingUpdates.exchange(emptyMap())
             if (updates.isNotEmpty()) {
-                flushUpdatesOnDispatcher(updates)
+                database.withConnection { connection ->
+                    flushUpdatesOnConnection(connection, updates)
+                }
             }
         }
     }
 
-    internal fun flushPendingOnDispatcher() {
+    internal suspend fun flushPendingOnConnection(connection: SQLiteConnection) {
         debounceJobRef.exchange(null)?.cancel()
         val updates = pendingUpdates.exchange(emptyMap())
         if (updates.isEmpty()) return
-        flushUpdatesOnDispatcher(updates)
+        flushUpdatesOnConnection(connection, updates)
     }
 
-    private fun flushUpdatesOnDispatcher(updates: Map<DocId, List<Quad>>) {
-        try {
-            createTablesOnDispatcher(driver)
-            for ((docId, quads) in updates) {
-                val deleteSql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId.value)}'"
-                driver.execute(identifier = null, sql = deleteSql, parameters = 0)
+    private suspend fun flushUpdatesOnConnection(
+        connection: SQLiteConnection,
+        updates: Map<DocId, List<Quad>>,
+    ) {
+        createTablesOnConnection(connection)
+        val delSql = "DELETE FROM ld_quads WHERE doc_id = ?"
+        val insSql =
+            """
+            INSERT OR REPLACE INTO ld_quads (doc_id, subject, predicate, object, graph, lamport)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """
+                .trimIndent()
 
-                for (quad in quads) {
-                    val sql =
-                        """
-                        INSERT OR REPLACE INTO ld_quads (doc_id, subject, predicate, object, graph, lamport)
-                        VALUES ('${esc(docId.value)}', '${esc(quad.subject)}', '${esc(quad.predicate)}', '${esc(quad.obj)}', '${esc(quad.graph)}', 0)
-                    """
-                            .trimIndent()
-                    driver.execute(identifier = null, sql = sql, parameters = 0)
+        for ((docId, quads) in updates) {
+            try {
+                connection.prepare(delSql).use { stmt ->
+                    stmt.bindText(1, docId.value)
+                    stmt.step()
                 }
-            }
-        } catch (_: Exception) {}
+                for (quad in quads) {
+                    connection.prepare(insSql).use { stmt ->
+                        stmt.bindText(1, docId.value)
+                        stmt.bindText(2, quad.subject)
+                        stmt.bindText(3, quad.predicate)
+                        stmt.bindText(4, quad.obj)
+                        stmt.bindText(5, quad.graph)
+                        stmt.bindLong(6, 0L)
+                        stmt.step()
+                    }
+                }
+            } catch (_: Exception) {}
+        }
     }
 
-    /** Immediately upsert a batch of RDF quads for a document without debouncing. */
-    public suspend fun upsertDocumentQuads(
+    /** Immediately replace all quads for a document without debouncing. */
+    public suspend fun upsertQuads(docId: DocId, quads: List<Quad>): Unit =
+        withContext(sqliteDispatcher) {
+            database.withConnection { connection ->
+                upsertQuadsOnConnection(connection, docId, quads)
+            }
+        }
+
+    public suspend fun upsertQuads(docId: String, quads: List<Quad>): Unit =
+        upsertQuads(docId.toDocId(), quads)
+
+    internal suspend fun upsertQuadsOnConnection(
+        connection: SQLiteConnection,
         docId: DocId,
         quads: List<Quad>,
-    ): Unit =
-        withContext(sqliteDispatcher) {
-            upsertDocumentQuadsOnDispatcher(docId, quads)
-        }
-
-    public suspend fun upsertDocumentQuads(
-        docId: String,
-        quads: List<Quad>,
-    ): Unit = upsertDocumentQuads(docId.toDocId(), quads)
-
-    internal fun upsertDocumentQuadsOnDispatcher(docId: DocId, quads: List<Quad>) {
+    ) {
         pendingUpdates.update { it - docId }
-        createTablesOnDispatcher(driver)
-        val deleteSql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId.value)}'"
-        driver.execute(identifier = null, sql = deleteSql, parameters = 0)
-        for (quad in quads) {
-            val sql =
-                """
-                INSERT OR REPLACE INTO ld_quads (doc_id, subject, predicate, object, graph, lamport)
-                VALUES ('${esc(docId.value)}', '${esc(quad.subject)}', '${esc(quad.predicate)}', '${esc(quad.obj)}', '${esc(quad.graph)}', 0)
+        createTablesOnConnection(connection)
+        connection.prepare("DELETE FROM ld_quads WHERE doc_id = ?").use { stmt ->
+            stmt.bindText(1, docId.value)
+            stmt.step()
+        }
+        val insSql =
             """
-                    .trimIndent()
-            driver.execute(identifier = null, sql = sql, parameters = 0)
+            INSERT OR REPLACE INTO ld_quads (doc_id, subject, predicate, object, graph, lamport)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """
+                .trimIndent()
+        for (quad in quads) {
+            connection.prepare(insSql).use { stmt ->
+                stmt.bindText(1, docId.value)
+                stmt.bindText(2, quad.subject)
+                stmt.bindText(3, quad.predicate)
+                stmt.bindText(4, quad.obj)
+                stmt.bindText(5, quad.graph)
+                stmt.bindLong(6, 0L)
+                stmt.step()
+            }
         }
     }
 
-    /** Remove all quads for a specific document. */
+    /** Remove all quads for a document. */
     public suspend fun removeDocumentQuads(docId: DocId): Unit =
         withContext(sqliteDispatcher) {
             pendingUpdates.update { it - docId }
-            createTablesOnDispatcher(driver)
-            val sql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId.value)}'"
-            driver.execute(identifier = null, sql = sql, parameters = 0)
+            database.withConnection { connection ->
+                createTablesOnConnection(connection)
+                connection.prepare("DELETE FROM ld_quads WHERE doc_id = ?").use { stmt ->
+                    stmt.bindText(1, docId.value)
+                    stmt.step()
+                }
+            }
         }
 
     public suspend fun removeDocumentQuads(docId: String): Unit =
         removeDocumentQuads(docId.toDocId())
 
-    // -- Graph Query Methods --
-
-    /**
-     * Query forward connections from a given subject.
-     *
-     * Returns all quads where the subject matches, showing what this entity points to or asserts
-     * about itself.
-     *
-     * @param subject the subject IRI to query
-     * @return list of quads where the subject matches
-     */
-    public suspend fun forwardConnections(subject: String): List<Quad> {
-        flush()
-        val expanded = QuadExtractor.expandCurieOrIri(subject, QuadExtractor.BUILT_IN_PREFIXES, "")
-        return withContext(sqliteDispatcher) {
-            queryQuadsOnDispatcher(
-                sql =
-                    """
-                    SELECT doc_id, subject, predicate, object, graph
-                    FROM ld_quads
-                    WHERE subject = '${esc(subject)}' OR subject = '${esc(expanded)}'
-                """
-                        .trimIndent(),
-            )
+    /** Query forward connections: all quads where [subject] is the subject IRI. */
+    public suspend fun forwardConnections(subject: String): List<Quad> =
+        withContext(sqliteDispatcher) {
+            database.withConnection { connection ->
+                forwardConnectionsOnConnection(connection, subject)
+            }
         }
+
+    internal suspend fun forwardConnectionsOnConnection(
+        connection: SQLiteConnection,
+        subject: String,
+    ): List<Quad> {
+        val sql = "SELECT doc_id, subject, predicate, object, graph FROM ld_quads WHERE subject = ?"
+        return queryQuadsWithParams(connection, sql, listOf(subject))
     }
 
-    internal fun forwardConnectionsOnDispatcher(subject: String): List<Quad> {
-        val expanded = QuadExtractor.expandCurieOrIri(subject, QuadExtractor.BUILT_IN_PREFIXES, "")
-        return queryQuadsOnDispatcher(
-            sql =
-                """
-                SELECT doc_id, subject, predicate, object, graph
-                FROM ld_quads
-                WHERE subject = '${esc(subject)}' OR subject = '${esc(expanded)}'
-            """
-                    .trimIndent(),
-        )
-    }
-
-    /**
-     * Query backlinks to a given object.
-     *
-     * Returns all quads where the object matches, showing what entities reference or link to this
-     * target.
-     *
-     * @param object the object IRI or literal to query
-     * @return list of quads where the object matches
-     */
-    public suspend fun backlinks(`object`: String): List<Quad> {
-        flush()
-        val expanded = QuadExtractor.expandCurieOrIri(`object`, QuadExtractor.BUILT_IN_PREFIXES, "")
-        return withContext(sqliteDispatcher) {
-            queryQuadsOnDispatcher(
-                sql =
-                    """
-                    SELECT doc_id, subject, predicate, object, graph
-                    FROM ld_quads
-                    WHERE object = '${esc(`object`)}' OR object = '${esc(expanded)}'
-                """
-                        .trimIndent(),
-            )
+    /** Query backlinks: all quads where [object] is the object IRI. */
+    public suspend fun backlinks(`object`: String): List<Quad> =
+        withContext(sqliteDispatcher) {
+            database.withConnection { connection ->
+                backlinksOnConnection(connection, `object`)
+            }
         }
+
+    internal suspend fun backlinksOnConnection(
+        connection: SQLiteConnection,
+        `object`: String,
+    ): List<Quad> {
+        val sql = "SELECT doc_id, subject, predicate, object, graph FROM ld_quads WHERE object = ?"
+        return queryQuadsWithParams(connection, sql, listOf(`object`))
     }
 
-    internal fun backlinksOnDispatcher(`object`: String): List<Quad> {
-        val expanded = QuadExtractor.expandCurieOrIri(`object`, QuadExtractor.BUILT_IN_PREFIXES, "")
-        return queryQuadsOnDispatcher(
-            sql =
-                """
-                SELECT doc_id, subject, predicate, object, graph
-                FROM ld_quads
-                WHERE object = '${esc(`object`)}' OR object = '${esc(expanded)}'
-            """
-                    .trimIndent(),
-        )
+    /** Query typed relationships: all `rdf:type` quads for the given [subject]. */
+    public suspend fun typedRelationships(subject: String): List<Quad> =
+        withContext(sqliteDispatcher) {
+            database.withConnection { connection ->
+                typedRelationshipsOnConnection(connection, subject)
+            }
+        }
+
+    internal suspend fun typedRelationshipsOnConnection(
+        connection: SQLiteConnection,
+        subject: String,
+    ): List<Quad> {
+        val sql =
+            "SELECT doc_id, subject, predicate, object, graph FROM ld_quads WHERE subject = ? AND predicate = ?"
+        return queryQuadsWithParams(connection, sql, listOf(subject, QuadExtractor.RDF_TYPE))
     }
 
     /**
-     * Query typed relationships for a given subject.
+     * Query all quads matching optional filters (SPO pattern matching).
      *
-     * Returns all rdf:type quads for the subject, showing what types or classes the entity belongs
-     * to.
-     *
-     * @param subject the subject IRI to query
-     * @return list of type quads for the subject
+     * Any null parameter acts as a wildcard matching any value.
      */
-    public suspend fun typedRelationships(subject: String): List<Quad> {
-        flush()
-        val expanded = QuadExtractor.expandCurieOrIri(subject, QuadExtractor.BUILT_IN_PREFIXES, "")
-        return withContext(sqliteDispatcher) {
-            queryQuadsOnDispatcher(
-                sql =
-                    """
-                    SELECT doc_id, subject, predicate, object, graph
-                    FROM ld_quads
-                    WHERE (subject = '${esc(subject)}' OR subject = '${esc(expanded)}')
-                      AND predicate = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type'
-                """
-                        .trimIndent(),
-            )
+    public suspend fun queryQuads(
+        subject: String? = null,
+        predicate: String? = null,
+        `object`: String? = null,
+        graph: String? = null,
+        docId: DocId? = null,
+    ): List<Quad> =
+        withContext(sqliteDispatcher) {
+            database.withConnection { connection ->
+                queryQuadsOnConnection(
+                    connection = connection,
+                    subject = subject,
+                    predicate = predicate,
+                    `object` = `object`,
+                    graph = graph,
+                    docId = docId,
+                )
+            }
         }
-    }
 
-    internal fun typedRelationshipsOnDispatcher(subject: String): List<Quad> {
-        val expanded = QuadExtractor.expandCurieOrIri(subject, QuadExtractor.BUILT_IN_PREFIXES, "")
-        return queryQuadsOnDispatcher(
-            sql =
-                """
-                SELECT doc_id, subject, predicate, object, graph
-                FROM ld_quads
-                WHERE (subject = '${esc(subject)}' OR subject = '${esc(expanded)}')
-                  AND predicate = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type'
-            """
-                    .trimIndent(),
-        )
-    }
+    internal suspend fun queryQuadsOnConnection(
+        connection: SQLiteConnection,
+        subject: String? = null,
+        predicate: String? = null,
+        `object`: String? = null,
+        graph: String? = null,
+        docId: DocId? = null,
+    ): List<Quad> {
+        val conditions = mutableListOf<String>()
+        val params = mutableListOf<String>()
 
-    /**
-     * Query all quads across all documents.
-     *
-     * @return all stored quads
-     */
-    public suspend fun allQuads(): List<Quad> {
-        flush()
-        return withContext(sqliteDispatcher) {
-            allQuadsOnDispatcher()
+        if (subject != null) {
+            conditions.add("subject = ?")
+            params.add(subject)
         }
-    }
-
-    internal fun allQuadsOnDispatcher(): List<Quad> {
-        return queryQuadsOnDispatcher(
-            sql =
-                """
-                SELECT doc_id, subject, predicate, object, graph
-                FROM ld_quads
-                """
-                    .trimIndent(),
-        )
-    }
-
-    /**
-     * Query quads for a specific document.
-     *
-     * @param docId the document identifier
-     * @return all quads for the specified document
-     */
-    public suspend fun quadsForDocument(docId: DocId): List<Quad> {
-        flush()
-        return withContext(sqliteDispatcher) {
-            quadsForDocumentOnDispatcher(docId)
+        if (predicate != null) {
+            conditions.add("predicate = ?")
+            params.add(predicate)
         }
+        if (`object` != null) {
+            conditions.add("object = ?")
+            params.add(`object`)
+        }
+        if (graph != null) {
+            conditions.add("graph = ?")
+            params.add(graph)
+        }
+        if (docId != null) {
+            conditions.add("doc_id = ?")
+            params.add(docId.value)
+        }
+
+        val whereClause =
+            if (conditions.isEmpty()) "" else "WHERE " + conditions.joinToString(" AND ")
+        val sql = "SELECT doc_id, subject, predicate, object, graph FROM ld_quads $whereClause"
+
+        return queryQuadsWithParams(connection, sql, params)
     }
+
+    /** Retrieve all quads stored in the index. */
+    public suspend fun allQuads(): List<Quad> = queryQuads()
+
+    /** Query quads for a specific document. */
+    public suspend fun quadsForDocument(docId: DocId): List<Quad> = queryQuads(docId = docId)
 
     public suspend fun quadsForDocument(docId: String): List<Quad> =
         quadsForDocument(docId.toDocId())
 
-    internal fun quadsForDocumentOnDispatcher(docId: DocId): List<Quad> {
-        return queryQuadsOnDispatcher(
-            sql =
-                """
-                SELECT doc_id, subject, predicate, object, graph
-                FROM ld_quads
-                WHERE doc_id = '${esc(docId.value)}'
-            """
-                    .trimIndent(),
-        )
-    }
-
-    internal fun quadsForDocumentOnDispatcher(docId: String): List<Quad> =
-        quadsForDocumentOnDispatcher(docId.toDocId())
-
     /**
-     * Rebuild the Quad Store from a set of authoritative document states. Clears the existing store
-     * and repopulates it.
+     * Rebuild the entire Quad Store from a list of authoritative document states. Clears all
+     * existing quads and repopulates from the provided list.
      */
     public suspend fun rebuildFromDocuments(
         documents: List<DocumentQuads>,
     ): Unit =
         withContext(sqliteDispatcher) {
-            rebuildFromDocumentsOnDispatcher(documents)
+            database.withConnection { connection ->
+                rebuildFromDocumentsOnConnection(connection, documents)
+            }
         }
 
-    internal fun rebuildFromDocumentsOnDispatcher(documents: List<DocumentQuads>) {
+    internal suspend fun rebuildFromDocumentsOnConnection(
+        connection: SQLiteConnection,
+        documents: List<DocumentQuads>,
+    ) {
         debounceJobRef.exchange(null)?.cancel()
         pendingUpdates.store(emptyMap())
-        createTablesOnDispatcher(driver)
-        driver.execute(identifier = null, sql = "DELETE FROM ld_quads", parameters = 0)
+        createTablesOnConnection(connection)
+        connection.execSQL("DELETE FROM ld_quads")
         if (documents.isEmpty()) return
 
+        val insSql =
+            """
+            INSERT OR REPLACE INTO ld_quads (doc_id, subject, predicate, object, graph, lamport)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """
+                .trimIndent()
         for (doc in documents) {
             for (quad in doc.quads) {
-                val sql =
-                    """
-                    INSERT OR REPLACE INTO ld_quads (doc_id, subject, predicate, object, graph, lamport)
-                    VALUES ('${esc(doc.docId.value)}', '${esc(quad.subject)}', '${esc(quad.predicate)}', '${esc(quad.obj)}', '${esc(quad.graph)}', 0)
-                """
-                        .trimIndent()
-                driver.execute(identifier = null, sql = sql, parameters = 0)
+                connection.prepare(insSql).use { stmt ->
+                    stmt.bindText(1, doc.docId.value)
+                    stmt.bindText(2, quad.subject)
+                    stmt.bindText(3, quad.predicate)
+                    stmt.bindText(4, quad.obj)
+                    stmt.bindText(5, quad.graph)
+                    stmt.bindLong(6, 0L)
+                    stmt.step()
+                }
             }
         }
     }
 
-    private fun queryQuadsOnDispatcher(sql: String): List<Quad> {
+    private suspend fun queryQuadsWithParams(
+        connection: SQLiteConnection,
+        sql: String,
+        params: List<String>,
+    ): List<Quad> {
         val results = mutableListOf<Quad>()
-        createTablesOnDispatcher(driver)
+        createTablesOnConnection(connection)
         try {
-            driver.executeQuery(
-                identifier = null,
-                sql = sql,
-                mapper = { cursor ->
-                    while (cursor.next().value) {
-                        val docId = cursor.getString(0) ?: continue
-                        val subject = cursor.getString(1) ?: continue
-                        val predicate = cursor.getString(2) ?: continue
-                        val obj = cursor.getString(3) ?: continue
-                        val graph = cursor.getString(4) ?: ""
-                        results.add(
-                            Quad(
-                                subject = subject,
-                                predicate = predicate,
-                                obj = obj,
-                                graph = graph,
-                            ),
-                        )
-                    }
-                    app.cash.sqldelight.db.QueryResult.Value(Unit)
-                },
-                parameters = 0,
-            )
+            connection.prepare(sql).use { stmt ->
+                for (i in params.indices) {
+                    stmt.bindText(i + 1, params[i])
+                }
+                while (stmt.step()) {
+                    val subject = stmt.getText(1)
+                    val predicate = stmt.getText(2)
+                    val obj = stmt.getText(3)
+                    val graph = stmt.getText(4)
+                    results.add(
+                        Quad(
+                            subject = subject,
+                            predicate = predicate,
+                            obj = obj,
+                            graph = graph,
+                        ),
+                    )
+                }
+            }
         } catch (_: Exception) {}
         return results
     }
@@ -467,8 +467,6 @@ public class QuadStoreProjection(
         pendingUpdates.store(emptyMap())
         scope.cancel()
     }
-
-    private fun esc(s: String): String = s.replace("'", "''")
 }
 
 /** Authoritative document quads for rebuilding the Quad Store. */

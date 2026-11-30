@@ -1,9 +1,9 @@
 package io.github.ptitjes.lava.core.tree
 
-import app.cash.sqldelight.db.SqlDriver
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.tree.projection.SearchResult
 
 /**
@@ -12,7 +12,7 @@ import io.github.ptitjes.lava.core.tree.projection.SearchResult
  */
 public interface ProjectionService {
     public val documentStore: DocumentStore
-    public val projectionDriver: SqlDriver?
+    public val database: LavaDatabase
 
     public suspend fun rebuildAll()
 
