@@ -21,7 +21,8 @@ dependencies:
   - $libs.metro.runtime
   - $libs.circuit.foundation: exported
   - $libs.circuit.codegen.annotations
-  - $libs.sqldelight.runtime
+  - $libs.androidx.sqlite
+  - $libs.androidx.sqlite.async
   - $libs.kotlinx.coroutines.core
   - $libs.kotlinx.serialization.core
   - $libs.kotlinx.serialization.json
@@ -46,5 +47,3 @@ test-dependencies:
 
 test-dependencies@jvm:
   - $compose.desktop.currentOs
-  - $libs.sqldelight.sqlite.driver
-  - $libs.sqlite.jdbc

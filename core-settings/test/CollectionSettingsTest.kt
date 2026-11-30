@@ -1,130 +1,127 @@
 package io.github.ptitjes.lava.core.settings
 
-import io.github.ptitjes.lava.core.identity.LavaIdentityStore
+import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import kotlin.jvm.JvmInline
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.Serializable
-import us.tractat.kuilt.crdt.Patch
 
-class CollectionSettingsTest {
-    private enum class Role {
-        ADMIN,
-        MEMBER,
-    }
+private enum class Role {
+    ADMIN,
+    MEMBER,
+}
 
-    @JvmInline @Serializable private value class ItemId(val raw: String)
+@JvmInline @Serializable private value class CollectionItemId(val raw: String)
 
-    @Serializable private data class CompositeKey(val a: String, val b: Int)
+@Serializable private data class CompositeKey(val a: String, val b: Int)
 
-    @Serializable
-    private data class ItemRecord(
-        val label: String = "",
-        val count: Int = 0,
-        @LocalOnly val localNote: String = "",
+@Serializable
+private data class ItemRecord(
+    val label: String = "",
+    val count: Int = 0,
+    @LocalOnly val localNote: String = "",
+)
+
+@Serializable
+private sealed interface Badge {
+    @Serializable data object None : Badge
+
+    @Serializable data class Custom(val title: String) : Badge
+}
+
+@Serializable
+private data class DeleteWinsMapSettings(
+    val items: Map<String, ItemRecord> = emptyMap(),
+)
+
+@Serializable
+private data class AddWinsMapSettings(
+    @AddWins val items: Map<String, ItemRecord> = emptyMap(),
+)
+
+@Serializable
+private data class MultiKeyMapSettings(
+    val intMap: Map<Int, String> = emptyMap(),
+    val enumMap: Map<Role, String> = emptyMap(),
+    val inlineMap: Map<CollectionItemId, Badge> = emptyMap(),
+    val nestedMap: Map<String, Map<Int, String>> = emptyMap(),
+)
+
+@Serializable
+private data class SetSettings(
+    val tags: Set<String> = emptySet(),
+    val roles: Set<Role> = emptySet(),
+    val composites: Set<CollectionItemId> = emptySet(),
+)
+
+@Serializable
+private data class AtomicCollectionSettings(
+    @Atomic val atomicMap: Map<String, Int> = emptyMap(),
+    @Atomic val atomicSet: Set<String> = emptySet(),
+)
+
+@Serializable
+private data class NonEmptyDefaultCollections(
+    val items: Map<String, Int> = mapOf("a" to 1, "b" to 2),
+    val tags: Set<String> = setOf("x", "y"),
+)
+
+@Serializable
+private data class InvalidCompositeKeyMap(
+    val items: Map<CompositeKey, String> = emptyMap(),
+)
+
+@Serializable
+private data class InvalidLocalOnlyInAtomicMap(
+    @Atomic val items: Map<String, ItemRecord> = emptyMap(),
+)
+
+@Serializable private data class LocalOnlyItem(@LocalOnly val secret: String = "")
+
+@Serializable
+private data class InvalidLocalOnlyInOrSet(
+    val items: Set<LocalOnlyItem> = emptySet(),
+)
+
+@Serializable
+private data class InvalidDeleteWinsOnSet(
+    @DeleteWins val tags: Set<String> = emptySet(),
+)
+
+@Serializable
+private data class InvalidAddAndDeleteWinsOnMap(
+    @AddWins @DeleteWins val items: Map<String, Int> = emptyMap(),
+)
+
+@Serializable
+private data class InvalidAtomicAndAddWinsOnSet(
+    @Atomic @AddWins val tags: Set<String> = emptySet(),
+)
+
+private class FakeClock(private var nowMs: Long = 1000L) : Clock {
+    override fun now(): Instant = Instant.fromEpochMilliseconds(nowMs++)
+}
+
+private fun newStore(
+    durable: InMemoryDurableStore = InMemoryDurableStore(),
+    clock: FakeClock = FakeClock(),
+): LavaSettingsStore =
+    LavaSettingsStore(
+        store = durable,
+        identityStore = LavaIdentityStore(InMemoryDurableStore()),
+        clock = clock,
     )
 
-    @Serializable
-    private sealed interface Badge {
-        @Serializable data object None : Badge
-
-        @Serializable data class Custom(val title: String) : Badge
-    }
-
-    @Serializable
-    private data class DeleteWinsMapSettings(
-        val items: Map<String, ItemRecord> = emptyMap(),
-    )
-
-    @Serializable
-    private data class AddWinsMapSettings(
-        @AddWins val items: Map<String, ItemRecord> = emptyMap(),
-    )
-
-    @Serializable
-    private data class MultiKeyMapSettings(
-        val intMap: Map<Int, String> = emptyMap(),
-        val enumMap: Map<Role, String> = emptyMap(),
-        val inlineMap: Map<ItemId, Badge> = emptyMap(),
-        val nestedMap: Map<String, Map<Int, String>> = emptyMap(),
-    )
-
-    @Serializable
-    private data class SetSettings(
-        val tags: Set<String> = emptySet(),
-        val roles: Set<Role> = emptySet(),
-        val composites: Set<ItemId> = emptySet(),
-    )
-
-    @Serializable
-    private data class AtomicCollectionSettings(
-        @Atomic val atomicMap: Map<String, Int> = emptyMap(),
-        @Atomic val atomicSet: Set<String> = emptySet(),
-    )
-
-    @Serializable
-    private data class NonEmptyDefaultCollections(
-        val items: Map<String, Int> = mapOf("a" to 1, "b" to 2),
-        val tags: Set<String> = setOf("x", "y"),
-    )
-
-    @Serializable
-    private data class InvalidCompositeKeyMap(
-        val items: Map<CompositeKey, String> = emptyMap(),
-    )
-
-    @Serializable
-    private data class InvalidLocalOnlyInAtomicMap(
-        @Atomic val items: Map<String, ItemRecord> = emptyMap(),
-    )
-
-    @Serializable
-    private data class LocalOnlyItem(@LocalOnly val secret: String = "")
-
-    @Serializable
-    private data class InvalidLocalOnlyInOrSet(
-        val items: Set<LocalOnlyItem> = emptySet(),
-    )
-
-    @Serializable
-    private data class InvalidDeleteWinsOnSet(
-        @DeleteWins val tags: Set<String> = emptySet(),
-    )
-
-    @Serializable
-    private data class InvalidAddAndDeleteWinsOnMap(
-        @AddWins @DeleteWins val items: Map<String, Int> = emptyMap(),
-    )
-
-    @Serializable
-    private data class InvalidAtomicAndAddWinsOnSet(
-        @Atomic @AddWins val tags: Set<String> = emptySet(),
-    )
-
-    private class FakeClock(private var nowMs: Long = 1000L) : kotlin.time.Clock {
-        override fun now(): kotlin.time.Instant =
-            kotlin.time.Instant.fromEpochMilliseconds(nowMs++)
-    }
-
-    private fun newStore(
-        durable: InMemoryDurableStore = InMemoryDurableStore(),
-        clock: FakeClock = FakeClock(),
-    ): LavaSettingsStore =
-        LavaSettingsStore(
-            store = durable,
-            identityStore = LavaIdentityStore(InMemoryDurableStore()),
-            clock = clock,
-        )
-
-    @Test
-    fun `delete-wins map merges concurrent sibling edits and resolves delete vs edit as delete-wins`() =
-        runTest {
+val CollectionSettingsTest by testSuite {
+    testSuite("Maps") {
+        test("delete-wins map merges concurrent sibling edits and resolves delete vs edit as delete-wins.") {
             val storeA = newStore(clock = FakeClock(1000L))
             val storeB = newStore(clock = FakeClock(2000L))
             val key =
@@ -164,11 +161,12 @@ class CollectionSettingsTest {
             storeB.applyRemoteState(storeA.encodeState())
             assertTrue(sliceA.state.first { it.items.isEmpty() }.items.isEmpty())
             assertTrue(sliceB.state.first { it.items.isEmpty() }.items.isEmpty())
+
+            storeA.close()
+            storeB.close()
         }
 
-    @Test
-    fun `delete-wins map emits minimal per-field deltas without keys churn and decodes sorted`() =
-        runTest {
+        test("delete-wins map emits minimal per-field deltas without keys churn and decodes sorted.") {
             val store = newStore()
             val key =
                 SettingsKey(
@@ -186,7 +184,6 @@ class CollectionSettingsTest {
                         ),
                 )
             }
-            val restarted = newStore()
             // Verify encode/decode sorts keys deterministically
             val encodedBefore =
                 SettingsCodec.encode(
@@ -211,11 +208,11 @@ class CollectionSettingsTest {
             val changedLeaves =
                 encodedAfter.replicated.filter { (k, v) -> encodedBefore.replicated[k] != v }
             assertEquals(1, changedLeaves.size)
+
+            store.close()
         }
 
-    @Test
-    fun `add-wins map resolves concurrent delete vs edit as add-wins and isolates special keys`() =
-        runTest {
+        test("add-wins map resolves concurrent delete vs edit as add-wins and isolates special keys.") {
             val storeA = newStore(clock = FakeClock(1000L))
             val storeB = newStore(clock = FakeClock(2000L))
             val key =
@@ -255,11 +252,12 @@ class CollectionSettingsTest {
             assertEquals(1, stateA.items["a/b/c"]?.count)
             assertEquals(stateA.items.keys, stateB.items.keys)
             assertEquals(77, stateB.items["\$HOME"]?.count)
+
+            storeA.close()
+            storeB.close()
         }
 
-    @Test
-    fun `map supports scalar key types recursive values and prunes localOnly on entry removal`() =
-        runTest {
+        test("supports scalar key types, recursive values, and prunes localOnly on entry removal.") {
             val durable = InMemoryDurableStore()
             val store = newStore(durable = durable)
             val multiKey =
@@ -273,7 +271,7 @@ class CollectionSettingsTest {
                 MultiKeyMapSettings(
                     intMap = mapOf(2 to "two", 1 to "one"),
                     enumMap = mapOf(Role.ADMIN to "admin"),
-                    inlineMap = mapOf(ItemId("id-1") to Badge.Custom("Gold")),
+                    inlineMap = mapOf(CollectionItemId("id-1") to Badge.Custom("Gold")),
                     nestedMap = mapOf("outer" to mapOf(10 to "ten")),
                 )
             }
@@ -294,6 +292,7 @@ class CollectionSettingsTest {
                 )
             }
             assertEquals("secret-1", dwSlice.state.first().items["k1"]?.localNote)
+            store.close()
 
             // Restart and verify persistence
             val restarted = newStore(durable = durable)
@@ -305,7 +304,7 @@ class CollectionSettingsTest {
             assertEquals("admin", reloadedMulti.enumMap[Role.ADMIN])
             assertEquals(
                 Badge.Custom("Gold"),
-                reloadedMulti.inlineMap[ItemId("id-1")],
+                reloadedMulti.inlineMap[CollectionItemId("id-1")],
             )
             assertEquals(
                 "ten",
@@ -318,13 +317,16 @@ class CollectionSettingsTest {
 
             // Remove entry and verify localOnly field is pruned
             restarted.slice(dwKey).update { it.copy(items = emptyMap()) }
+            restarted.close()
+
             val restarted2 = newStore(durable = durable)
             assertTrue(restarted2.slice(dwKey).state.first().items.isEmpty())
+            restarted2.close()
         }
+    }
 
-    @Test
-    fun `set merges concurrent adds and removes via ORSet and atomic collections use LWW`() =
-        runTest {
+    testSuite("Sets and atomic collections") {
+        test("merges concurrent adds and removes via ORSet and uses LWW for atomic collections.") {
             val storeA = newStore(clock = FakeClock(1000L))
             val storeB = newStore(clock = FakeClock(2000L))
             val setKey =
@@ -340,7 +342,7 @@ class CollectionSettingsTest {
                 SetSettings(
                     tags = setOf("a", "b"),
                     roles = setOf(Role.ADMIN),
-                    composites = setOf(ItemId("i1")),
+                    composites = setOf(CollectionItemId("i1")),
                 )
             }
             storeB.applyRemoteState(storeA.encodeState())
@@ -369,11 +371,12 @@ class CollectionSettingsTest {
             val mergedAtomicA = atomicA.state.first { it.atomicMap == mapOf("y" to 2) }
             assertEquals(mapOf("y" to 2), mergedAtomicA.atomicMap)
             assertEquals(setOf("s2"), mergedAtomicA.atomicSet)
+
+            storeA.close()
+            storeB.close()
         }
 
-    @Test
-    fun `clearing map or set with non-empty defaultValue stays empty across restarts and syncs`() =
-        runTest {
+        test("keeps cleared maps and sets with non-empty defaultValue empty across restarts and syncs.") {
             val durable = InMemoryDurableStore()
             val storeA = newStore(durable = durable)
             val key =
@@ -390,6 +393,7 @@ class CollectionSettingsTest {
             val clearedA = sliceA.state.first { it.items.isEmpty() && it.tags.isEmpty() }
             assertTrue(clearedA.items.isEmpty())
             assertTrue(clearedA.tags.isEmpty())
+            storeA.close()
 
             val restarted = newStore(durable = durable)
             val restartedCleared =
@@ -403,11 +407,42 @@ class CollectionSettingsTest {
                 storeB.slice(key).state.first { it.items.isEmpty() && it.tags.isEmpty() }
             assertTrue(syncedCleared.items.isEmpty())
             assertTrue(syncedCleared.tags.isEmpty())
+
+            restarted.close()
+            storeB.close()
         }
 
-    @Test
-    fun `descriptor validation rejects composite keys localOnly in atomic or ORSet and invalid annotations`() =
-        runTest {
+        test("persists localOnly scoped maps and sets across restarts.") {
+            val durable = InMemoryDurableStore()
+            val store = newStore(durable = durable)
+            val key =
+                SettingsKey(
+                    name = "local-collections",
+                    serializer = NonEmptyDefaultCollections.serializer(),
+                    defaultValue = NonEmptyDefaultCollections(),
+                    scopePolicy = SettingsScopePolicy.LocalOnly,
+                )
+            val slice = store.slice(key, SettingsScope.LocalOnly)
+            slice.update {
+                NonEmptyDefaultCollections(
+                    items = mapOf("k" to 99),
+                    tags = setOf("only"),
+                )
+            }
+            store.close()
+
+            val restarted = newStore(durable = durable)
+            val reloaded = restarted.slice(key, SettingsScope.LocalOnly).state.first { it.items.containsKey("k") }
+            assertEquals(mapOf("k" to 99), reloaded.items)
+            assertEquals(setOf("only"), reloaded.tags)
+            assertFalse(restarted.encodeState().isEmpty())
+
+            restarted.close()
+        }
+    }
+
+    testSuite("Descriptor validation") {
+        test("rejects composite keys, localOnly in atomic or ORSet, and invalid annotations.") {
             val store = newStore()
             assertFailsWith<IllegalArgumentException> {
                 store.slice(
@@ -463,30 +498,8 @@ class CollectionSettingsTest {
                     ),
                 )
             }
-        }
 
-    @Test
-    fun `localOnly scoped maps and sets persist across restarts`() = runTest {
-        val durable = InMemoryDurableStore()
-        val store = newStore(durable = durable)
-        val key =
-            SettingsKey(
-                name = "local-collections",
-                serializer = NonEmptyDefaultCollections.serializer(),
-                defaultValue = NonEmptyDefaultCollections(),
-                scopePolicy = SettingsScopePolicy.LocalOnly,
-            )
-        val slice = store.slice(key, SettingsScope.LocalOnly)
-        slice.update {
-            NonEmptyDefaultCollections(
-                items = mapOf("k" to 99),
-                tags = setOf("only"),
-            )
+            store.close()
         }
-        val restarted = newStore(durable = durable)
-        val reloaded = restarted.slice(key, SettingsScope.LocalOnly).state.first { it.items.containsKey("k") }
-        assertEquals(mapOf("k" to 99), reloaded.items)
-        assertEquals(setOf("only"), reloaded.tags)
-        assertFalse(restarted.encodeState().isEmpty())
     }
 }

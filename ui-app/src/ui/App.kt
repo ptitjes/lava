@@ -1,9 +1,7 @@
 package io.github.ptitjes.lava.ui
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import com.slack.circuit.backstack.rememberSaveableBackStack
@@ -14,12 +12,14 @@ import com.slack.circuit.foundation.rememberCircuitNavigator
 import com.slack.circuit.overlay.ContentWithOverlays
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.core.settings.ThemeMode
 import io.github.ptitjes.lava.ui.di.AppGraph
 import io.github.ptitjes.lava.ui.identity.onboarding.SplashScreen
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.reload.DevelopmentEntryPoint
@@ -51,30 +51,29 @@ public fun App(
 public fun AppPreview(
     modifier: Modifier = Modifier,
 ) {
-    val (coreGraph, appGraph) =
-        remember {
+    val graphsState =
+        produceState<Pair<CoreGraph, AppGraph>?>(initialValue = null) {
             val peerId = "peer-preview-1"
+            val database = LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH)
             val coreGraph =
                 createGraphFactory<CoreGraph.Factory>()
                     .create(
                         store = InMemoryDurableStore(),
-                        projectionDriver = null,
+                        database = database,
                         peerId = peerId,
                         loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
                         dispatcher = Dispatchers.Default,
                     )
             val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
             coreGraph.start()
-            coreGraph to appGraph
-        }
-    val scope = rememberCoroutineScope()
-    DisposableEffect(coreGraph, appGraph) {
-        onDispose {
-            appGraph.close()
-            scope.launch {
-                coreGraph.close()
+            value = coreGraph to appGraph
+            awaitDispose {
+                appGraph.close()
+                CoroutineScope(Dispatchers.Default).launch { coreGraph.close() }
             }
         }
+    val graphs = graphsState.value
+    if (graphs != null) {
+        App(circuit = graphs.second.circuit, modifier = modifier)
     }
-    App(circuit = appGraph.circuit, modifier = modifier)
 }

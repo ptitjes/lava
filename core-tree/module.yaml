@@ -12,7 +12,8 @@ dependencies:
   - //core-format: exported
   - //core-document: exported
   - $libs.kuilt.crdt: exported
-  - $libs.sqldelight.runtime
+  - $libs.androidx.sqlite
+  - $libs.androidx.sqlite.async
   - $libs.kotlinx.coroutines.core
   - $libs.kotlinx.collections.immutable
   - $libs.kotlinx.serialization.core
@@ -28,7 +29,3 @@ settings:
     compilerPlugins:
       - id: dev.zacsweers.metro.compiler
         dependency: $libs.metro.compiler.plugin
-
-test-dependencies@jvm:
-  - $libs.sqldelight.sqlite.driver
-  - $libs.sqlite.jdbc

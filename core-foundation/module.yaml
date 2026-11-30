@@ -9,12 +9,30 @@ apply:
 dependencies:
   - $libs.kuilt.crdt: exported
   - $libs.kuilt.quilter: exported
-  - $libs.sqldelight.runtime
+  - $libs.androidx.sqlite
+  - $libs.androidx.sqlite.async
   - $libs.kotlinx.coroutines.core
+  - $libs.kotlinx.io.core
   - $libs.kotlinx.serialization.core
   - $libs.kotlinx.serialization.json
   - $libs.kotlinx.serialization.cbor
   - $libs.metro.runtime
+
+dependencies@jvm:
+  - $libs.androidx.sqlite.bundled
+
+dependencies@android:
+  - $libs.androidx.sqlite.bundled
+
+dependencies@iosArm64:
+  - $libs.androidx.sqlite.bundled
+
+dependencies@iosSimulatorArm64:
+  - $libs.androidx.sqlite.bundled
+
+dependencies@wasmJs:
+  - $libs.androidx.sqlite.web
+  - org.jetbrains.kotlinx:kotlinx-browser:0.3
 
 settings:
   kotlin:
@@ -24,7 +42,3 @@ settings:
     compilerPlugins:
       - id: dev.zacsweers.metro.compiler
         dependency: $libs.metro.compiler.plugin
-
-test-dependencies@jvm:
-  - $libs.sqldelight.sqlite.driver
-  - $libs.sqlite.jdbc

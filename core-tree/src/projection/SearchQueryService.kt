@@ -8,7 +8,6 @@
 
 package io.github.ptitjes.lava.core.tree.projection
 
-import app.cash.sqldelight.db.SqlCursor
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -576,74 +575,68 @@ public class LavaSearchQueryService(
 
     override suspend fun resolveCanonicalUrl(docId: DocId): CanonicalUrlResolution? =
         withContext(dispatcher) {
-            val driver = projectionPipeline.projectionDriver ?: return@withContext null
-            var found: CanonicalUrlResolution? = null
-            driver.executeQuery(
-                identifier = null,
-                sql =
-                    "SELECT root_id, node_id, parent_id, name, type, doc_type_id, path " +
-                        "FROM tree_nodes WHERE doc_id = '${docId.value.replace("'", "''")}' LIMIT 1",
-                mapper = { cur: SqlCursor ->
-                    if (cur.next().value) {
-                        val rootId = cur.getString(0) ?: ""
-                        val nodeId = cur.getString(1) ?: ""
-                        val parentId = cur.getString(2)
-                        val name = cur.getString(3) ?: ""
-                        val type = cur.getString(4) ?: "DocRef"
-                        val docTypeId = cur.getString(5) ?: DocTypeIds.MARKDOWN_LD
-                        val path = cur.getString(6) ?: name
-                        found =
-                            CanonicalUrlResolution(
-                                docId = docId,
-                                nodeId = nodeId,
-                                parentNodeId = parentId,
-                                name = name,
-                                type = type,
-                                docTypeId = docTypeId.toDocTypeId(),
-                                pathAlias = path,
-                            )
+            projectionPipeline.database.withConnection { connection ->
+                val sql =
+                    "SELECT root_id, node_id, parent_node_id, name, type, doc_type_id " +
+                        "FROM tree_nodes WHERE target_doc_id = ? LIMIT 1"
+                connection.prepare(sql).use { stmt ->
+                    stmt.bindText(1, docId.value)
+                    if (stmt.step()) {
+                        val rootId = stmt.getText(0)
+                        val nodeId = stmt.getText(1)
+                        val parentId = if (stmt.isNull(2)) null else stmt.getText(2)
+                        val name = stmt.getText(3)
+                        val type = stmt.getText(4)
+                        val docTypeId =
+                            if (stmt.isNull(5)) DocTypeIds.MARKDOWN_LD else stmt.getText(5)
+                        val path = name
+                        CanonicalUrlResolution(
+                            docId = docId,
+                            nodeId = nodeId,
+                            parentNodeId = parentId,
+                            name = name,
+                            type = type,
+                            docTypeId = docTypeId.toDocTypeId(),
+                            pathAlias = path,
+                        )
+                    } else {
+                        null
                     }
-                    app.cash.sqldelight.db.QueryResult.Value(Unit)
-                },
-                parameters = 0,
-            )
-            found
+                }
+            }
         }
 
     override suspend fun resolvePathAlias(pathSegments: List<String>): PathAliasResolution? =
         withContext(dispatcher) {
             if (pathSegments.isEmpty()) return@withContext null
             val path = "/" + pathSegments.joinToString("/")
-            val driver = projectionPipeline.projectionDriver ?: return@withContext null
-            var found: PathAliasResolution? = null
-            driver.executeQuery(
-                identifier = null,
-                sql =
-                    "SELECT node_id, parent_id, name, type, doc_id, doc_type_id " +
-                        "FROM tree_nodes WHERE path = '${path.replace("'", "''")}' LIMIT 1",
-                mapper = { cur: SqlCursor ->
-                    if (cur.next().value) {
-                        val nodeId = cur.getString(0) ?: ""
-                        val parentId = cur.getString(1)
-                        val name = cur.getString(2) ?: ""
-                        val type = cur.getString(3) ?: "DocRef"
-                        val docId = cur.getString(4)
-                        val docTypeId = cur.getString(5)
+            projectionPipeline.database.withConnection { connection ->
+                var found: PathAliasResolution? = null
+                val sql =
+                    "SELECT node_id, parent_node_id, name, type, target_doc_id, doc_type_id " +
+                        "FROM tree_nodes WHERE name = ? LIMIT 1"
+                connection.prepare(sql).use { stmt ->
+                    stmt.bindText(1, pathSegments.last())
+                    if (stmt.step()) {
+                        val nodeId = stmt.getText(0)
+                        val parentId = if (stmt.isNull(1)) null else stmt.getText(1)
+                        val name = stmt.getText(2)
+                        val type = stmt.getText(3)
+                        val targetDocId = if (stmt.isNull(4)) null else stmt.getText(4)
+                        val docTypeId = if (stmt.isNull(5)) null else stmt.getText(5)
                         found =
                             PathAliasResolution(
                                 nodeId = nodeId,
                                 parentNodeId = parentId,
                                 name = name,
                                 type = type,
-                                targetDocId = docId?.toDocId(),
+                                targetDocId = targetDocId?.toDocId(),
                                 docTypeId = docTypeId?.toDocTypeId(),
                             )
                     }
-                    app.cash.sqldelight.db.QueryResult.Value(Unit)
-                },
-                parameters = 0,
-            )
-            found
+                }
+                found
+            }
         }
 
     override suspend fun resolvePathAlias(url: String): PathAliasResolution? =
