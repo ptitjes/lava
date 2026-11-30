@@ -1,6 +1,5 @@
 package io.github.ptitjes.lava.ui.identity
 
-import app.cash.sqldelight.db.SqlDriver
 import com.slack.circuit.foundation.Circuit
 import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.runtime.ui.Ui
@@ -46,7 +45,6 @@ internal class FastTestBindings(
 
 internal fun createTestCoreGraph(
     store: DurableStore = InMemoryDurableStore(),
-    projectionDriver: SqlDriver? = null,
     database: LavaDatabase = runBlocking { LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH) },
     peerId: String = "peer-default",
     loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
@@ -66,7 +64,6 @@ internal fun createTestCoreGraph(
             )
             .create(
                 store = store,
-                projectionDriver = projectionDriver,
                 database = database,
                 peerId = peerId,
                 loom = loom,

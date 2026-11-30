@@ -1,6 +1,5 @@
 package io.github.ptitjes.lava.core.di
 
-import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Provides
@@ -44,7 +43,6 @@ import us.tractat.kuilt.crdt.ReplicaId
 @DependencyGraph(CoreScope::class)
 public interface TestSyncGraph {
     public val store: DurableStore
-    public val projectionDriver: SqlDriver?
     public val database: LavaDatabase
     public val peerId: String
     public val replicaId: ReplicaId
@@ -84,7 +82,6 @@ public interface TestSyncGraph {
         lifecycle.close {
             val _ = runCatching { (loom as? AutoCloseable)?.close() }
             val _ = runCatching { store.close() }
-            val _ = runCatching { projectionDriver?.close() }
             val _ = runCatching { database.close() }
         }
     }
@@ -93,7 +90,6 @@ public interface TestSyncGraph {
     public interface Factory {
         public fun create(
             @Provides store: DurableStore,
-            @Provides projectionDriver: SqlDriver?,
             @Provides database: LavaDatabase,
             @Provides peerId: String,
             @Provides loom: Loom,
@@ -121,7 +117,6 @@ internal class FastTestBindings(
 
 internal fun createTestCoreGraph(
     store: DurableStore = InMemoryDurableStore(),
-    projectionDriver: SqlDriver? = null,
     database: LavaDatabase = runBlocking { LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH) },
     peerId: String = "peer-default",
     loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
@@ -141,7 +136,6 @@ internal fun createTestCoreGraph(
             )
             .create(
                 store = store,
-                projectionDriver = projectionDriver,
                 database = database,
                 peerId = peerId,
                 loom = loom,

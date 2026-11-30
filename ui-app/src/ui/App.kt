@@ -59,7 +59,6 @@ public fun AppPreview(
                 createGraphFactory<CoreGraph.Factory>()
                     .create(
                         store = InMemoryDurableStore(),
-                        projectionDriver = null,
                         database = database,
                         peerId = peerId,
                         loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),

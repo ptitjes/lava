@@ -25,7 +25,6 @@ val DevicePairingSettingsCircuitTest by testSuite {
                 createGraphFactory<CoreGraph.Factory>()
                     .create(
                         store = InMemoryDurableStore(),
-                        projectionDriver = null,
                         database = runBlocking { LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH) },
                         peerId = "peer-pairing-settings-test",
                         loom = InMemoryMeshLoom(selfPeerId = PeerId("peer-pairing-settings-test")),

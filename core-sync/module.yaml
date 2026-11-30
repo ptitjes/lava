@@ -23,7 +23,6 @@ dependencies:
   - $libs.ktor.client.core
   - $libs.cryptography.core
   - $libs.cryptography.provider.optimal
-  - $libs.sqldelight.runtime
   - $libs.kotlinx.coroutines.core
   - $libs.kotlinx.collections.immutable
   - $libs.kotlinx.serialization.core
@@ -56,7 +55,3 @@ settings:
 
 test-dependencies:
   - $libs.kuilt.session.test
-
-test-dependencies@jvm:
-  - $libs.sqldelight.sqlite.driver
-  - $libs.sqlite.jdbc

@@ -1,7 +1,5 @@
 package io.github.ptitjes.lava.ui.di
 
-import app.cash.sqldelight.db.SqlDriver
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
@@ -63,7 +61,6 @@ public object JvmAppGraphs {
         dataDir: String =
             ProfileDirectoryResolver(System.getProperty("user.home") + "/.lava")
                 .resolve(profile = "default"),
-        driver: SqlDriver? = null,
         database: LavaDatabase? = null,
         loom: Loom? = null,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -88,7 +85,6 @@ public object JvmAppGraphs {
             createGraphFactory<CoreGraph.Factory>()
                 .create(
                     store = store,
-                    projectionDriver = driver,
                     database = activeDatabase,
                     peerId = peerId,
                     loom = activeLoom,
@@ -101,7 +97,6 @@ public object JvmAppGraphs {
     public fun createInMemory(
         peerId: String = "peer-jvm-1",
         store: DurableStore = InMemoryDurableStore(),
-        driver: SqlDriver? = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY),
         database: LavaDatabase? = null,
         loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -112,7 +107,6 @@ public object JvmAppGraphs {
             createGraphFactory<CoreGraph.Factory>()
                 .create(
                     store = store,
-                    projectionDriver = driver,
                     database = activeDatabase,
                     peerId = peerId,
                     loom = loom,

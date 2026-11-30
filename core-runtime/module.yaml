@@ -18,7 +18,6 @@ dependencies:
   - //core-editor: exported
   - $libs.kuilt.core: exported
   - $libs.kuilt.crdt: exported
-  - $libs.sqldelight.runtime
   - $libs.kotlinx.coroutines.core
   - $libs.metro.runtime
 
@@ -30,7 +29,3 @@ settings:
 
 test-dependencies:
   - $libs.kuilt.session.test
-
-test-dependencies@jvm:
-  - $libs.sqldelight.sqlite.driver
-  - $libs.sqlite.jdbc
