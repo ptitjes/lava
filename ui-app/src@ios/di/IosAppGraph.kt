@@ -1,6 +1,5 @@
 package io.github.ptitjes.lava.ui.di
 
-import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
@@ -35,7 +34,6 @@ public object IosAppGraphs {
 
     public fun create(
         dataDir: String = "lava-ios",
-        driver: SqlDriver? = null,
         database: LavaDatabase? = null,
         loom: Loom? = null,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -53,7 +51,6 @@ public object IosAppGraphs {
 
         val coreGraph = createGraphFactory<CoreGraph.Factory>().create(
             store = store,
-            projectionDriver = driver,
             database = activeDatabase,
             peerId = peerId,
             loom = activeLoom,
@@ -68,7 +65,6 @@ public object IosAppGraphs {
     public fun createInMemory(
         peerId: String = "peer-ios-1",
         store: DurableStore = InMemoryDurableStore(),
-        driver: SqlDriver? = null,
         database: LavaDatabase? = null,
         loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -76,7 +72,6 @@ public object IosAppGraphs {
         val activeDatabase = database ?: runBlocking { LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH) }
         val coreGraph = createGraphFactory<CoreGraph.Factory>().create(
             store = store,
-            projectionDriver = driver,
             database = activeDatabase,
             peerId = peerId,
             loom = loom,

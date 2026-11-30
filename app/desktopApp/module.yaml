@@ -15,8 +15,6 @@ dependencies:
   - $compose.preview
   - $libs.kotlinx.coroutines.swing
   - $libs.logback.classic
-  - $libs.sqldelight.sqlite.driver
-  - $libs.sqlite.jdbc
   - $libs.nucleus.application
   - $libs.nucleus.decorated.window.core
   - $libs.nucleus.decorated.window.tao

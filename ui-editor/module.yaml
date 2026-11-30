@@ -49,7 +49,6 @@ settings:
     enabled: true
 
 test-dependencies:
-  - $libs.sqldelight.runtime
   - $libs.circuit.test
   - $compose.uiTest
 

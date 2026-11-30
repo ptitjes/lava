@@ -25,7 +25,6 @@ dependencies:
   - $libs.ktor.client.core
   - $libs.ktor.client.websockets
   - $libs.kotlinx.io.core
-  - $libs.sqldelight.runtime
   - $compose.runtime
   - $compose.foundation
   - $compose.ui
@@ -41,8 +40,6 @@ dependencies:
   - $libs.kotlinx.serialization.json
 
 dependencies@jvm:
-  - $libs.sqldelight.sqlite.driver
-  - $libs.sqlite.jdbc
   - $compose.uiTooling
   - $libs.kuilt.mdns
   - $libs.jmdns

@@ -26,7 +26,6 @@ public val CoreGraphTest by testSuite {
             createGraphFactory<CoreGraph.Factory>()
                 .create(
                     store = store,
-                    projectionDriver = null,
                     database = runBlocking { LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH) },
                     peerId = peerId,
                     loom = loom,
@@ -71,7 +70,6 @@ public val CoreGraphTest by testSuite {
             createGraphFactory<CoreGraph.Factory>()
                 .create(
                     store = store,
-                    projectionDriver = null,
                     database = runBlocking { LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH) },
                     peerId = peerId,
                     loom = loom,

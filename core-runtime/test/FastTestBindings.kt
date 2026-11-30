@@ -1,6 +1,5 @@
 package io.github.ptitjes.lava.core.runtime
 
-import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
@@ -35,7 +34,6 @@ internal class FastTestBindings(
 
 internal fun createTestCoreGraph(
     store: DurableStore = InMemoryDurableStore(),
-    projectionDriver: SqlDriver? = null,
     database: LavaDatabase = runBlocking { LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH) },
     peerId: String = "peer-default",
     loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
@@ -55,7 +53,6 @@ internal fun createTestCoreGraph(
             )
             .create(
                 store = store,
-                projectionDriver = projectionDriver,
                 database = database,
                 peerId = peerId,
                 loom = loom,

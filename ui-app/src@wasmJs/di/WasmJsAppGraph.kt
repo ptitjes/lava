@@ -1,6 +1,5 @@
 package io.github.ptitjes.lava.ui.di
 
-import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
@@ -28,7 +27,6 @@ public object WasmJsAppGraphs {
     public suspend fun create(
         dbName: String = "lava.db",
         store: DurableStore? = null,
-        driver: SqlDriver? = null,
         database: LavaDatabase? = null,
         peerId: String? = null,
         loom: Loom? = null,
@@ -45,7 +43,6 @@ public object WasmJsAppGraphs {
             createGraphFactory<CoreGraph.Factory>()
                 .create(
                     store = activeStore,
-                    projectionDriver = driver,
                     database = activeDatabase,
                     peerId = activePeerId,
                     loom = activeLoom,
@@ -58,14 +55,12 @@ public object WasmJsAppGraphs {
     public suspend fun createInMemory(
         peerId: String = "peer-wasm-1",
         store: DurableStore = InMemoryDurableStore(),
-        driver: SqlDriver? = null,
         loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
         dispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
     ): Pair<CoreGraph, AppGraph> {
         return create(
             database = LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH),
             store = store,
-            driver = driver,
             peerId = peerId,
             loom = loom,
             dispatcher = dispatcher,

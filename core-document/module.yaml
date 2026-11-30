@@ -27,6 +27,3 @@ settings:
       - id: dev.zacsweers.metro.compiler
         dependency: $libs.metro.compiler.plugin
 
-test-dependencies@jvm:
-  - $libs.sqldelight.sqlite.driver
-  - $libs.sqlite.jdbc
