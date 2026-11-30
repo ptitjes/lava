@@ -27,7 +27,8 @@ dependencies:
   - $compose.runtime
   - $compose.foundation
   - $compose.ui
-  - $libs.sqldelight.runtime
+  - $libs.androidx.sqlite
+  - $libs.androidx.sqlite.async
   - $libs.metro.runtime
   - $libs.circuit.foundation: exported
   - $libs.circuit.codegen.annotations
@@ -55,4 +56,3 @@ test-dependencies:
 
 test-dependencies@jvm:
   - $compose.desktop.currentOs
-  - $libs.sqldelight.sqlite.driver
