@@ -8,7 +8,8 @@
 
 package io.github.ptitjes.lava.core.tree.projection
 
-import app.cash.sqldelight.db.SqlDriver
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.execSQL
 import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.document.loadMdLdDocument
 import io.github.ptitjes.lava.core.document.loadTextDocument
@@ -19,7 +20,7 @@ import io.github.ptitjes.lava.core.foundation.DocTypeId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
-import io.github.ptitjes.lava.core.foundation.toDocId
+import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.foundation.util.defaultSqliteDispatcher
 import io.github.ptitjes.lava.core.text.MdLdRichTextRope
 import io.github.ptitjes.lava.core.text.mdld.MdLdPayload
@@ -27,8 +28,6 @@ import io.github.ptitjes.lava.core.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.core.tree.LavaNodeKind
 import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
 import io.github.ptitjes.lava.core.tree.ReplicatedTree
-import io.github.ptitjes.lava.core.tree.RootManifest
-import io.github.ptitjes.lava.core.tree.rootManifest
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -52,7 +51,7 @@ public data class ProjectedDocMeta(
  */
 public class ProjectionManager(
     public val store: DurableStore,
-    public val driver: SqlDriver,
+    public val database: LavaDatabase,
     public val peerId: ReplicaId = ReplicaId("peer-default"),
     public val userId: String = peerId.value,
     private val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
@@ -104,286 +103,65 @@ public class ProjectionManager(
      */
     public suspend fun rebuildAll() {
         // 1. Ensure all projection tables exist
-        TreeProjection.createTables(driver, sqliteDispatcher)
+        TreeProjection.createTables(database, sqliteDispatcher)
 
         // 2. Clear all projection tables
         clearAllTables()
 
-        // 3. Scan all roots and rebuild tree hierarchies
-        val rootManifests = listRoots()
         val docMetaMap = mutableMapOf<DocId, ProjectedDocMeta>()
 
-        for (manifest in rootManifests) {
-            val rootId = manifest.rootId
+        // 3. Rebuild Tree Projections from roots
+        val rootKeys = store.list("roots/")
+        val rootIds = mutableSetOf<String>()
+        for (key in rootKeys) {
+            val parts = key.split("/")
+            if (parts.size >= 2) {
+                rootIds.add(parts[1])
+            }
+        }
+
+        for (rootIdStr in rootIds) {
+            val rootId = RootId(rootIdStr)
             val tree =
                 ReplicatedTree.load(
                     store = store,
-                    keyPrefix = "roots/${rootId.value}",
+                    keyPrefix = "roots/$rootIdStr",
                     replicaId = peerId,
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
-                ) ?: continue
-
-            val treeProj =
-                TreeProjection(
-                    driver = driver,
-                    rootId = rootId,
-                    userId = userId,
-                    sqliteDispatcher = sqliteDispatcher,
                 )
-            treeProj.rebuildFromTree(tree)
+                    ?: ReplicatedTree.load(
+                        store = store,
+                        keyPrefix = "roots/$rootIdStr/tree",
+                        replicaId = peerId,
+                        kindSerializer = LavaNodeKind.serializer(),
+                        metadataSerializer = LavaNodeMetadata.serializer(),
+                    )
+            if (tree != null) {
+                val treeProj =
+                    TreeProjection(
+                        database = database,
+                        rootId = rootId,
+                        userId = userId,
+                        sqliteDispatcher = sqliteDispatcher,
+                    )
+                treeProj.rebuildFromTree(tree)
 
-            collectDocMetaFromTree(rootId, tree, docMetaMap)
-        }
-
-        // 4. Scan all documents in store and trees
-        val allDocIds = scanAllDocIds(docMetaMap.keys)
-
-        val ftsDocuments = mutableListOf<DocumentContent>()
-        val quadDocuments = mutableListOf<DocumentQuads>()
-
-        for (docId in allDocIds) {
-            val mdldDoc =
-                loadMdLdDocument(store, docId, peerId)
-                    ?: loadTextDocument(store, docId, peerId)?.let { textDoc ->
-                        MDLDCodec.parse(
-                            replicaId = peerId,
-                            mdldText = textDoc.currentView.text(),
-                        )
+                // Collect metadata about all DocRefs for document projection pass
+                val allNodeIds = mutableSetOf<String>()
+                fun collectChildren(parent: String) {
+                    for (childId in tree.childrenOf(parent)) {
+                        allNodeIds.add(childId)
+                        collectChildren(childId)
                     }
-                    ?: continue
-            val rope = mdldDoc.currentView
-            val text = MDLDCodec.serialize(rope)
-            val meta = docMetaMap[docId]
-            val rootId = meta?.rootId ?: RootId("")
-            val title = meta?.title ?: docId.value
-            val docTypeId = meta?.docTypeId ?: DocTypeIds.MarkdownLd
-
-            val quads = QuadExtractor.extractQuads(rope, docId.value)
-            val (primarySubject, primaryType, primaryLabel, primaryComment) =
-                extractPrimaryMetadata(rope)
-
-            // 1. Documents table upsert
-            val treeProj =
-                TreeProjection(
-                    driver = driver,
-                    rootId = rootId,
-                    userId = userId,
-                    sqliteDispatcher = sqliteDispatcher,
-                )
-            treeProj.upsertDocument(
-                docId = docId,
-                docTypeId = docTypeId,
-                title = title,
-                primarySubject = primarySubject,
-                primaryType = primaryType,
-                primaryLabel = primaryLabel,
-                primaryComment = primaryComment,
-                versionLamport = mdldDoc.lamportClock,
-                updatedAt = 0L,
-            )
-
-            // 2. FTS5 document content
-            ftsDocuments.add(
-                DocumentContent(
-                    docId = docId,
-                    rootId = rootId,
-                    title = title,
-                    content = text,
-                ),
-            )
-
-            // 3. Quad store document quads
-            if (quads.isNotEmpty()) {
-                quadDocuments.add(DocumentQuads(docId = docId, quads = quads))
-            }
-
-            // 4. Record watermark for document
-            val docStateHash = "doc:${docId.value}:$title:${text.hashCode()}".hashCode().toString()
-            treeProj.upsertWatermark(
-                entityId = docId.value,
-                lamportTimestamp = mdldDoc.lamportClock,
-                stateHash = docStateHash,
-            )
-        }
-
-        // 5. Rebuild FTS5 virtual table
-        val fts = FTS5SearchProjection(driver = driver, sqliteDispatcher = sqliteDispatcher)
-        fts.rebuildFromDocuments(ftsDocuments)
-        fts.close()
-
-        // 6. Rebuild Quad Store
-        val quadStore = QuadStoreProjection(driver = driver, sqliteDispatcher = sqliteDispatcher)
-        quadStore.rebuildFromDocuments(quadDocuments)
-        quadStore.close()
-    }
-
-    /**
-     * Incrementally catch up derived SQLite tables from authoritative CRDT snapshots in [store],
-     * projecting any unprojected or updated roots, trees, and documents.
-     */
-    public suspend fun catchUp() {
-        TreeProjection.createTables(driver, sqliteDispatcher)
-
-        val rootManifests = listRoots()
-        val docMetaMap = mutableMapOf<DocId, ProjectedDocMeta>()
-
-        for (manifest in rootManifests) {
-            val rootId = manifest.rootId
-            val tree =
-                ReplicatedTree.load(
-                    store = store,
-                    keyPrefix = "roots/${rootId.value}",
-                    replicaId = peerId,
-                    kindSerializer = LavaNodeKind.serializer(),
-                    metadataSerializer = LavaNodeMetadata.serializer(),
-                ) ?: continue
-
-            val treeProj =
-                TreeProjection(
-                    driver = driver,
-                    rootId = rootId,
-                    userId = userId,
-                    sqliteDispatcher = sqliteDispatcher,
-                )
-            treeProj.rebuildFromTree(tree)
-            collectDocMetaFromTree(rootId, tree, docMetaMap)
-        }
-
-        val allDocIds = scanAllDocIds(docMetaMap.keys)
-        val fts = FTS5SearchProjection(driver = driver, sqliteDispatcher = sqliteDispatcher)
-        val quadStore = QuadStoreProjection(driver = driver, sqliteDispatcher = sqliteDispatcher)
-
-        for (docId in allDocIds) {
-            val mdldDoc =
-                loadMdLdDocument(store, docId, peerId)
-                    ?: loadTextDocument(store, docId, peerId)?.let { textDoc ->
-                        MDLDCodec.parse(
-                            replicaId = peerId,
-                            mdldText = textDoc.currentView.text(),
-                        )
-                    }
-                    ?: continue
-            val meta = docMetaMap[docId]
-            val rootId = meta?.rootId ?: RootId("")
-            val title = meta?.title ?: docId.value
-            val docTypeId = meta?.docTypeId ?: DocTypeIds.MarkdownLd
-
-            val treeProj =
-                TreeProjection(
-                    driver = driver,
-                    rootId = rootId,
-                    userId = userId,
-                    sqliteDispatcher = sqliteDispatcher,
-                )
-            if (treeProj.isAlreadyProjected(docId.value, mdldDoc.lamportClock)) {
-                continue
-            }
-
-            val rope = mdldDoc.currentView
-            val text = MDLDCodec.serialize(rope)
-            val quads = QuadExtractor.extractQuads(rope, docId.value)
-            val (primarySubject, primaryType, primaryLabel, primaryComment) =
-                extractPrimaryMetadata(rope)
-
-            treeProj.upsertDocument(
-                docId = docId,
-                docTypeId = docTypeId,
-                title = title,
-                primarySubject = primarySubject,
-                primaryType = primaryType,
-                primaryLabel = primaryLabel,
-                primaryComment = primaryComment,
-                versionLamport = mdldDoc.lamportClock,
-                updatedAt = 0L,
-            )
-
-            fts.upsertDocument(
-                docId = docId,
-                rootId = rootId,
-                title = title,
-                content = text,
-            )
-
-            quadStore.upsertDocumentQuads(
-                docId = docId,
-                quads = quads,
-            )
-
-            val docStateHash = "doc:${docId.value}:$title:${text.hashCode()}".hashCode().toString()
-            treeProj.upsertWatermark(
-                entityId = docId.value,
-                lamportTimestamp = mdldDoc.lamportClock,
-                stateHash = docStateHash,
-            )
-        }
-        fts.close()
-        quadStore.close()
-    }
-
-    /** Clear all rows from projection tables. */
-    public suspend fun clearAllTables(): Unit =
-        withContext(sqliteDispatcher) {
-            driver.execute(identifier = 0, sql = "DELETE FROM tree_nodes", parameters = 0)
-            driver.execute(identifier = 0, sql = "DELETE FROM documents", parameters = 0)
-            driver.execute(
-                identifier = 0,
-                sql = "DELETE FROM projection_watermarks",
-                parameters = 0,
-            )
-            driver.execute(identifier = 0, sql = "DELETE FROM fts_documents", parameters = 0)
-            driver.execute(identifier = 0, sql = "DELETE FROM ld_quads", parameters = 0)
-        }
-
-    private suspend fun listRoots(): List<RootManifest> {
-        val keys = store.list("roots/")
-        val manifests = mutableListOf<RootManifest>()
-        for (path in keys) {
-            if (path.endsWith("/manifest.json")) {
-                val rootId = RootId(path.removePrefix("roots/").removeSuffix("/manifest.json"))
-                try {
-                    val manifest =
-                        store.read(
-                            DurableStoreKeys.rootManifest(
-                                rootId,
-                            ),
-                        ) ?: continue
-                    manifests.add(manifest)
-                } catch (_: Exception) {}
-            }
-        }
-        return manifests.sortedBy { it.name }
-    }
-
-    private fun collectDocMetaFromTree(
-        rootId: RootId,
-        tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
-        result: MutableMap<DocId, ProjectedDocMeta>,
-    ) {
-        val allNodeIds = mutableSetOf<String>()
-        fun collectChildren(parent: String) {
-            for (childId in tree.childrenOf(parent)) {
-                allNodeIds.add(childId)
-                collectChildren(childId)
-            }
-        }
-        collectChildren(ReplicatedTree.ROOT_ID)
-
-        for (nodeId in allNodeIds) {
-            val kind = tree.getKind(nodeId) ?: continue
-            val meta = tree.getMetadata(nodeId) ?: continue
-            when (kind) {
-                is LavaNodeKind.DocRef -> {
-                    result[kind.docId] =
-                        ProjectedDocMeta(
-                            rootId = rootId,
-                            title = meta.name,
-                            docTypeId = kind.docTypeId,
-                        )
                 }
-                is LavaNodeKind.DocAlias -> {
-                    if (!result.containsKey(kind.docId)) {
-                        result[kind.docId] =
+                collectChildren(ReplicatedTree.ROOT_ID)
+
+                for (nodeId in allNodeIds) {
+                    val kind = tree.getKind(nodeId)
+                    val meta = tree.getMetadata(nodeId)
+                    if (kind is LavaNodeKind.DocRef && meta != null) {
+                        docMetaMap[kind.docId] =
                             ProjectedDocMeta(
                                 rootId = rootId,
                                 title = meta.name,
@@ -391,21 +169,173 @@ public class ProjectionManager(
                             )
                     }
                 }
-                is LavaNodeKind.Folder -> {}
             }
         }
+
+        // 4. Rebuild Document projections (documents table, FTS5 index, Quad Store)
+        val allDocIds = mutableSetOf<DocId>()
+        allDocIds.addAll(docMetaMap.keys)
+
+        val docKeys = store.list("documents/")
+        for (key in docKeys) {
+            val parts = key.split("/")
+            if (parts.size >= 2) {
+                val docIdStr = parts[1]
+                allDocIds.add(DocId(docIdStr))
+            }
+        }
+
+        val ftsDocuments = mutableListOf<DocumentContent>()
+        val quadDocuments = mutableListOf<DocumentQuads>()
+
+        for (docId in allDocIds) {
+            val meta = docMetaMap[docId]
+            val rootId = meta?.rootId ?: RootId("")
+            val title = meta?.title ?: docId.value
+            val docTypeId = meta?.docTypeId ?: DocTypeIds.MarkdownLd
+
+            var primarySubject: String? = null
+            var primaryType: String? = null
+            var primaryLabel: String? = null
+            var primaryComment: String? = null
+            var ftsText = ""
+            val quads = mutableListOf<io.github.ptitjes.lava.core.format.mdld.Quad>()
+            var lamport = 0L
+
+            if (docTypeId == DocTypeIds.MarkdownLd) {
+                val richText =
+                    loadMdLdDocument(
+                        store = store,
+                        docId = docId,
+                        replicaId = peerId,
+                    )
+                if (richText != null) {
+                    lamport = richText.lamportClock
+                    val rope = richText.currentView
+                    val primary = extractPrimaryMetadata(rope)
+                    primarySubject = primary[0]
+                    primaryType = primary[1]
+                    primaryLabel = primary[2]
+                    primaryComment = primary[3]
+                    ftsText = rope.text()
+                    quads.addAll(QuadExtractor.extractQuads(rope, docId.value))
+                } else {
+                    val rawText = store.read(DurableStoreKeys.docText(docId)) ?: ""
+                    if (rawText.isNotEmpty()) {
+                        val parsed = MDLDCodec.parse(peerId.value, rawText)
+                        val rope = parsed.currentView
+                        val primary = extractPrimaryMetadata(rope)
+                        primarySubject = primary[0]
+                        primaryType = primary[1]
+                        primaryLabel = primary[2]
+                        primaryComment = primary[3]
+                        ftsText = rope.text()
+                        quads.addAll(QuadExtractor.extractQuads(rope, docId.value))
+                    }
+                }
+            } else {
+                val textDoc =
+                    loadTextDocument(
+                        store = store,
+                        docId = docId,
+                        replicaId = peerId,
+                    )
+                if (textDoc != null) {
+                    lamport = textDoc.lamportClock
+                    ftsText = textDoc.currentView.text()
+                } else {
+                    ftsText = store.read(DurableStoreKeys.docText(docId)) ?: ""
+                }
+            }
+
+            val treeProj =
+                TreeProjection(
+                    database = database,
+                    rootId = rootId,
+                    userId = userId,
+                    sqliteDispatcher = sqliteDispatcher,
+                )
+            treeProj.upsertDocument(
+                docId = docId,
+                docTypeId = docTypeId,
+                title = title,
+                primarySubject = primarySubject,
+                primaryType = primaryType,
+                primaryLabel = primaryLabel,
+                primaryComment = primaryComment,
+                versionLamport = lamport,
+                updatedAt = 0L,
+            )
+
+            val docStateHash =
+                "doc:${docId.value}:$title:${ftsText.hashCode()}:${quads.hashCode()}"
+                    .hashCode()
+                    .toString()
+            treeProj.upsertWatermark(
+                entityId = docId.value,
+                lamportTimestamp = lamport,
+                stateHash = docStateHash,
+            )
+
+            ftsDocuments.add(
+                DocumentContent(
+                    docId = docId,
+                    rootId = rootId,
+                    title = title,
+                    content = ftsText,
+                ),
+            )
+
+            if (quads.isNotEmpty()) {
+                quadDocuments.add(
+                    DocumentQuads(
+                        docId = docId,
+                        quads = quads,
+                    ),
+                )
+            }
+        }
+
+        // 5. Rebuild FTS5 and QuadStore indices
+        val ftsProj =
+            FTS5SearchProjection(
+                database = database,
+                sqliteDispatcher = sqliteDispatcher,
+            )
+        ftsProj.rebuildFromDocuments(ftsDocuments)
+
+        val quadStore =
+            QuadStoreProjection(
+                database = database,
+                sqliteDispatcher = sqliteDispatcher,
+            )
+        quadStore.rebuildFromDocuments(quadDocuments)
     }
 
-    private suspend fun scanAllDocIds(knownDocIds: Set<DocId>): Set<DocId> {
-        val result = knownDocIds.toMutableSet()
-        val docKeys = store.list("docs/")
-        for (path in docKeys) {
-            // key path format: "docs/<docId>/..."
-            val parts = path.split("/")
-            if (parts.size >= 2 && parts[0] == "docs" && parts[1].isNotBlank()) {
-                result.add(parts[1].toDocId())
+    /** Clear all rows from all projection tables. */
+    public suspend fun clearAllTables(): Unit =
+        withContext(sqliteDispatcher) {
+            database.withConnection { connection ->
+                clearAllTablesOnConnection(connection)
             }
         }
-        return result
+
+    internal suspend fun clearAllTablesOnConnection(connection: SQLiteConnection) {
+        val tables =
+            listOf(
+                "tree_nodes",
+                "documents",
+                "projection_watermarks",
+                "tree_expansion_states",
+                "ld_quads",
+            )
+        for (table in tables) {
+            try {
+                connection.execSQL("DELETE FROM $table")
+            } catch (_: Exception) {}
+        }
+        try {
+            connection.execSQL("DELETE FROM fts_documents")
+        } catch (_: Exception) {}
     }
 }
