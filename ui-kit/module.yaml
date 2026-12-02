@@ -16,7 +16,7 @@ dependencies:
   - //ui-icons: exported
   - $compose.runtime: exported
   - $compose.foundation: exported
-  - "org.jetbrains.compose.material3:material3:1.13.0-rc01"
+  - "org.jetbrains.compose.material3:material3:1.13.0"
   - $compose.ui: exported
   - $compose.components.resources: exported
   - $libs.circuit.foundation: exported
@@ -29,8 +29,6 @@ dependencies@jvm:
 
 settings:
   compose:
-    version: 1.13.0-rc01
-    enabled: true
     resources:
       packageName: io.github.ptitjes.lava.resources
       exposedAccessors: true

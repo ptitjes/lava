@@ -18,8 +18,8 @@ circuit = "0.39.0"
 markdown = "0.7.18"
 detekt = "2.0.0-alpha.6"
 ktfmt = "0.65"
-nucleus = "3.0.0-dev-202611222143"
-jewel = "0.42.0-263.7307.200"
+nucleus = "3.0.0"
+jewel = "0.43.0-263.8311.126"
 
 [libraries]
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
@@ -78,9 +78,9 @@ detekt-cli = { module = "dev.detekt:detekt-cli", version.ref = "detekt" }
 detekt-tooling = { module = "dev.detekt:detekt-tooling", version.ref = "detekt" }
 ktfmt = { module = "org.jetbrains.kotlinx:ktfmt", version.ref = "ktfmt" }
 nucleus-application = { module = "dev.nucleusframework:nucleus.nucleus-application", version.ref = "nucleus" }
-nucleus-decorated-window-core = { module = "dev.nucleusframework:nucleus.decorated-window-core", version.ref = "nucleus" }
-nucleus-decorated-window-tao = { module = "dev.nucleusframework:nucleus.decorated-window-tao", version.ref = "nucleus" }
-nucleus-decorated-window-jewel = { module = "dev.nucleusframework:nucleus.decorated-window-jewel", version.ref = "nucleus" }
+nucleus-window-core = { module = "dev.nucleusframework:nucleus.window-core", version.ref = "nucleus" }
+nucleus-window-runtime = { module = "dev.nucleusframework:nucleus.window-runtime", version.ref = "nucleus" }
+nucleus-window-jewel = { module = "dev.nucleusframework:nucleus.window-jewel", version.ref = "nucleus" }
 nucleus-darkmode-detector = { module = "dev.nucleusframework:nucleus.darkmode-detector", version.ref = "nucleus" }
 jewel-foundation = { module = "org.jetbrains.jewel:jewel-foundation", version.ref = "jewel" }
 jewel-ui = { module = "org.jetbrains.jewel:jewel-ui", version.ref = "jewel" }

@@ -32,7 +32,7 @@ dependencies@iosSimulatorArm64:
 
 dependencies@wasmJs:
   - $libs.androidx.sqlite.web
-  - org.jetbrains.kotlinx:kotlinx-browser:0.3
+  - org.jetbrains.kotlinx:kotlinx-browser:0.5.0
 
 settings:
   kotlin:

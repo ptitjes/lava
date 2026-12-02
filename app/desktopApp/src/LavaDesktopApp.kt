@@ -19,11 +19,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.WindowPosition
-import androidx.compose.ui.window.rememberWindowState
 import com.slack.circuit.backstack.rememberSaveableBackStack
 import com.slack.circuit.foundation.CircuitCompositionLocals
 import com.slack.circuit.foundation.CircuitContent
@@ -32,13 +32,22 @@ import com.slack.circuit.foundation.rememberCircuitNavigator
 import com.slack.circuit.runtime.Navigator
 import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.runtime.ui.ui
+import dev.nucleusframework.application.DecoratedWindow
 import dev.nucleusframework.application.NucleusApplicationScope
 import dev.nucleusframework.darkmodedetector.isSystemInDarkMode
+import dev.nucleusframework.window.NucleusDecoratedWindowTheme
 import dev.nucleusframework.window.jewel.JewelDecoratedDialog
 import dev.nucleusframework.window.jewel.JewelDecoratedWindow
 import dev.nucleusframework.window.jewel.JewelDialogTitleBar
 import dev.nucleusframework.window.jewel.JewelTitleBar
 import dev.nucleusframework.window.jewel.rememberJewelTitleBarStyle
+import dev.nucleusframework.window.jewel.rememberJewelWindowStyle
+import dev.nucleusframework.window.styling.TitleBarStyle
+import dev.nucleusframework.window.tao.v2.WindowBoundsProvider
+import dev.nucleusframework.window.tao.v2.WindowPositionProvider
+import dev.nucleusframework.window.tao.v2.WindowScreenProvider
+import dev.nucleusframework.window.tao.v2.WindowSizeProvider
+import dev.nucleusframework.window.tao.v2.rememberWindowState
 import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.core.settings.AppearanceSettings
 import io.github.ptitjes.lava.ui.contracts.DetachedEditorWindowScreen
@@ -215,6 +224,7 @@ private fun NucleusApplicationScope.DesktopLaunchContent(
                 )
             }
         }
+
         DesktopLaunchState.Onboarding -> {
             SplashOnboardingWindow(
                 appGraph = appGraph,
@@ -223,6 +233,7 @@ private fun NucleusApplicationScope.DesktopLaunchContent(
                 onExit = onExit,
             )
         }
+
         DesktopLaunchState.Workbench -> {
             MainWorkbenchWindow(
                 workbenchScreen = workbenchScreen,
@@ -245,6 +256,7 @@ private fun NucleusApplicationScope.DesktopLaunchContent(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun NucleusApplicationScope.SplashOnboardingWindow(
     appGraph: AppGraph,
@@ -254,43 +266,48 @@ private fun NucleusApplicationScope.SplashOnboardingWindow(
 ) {
     val windowState =
         rememberWindowState(
-            width = 580.dp,
-            height = 480.dp,
-            position = WindowPosition(Alignment.Center),
+            initialScreenProvider = WindowScreenProvider.Primary,
+            initialBoundsProvider =
+                WindowBoundsProvider(
+                    sizeProvider = WindowSizeProvider.Fixed(580.dp, 480.dp),
+                    positionProvider = WindowPositionProvider.CenteredInScreenBounds,
+                ),
         )
 
-    JewelDecoratedWindow(
-        onCloseRequest = onExit,
-        state = windowState,
-        title = "Lava",
-        resizable = false,
-    ) {
-        JewelTitleBar(
-            style = rememberJewelTitleBarStyle(),
+    JewelWindowTheme {
+        DecoratedWindow(
+            state = windowState,
+            onCloseRequest = onExit,
+            title = "Lava",
+            resizable = false,
         ) {
-            Text(
-                text = "Lava",
-                color = LavaTheme.colors.textPrimary,
-            )
-        }
-        CircuitCompositionLocals(circuit = appGraph.circuit) {
-            if (isOnboarding) {
-                val backStack = rememberSaveableBackStack(root = OnboardingHubScreen)
-                val navigator = rememberCircuitNavigator(backStack) {}
-                val topScreen = backStack.topRecord?.screen
-                LaunchedEffect(topScreen) {
-                    if (topScreen is WorkbenchScreen) {
-                        onOnboardingComplete(topScreen)
+            JewelTitleBar(
+                style = rememberJewelTitleBarStyle(),
+            ) {
+                Text(
+                    text = "Lava",
+                    color = LavaTheme.colors.textPrimary,
+                )
+            }
+            CircuitCompositionLocals(circuit = appGraph.circuit) {
+                if (isOnboarding) {
+                    val backStack = rememberSaveableBackStack(root = OnboardingHubScreen)
+                    val navigator = rememberCircuitNavigator(backStack) {}
+                    val topScreen = backStack.topRecord?.screen
+                    LaunchedEffect(topScreen) {
+                        if (topScreen is WorkbenchScreen) {
+                            onOnboardingComplete(topScreen)
+                        }
                     }
+                    if (topScreen !is WorkbenchScreen) {
+                        NavigableCircuitContent(
+                            navigator = navigator,
+                            backStack = backStack,
+                        )
+                    }
+                } else {
+                    SplashUi(state = SplashScreen.State(isChecking = true))
                 }
-                if (topScreen !is WorkbenchScreen) {
-                    NavigableCircuitContent(
-                        navigator = navigator,
-                        backStack = backStack,
-                    )
-                }
-            } else {
-                SplashUi(state = SplashScreen.State(isChecking = true))
             }
         }
     }
@@ -326,84 +343,88 @@ private fun NucleusApplicationScope.MainWorkbenchWindow(
             )
         }
 
-    JewelDecoratedWindow(
-        onCloseRequest = onExit,
-        state = windowState,
-        title = "Lava",
+    JewelWindowTheme(
         titleBarStyle = titleBarStyle,
     ) {
-        CircuitCompositionLocals(circuit = appGraph.circuit) {
-            SyncWindowBounds(
-                windowState = windowState,
-                onBoundsChanged = { bounds -> coordinator.updateMainWindowBounds(bounds) },
-            )
+        DecoratedWindow(
+            state = windowState,
+            onCloseRequest = onExit,
+            title = "Lava",
+        ) {
+            CircuitCompositionLocals(circuit = appGraph.circuit) {
+                SyncWindowBounds(
+                    windowState = windowState,
+                    onBoundsChanged = { bounds -> coordinator.updateMainWindowBounds(bounds) },
+                )
 
-            LaunchedEffect(focusTrigger) {
-                if (focusTrigger > 0) {
-                    val _ = runCatching {
-                        nucleusWindow.toFront()
-                        nucleusWindow.requestFocus()
+                LaunchedEffect(focusTrigger) {
+                    if (focusTrigger > 0) {
+                        val _ = runCatching {
+                            nucleusWindow.toFront()
+                            nucleusWindow.requestFocus()
+                        }
                     }
                 }
-            }
 
-            @Suppress("UNCHECKED_CAST")
-            val presenter =
-                remember(appGraph.circuit, workbenchScreen) {
-                    appGraph.circuit.presenter(workbenchScreen, Navigator.NoOp)
-                        as? Presenter<WorkbenchScreen.State>
-                }
-            if (presenter != null) {
-                CircuitContent(
-                    screen = workbenchScreen,
-                    presenter = presenter,
-                    ui =
-                        ui<WorkbenchScreen.State> { state, _ ->
-                            JewelTitleBar(
-                                style = titleBarStyle,
-                            ) {
-                                WorkbenchTopBarLeading(
-                                    state = state,
-                                    modifier =
-                                        Modifier.align(Alignment.Start).padding(start = 8.dp),
-                                )
-                                WorkbenchTopBarOmnibar(
-                                    state = state,
-                                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                                )
-                                WorkbenchTopBarTrailing(
-                                    state = state,
-                                    modifier = Modifier.align(Alignment.End).padding(end = 8.dp),
-                                )
-                            }
-
-                            val shellHost =
-                                remember(this@MainWorkbenchWindow) {
-                                    DesktopWorkbenchShellHost(this@MainWorkbenchWindow) {
-                                        geometry.mainWindowBounds
-                                    }
+                @Suppress("UNCHECKED_CAST")
+                val presenter =
+                    remember(appGraph.circuit, workbenchScreen) {
+                        appGraph.circuit.presenter(workbenchScreen, Navigator.NoOp)
+                            as? Presenter<WorkbenchScreen.State>
+                    }
+                if (presenter != null) {
+                    CircuitContent(
+                        screen = workbenchScreen,
+                        presenter = presenter,
+                        ui =
+                            ui<WorkbenchScreen.State> { state, _ ->
+                                JewelTitleBar(
+                                    style = titleBarStyle,
+                                ) {
+                                    WorkbenchTopBarLeading(
+                                        state = state,
+                                        modifier =
+                                            Modifier.align(Alignment.Start).padding(start = 8.dp),
+                                    )
+                                    WorkbenchTopBarOmnibar(
+                                        state = state,
+                                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                                    )
+                                    WorkbenchTopBarTrailing(
+                                        state = state,
+                                        modifier =
+                                            Modifier.align(Alignment.End).padding(end = 8.dp),
+                                    )
                                 }
-                            Box(
-                                modifier =
-                                    Modifier.fillMaxSize()
-                                        .desktopInputDiagnostics("MainWorkbenchWindow"),
-                            ) {
-                                WorkbenchUi(
-                                    state = state,
-                                    shellHost = shellHost,
-                                    childContent = { screen, key, onNavEvent ->
-                                        CircuitContent(
-                                            screen = screen,
-                                            key = key,
-                                            onNavEvent = onNavEvent,
-                                        )
-                                    },
-                                )
-                            }
-                        },
-                )
-            } else {
-                CircuitContent(screen = workbenchScreen)
+
+                                val shellHost =
+                                    remember(this@MainWorkbenchWindow) {
+                                        DesktopWorkbenchShellHost(this@MainWorkbenchWindow) {
+                                            geometry.mainWindowBounds
+                                        }
+                                    }
+                                Box(
+                                    modifier =
+                                        Modifier.fillMaxSize()
+                                            .desktopInputDiagnostics("MainWorkbenchWindow"),
+                                ) {
+                                    WorkbenchUi(
+                                        state = state,
+                                        shellHost = shellHost,
+                                        childContent = { screen, key, onNavEvent ->
+                                            CircuitContent(
+                                                screen = screen,
+                                                key = key,
+                                                onNavEvent = onNavEvent,
+                                            )
+                                        },
+                                    )
+                                }
+                            },
+                    )
+                } else {
+                    CircuitContent(screen = workbenchScreen)
+                }
             }
         }
     }
@@ -465,5 +486,24 @@ private fun NucleusApplicationScope.DetachedEditorWindowHost(
         Box(modifier = Modifier.fillMaxSize().background(LavaTheme.colors.surface)) {
             CircuitContent(screen = DetachedEditorWindowScreen(detachedWindow.id))
         }
+    }
+}
+
+private const val LUMINANCE_THRESHOLD = 0.5f
+
+@Composable
+private fun NucleusApplicationScope.JewelWindowTheme(
+    titleBarStyle: TitleBarStyle = rememberJewelTitleBarStyle(),
+    content: @Composable () -> Unit,
+) {
+    val windowStyle = rememberJewelWindowStyle()
+    val titleBarIsDark = titleBarStyle.colors.background.luminance() < LUMINANCE_THRESHOLD
+
+    NucleusDecoratedWindowTheme(
+        isDark = titleBarIsDark,
+        windowStyle = windowStyle,
+        titleBarStyle = titleBarStyle,
+    ) {
+        content()
     }
 }

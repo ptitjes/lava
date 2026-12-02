@@ -37,9 +37,6 @@ settings:
         dependency: $libs.metro.compiler.plugin
         options:
           enable-circuit-codegen: true
-  compose:
-    version: 1.13.0-rc01
-    enabled: true
 
 test-dependencies:
   - $libs.circuit.test
