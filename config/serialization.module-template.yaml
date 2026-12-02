@@ -1,0 +1,7 @@
+settings:
+  kotlin:
+    serialization: enabled
+
+dependencies:
+  - $libs.kotlinx.serialization.core: exported
+  - $libs.kotlinx.serialization.json: exported

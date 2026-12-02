@@ -4,12 +4,11 @@ product:
 
 apply:
   - //config/common.module-template.yaml
+  - //config/di.module-template.yaml
+  - //config/serialization.module-template.yaml
   - //config/compose.module-template.yaml
   - //config/testing.module-template.yaml
 
-repositories:
-  - https://www.jetbrains.com/intellij-repository/releases
-  - https://www.jetbrains.com/intellij-repository/snapshots
 
 dependencies:
   - //core-runtime
@@ -32,12 +31,10 @@ dependencies:
   - $compose.hotReload.runtimeApi
   - $libs.androidx.lifecycle.viewmodel.compose
   - $libs.androidx.lifecycle.runtime.compose
-  - $libs.metro.runtime
   - $libs.circuit.foundation: exported
   - $libs.circuit.codegen.annotations
   - $libs.circuit.overlay
   - $libs.circuit.serialization
-  - $libs.kotlinx.serialization.json
 
 dependencies@jvm:
   - $compose.uiTooling
@@ -57,17 +54,6 @@ dependencies@iosArm64:
 
 dependencies@iosSimulatorArm64:
   - $libs.kuilt.nw
-
-settings:
-  kotlin:
-    serialization: enabled
-    freeCompilerArgs:
-      - "-Xcompiler-plugin-order=dev.zacsweers.metro.compiler>androidx.compose.compiler.plugins.kotlin"
-    compilerPlugins:
-      - id: dev.zacsweers.metro.compiler
-        dependency: $libs.metro.compiler.plugin
-        options:
-          enable-circuit-codegen: true
 
 test-dependencies:
   - $libs.circuit.test
