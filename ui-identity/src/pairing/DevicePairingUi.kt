@@ -45,6 +45,7 @@ import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.ui.components.SectionCard
 import io.github.ptitjes.lava.ui.components.SettingBox
+import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaSegment
 import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl

@@ -24,22 +24,22 @@ import io.github.ptitjes.lava.core.identity.ContactCardState
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.identity.UserIdentityState
-import io.github.ptitjes.lava.ui.identity.access.MemberPolicyItemState
+import io.github.ptitjes.lava.ui.contracts.MemberPolicyItemState
+import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen
+import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.AddMember
+import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.ConfirmRevokeMember
+import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.CopyInviteUri
+import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.DismissAddMemberDialog
+import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.DismissRevokeConfirmation
+import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.GrantRole
+import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.OpenAddMemberDialog
+import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.RequestRevokeMember
+import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.SelectContactToAdd
+import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.UpdateAddMemberRole
 import io.github.ptitjes.lava.ui.identity.access.RootAccessPolicyPresenter
-import io.github.ptitjes.lava.ui.identity.access.RootAccessPolicyScreen
-import io.github.ptitjes.lava.ui.identity.access.RootAccessPolicyScreen.Event.AddMember
-import io.github.ptitjes.lava.ui.identity.access.RootAccessPolicyScreen.Event.ConfirmRevokeMember
-import io.github.ptitjes.lava.ui.identity.access.RootAccessPolicyScreen.Event.CopyInviteUri
-import io.github.ptitjes.lava.ui.identity.access.RootAccessPolicyScreen.Event.DismissAddMemberDialog
-import io.github.ptitjes.lava.ui.identity.access.RootAccessPolicyScreen.Event.DismissRevokeConfirmation
-import io.github.ptitjes.lava.ui.identity.access.RootAccessPolicyScreen.Event.GrantRole
-import io.github.ptitjes.lava.ui.identity.access.RootAccessPolicyScreen.Event.OpenAddMemberDialog
-import io.github.ptitjes.lava.ui.identity.access.RootAccessPolicyScreen.Event.RequestRevokeMember
-import io.github.ptitjes.lava.ui.identity.access.RootAccessPolicyScreen.Event.SelectContactToAdd
-import io.github.ptitjes.lava.ui.identity.access.RootAccessPolicyScreen.Event.UpdateAddMemberInput
-import io.github.ptitjes.lava.ui.identity.access.RootAccessPolicyScreen.Event.UpdateAddMemberRole
 import io.github.ptitjes.lava.ui.identity.access.RootAccessPolicyUi
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
@@ -47,7 +47,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.flow.MutableStateFlow
 
 val RootAccessPolicyCircuitTest by testSuite {
 

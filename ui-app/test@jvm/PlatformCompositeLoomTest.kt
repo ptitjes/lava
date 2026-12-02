@@ -4,20 +4,17 @@ package io.github.ptitjes.lava
 
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.document.DocTypeIds
+import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.net.LavaRendezvous
-import io.github.ptitjes.lava.core.foundation.DocId
-import io.github.ptitjes.lava.core.foundation.DocTypeId
-import io.github.ptitjes.lava.core.document.DocTypeIds
-import io.github.ptitjes.lava.core.foundation.RootId
-import io.github.ptitjes.lava.core.foundation.toDocId
-import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.net.MdnsWebSocketMeshLoom
 import io.github.ptitjes.lava.net.NwPlatformLoom
+import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
 import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import io.github.ptitjes.lava.ui.identity.pairing.DevicePairingPresenter
-import io.github.ptitjes.lava.ui.identity.pairing.DevicePairingScreen
 import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
 import kotlinx.coroutines.async

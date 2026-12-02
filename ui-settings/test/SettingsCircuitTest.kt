@@ -18,13 +18,14 @@ import io.github.ptitjes.lava.ui.contracts.SettingsNode
 import io.github.ptitjes.lava.ui.contracts.SettingsNodeId
 import io.github.ptitjes.lava.ui.contracts.SettingsPanel
 import io.github.ptitjes.lava.ui.contracts.SettingsPanelId
+import io.github.ptitjes.lava.ui.contracts.SettingsScreen
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlinx.serialization.Serializable
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlinx.serialization.Serializable
 
 @Serializable
 private data class DummyPanelScreen(val name: String) : Screen

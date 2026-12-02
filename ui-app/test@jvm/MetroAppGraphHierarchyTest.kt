@@ -2,24 +2,21 @@ package io.github.ptitjes.lava
 
 import com.slack.circuit.test.FakeNavigator
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.text.MdLdRichText
 import io.github.ptitjes.lava.core.format.mdld.insertMdLd
 import io.github.ptitjes.lava.core.foundation.DocId
-import io.github.ptitjes.lava.core.foundation.DocTypeId
-import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.foundation.RootId
-import io.github.ptitjes.lava.core.foundation.toDocId
-import io.github.ptitjes.lava.core.foundation.toRootId
-import io.github.ptitjes.lava.ui.di.JvmAppGraphs
-import io.github.ptitjes.lava.ui.identity.access.RootAccessPolicyScreen
-import io.github.ptitjes.lava.ui.workbench.diagnostics.NetworkDiagnosticsScreen
+import io.github.ptitjes.lava.core.text.MdLdRichText
+import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.contracts.EditorGridScreen
-import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringScreen
-import io.github.ptitjes.lava.ui.identity.pairing.DevicePairingScreen
-import io.github.ptitjes.lava.ui.workbench.search.OmnisearchScreen
+import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen
+import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen
+import io.github.ptitjes.lava.ui.contracts.SettingsScreen
 import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen
+import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import io.github.ptitjes.lava.ui.workbench.WorkbenchScreen
+import io.github.ptitjes.lava.ui.workbench.diagnostics.NetworkDiagnosticsScreen
+import io.github.ptitjes.lava.ui.workbench.search.OmnisearchScreen
 import java.nio.file.Files
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -193,6 +190,7 @@ val MetroAppGraphHierarchyTest by testSuite {
             val pPairing = circuit.presenter(DevicePairingScreen(), navigator)
             val pDiag = circuit.presenter(NetworkDiagnosticsScreen(), navigator)
             val pGrid = circuit.presenter(EditorGridScreen(), navigator)
+            val pSettings = circuit.presenter(SettingsScreen(), navigator)
 
             assertNotNull(pWorkbench, "WorkbenchPresenter")
             assertNotNull(pTree, "TreeNavigatorPresenter")
@@ -203,6 +201,12 @@ val MetroAppGraphHierarchyTest by testSuite {
             assertNotNull(pPairing, "DevicePairingPresenter")
             assertNotNull(pDiag, "NetworkDiagnosticsPresenter")
             assertNotNull(pGrid, "EditorGridPresenter")
+            assertNotNull(pSettings, "SettingsPresenter")
+
+            assertNotNull(circuit.ui(PeerKeyringScreen), "PeerKeyringUi")
+            assertNotNull(circuit.ui(RootAccessPolicyScreen("root-1")), "RootAccessPolicyUi")
+            assertNotNull(circuit.ui(DevicePairingScreen()), "DevicePairingUi")
+            assertNotNull(circuit.ui(SettingsScreen()), "SettingsUi")
         } finally {
             appGraph.close()
             coreGraph.close()

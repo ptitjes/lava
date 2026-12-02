@@ -8,7 +8,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
-import io.github.ptitjes.lava.ui.identity.pairing.DevicePairingScreen
+import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
 
 @AssistedInject
 public class OnboardingHubPresenter(

@@ -5,11 +5,11 @@ import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.IntoSet
 import dev.zacsweers.metro.Provides
+import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
 import io.github.ptitjes.lava.ui.contracts.SettingsNode
 import io.github.ptitjes.lava.ui.contracts.SettingsNodeId
 import io.github.ptitjes.lava.ui.contracts.SettingsPanel
 import io.github.ptitjes.lava.ui.contracts.SettingsPanelId
-import io.github.ptitjes.lava.ui.identity.pairing.DevicePairingScreen
 
 @ContributesTo(AppScope::class)
 @BindingContainer
