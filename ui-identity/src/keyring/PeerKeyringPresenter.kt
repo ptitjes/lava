@@ -11,6 +11,9 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
+import io.github.ptitjes.lava.ui.contracts.ContactCardItemState
+import io.github.ptitjes.lava.ui.contracts.ImportContactFormState
+import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.launch

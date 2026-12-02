@@ -17,36 +17,35 @@ import dev.mokkery.every
 import dev.mokkery.everySuspend
 import dev.mokkery.matcher.any
 import dev.mokkery.mock
+import io.github.ptitjes.lava.core.identity.ContactCardState
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
-import io.github.ptitjes.lava.core.identity.ContactCardState
 import io.github.ptitjes.lava.core.identity.UserIdentityState
-import io.github.ptitjes.lava.ui.identity.keyring.ContactCardItemState
+import io.github.ptitjes.lava.ui.contracts.ContactCardItemState
+import io.github.ptitjes.lava.ui.contracts.ImportContactFormState
+import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen
+import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen.Event.DismissImportDialog
+import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen.Event.DismissShareDialog
+import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen.Event.ImportContact
+import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen.Event.OpenImportDialog
+import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen.Event.OpenShareDialog
+import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen.Event.RemoveContact
+import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen.Event.SelectContact
+import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen.Event.UpdateImportInput
+import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen.Event.UpdateSearchQuery
+import io.github.ptitjes.lava.ui.contracts.formatFingerprint
+import io.github.ptitjes.lava.ui.contracts.generateContactCardUri
+import io.github.ptitjes.lava.ui.contracts.parseContactCardUri
 import io.github.ptitjes.lava.ui.identity.keyring.ContactsStateProducer
-import io.github.ptitjes.lava.ui.identity.keyring.ImportContactFormState
 import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringPresenter
-import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringScreen
-import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringScreen.Event.DismissImportDialog
-import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringScreen.Event.DismissShareDialog
-import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringScreen.Event.ImportContact
-import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringScreen.Event.OpenImportDialog
-import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringScreen.Event.OpenShareDialog
-import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringScreen.Event.RemoveContact
-import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringScreen.Event.SelectContact
-import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringScreen.Event.UpdateImportInput
-import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringScreen.Event.UpdateSearchQuery
 import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringUi
-import io.github.ptitjes.lava.ui.identity.keyring.formatFingerprint
-import io.github.ptitjes.lava.ui.identity.keyring.generateContactCardUri
-import io.github.ptitjes.lava.ui.identity.keyring.parseContactCardUri
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlinx.coroutines.flow.MutableStateFlow
 
 val PeerKeyringCircuitTest by testSuite {
 
@@ -273,7 +272,7 @@ val PeerKeyringCircuitTest by testSuite {
                     while (contactSelected.selectedContact == null) {
                         contactSelected = awaitItem()
                     }
-                    assertEquals(bobItem.userId, contactSelected.selectedContact.userId)
+                    assertEquals(bobItem.userId, contactSelected.selectedContact?.userId)
 
                     // Remove contact
                     contactSelected.eventSink(RemoveContact("peer-bob"))

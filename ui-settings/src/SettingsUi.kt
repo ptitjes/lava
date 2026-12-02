@@ -31,6 +31,7 @@ import com.slack.circuit.codegen.annotations.CircuitInject
 import com.slack.circuit.foundation.CircuitContent
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.ui.contracts.SettingsNodeId
+import io.github.ptitjes.lava.ui.contracts.SettingsScreen
 import io.github.ptitjes.lava.ui.icons.LavaIcons
 import io.github.ptitjes.lava.ui.kit.LavaIcon
 import io.github.ptitjes.lava.ui.kit.LavaSurface

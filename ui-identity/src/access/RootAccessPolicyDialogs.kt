@@ -26,7 +26,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.access.AccessRole
-import io.github.ptitjes.lava.ui.identity.keyring.ContactCardItemState
+import io.github.ptitjes.lava.ui.contracts.ContactCardItemState
+import io.github.ptitjes.lava.ui.contracts.MemberPolicyItemState
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaDialog
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton

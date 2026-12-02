@@ -20,9 +20,11 @@ import io.github.ptitjes.lava.core.access.RootAccessPolicyState
 import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
-import io.github.ptitjes.lava.ui.identity.keyring.ContactCardItemState
+import io.github.ptitjes.lava.ui.contracts.ContactCardItemState
+import io.github.ptitjes.lava.ui.contracts.MemberPolicyItemState
+import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen
+import io.github.ptitjes.lava.ui.contracts.formatFingerprint
 import io.github.ptitjes.lava.ui.identity.keyring.ContactsStateProducer
-import io.github.ptitjes.lava.ui.identity.keyring.formatFingerprint
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.launch

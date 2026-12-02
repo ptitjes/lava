@@ -15,6 +15,7 @@ import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.ui.contracts.SettingsNode
 import io.github.ptitjes.lava.ui.contracts.SettingsNodeId
 import io.github.ptitjes.lava.ui.contracts.SettingsPanel
+import io.github.ptitjes.lava.ui.contracts.SettingsScreen
 
 @AssistedInject
 public class SettingsPresenter(

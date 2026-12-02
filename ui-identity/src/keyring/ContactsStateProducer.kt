@@ -9,6 +9,9 @@ import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.identity.UserIdentityState
+import io.github.ptitjes.lava.ui.contracts.ContactCardItemState
+import io.github.ptitjes.lava.ui.contracts.formatFingerprint
+import io.github.ptitjes.lava.ui.contracts.generateContactCardUri
 
 @Inject
 public class ContactsStateProducer(

@@ -3,20 +3,20 @@ package io.github.ptitjes.lava.ui.identity.settings
 import com.slack.circuit.test.FakeNavigator
 import de.infix.testBalloon.framework.core.testSuite
 import dev.zacsweers.metro.createGraphFactory
-import io.github.ptitjes.lava.core.runtime.CoreGraph
-import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
-import io.github.ptitjes.lava.ui.identity.IdentityTestGraph
+import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
+import io.github.ptitjes.lava.core.runtime.CoreGraph
+import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
 import io.github.ptitjes.lava.ui.contracts.SettingsNodeId
 import io.github.ptitjes.lava.ui.contracts.SettingsPanelId
-import io.github.ptitjes.lava.ui.identity.pairing.DevicePairingScreen
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import io.github.ptitjes.lava.ui.identity.IdentityTestGraph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import us.tractat.kuilt.core.PeerId
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 val DevicePairingSettingsCircuitTest by testSuite {
     testSuite("Circuit DI resolution for Device Pairing as SettingsPanel") {
