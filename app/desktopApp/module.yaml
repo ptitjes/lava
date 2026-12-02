@@ -16,9 +16,9 @@ dependencies:
   - $libs.kotlinx.coroutines.swing
   - $libs.logback.classic
   - $libs.nucleus.application
-  - $libs.nucleus.decorated.window.core
-  - $libs.nucleus.decorated.window.tao
-  - $libs.nucleus.decorated.window.jewel
+  - $libs.nucleus.window.core
+  - $libs.nucleus.window.runtime
+  - $libs.nucleus.window.jewel
   - $libs.nucleus.darkmode.detector
   - $libs.jewel.foundation
   - $libs.jewel.ui
