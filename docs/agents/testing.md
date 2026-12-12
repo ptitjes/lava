@@ -50,12 +50,20 @@ val ReplicatedTreeTest by testSuite {
 ### 4. Colocated Package Mirroring in Tests
 Each `core-*` and `ui-*` module colocates its test suites inside its own `test/` (and `test@*`) directory, mirroring the flat sub-package hierarchy of that module's `src/` (see [ADR-0026](../adr/0026-multi-module-kmp-architecture.md)). This maintains clear structural co-location between production logic and verification suites while keeping test runs narrowly scoped per module.
 
-### 5. Compose UI & Circuit Presenter Suites (`TestConfig.composeUiTest()`)
-On Android host-JVM (`./kotlin test -p android`), Compose UI (`runComposeUiTest`) and Circuit presenter (`presenter.test` / Molecule) tests hit unmocked Android framework stubs (`android.os.Looper`, `android.os.Trace`, `android.util.Log`). Per [ADR-0028](../adr/0028-android-host-test-policy-and-ui-testing-module.md):
-- **Shared Test-Only Helper (`ui-testing`)**: Depend on `//ui-testing` strictly under `test-dependencies:` and apply `testConfig = TestConfig.composeUiTest()` (`io.github.ptitjes.lava.ui.testing.composeUiTest`) to every TestBalloon suite that invokes `runComposeUiTest` or `presenter.test`:
+### 5. Compose UI & Circuit Presenter Suites (`composeUiTest` & `TestConfig.composeUiTest()`)
+On Android host-JVM (`./kotlin test -p android`), Compose UI (`runComposeUiTest`) and Circuit presenter (`presenter.test` / Molecule) tests hit unmocked Android framework stubs (`android.os.Looper`, `android.os.Trace`, `android.util.Log`). On WasmJS (`./kotlin test -p wasmJs`), `runComposeUiTest` returns a `TestResult` backed by a JavaScript `Promise` that would be discarded if called directly inside TestBalloon's `Unit`-returning `test { ... }`. Per [ADR-0028](../adr/0028-android-host-test-policy-and-ui-testing-module.md):
+- **Shared Test-Only Helper (`ui-testing`)**: Depend on `//ui-testing` strictly under `test-dependencies:`.
+- **Use `composeUiTest(...)` for Compose UI Tests**: Register Compose UI tests with `composeUiTest("...") { ... }` (available on `TestSuiteScope` and `TestFixture.Scope` for `asParameterForEach` / `asContextForEach`). It applies `testConfig.composeUiTest()` automatically and awaits `TestResult` completion on WasmJS. Direct imports or calls to `runComposeUiTest` outside `ui-testing` are forbidden by Detekt (`config/detekt/detekt-tests.yml`).
+- **Use `TestConfig.composeUiTest()` on Circuit Presenter Suites**: Apply `testConfig = TestConfig.composeUiTest()` (`io.github.ptitjes.lava.ui.testing.composeUiTest`) to every TestBalloon suite that invokes `presenter.test` (Molecule):
   ```kotlin
   val MyFeatureCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
-      // Circuit presenter.test and runComposeUiTest suites
+      test("presenter emits state.") {
+          // Circuit presenter.test
+      }
+
+      composeUiTest("renders UI.") {
+          setContent { /* ... */ }
+      }
   }
   ```
 - **Keep Pure Tests Separate**: Do **not** mix pure-Kotlin, SQLite, serialization, state-holder, or Metro DI unit tests into `TestConfig.composeUiTest()` suites. Place them in dedicated common `test/` suites without `composeUiTest()` so they execute on all five targets including Android host-JVM.
@@ -109,10 +117,11 @@ Any ticket introducing durable state changes (backed by `DurableStore` / `kuilt-
 
 ## Desktop Key-Input UI Testing
 
-Use the shared JVM helper (`KeyInputTestHelper.kt` with `runKeyInputTest`, `KeyInputTestScope`, and `FocusManager.dispatchKeyEvent`) in `ui-editor/test@jvm/` (or `ui-kit/test@jvm/` when testing shared inputs) to test `KeyEventType.Unknown` (`KEY_TYPED`) character commits, paired `KeyDown`/`KEY_TYPED` deduplication, and non-QWERTY layout-aware shortcuts:
+Use the shared JVM helper (`composeKeyInputTest`, `KeyInputTestScope`, and `FocusManager.dispatchKeyEvent`) from `io.github.ptitjes.lava.ui.testing` (`ui-testing/src@jvm/KeyInputTestScope.kt`) to test `KeyEventType.Unknown` (`KEY_TYPED`) character commits, paired `KeyDown`/`KEY_TYPED` deduplication, and non-QWERTY layout-aware shortcuts:
 
 ```kotlin
-runKeyInputTest(
+composeKeyInputTest(
+    "handles KEY_TYPED and layout-aware shortcuts.",
     content = { LavaTheme { MdEditorView(controller = ctrl) } },
 ) {
     assertTrue(dispatchTypedChar('h'))

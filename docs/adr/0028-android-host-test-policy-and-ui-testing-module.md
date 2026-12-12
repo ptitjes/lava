@@ -29,14 +29,16 @@ Amend ADR-0026 §5 ("Colocated Tests Only") to introduce a single, minimal, test
 - `ui-testing` exports `$libs.testBalloon.framework.core` and is referenced **exclusively** under `test-dependencies:` of `ui-*` modules — never in production `dependencies:`, keeping TestBalloon completely absent from production binaries.
 - All feature tests remain colocated inside their owning `ui-*` modules' `test/` directories.
 
-### 2. Per-Suite `TestConfig.composeUiTest()` Helper
+### 2. Per-Suite `TestConfig.composeUiTest()` and `composeUiTest` / `composeKeyInputTest` DSL Helpers
 
-Expose `expect fun TestConfig.composeUiTest(): TestConfig` in `ui-testing`:
+Expose `expect fun TestConfig.composeUiTest(): TestConfig` and TestBalloon DSL wrappers in `ui-testing`:
 
-- **`src@android`**: Unconditionally returns `disable()`, causing `TestBalloonJUnit4Runner` to report Compose UI and Circuit presenter tests honestly as **ignored/skipped** on Android host-JVM while still compiling all UI test code against Android APIs (`compileAndroidTestDebug`).
-- **`src@jvm`, `src@ios`, `src@wasmJs`**: Returns `this` (no-op), so all Compose UI and Circuit presenter suites execute normally via Skiko across Desktop JVM, iOS Simulator, and WasmJS.
+- **`src@android`**: `TestConfig.composeUiTest()` unconditionally returns `disable()`, causing `TestBalloonJUnit4Runner` to report Compose UI and Circuit presenter tests honestly as **ignored/skipped** on Android host-JVM while still compiling all UI test code against Android APIs (`compileAndroidTestDebug`).
+- **`src@jvm`, `src@ios`, `src@wasmJs`**: `TestConfig.composeUiTest()` returns `this` (no-op), so all Compose UI and Circuit presenter suites execute normally via Skiko across Desktop JVM, iOS Simulator, and WasmJS.
+- **`TestSuiteScope.composeUiTest` and `TestFixture.Scope.composeUiTest`**: Wrap `androidx.compose.ui.test.v2.runComposeUiTest`, automatically apply `testConfig.composeUiTest()`, and suspend on `internal expect suspend fun TestResult.awaitCompletion()` (which awaits the JavaScript `Promise` on `@wasmJs` and is `Unit` elsewhere). Keeping `awaitCompletion()` `internal` and banning direct `runComposeUiTest` imports/calls outside `ui-testing` via Detekt (`config/detekt/detekt-tests.yml`) guarantees WasmJS tests can never fire-and-forget their `Promise`.
+- **`TestSuiteScope.composeKeyInputTest` (JVM)**: Consolidates `KeyInputTestScope` and `FocusManager.dispatchKeyEvent` in `ui-testing/src@jvm/` on top of `composeUiTest`.
 
-Every `ui-*` TestBalloon suite that exercises `runComposeUiTest` or Circuit `presenter.test` (Molecule) must declare `testConfig = TestConfig.composeUiTest()`.
+Use `composeUiTest(...)` (or `composeKeyInputTest(...)` on JVM) for all Compose UI tests, and apply `testConfig = TestConfig.composeUiTest()` on suites that exercise Circuit `presenter.test` (Molecule).
 
 ### 3. Separation of Pure-Kotlin Tests from Compose/Circuit Suites
 

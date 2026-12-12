@@ -240,21 +240,19 @@ Query nodes using natural user-facing semantics:
 - **External Test Tag Injection**: When testing non-text or abstract UI elements where semantic matchers are insufficient, inject test tags from the test case via the component's `modifier` parameter:
 
 ```kotlin
-// In test suite (apply TestConfig.composeUiTest() from //ui-testing so Android host-JVM skips cleanly)
+// In test suite (use composeUiTest from //ui-testing so WasmJS Promises are awaited and Android host-JVM skips cleanly)
 val ActionCardUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
-    test("triggers click on target action card.") {
-        runComposeUiTest {
-            setContent {
-                LavaTheme {
-                    ActionCard(
-                        state = cardState,
-                        modifier = Modifier.testTag("target_action_card"),
-                    )
-                }
+    composeUiTest("triggers click on target action card.") {
+        setContent {
+            LavaTheme {
+                ActionCard(
+                    state = cardState,
+                    modifier = Modifier.testTag("target_action_card"),
+                )
             }
-
-            onNodeWithTag("target_action_card").performClick()
         }
+
+        onNodeWithTag("target_action_card").performClick()
     }
 }
 ```
