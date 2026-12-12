@@ -1,0 +1,23 @@
+config:
+  validation: true
+  warningsAsErrors: true
+
+style:
+  ForbiddenImport:
+    active: true
+    forbiddenImports:
+      - value: 'androidx.compose.ui.test.runComposeUiTest'
+        reason: 'Use composeUiTest or composeKeyInputTest from io.github.ptitjes.lava.ui.testing so WasmJS Promises are awaited.'
+      - value: 'androidx.compose.ui.test.v2.runComposeUiTest'
+        reason: 'Use composeUiTest or composeKeyInputTest from io.github.ptitjes.lava.ui.testing so WasmJS Promises are awaited.'
+    excludes:
+      - '**/ui-testing/**'
+  ForbiddenMethodCall:
+    active: true
+    methods:
+      - value: 'androidx.compose.ui.test.runComposeUiTest'
+        reason: 'Use composeUiTest or composeKeyInputTest from io.github.ptitjes.lava.ui.testing so WasmJS Promises are awaited.'
+      - value: 'androidx.compose.ui.test.v2.runComposeUiTest'
+        reason: 'Use composeUiTest or composeKeyInputTest from io.github.ptitjes.lava.ui.testing so WasmJS Promises are awaited.'
+    excludes:
+      - '**/ui-testing/**'

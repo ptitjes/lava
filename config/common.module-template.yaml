@@ -12,6 +12,7 @@ plugins:
   detekt:
     enabled: true
     configFile: detekt/detekt.yml
+    extraConfigFile: detekt/detekt-tests.yml
     buildUponDefaultConfig: true
   ktfmt:
     enabled: true
