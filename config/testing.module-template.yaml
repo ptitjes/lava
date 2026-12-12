@@ -6,6 +6,9 @@ test-dependencies:
 test-dependencies@jvm:
   - $libs.slf4j.simple
 
+test-dependencies@android:
+  - $libs.androidx.sqlite.bundled.jvm: runtime-only
+
 test-settings:
   kotlin:
     compilerPlugins:
@@ -19,3 +22,6 @@ test-settings:
         - "-Xmx4g"
         - "--enable-native-access=ALL-UNNAMED"
         - "-Dorg.slf4j.simpleLogger.log.us.tractat.kuilt=warn"
+
+test-settings@android:
+  junit: junit-4
