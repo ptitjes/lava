@@ -4,6 +4,7 @@ package io.github.ptitjes.lava.ui.kit
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -23,9 +24,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -612,37 +613,52 @@ internal fun <T> MaterialLavaSegmentedControl(
     modifier: Modifier,
     enabled: Boolean,
 ) {
-    SingleChoiceSegmentedButtonRow(modifier = modifier) {
-        segments.forEachIndexed { index, segment ->
-            val buttonModifier =
-                if (segment.testTag != null) {
-                    Modifier.testTag(segment.testTag)
-                } else {
-                    Modifier
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+        SingleChoiceSegmentedButtonRow(modifier = modifier) {
+            segments.forEachIndexed { index, segment ->
+                val buttonModifier =
+                    if (segment.testTag != null) {
+                        Modifier.testTag(segment.testTag)
+                    } else {
+                        Modifier
+                    }
+                val isIconOnly = segment.content != null && segment.label == null
+                val labelContent: @Composable () -> Unit = {
+                    val innerContent: @Composable () -> Unit = {
+                        if (segment.content != null) {
+                            segment.content.invoke()
+                        } else if (segment.label != null) {
+                            Text(segment.label)
+                        }
+                    }
+                    if (segment.tooltip != null) {
+                        LavaTooltip(tooltip = { LavaText(segment.tooltip) }) {
+                            innerContent()
+                        }
+                    } else {
+                        innerContent()
+                    }
                 }
-            val labelContent: @Composable () -> Unit = {
-                if (segment.content != null) {
-                    segment.content.invoke()
-                } else if (segment.label != null) {
-                    Text(segment.label)
-                }
-            }
-            val button: @Composable () -> Unit = {
                 SegmentedButton(
                     selected = segment.value == selected,
                     onClick = { onSelect(segment.value) },
                     shape = SegmentedButtonDefaults.itemShape(index = index, count = segments.size),
                     modifier = buttonModifier,
                     enabled = enabled && segment.enabled,
+                    contentPadding =
+                        if (isIconOnly) {
+                            PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        } else {
+                            SegmentedButtonDefaults.ContentPadding
+                        },
+                    icon =
+                        if (isIconOnly) {
+                            {}
+                        } else {
+                            { SegmentedButtonDefaults.Icon(segment.value == selected) }
+                        },
                     label = labelContent,
                 )
-            }
-            if (segment.tooltip != null) {
-                LavaTooltip(tooltip = { LavaText(segment.tooltip) }) {
-                    button()
-                }
-            } else {
-                button()
             }
         }
     }
@@ -671,21 +687,22 @@ internal fun MaterialLavaSelectableIconButton(
     enabled: Boolean,
     content: @Composable () -> Unit,
 ) {
-    IconButton(
-        onClick = onClick,
-        modifier = modifier,
-        enabled = enabled,
-        colors =
-            if (selected) {
-                IconButtonDefaults.iconButtonColors(
-                    containerColor = LavaTheme.colors.accentSelected,
-                    contentColor = LavaTheme.colors.textPrimary,
-                )
-            } else {
-                IconButtonDefaults.iconButtonColors()
-            },
-        content = content,
-    )
+    val colors = LavaTheme.colors
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+        Surface(
+            selected = selected,
+            onClick = onClick,
+            modifier = modifier.defaultMinSize(minWidth = 24.dp, minHeight = 24.dp),
+            enabled = enabled,
+            shape = RoundedCornerShape(4.dp),
+            color = if (selected) colors.accentSelected else Color.Transparent,
+            contentColor = if (enabled) colors.textPrimary else colors.textMuted,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                content()
+            }
+        }
+    }
 }
 
 @Composable
