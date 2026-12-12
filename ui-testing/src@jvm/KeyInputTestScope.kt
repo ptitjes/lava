@@ -9,10 +9,13 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import de.infix.testBalloon.framework.core.Test
 import de.infix.testBalloon.framework.core.TestConfig
+import de.infix.testBalloon.framework.core.TestFixture
 import de.infix.testBalloon.framework.core.TestSuiteScope
 import de.infix.testBalloon.framework.shared.TestElementName
 import de.infix.testBalloon.framework.shared.TestRegistering
+import kotlin.jvm.JvmName
 
 @OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class)
 public class KeyInputTestScope(
@@ -87,5 +90,28 @@ public fun TestSuiteScope.composeKeyInputTest(
         val scope =
             KeyInputTestScope(this, checkNotNull(focusManager) { "LocalFocusManager not provided" })
         scope.action()
+    }
+}
+
+@OptIn(ExperimentalTestApi::class)
+@TestRegistering
+@JvmName("composeKeyInputTestFixtureParameter")
+public fun <Value> TestFixture.Scope<suspend Test.ExecutionScope.(value: Value) -> Unit>
+    .composeKeyInputTest(
+    @TestElementName name: String,
+    testConfig: TestConfig = TestConfig,
+    content: @Composable (value: Value) -> Unit,
+    action: suspend KeyInputTestScope.(value: Value) -> Unit,
+) {
+    composeUiTest(name = name, testConfig = testConfig) { value ->
+        var focusManager: FocusManager? = null
+        setContent {
+            focusManager = LocalFocusManager.current
+            content(value)
+        }
+        waitForIdle()
+        val scope =
+            KeyInputTestScope(this, checkNotNull(focusManager) { "LocalFocusManager not provided" })
+        scope.action(value)
     }
 }

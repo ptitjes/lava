@@ -51,86 +51,87 @@ private fun runDetekt(
     val existingSourceDirs = commonParameters.sources.sourceDirectories
         .filter { it.isDirectory() }
 
-    if (existingSourceDirs.isEmpty()) {
-        return
-    }
-
-    val inputDirs = existingSourceDirs
-        .joinToString(File.pathSeparator) { it.toAbsolutePath().pathString }
-
-    outputXmlReport?.createParentDirectories()
-
-    // detekt uses output with the same --baseline argument
-
-    val args = mutableListOf<String>().apply {
-        add(DETEKT_MAIN_CLASS)
-        add("--input")
-        add(inputDirs)
-
-        // Provide classpath for type resolution if available
-        val cp = commonParameters.moduleClasspath.resolvedFiles
-        if (cp.isNotEmpty()) {
-            add("--classpath")
-            add(cp.joinToString(File.pathSeparator))
-        }
-
-        commonParameters.settings.configFile?.let {
-            add("--config")
-            add(it.pathString)
-        }
-
-        if (commonParameters.settings.buildUponDefaultConfig) {
-            add("--build-upon-default-config")
-        }
-
-        if (generateBaseline) {
-            baselineFile.createParentDirectories()
-            add("--create-baseline")
-            add("--baseline")
-            add(baselineFile.pathString)
-        }
-
-        if (!generateBaseline && baselineFile.isRegularFile()) {
-            add("--baseline")
-            add(baselineFile.pathString)
-        }
-
-        if (outputXmlReport != null) {
-            add("--report")
-            add("checkstyle:${outputXmlReport}")
-        }
-    }
-
-    // Build Java command line that launches Detekt CLI inside a separate process
     val detektCp = commonParameters.detektClasspath.resolvedFiles.joinToString(File.pathSeparator)
-    val commandLine = buildList {
-        add(ProcessHandle.current().info().command().orElse("java"))
-        add("-cp")
-        add(detektCp)
-        addAll(args)
+    val cp = commonParameters.moduleClasspath.resolvedFiles
+
+    if (existingSourceDirs.isNotEmpty()) {
+        val inputDirs = existingSourceDirs
+            .joinToString(File.pathSeparator) { it.toAbsolutePath().pathString }
+
+        outputXmlReport?.createParentDirectories()
+
+        // detekt uses output with the same --baseline argument
+
+        val args = mutableListOf<String>().apply {
+            add(DETEKT_MAIN_CLASS)
+            add("--input")
+            add(inputDirs)
+
+            // Provide classpath for type resolution if available
+            if (cp.isNotEmpty()) {
+                add("--classpath")
+                add(cp.joinToString(File.pathSeparator))
+            }
+
+            commonParameters.settings.configFile?.let {
+                add("--config")
+                add(it.pathString)
+            }
+
+            if (commonParameters.settings.buildUponDefaultConfig) {
+                add("--build-upon-default-config")
+            }
+
+            if (generateBaseline) {
+                baselineFile.createParentDirectories()
+                add("--create-baseline")
+                add("--baseline")
+                add(baselineFile.pathString)
+            }
+
+            if (!generateBaseline && baselineFile.isRegularFile()) {
+                add("--baseline")
+                add(baselineFile.pathString)
+            }
+
+            if (outputXmlReport != null) {
+                add("--report")
+                add("checkstyle:${outputXmlReport}")
+            }
+        }
+
+        // Build Java command line that launches Detekt CLI inside a separate process
+        val commandLine = buildList {
+            add(ProcessHandle.current().info().command().orElse("java"))
+            add("-cp")
+            add(detektCp)
+            addAll(args)
+        }
+
+        // FIXME: AMPER-4912 Introduce a process launching facility (shared with other plugins)
+        val process = ProcessBuilder(commandLine)
+            // detekt doesn't work well on our JRE - it uses deprecated JVM features; discard these messages.
+            // TODO: update to detect 2.0.0 when it is released
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .redirectOutput(if (reportDiagnostics) ProcessBuilder.Redirect.PIPE else ProcessBuilder.Redirect.DISCARD)
+            .start()
+        val capture = if (reportDiagnostics) {
+            thread { process.inputStream.copyTo(System.out) }
+        } else null
+
+        val exitCode = process
+            .waitFor()
+
+        capture?.join()
+
+        if (reportDiagnostics) {
+            check(exitCode == 0) {
+                "Detekt terminated with code = $exitCode. See the log above for details."
+            }
+        }
     }
-
-    // FIXME: AMPER-4912 Introduce a process launching facility (shared with other plugins)
-    val process = ProcessBuilder(commandLine)
-        // detekt doesn't work well on our JRE - it uses deprecated JVM features; discard these messages.
-        // TODO: update to detect 2.0.0 when it is released
-        .redirectError(ProcessBuilder.Redirect.DISCARD)
-        .redirectOutput(if (reportDiagnostics) ProcessBuilder.Redirect.PIPE else ProcessBuilder.Redirect.DISCARD)
-        .start()
-    val capture = if (reportDiagnostics) {
-        thread { process.inputStream.copyTo(System.out) }
-    } else null
-
-    val exitCode = process
-        .waitFor()
-
-    capture?.join()
 
     if (reportDiagnostics) {
-        check(exitCode == 0) {
-            "Detekt terminated with code = $exitCode. See the log above for details."
-        }
-
         commonParameters.settings.extraConfigFile?.let { extraConfig ->
             val moduleRootDir = baselineFile.parent?.parent
             val testDirs = if (moduleRootDir != null && moduleRootDir.isDirectory()) {
@@ -147,6 +148,10 @@ private fun runDetekt(
                     add(DETEKT_MAIN_CLASS)
                     add("--input")
                     add(extraInputDirs)
+                    if (cp.isNotEmpty()) {
+                        add("--classpath")
+                        add(cp.joinToString(File.pathSeparator))
+                    }
                     add("--config")
                     add(extraConfig.pathString)
                 }

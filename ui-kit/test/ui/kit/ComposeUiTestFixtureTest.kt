@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.testing
+package io.github.ptitjes.lava.ui.kit
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.ui.testing.composeUiTest
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 

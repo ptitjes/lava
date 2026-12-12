@@ -18,23 +18,24 @@ import kotlin.test.assertTrue
 val DesktopEditorKeyInputTest by testSuite {
 
     testSuite("Desktop KEY_TYPED and layout-aware shortcut handling") {
-        val mdDoc1 = MarkdownCodec.parse("peer-a", "")
-        val mdCtrl1 = MdEditorController(document = mdDoc1)
-
-        composeKeyInputTest(
-            "MdEditorView inserts characters from KEY_TYPED (KeyEventType.Unknown) and deduplicates paired KeyDown/KEY_TYPED events.",
-            content = {
-                LavaTheme {
-                    MdEditorView(controller = mdCtrl1)
-                }
-            },
-        ) {
-            try {
+        testFixture {
+            MdEditorController(document = MarkdownCodec.parse("peer-a", ""))
+        } closeWith {
+            close()
+        } asParameterForEach {
+            composeKeyInputTest(
+                "MdEditorView inserts characters from KEY_TYPED (KeyEventType.Unknown) and deduplicates paired KeyDown/KEY_TYPED events.",
+                content = { ctrl ->
+                    LavaTheme {
+                        MdEditorView(controller = ctrl)
+                    }
+                },
+            ) { ctrl ->
                 // Linux Nucleus Tao path: GTK IM filters KEY_DOWN and emits only KEY_TYPED (KeyEventType.Unknown)
                 assertTrue(dispatchTypedChar('h'))
                 assertTrue(dispatchTypedChar('i'))
                 waitForIdle()
-                assertEquals("hi", mdCtrl1.rope.value.text())
+                assertEquals("hi", ctrl.rope.value.text())
 
                 // Paired KeyDown + KEY_TYPED path: does not insert duplicate character
                 assertTrue(
@@ -51,25 +52,27 @@ val DesktopEditorKeyInputTest by testSuite {
                     codePoint = '!'.code,
                 )
                 waitForIdle()
-                assertEquals("hi!", mdCtrl1.rope.value.text())
-            } finally {
-                mdCtrl1.close()
+                assertEquals("hi!", ctrl.rope.value.text())
             }
         }
 
-        val mdDoc2 = MarkdownCodec.parse("peer-a", "Bold target")
-        val mdCtrl2 = MdEditorController(document = mdDoc2, inlineActionBarDebounceMs = 10L)
-
-        composeKeyInputTest(
-            "MdEditorView applies Ctrl+B and formatting shortcuts using layout-resolved codePoint on non-QWERTY layouts.",
-            content = {
-                LavaTheme {
-                    MdEditorView(controller = mdCtrl2)
-                }
-            },
-        ) {
-            try {
-                mdCtrl2.setSelection(0, 4, triggerInlineBarSettle = false)
+        testFixture {
+            MdEditorController(
+                document = MarkdownCodec.parse("peer-a", "Bold target"),
+                inlineActionBarDebounceMs = 10L,
+            )
+        } closeWith {
+            close()
+        } asParameterForEach {
+            composeKeyInputTest(
+                "MdEditorView applies Ctrl+B and formatting shortcuts using layout-resolved codePoint on non-QWERTY layouts.",
+                content = { ctrl ->
+                    LavaTheme {
+                        MdEditorView(controller = ctrl)
+                    }
+                },
+            ) { ctrl ->
+                ctrl.setSelection(0, 4, triggerInlineBarSettle = false)
                 waitForIdle()
 
                 // Simulate Ctrl+B on Dvorak (us(dvp)) where physical key is Key.N (vkCode 78) and codePoint is 'b' (98)
@@ -88,7 +91,7 @@ val DesktopEditorKeyInputTest by testSuite {
                     isCtrlPressed = true,
                 )
                 waitForIdle()
-                assertTrue(mdCtrl2.rope.value.spans.any { it.payload.style == MdSpanStyle.Bold })
+                assertTrue(ctrl.rope.value.spans.any { it.payload.style == MdSpanStyle.Bold })
 
                 // Also works when codePoint is 0 and key is Key.I (standard QWERTY/fallback)
                 assertTrue(
@@ -106,49 +109,47 @@ val DesktopEditorKeyInputTest by testSuite {
                     isCtrlPressed = true,
                 )
                 waitForIdle()
-                assertTrue(mdCtrl2.rope.value.spans.any { it.payload.style == MdSpanStyle.Italic })
-            } finally {
-                mdCtrl2.close()
+                assertTrue(ctrl.rope.value.spans.any { it.payload.style == MdSpanStyle.Italic })
             }
         }
 
-        val textDoc = Text(replicaId = "peer-a")
-        val textCtrl = TextEditorController(document = textDoc)
-
-        composeKeyInputTest(
-            "TextEditorView accepts KEY_TYPED character input.",
-            content = {
-                LavaTheme {
-                    TextEditorView(controller = textCtrl)
-                }
-            },
-        ) {
-            try {
+        testFixture {
+            TextEditorController(document = Text(replicaId = "peer-a"))
+        } closeWith {
+            close()
+        } asParameterForEach {
+            composeKeyInputTest(
+                "TextEditorView accepts KEY_TYPED character input.",
+                content = { ctrl ->
+                    LavaTheme {
+                        TextEditorView(controller = ctrl)
+                    }
+                },
+            ) { ctrl ->
                 assertTrue(dispatchTypedChar('x'))
                 waitForIdle()
-                assertEquals("x", textCtrl.rope.value.text())
-            } finally {
-                textCtrl.close()
+                assertEquals("x", ctrl.rope.value.text())
             }
         }
 
-        val mdldDoc = MDLDCodec.parse("peer-a", "")
-        val mdldCtrl = MdLdEditorController(document = mdldDoc, docId = "doc-1")
-
-        composeKeyInputTest(
-            "MdLdEditorView accepts KEY_TYPED character input and layout-aware shortcuts.",
-            content = {
-                LavaTheme {
-                    MdLdEditorView(controller = mdldCtrl)
-                }
-            },
-        ) {
-            try {
+        testFixture {
+            MdLdEditorController(document = MDLDCodec.parse("peer-a", ""), docId = "doc-1")
+        } closeWith {
+            close()
+        } asParameterForEach {
+            composeKeyInputTest(
+                "MdLdEditorView accepts KEY_TYPED character input and layout-aware shortcuts.",
+                content = { ctrl ->
+                    LavaTheme {
+                        MdLdEditorView(controller = ctrl)
+                    }
+                },
+            ) { ctrl ->
                 assertTrue(dispatchTypedChar('m'))
                 waitForIdle()
-                assertEquals("m", mdldCtrl.rope.value.text())
+                assertEquals("m", ctrl.rope.value.text())
 
-                mdldCtrl.setSelection(0, 1, triggerInlineBarSettle = false)
+                ctrl.setSelection(0, 1, triggerInlineBarSettle = false)
                 assertTrue(
                     dispatchKey(
                         key = Key.N,
@@ -158,9 +159,7 @@ val DesktopEditorKeyInputTest by testSuite {
                     ),
                 )
                 waitForIdle()
-                assertTrue(mdldCtrl.rope.value.spans.isNotEmpty())
-            } finally {
-                mdldCtrl.close()
+                assertTrue(ctrl.rope.value.spans.isNotEmpty())
             }
         }
     }
