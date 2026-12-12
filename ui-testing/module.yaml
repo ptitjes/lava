@@ -7,3 +7,4 @@ apply:
 
 dependencies:
   - $libs.testBalloon.framework.core: exported
+  - $libs.kotlinx.coroutines.test: exported
