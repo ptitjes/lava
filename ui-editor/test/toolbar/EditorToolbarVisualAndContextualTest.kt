@@ -11,6 +11,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import de.infix.testBalloon.framework.core.TestConfig
@@ -26,6 +27,7 @@ import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.editor.MdEditorView
 import io.github.ptitjes.lava.ui.editor.MdLdEditorView
 import io.github.ptitjes.lava.ui.editor.PresenceDensityToolbar
+import io.github.ptitjes.lava.ui.testing.awaitCompletion
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
@@ -86,7 +88,57 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
 
                 onNodeWithTag("toolbar_mode_view", useUnmergedTree = true).performClick()
                 assertEquals(EditorMode.View, mode)
-            }
+            }.awaitCompletion()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        test("scrolls horizontally in narrow viewports so all leading and trailing controls remain accessible.") {
+            var mode = EditorMode.Edit
+            var codeBlockClicks = 0
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        Box(modifier = Modifier.size(width = 160.dp, height = 50.dp)) {
+                            EditorActionToolbar(
+                                mode = mode,
+                                canUndo = true,
+                                canRedo = true,
+                                onUndo = {},
+                                onRedo = {},
+                                onModeChange = { mode = it },
+                                formattingActions = {
+                                    EditorToolbarButton(
+                                        label = "B",
+                                        testTag = "toolbar_bold",
+                                        onClick = {},
+                                    )
+                                    EditorToolbarButton(
+                                        icon = { CodeBlockIcon() },
+                                        testTag = "toolbar_code_block",
+                                        onClick = { codeBlockClicks++ },
+                                    )
+                                },
+                                trailingActions = {
+                                    LavaText(text = "Trailing", modifier = Modifier.testTag("trailing_marker"))
+                                },
+                            )
+                        }
+                    }
+                }
+
+                waitForIdle()
+                onNodeWithTag("toolbar_undo").assertIsDisplayed()
+                onNodeWithTag("toolbar_code_block").performScrollTo().assertIsDisplayed().performClick()
+                assertEquals(1, codeBlockClicks)
+
+                onNodeWithTag("trailing_marker").performScrollTo().assertIsDisplayed()
+                onNodeWithTag("toolbar_mode_view", useUnmergedTree = true)
+                    .performScrollTo()
+                    .assertIsDisplayed()
+                    .performClick()
+                assertEquals(EditorMode.View, mode)
+            }.awaitCompletion()
         }
 
         @OptIn(ExperimentalTestApi::class)
