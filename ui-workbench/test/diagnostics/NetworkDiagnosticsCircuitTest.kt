@@ -7,6 +7,7 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
+import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import dev.mokkery.answering.returns
 import dev.mokkery.answering.throws
@@ -30,6 +31,7 @@ import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage
 import io.github.ptitjes.lava.ui.workbench.diagnostics.NetworkDiagnosticsPresenter
 import io.github.ptitjes.lava.ui.workbench.diagnostics.NetworkDiagnosticsScreen
 import io.github.ptitjes.lava.ui.workbench.diagnostics.NetworkDiagnosticsUi
+import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -45,7 +47,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
-val NetworkDiagnosticsCircuitTest by testSuite {
+val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
     testSuite("Presenter state emissions and intents") {
         test("emits initial state and observes sync telemetry changes.") {
             val syncStateFlow = MutableStateFlow(NetworkSyncState())

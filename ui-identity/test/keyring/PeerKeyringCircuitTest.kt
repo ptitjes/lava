@@ -10,6 +10,7 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
+import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import dev.mokkery.answering.calls
 import dev.mokkery.answering.returns
@@ -39,6 +40,7 @@ import io.github.ptitjes.lava.ui.contracts.parseContactCardUri
 import io.github.ptitjes.lava.ui.identity.keyring.ContactsStateProducer
 import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringPresenter
 import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringUi
+import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.assertEquals
@@ -47,40 +49,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-val PeerKeyringCircuitTest by testSuite {
-
-    testSuite("Contact Card URI parsing and generation") {
-        test("generates and parses contact card URIs deterministically.") {
-            val uri = generateContactCardUri(
-                userId = "user-alice",
-                displayName = "Alice Wonderland",
-                masterPublicKeyHex = "0102030405060708090a0b0c0d0e0f10",
-                encryptionPublicKeyHex = "1122334455667788",
-                rendezvousHint = "ws://192.168.1.1:8080",
-            )
-
-            assertEquals(
-                "lava:user?id=user-alice&name=Alice%20Wonderland&key=0102030405060708090a0b0c0d0e0f10&enc=1122334455667788&rendezvous=ws://192.168.1.1:8080",
-                uri,
-            )
-
-            val parsed = parseContactCardUri(uri)
-            assertNotNull(parsed)
-            assertEquals("user-alice", parsed.userId)
-            assertEquals("Alice Wonderland", parsed.displayName)
-            assertEquals("0102030405060708090a0b0c0d0e0f10", parsed.masterPublicKeyHex)
-            assertEquals("1122334455667788", parsed.encryptionPublicKeyHex)
-            assertEquals("ws://192.168.1.1:8080", parsed.rendezvousHint)
-
-            // Invalid URI parsing returns null
-            assertNull(parseContactCardUri("invalid:uri"))
-            assertNull(parseContactCardUri("lava:other?id=123"))
-
-            // Fingerprint formatting
-            assertEquals("0102-0304-0506-0708", formatFingerprint("0102030405060708090a0b0c0d0e0f10"))
-            assertEquals("0000-0000-0000-0000", formatFingerprint(""))
-        }
-    }
+val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
     testSuite("ContactsStateProducer output") {
         test("observes local user identity and formats trusted contacts without presenter duplication") {

@@ -7,6 +7,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
+import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import dev.mokkery.answering.calls
 import dev.mokkery.answering.returns
@@ -38,6 +39,7 @@ import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.SelectCo
 import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.UpdateAddMemberRole
 import io.github.ptitjes.lava.ui.identity.access.RootAccessPolicyPresenter
 import io.github.ptitjes.lava.ui.identity.access.RootAccessPolicyUi
+import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.assertEquals
@@ -48,7 +50,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
-val RootAccessPolicyCircuitTest by testSuite {
+val RootAccessPolicyCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
     testSuite("Presenter state emissions and intents") {
         test("resolves local identity reactively and manages member grants, roles, and revocation key rotation.") {

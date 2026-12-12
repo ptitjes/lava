@@ -7,6 +7,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.test
+import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
@@ -18,6 +19,7 @@ import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.identity.IdentityTestGraph
 import io.github.ptitjes.lava.ui.identity.createTestCoreGraph
+import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
@@ -25,7 +27,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
-val OnboardingCircuitTest by testSuite {
+val OnboardingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
     test("SplashPresenter routes to OnboardingHubScreen on first launch without starting CoreGraph") {
         val store = InMemoryDurableStore()

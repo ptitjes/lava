@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.v2.runComposeUiTest
+import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.text.Text
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
@@ -26,12 +27,13 @@ import io.github.ptitjes.lava.ui.editor.MdLdEditorView
 import io.github.ptitjes.lava.ui.editor.TextEditorView
 import io.github.ptitjes.lava.ui.contracts.EditorGridScreen
 import io.github.ptitjes.lava.ui.grid.EditorPaneView
+import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
-val DocumentNavigationFocusTest by testSuite {
+val DocumentNavigationFocusTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
     testSuite("Editor Pane Tab Navigation") {
         test("switching to plain text tab focuses editor canvas for immediate typing") {

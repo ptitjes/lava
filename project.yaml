@@ -23,6 +23,7 @@ modules:
   - ui-identity
   - ui-kit
   - ui-settings
+  - ui-testing
   - ui-tree
   - ui-workbench
 

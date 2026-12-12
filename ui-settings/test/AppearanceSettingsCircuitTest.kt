@@ -5,6 +5,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.test
+import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.settings.AppearanceSettings
 import io.github.ptitjes.lava.core.settings.SettingsKey
@@ -13,6 +14,7 @@ import io.github.ptitjes.lava.core.settings.SettingsSlice
 import io.github.ptitjes.lava.core.settings.SettingsStore
 import io.github.ptitjes.lava.core.settings.SettingsTree
 import io.github.ptitjes.lava.core.settings.ThemeMode
+import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -25,7 +27,7 @@ import kotlinx.coroutines.flow.update
 import us.tractat.kuilt.crdt.Patch
 
 @OptIn(ExperimentalTestApi::class)
-val AppearanceSettingsCircuitTest by testSuite {
+val AppearanceSettingsCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
     testSuite("Presenter state and mutations") {
         test("reflects replicated StateFlow updates and persists SelectThemeMode") {
             val stateFlow = MutableStateFlow(AppearanceSettings())

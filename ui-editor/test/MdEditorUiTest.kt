@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runComposeUiTest
+import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
@@ -15,11 +16,12 @@ import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.text.md.MdBlockKind
 import io.github.ptitjes.lava.core.text.md.MdBlockWrapper
 import io.github.ptitjes.lava.core.text.md.MdSpanStyle
+import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-val MdEditorUiTest by testSuite {
+val MdEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
     testSuite("Stage 2 MdEditorView rich blocks, toolbars, popovers, and View mode gating") {
         test("renders headings, callouts, task lists, code blocks, language picker, slash menu, and enforces read-only task checkboxes in View mode.") {

@@ -31,6 +31,7 @@ dependencies:
   - $libs.circuit.serialization
 
 test-dependencies:
+  - //ui-testing
   - $libs.circuit.test
   - $compose.uiTest
 
