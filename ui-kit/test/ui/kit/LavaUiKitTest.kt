@@ -20,9 +20,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.ui.components.StatusBadge
 import io.github.ptitjes.lava.ui.icons.EditorIcons
+import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.theme.ThemeMode
 import io.github.ptitjes.lava.ui.util.rememberSyncedTextFieldState
@@ -31,7 +33,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
-val LavaUiKitTest by testSuite {
+val LavaUiKitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
     testSuite("LavaTheme ThemeMode resolution") {
         test("resolves DARK, LIGHT, and SYSTEM modes without NucleusApplicationScope.") {
             var darkIsDark = false

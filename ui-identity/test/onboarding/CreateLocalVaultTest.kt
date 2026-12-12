@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.test
+import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.ui.identity.createTestCoreGraph
 import io.github.ptitjes.lava.core.settings.DeviceProfileSettings
@@ -18,6 +19,7 @@ import io.github.ptitjes.lava.core.settings.SettingsScope
 import io.github.ptitjes.lava.core.settings.UserProfileSettings
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
+import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -25,7 +27,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
-val CreateLocalVaultTest by testSuite {
+val CreateLocalVaultTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
     test("CreateLocalVaultPresenter gates Step 1 on checkbox, persists all state on Complete, starts CoreGraph, ensures personal Root, and opens Workbench") {
         val store = InMemoryDurableStore()

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.text.md.MdBlockKind
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
@@ -25,11 +26,12 @@ import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.editor.MdEditorView
 import io.github.ptitjes.lava.ui.editor.MdLdEditorView
 import io.github.ptitjes.lava.ui.editor.PresenceDensityToolbar
+import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-val EditorToolbarVisualAndContextualTest by testSuite {
+val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
     testSuite("EditorActionToolbar layout and icon rendering") {
         @OptIn(ExperimentalTestApi::class)

@@ -9,6 +9,7 @@ import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
+import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import dev.mokkery.answering.calls
 import dev.mokkery.answering.returns
@@ -60,6 +61,7 @@ import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.ToggleInco
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.Undo
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.UpdateActiveHeading
 import io.github.ptitjes.lava.ui.contracts.StageEditorController
+import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import us.tractat.kuilt.crdt.ReplicaId
@@ -70,7 +72,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
-val DocumentEditorCircuitTest by testSuite {
+val DocumentEditorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
     testSuite("Multi-type AnyDocumentSession and DocumentEditorPresenter stage dispatch") {
 

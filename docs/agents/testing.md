@@ -50,6 +50,17 @@ val ReplicatedTreeTest by testSuite {
 ### 4. Colocated Package Mirroring in Tests
 Each `core-*` and `ui-*` module colocates its test suites inside its own `test/` (and `test@*`) directory, mirroring the flat sub-package hierarchy of that module's `src/` (see [ADR-0026](../adr/0026-multi-module-kmp-architecture.md)). This maintains clear structural co-location between production logic and verification suites while keeping test runs narrowly scoped per module.
 
+### 5. Compose UI & Circuit Presenter Suites (`TestConfig.composeUiTest()`)
+On Android host-JVM (`./kotlin test -p android`), Compose UI (`runComposeUiTest`) and Circuit presenter (`presenter.test` / Molecule) tests hit unmocked Android framework stubs (`android.os.Looper`, `android.os.Trace`, `android.util.Log`). Per [ADR-0028](../adr/0028-android-host-test-policy-and-ui-testing-module.md):
+- **Shared Test-Only Helper (`ui-testing`)**: Depend on `//ui-testing` strictly under `test-dependencies:` and apply `testConfig = TestConfig.composeUiTest()` (`io.github.ptitjes.lava.ui.testing.composeUiTest`) to every TestBalloon suite that invokes `runComposeUiTest` or `presenter.test`:
+  ```kotlin
+  val MyFeatureCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
+      // Circuit presenter.test and runComposeUiTest suites
+  }
+  ```
+- **Keep Pure Tests Separate**: Do **not** mix pure-Kotlin, SQLite, serialization, state-holder, or Metro DI unit tests into `TestConfig.composeUiTest()` suites. Place them in dedicated common `test/` suites without `composeUiTest()` so they execute on all five targets including Android host-JVM.
+- **Never Ship `ui-testing` in Production**: Never add `//ui-testing` or `$libs.testBalloon.framework.core` to production `dependencies:`.
+
 ---
 
 ## Multi-Peer Empirical Convergence

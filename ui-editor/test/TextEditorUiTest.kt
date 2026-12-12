@@ -8,15 +8,17 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.v2.runComposeUiTest
+import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.editor.controller.TextEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.text.Text
+import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-val TextEditorUiTest by testSuite {
+val TextEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
     testSuite("Stage 1 TextEditorView rendering, layout cache reuse, and Edit/View mode") {
         test("renders virtualized blocks via BlockTextCanvas, reuses IncrementalLayoutCache on single-block typing, and toggles Edit/View mode.") {

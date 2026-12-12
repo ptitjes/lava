@@ -8,6 +8,7 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
+import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import dev.mokkery.answering.calls
 import dev.mokkery.every
@@ -36,6 +37,7 @@ import io.github.ptitjes.lava.ui.workbench.search.OmnisearchScreen.Event.MoveSel
 import io.github.ptitjes.lava.ui.workbench.search.OmnisearchScreen.Event.SelectResult
 import io.github.ptitjes.lava.ui.workbench.search.OmnisearchScreen.Event.UpdateQuery
 import io.github.ptitjes.lava.ui.workbench.search.OmnisearchUi
+import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -73,7 +75,7 @@ private fun mockSearchQueryService(
         }
     }
 
-val OmnisearchCircuitTest by testSuite {
+val OmnisearchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
     testSuite("OmnisearchPresenter reactive state emissions and interactions") {
 

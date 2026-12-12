@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.test
+import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.ui.identity.createTestCoreGraph
 import io.github.ptitjes.lava.core.identity.UserIdentity
@@ -18,6 +19,7 @@ import io.github.ptitjes.lava.core.settings.SettingsScope
 import io.github.ptitjes.lava.core.settings.UserProfileSettings
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
+import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -26,7 +28,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
-val RestoreRecoveryPhraseTest by testSuite {
+val RestoreRecoveryPhraseTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
     test("RestoreRecoveryPhrasePresenter validates phrase, re-derives exact UserIdentity, persists settings, starts CoreGraph, and opens Workbench") {
         val (originalIdentity, originalPhrase) = UserIdentity.generateWithRecoveryPhrase()

@@ -27,6 +27,7 @@ dependencies:
   - $libs.kotlinx.coroutines.core
 
 test-dependencies:
+  - //ui-testing
   - $libs.circuit.test
   - $compose.uiTest
 

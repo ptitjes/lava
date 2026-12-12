@@ -240,18 +240,22 @@ Query nodes using natural user-facing semantics:
 - **External Test Tag Injection**: When testing non-text or abstract UI elements where semantic matchers are insufficient, inject test tags from the test case via the component's `modifier` parameter:
 
 ```kotlin
-// In test suite
-runComposeUiTest {
-    setContent {
-        LavaTheme {
-            ActionCard(
-                state = cardState,
-                modifier = Modifier.testTag("target_action_card"),
-            )
+// In test suite (apply TestConfig.composeUiTest() from //ui-testing so Android host-JVM skips cleanly)
+val ActionCardUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
+    test("triggers click on target action card.") {
+        runComposeUiTest {
+            setContent {
+                LavaTheme {
+                    ActionCard(
+                        state = cardState,
+                        modifier = Modifier.testTag("target_action_card"),
+                    )
+                }
+            }
+
+            onNodeWithTag("target_action_card").performClick()
         }
     }
-
-    onNodeWithTag("target_action_card").performClick()
 }
 ```
 
@@ -276,6 +280,7 @@ Desktop Compose (`app/desktopApp` and `ui-*` editor/navigation views) must follo
 
 ## Authoritative References
 
+- **Android Host-JVM Test Policy & `ui-testing`**: [`docs/adr/0028-android-host-test-policy-and-ui-testing-module.md`](../adr/0028-android-host-test-policy-and-ui-testing-module.md)
 - **Multi-Module KMP Architecture (`core-*` & `ui-*`)**: [`docs/adr/0026-multi-module-kmp-architecture.md`](../adr/0026-multi-module-kmp-architecture.md)
 - **Enriched `LavaUiKit` & Unified Islands Jewel Theme**: [`docs/adr/0025-enriched-lava-uikit-and-islands-jewel-theme.md`](../adr/0025-enriched-lava-uikit-and-islands-jewel-theme.md)
 - **Nucleus Desktop Shell, `LavaUiKit`, & `WorkbenchShellHost`**: [`docs/adr/0021-nucleus-desktop-shell-and-lava-uikit.md`](../adr/0021-nucleus-desktop-shell-and-lava-uikit.md) (supersedes conflicting parts of ADR 0009)

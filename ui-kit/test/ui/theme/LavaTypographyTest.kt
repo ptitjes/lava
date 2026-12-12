@@ -3,11 +3,13 @@ package io.github.ptitjes.lava.ui.theme
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.font.FontFamily
+import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.ui.testing.composeUiTest
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 
-val LavaTypographyTest by testSuite {
+val LavaTypographyTest by testSuite(testConfig = TestConfig.composeUiTest()) {
     testSuite("Default Lava Typography") {
         test("uses bundled Inter and JetBrains Mono font families by default.") {
             @OptIn(ExperimentalTestApi::class)

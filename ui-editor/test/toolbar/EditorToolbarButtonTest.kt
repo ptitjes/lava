@@ -10,12 +10,14 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
+import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-val EditorToolbarButtonTest by testSuite {
+val EditorToolbarButtonTest by testSuite(testConfig = TestConfig.composeUiTest()) {
     testSuite("EditorToolbarButton component") {
         test("renders label and handles click callback") {
             var clicked = false
