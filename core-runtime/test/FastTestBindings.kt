@@ -12,7 +12,6 @@ import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
 
@@ -32,9 +31,9 @@ internal class FastTestBindings(
         )
 }
 
-internal fun createTestCoreGraph(
+internal suspend fun createTestCoreGraph(
     store: DurableStore = InMemoryDurableStore(),
-    database: LavaDatabase = runBlocking { LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH) },
+    database: LavaDatabase? = null,
     peerId: String = "peer-default",
     loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -43,6 +42,7 @@ internal fun createTestCoreGraph(
     documentDebounceTimeoutMs: Long = 0L,
     autoStart: Boolean = true,
 ): CoreGraph {
+    val resolvedDatabase = database ?: LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH)
     val graph =
         createDynamicGraphFactory<CoreGraph.Factory>(
                 FastTestBindings(
@@ -53,7 +53,7 @@ internal fun createTestCoreGraph(
             )
             .create(
                 store = store,
-                database = database,
+                database = resolvedDatabase,
                 peerId = peerId,
                 loom = loom,
                 dispatcher = dispatcher,
