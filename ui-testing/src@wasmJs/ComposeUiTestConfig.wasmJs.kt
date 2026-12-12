@@ -11,6 +11,6 @@ import kotlinx.coroutines.test.TestResult
 actual fun TestConfig.composeUiTest(): TestConfig = this
 
 @OptIn(ExperimentalWasmJsInterop::class)
-actual suspend fun TestResult.awaitCompletion() {
+internal actual suspend fun TestResult.awaitCompletion() {
     this.unsafeCast<Promise<JsAny?>>().await<JsAny?>()
 }
