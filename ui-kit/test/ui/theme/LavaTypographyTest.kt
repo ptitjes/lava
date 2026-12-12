@@ -5,14 +5,17 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.font.FontFamily
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.ui.testing.awaitCompletion
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import org.jetbrains.compose.resources.ExperimentalResourceApi
+import org.jetbrains.compose.resources.awaitPendingResourceStateLoads
 
 val LavaTypographyTest by testSuite(testConfig = TestConfig.composeUiTest()) {
     testSuite("Default Lava Typography") {
         test("uses bundled Inter and JetBrains Mono font families by default.") {
-            @OptIn(ExperimentalTestApi::class)
+            @OptIn(ExperimentalTestApi::class, ExperimentalResourceApi::class)
             runComposeUiTest {
                 var typography: LavaTypography? = null
                 var expectedInter: FontFamily? = null
@@ -25,6 +28,8 @@ val LavaTypographyTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                     }
                 }
 
+                waitForIdle()
+                awaitPendingResourceStateLoads()
                 waitForIdle()
                 val currentTypography = typography
                 requireNotNull(currentTypography) { "Typography must be provided by LavaTheme" }
@@ -48,7 +53,7 @@ val LavaTypographyTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 assertEquals(mono, currentTypography.codeMono.fontFamily)
                 assertNotEquals(inter, currentTypography.codeMono.fontFamily)
                 assertNotEquals(FontFamily.Monospace, currentTypography.codeMono.fontFamily)
-            }
+            }.awaitCompletion()
         }
     }
 }
