@@ -13,6 +13,8 @@ import kotlin.concurrent.thread
 import kotlin.io.path.createParentDirectories
 import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
+import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.name
 import kotlin.io.path.pathString
 
 @TaskAction
@@ -127,6 +129,44 @@ private fun runDetekt(
     if (reportDiagnostics) {
         check(exitCode == 0) {
             "Detekt terminated with code = $exitCode. See the log above for details."
+        }
+
+        commonParameters.settings.extraConfigFile?.let { extraConfig ->
+            val moduleRootDir = baselineFile.parent?.parent
+            val testDirs = if (moduleRootDir != null && moduleRootDir.isDirectory()) {
+                moduleRootDir.listDirectoryEntries()
+                    .filter { it.isDirectory() && (it.name == "test" || it.name.startsWith("test@")) }
+            } else {
+                emptyList()
+            }
+            val extraInputDirs = (existingSourceDirs + testDirs)
+                .distinct()
+                .joinToString(File.pathSeparator) { it.toAbsolutePath().pathString }
+            if (extraInputDirs.isNotEmpty()) {
+                val extraArgs = buildList {
+                    add(DETEKT_MAIN_CLASS)
+                    add("--input")
+                    add(extraInputDirs)
+                    add("--config")
+                    add(extraConfig.pathString)
+                }
+                val extraCmd = buildList {
+                    add(ProcessHandle.current().info().command().orElse("java"))
+                    add("-cp")
+                    add(detektCp)
+                    addAll(extraArgs)
+                }
+                val extraProcess = ProcessBuilder(extraCmd)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .redirectOutput(ProcessBuilder.Redirect.PIPE)
+                    .start()
+                val extraCapture = thread { extraProcess.inputStream.copyTo(System.out) }
+                val extraExitCode = extraProcess.waitFor()
+                extraCapture.join()
+                check(extraExitCode == 0) {
+                    "Detekt (extraConfigFile) terminated with code = $extraExitCode. See the log above for details."
+                }
+            }
         }
     }
 }

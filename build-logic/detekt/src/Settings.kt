@@ -15,6 +15,12 @@ interface Settings {
     val configFile: Path?
 
     /**
+     * Optional extra detekt.yml configuration file executed as a separate pass without default
+     * config (useful for rules with different `excludes` scopes such as test-only bans).
+     */
+    val extraConfigFile: Path?
+
+    /**
      * When using a custom [config file][configFile], the default values are ignored unless you also set this flag.
      */
     val buildUponDefaultConfig: Boolean get() = false
