@@ -20,6 +20,7 @@ import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.text.Text
 import io.github.ptitjes.lava.core.text.md.MdBlockKind
 import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry
+import io.github.ptitjes.lava.ui.testing.awaitCompletion
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
@@ -73,7 +74,7 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
                 }
                 assertNotNull(delta)
                 assertEquals(0f, delta)
-            }
+            }.awaitCompletion()
 
             controller.close()
         }
@@ -129,7 +130,7 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
                 }
                 assertNotNull(delta)
                 assertEquals(0f, delta)
-            }
+            }.awaitCompletion()
 
             controller.close()
         }
@@ -174,7 +175,7 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
                 }
                 assertNotNull(delta)
                 assertEquals(0f, delta)
-            }
+            }.awaitCompletion()
 
             controller.close()
         }
@@ -209,7 +210,7 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
                 }
                 assertNotNull(delta)
                 assertEquals(0f, delta)
-            }
+            }.awaitCompletion()
 
             controller.close()
         }
@@ -250,7 +251,7 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
                 }
                 assertNotNull(delta)
                 assertEquals(0f, delta)
-            }
+            }.awaitCompletion()
 
             controller.close()
         }
@@ -302,7 +303,7 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
                 assertEquals(MdBlockKind.HorizontalRule, caretBlock.attributes.kind)
 
                 assertEquals(0, listState.firstVisibleItemIndex)
-            }
+            }.awaitCompletion()
 
             controller.close()
         }
@@ -343,7 +344,7 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
                 }
                 assertNotNull(delta)
                 assertEquals(0f, delta)
-            }
+            }.awaitCompletion()
 
             controller.close()
         }
@@ -395,7 +396,7 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
                 assertEquals(MdBlockKind.HorizontalRule, caretBlock.attributes.kind)
 
                 assertEquals(0, listState.firstVisibleItemIndex)
-            }
+            }.awaitCompletion()
 
             controller.close()
         }

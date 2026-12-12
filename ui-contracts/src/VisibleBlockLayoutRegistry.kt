@@ -23,6 +23,8 @@ import io.github.ptitjes.lava.core.editor.controller.VisualNavigationDelegate
 import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.text.base.BlockId
 import io.github.ptitjes.lava.core.text.base.SpanId
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -234,12 +236,19 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
             }
             val fineDelta = computeCaretScrollDelta(rope, caretIndex)
             if (fineDelta != null && fineDelta != 0f) {
-                listState.scrollBy(fineDelta)
+                listState.scrollBy(roundScrollDeltaAwayFromZero(fineDelta))
             }
         } else if (initialDelta != 0f) {
-            listState.scrollBy(initialDelta)
+            listState.scrollBy(roundScrollDeltaAwayFromZero(initialDelta))
         }
     }
+
+    private fun roundScrollDeltaAwayFromZero(delta: Float): Float =
+        when {
+            delta < 0f -> floor(delta)
+            delta > 0f -> ceil(delta)
+            else -> 0f
+        }
 
     /**
      * Compute per-line selection highlight bounds in editor-viewport-local coordinates (for
