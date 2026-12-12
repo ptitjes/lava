@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -66,7 +68,7 @@ public fun EditorActionToolbar(
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
 
-    Row(
+    BoxWithConstraints(
         modifier =
             modifier
                 .fillMaxWidth()
@@ -84,60 +86,70 @@ public fun EditorActionToolbar(
                         end = Offset(size.width, size.height),
                     )
                 }
-                .padding(horizontal = spacing.md, vertical = spacing.xs)
                 .testTag("editor_action_toolbar"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
-        // Horizontally scrollable leading formatting & history actions
         Row(
-            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            modifier =
+                Modifier.horizontalScroll(rememberScrollState())
+                    .widthIn(min = maxWidth)
+                    .padding(horizontal = spacing.md, vertical = spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            if (mode == EditorMode.Edit) {
-                EditorToolbarButton(
-                    icon = { UndoIcon() },
-                    tooltip = "Undo (Ctrl+Z / Cmd+Z)",
-                    enabled = canUndo,
-                    testTag = "toolbar_undo",
-                    onClick = onUndo,
-                )
-                EditorToolbarButton(
-                    icon = { RedoIcon() },
-                    tooltip = "Redo (Ctrl+Shift+Z / Cmd+Shift+Z)",
-                    enabled = canRedo,
-                    testTag = "toolbar_redo",
-                    onClick = onRedo,
-                )
+            // Leading formatting & history actions
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            ) {
+                if (mode == EditorMode.Edit) {
+                    EditorToolbarButton(
+                        icon = { UndoIcon() },
+                        tooltip = "Undo (Ctrl+Z / Cmd+Z)",
+                        enabled = canUndo,
+                        testTag = "toolbar_undo",
+                        onClick = onUndo,
+                    )
+                    EditorToolbarButton(
+                        icon = { RedoIcon() },
+                        tooltip = "Redo (Ctrl+Shift+Z / Cmd+Shift+Z)",
+                        enabled = canRedo,
+                        testTag = "toolbar_redo",
+                        onClick = onRedo,
+                    )
 
-                formattingActions()
+                    formattingActions()
+                }
+            }
+
+            // Trailing presence/collaborator controls and Edit / View Mode Toggle
+            Row(
+                modifier = Modifier.padding(start = spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            ) {
+                trailingActions()
+
+                LavaSegmentedControl(
+                    segments =
+                        listOf(
+                            LavaSegment(
+                                value = EditorMode.Edit,
+                                tooltip = "Edit Mode",
+                                testTag = "toolbar_mode_edit",
+                                content = { EditModeIcon() },
+                            ),
+                            LavaSegment(
+                                value = EditorMode.View,
+                                tooltip = "View Mode (Read-Only)",
+                                testTag = "toolbar_mode_view",
+                                content = { ViewModeIcon() },
+                            ),
+                        ),
+                    selected = mode,
+                    onSelect = onModeChange,
+                )
             }
         }
-
-        // Pinned trailing presence and collaborator controls
-        trailingActions()
-
-        // Pinned Edit / View Mode Toggle
-        LavaSegmentedControl(
-            segments =
-                listOf(
-                    LavaSegment(
-                        value = EditorMode.Edit,
-                        tooltip = "Edit Mode",
-                        testTag = "toolbar_mode_edit",
-                        content = { EditModeIcon() },
-                    ),
-                    LavaSegment(
-                        value = EditorMode.View,
-                        tooltip = "View Mode (Read-Only)",
-                        testTag = "toolbar_mode_view",
-                        content = { ViewModeIcon() },
-                    ),
-                ),
-            selected = mode,
-            onSelect = onModeChange,
-        )
     }
 }
 
