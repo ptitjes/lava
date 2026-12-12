@@ -4,7 +4,9 @@ product:
 
 apply:
   - //config/common.module-template.yaml
+  - //config/compose.module-template.yaml
 
 dependencies:
   - $libs.testBalloon.framework.core: exported
   - $libs.kotlinx.coroutines.test: exported
+  - $compose.uiTest: exported

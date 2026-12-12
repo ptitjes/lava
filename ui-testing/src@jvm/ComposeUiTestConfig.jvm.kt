@@ -5,4 +5,4 @@ import kotlinx.coroutines.test.TestResult
 
 actual fun TestConfig.composeUiTest(): TestConfig = this
 
-actual suspend fun TestResult.awaitCompletion() = Unit
+internal actual suspend fun TestResult.awaitCompletion() = Unit
