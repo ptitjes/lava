@@ -18,7 +18,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
@@ -35,11 +34,11 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalTestApi::class)
 val LavaUiKitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
     testSuite("LavaTheme ThemeMode resolution") {
-        test("resolves DARK, LIGHT, and SYSTEM modes without NucleusApplicationScope.") {
+        composeUiTest("resolves DARK, LIGHT, and SYSTEM modes without NucleusApplicationScope.") {
             var darkIsDark = false
             var lightIsDark = true
 
-            runComposeUiTest {
+            
                 setContent {
                     Column {
                         LavaTheme(themeMode = ThemeMode.DARK) {
@@ -61,16 +60,16 @@ val LavaUiKitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 onNodeWithTag("system_text").assertIsDisplayed()
                 assertTrue(darkIsDark)
                 assertFalse(lightIsDark)
-            }
+            
         }
     }
 
     testSuite("LavaUiKit primitives") {
-        test("LavaButton and LavaOutlinedButton handle clicks.") {
+        composeUiTest("LavaButton and LavaOutlinedButton handle clicks.") {
             var primaryClicks = 0
             var outlinedClicks = 0
 
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme(themeMode = ThemeMode.DARK) {
                         Column {
@@ -95,13 +94,13 @@ val LavaUiKitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
                 assertEquals(1, primaryClicks)
                 assertEquals(1, outlinedClicks)
-            }
+            
         }
 
-        test("LavaTextField accepts and updates text input.") {
+        composeUiTest("LavaTextField accepts and updates text input.") {
             var latestValue = ""
 
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme(themeMode = ThemeMode.LIGHT) {
                         var text by remember { mutableStateOf("") }
@@ -124,13 +123,13 @@ val LavaUiKitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 onNodeWithTag("text_field").performTextInput("Hello Lava")
                 waitForIdle()
                 assertEquals("Hello Lava", latestValue)
-            }
+            
         }
 
-        test("LavaDropdownMenu opens and handles item selection.") {
+        composeUiTest("LavaDropdownMenu opens and handles item selection.") {
             var selected = ""
 
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme(themeMode = ThemeMode.DARK) {
                         var expanded by remember { mutableStateOf(false) }
@@ -176,13 +175,13 @@ val LavaUiKitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 onNodeWithTag("item_b", useUnmergedTree = true).performClick()
 
                 assertEquals("Option B", selected)
-            }
+            
         }
 
-        test("StatusBadge handles optional onClick.") {
+        composeUiTest("StatusBadge handles optional onClick.") {
             var clicks = 0
 
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme(themeMode = ThemeMode.DARK) {
                         StatusBadge(
@@ -195,11 +194,10 @@ val LavaUiKitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
                 onNodeWithTag("clickable_badge").performClick()
                 assertEquals(1, clicks)
-            }
+            
         }
 
-        test("LavaProgressIndicator and LavaSurface render.") {
-            runComposeUiTest {
+        composeUiTest("LavaProgressIndicator and LavaSurface render.") {
                 setContent {
                     LavaTheme(themeMode = ThemeMode.DARK) {
                         LavaSurface(
@@ -218,15 +216,15 @@ val LavaUiKitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 onNodeWithTag("surface").assertIsDisplayed()
                 onNodeWithTag("surface_text").assertTextEquals("Inside Surface")
                 onNodeWithTag("progress").assertIsDisplayed()
-            }
+            
         }
 
-        test("LavaTextButton, compact LavaOutlinedButton, ProvideLavaContentColor, LavaIcon, and LavaTooltip work.") {
+        composeUiTest("LavaTextButton, compact LavaOutlinedButton, ProvideLavaContentColor, LavaIcon, and LavaTooltip work.") {
             var textButtonClicks = 0
             var slimOutlinedClicks = 0
             var observedColor = Color.Unspecified
 
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme(themeMode = ThemeMode.DARK) {
                         Column {
@@ -266,13 +264,13 @@ val LavaUiKitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 assertEquals(1, textButtonClicks)
                 assertEquals(1, slimOutlinedClicks)
                 assertEquals(Color.Cyan, observedColor)
-            }
+            
         }
 
-        test("LavaSegmentedControl renders segments and invokes onSelect.") {
+        composeUiTest("LavaSegmentedControl renders segments and invokes onSelect.") {
             var selectedSegment by mutableStateOf("System")
 
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme(themeMode = ThemeMode.DARK) {
                         LavaSegmentedControl(
@@ -297,15 +295,15 @@ val LavaUiKitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
                 onNodeWithTag("seg_light", useUnmergedTree = true).performClick()
                 assertEquals("Light", selectedSegment)
-            }
+            
         }
 
-        test("LavaIconButton, LavaSelectableIconButton, and LavaToggleableIconButton handle clicks and state.") {
+        composeUiTest("LavaIconButton, LavaSelectableIconButton, and LavaToggleableIconButton handle clicks and state.") {
             var iconClicks = 0
             var selected = false
             var checked = false
 
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme(themeMode = ThemeMode.DARK) {
                         Column {
@@ -340,14 +338,14 @@ val LavaUiKitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 assertEquals(1, iconClicks)
                 assertEquals(true, selected)
                 assertEquals(true, checked)
-            }
+            
         }
 
-        test("LavaCheckbox and LavaSwitch toggle checked state on click.") {
+        composeUiTest("LavaCheckbox and LavaSwitch toggle checked state on click.") {
             var checkboxChecked = false
             var switchChecked = false
 
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme(themeMode = ThemeMode.DARK) {
                         Column {
@@ -370,10 +368,10 @@ val LavaUiKitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
                 assertTrue(checkboxChecked)
                 assertTrue(switchChecked)
-            }
+            
         }
 
-        test("LavaDialog delegates to LocalLavaDialogHost when provided and falls back to modal Dialog when absent.") {
+        composeUiTest("LavaDialog delegates to LocalLavaDialogHost when provided.") {
             var hostedTitle: String? = null
             var dismissedCount = 0
 
@@ -395,44 +393,44 @@ val LavaUiKitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                     }
                 }
 
-            runComposeUiTest {
-                setContent {
-                    LavaTheme(themeMode = ThemeMode.DARK) {
-                        androidx.compose.runtime.CompositionLocalProvider(
-                            LocalLavaDialogHost provides customHost,
-                        ) {
-                            LavaDialog(
-                                onDismissRequest = { dismissedCount++ },
-                                title = "Hosted Dialog",
-                            ) {
-                                LavaText("Hosted Body", modifier = Modifier.testTag("hosted_body"))
-                            }
-                        }
-                    }
-                }
-
-                onNodeWithTag("hosted_dialog").assertIsDisplayed()
-                onNodeWithTag("hosted_body").assertIsDisplayed()
-                assertEquals("Hosted Dialog", hostedTitle)
-            }
-
-            runComposeUiTest {
-                setContent {
-                    LavaTheme(themeMode = ThemeMode.DARK) {
+            setContent {
+                LavaTheme(themeMode = ThemeMode.DARK) {
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        LocalLavaDialogHost provides customHost,
+                    ) {
                         LavaDialog(
                             onDismissRequest = { dismissedCount++ },
-                            title = "Fallback Dialog",
-                            subtitle = "Fallback Subtitle",
-                            modifier = Modifier.testTag("fallback_dialog"),
+                            title = "Hosted Dialog",
                         ) {
-                            LavaText("Fallback Body", modifier = Modifier.testTag("fallback_body"))
+                            LavaText("Hosted Body", modifier = Modifier.testTag("hosted_body"))
                         }
                     }
                 }
-
-                onNodeWithTag("fallback_dialog").assertIsDisplayed()
-                onNodeWithTag("fallback_body").assertIsDisplayed()
             }
+
+            onNodeWithTag("hosted_dialog").assertIsDisplayed()
+            onNodeWithTag("hosted_body").assertIsDisplayed()
+            assertEquals("Hosted Dialog", hostedTitle)
+        }
+
+        composeUiTest("LavaDialog falls back to modal Dialog when LocalLavaDialogHost is absent.") {
+            var dismissedCount = 0
+
+            setContent {
+                LavaTheme(themeMode = ThemeMode.DARK) {
+                    LavaDialog(
+                        onDismissRequest = { dismissedCount++ },
+                        title = "Fallback Dialog",
+                        subtitle = "Fallback Subtitle",
+                        modifier = Modifier.testTag("fallback_dialog"),
+                    ) {
+                        LavaText("Fallback Body", modifier = Modifier.testTag("fallback_body"))
+                    }
+                }
+            }
+
+            onNodeWithTag("fallback_dialog").assertIsDisplayed()
+            onNodeWithTag("fallback_body").assertIsDisplayed()
         }
     }
 }

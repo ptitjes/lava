@@ -10,7 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.retained.collectAsRetainedState
 import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.test.test
@@ -389,8 +388,7 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         }
     }
 
-    test("renders full workbench UI shell in Compose") {
-        runComposeUiTest {
+    composeUiTest("renders full workbench UI shell in Compose") {
             val state = WorkbenchScreen.State(
                 activeRootId = "root-main",
                 activeDocId = "Welcome.md",
@@ -409,7 +407,7 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                     )
                 }
             }
-        }
+        
     }
 
     test("BreadcrumbStateProducer produces breadcrumb segments with root, document, and heading.") {
@@ -642,8 +640,7 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         }
     }
 
-    test("renders without embedded top bar when embedsTopBarInWindowContent is false") {
-        runComposeUiTest {
+    composeUiTest("renders without embedded top bar when embedsTopBarInWindowContent is false") {
             val desktopSlotHost =
                 object : WorkbenchShellHost {
                     override val embedsTopBarInWindowContent: Boolean = false
@@ -678,11 +675,10 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
             // Embedded top bar search trigger should not be rendered in Desktop-slot mode
             onNode(androidx.compose.ui.test.hasText("Quick Switcher (⌘K)")).assertDoesNotExist()
-        }
+        
     }
 
-    test("renders compact mobile shell with bottom navigation bar and DrawerCard sheets below 600dp") {
-        runComposeUiTest {
+    composeUiTest("renders compact mobile shell with bottom navigation bar and DrawerCard sheets below 600dp") {
             setContent {
                 LavaTheme {
                     androidx.compose.foundation.layout.Box(
@@ -718,11 +714,10 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             onNode(androidx.compose.ui.test.hasContentDescription("KEYRING")).assertExists()
             onNode(androidx.compose.ui.test.hasContentDescription("SETTINGS")).assertDoesNotExist()
             onNode(androidx.compose.ui.test.hasContentDescription("Settings")).assertExists()
-        }
+        
     }
 
-    test("clicking Settings button in top bar triggers OpenSettings event") {
-        runComposeUiTest {
+    composeUiTest("clicking Settings button in top bar triggers OpenSettings event") {
             var openSettingsFired = false
             setContent {
                 LavaTheme {
@@ -744,7 +739,7 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             onNode(androidx.compose.ui.test.hasContentDescription("Settings")).assertExists()
             onNode(androidx.compose.ui.test.hasContentDescription("Settings")).performClick()
             assertTrue(openSettingsFired)
-        }
+        
     }
 
     test("shows usage tour prompt after onboarding and activates tour hook on start") {
@@ -827,9 +822,9 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         }
     }
 
-    test("renders usage tour prompt with Start Usage Tour and Skip actions in Compose") {
+    composeUiTest("renders usage tour prompt with Start Usage Tour and Skip actions in Compose") {
         val events = mutableListOf<WorkbenchScreen.Event>()
-        runComposeUiTest {
+        
             setContent {
                 LavaTheme {
                     androidx.compose.foundation.layout.Box(
@@ -855,7 +850,7 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             waitForIdle()
             assertTrue(events.contains(WorkbenchScreen.Event.StartUsageTour))
             assertTrue(events.contains(WorkbenchScreen.Event.SkipUsageTour))
-        }
+        
     }
 }
 

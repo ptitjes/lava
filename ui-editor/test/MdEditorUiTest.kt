@@ -7,7 +7,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.v2.runComposeUiTest
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
@@ -24,7 +23,8 @@ import kotlin.test.assertTrue
 val MdEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
     testSuite("Stage 2 MdEditorView rich blocks, toolbars, popovers, and View mode gating") {
-        test("renders headings, callouts, task lists, code blocks, language picker, slash menu, and enforces read-only task checkboxes in View mode.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders headings, callouts, task lists, code blocks, language picker, slash menu, and enforces read-only task checkboxes in View mode.") {
             val md = """
                 # Architecture Overview
 
@@ -43,8 +43,8 @@ val MdEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             val doc = MarkdownCodec.parse("peer-a", md)
             val ctrl = MdEditorController(document = doc, inlineActionBarDebounceMs = 10L)
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         MdEditorView(controller = ctrl)
@@ -93,17 +93,19 @@ val MdEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 waitForIdle()
                 val checkedAfterViewClick = (ctrl.rope.value.blockByIndex(1).attributes.wrappers.single() as MdBlockWrapper.ListItem).checked
                 assertEquals(true, checkedAfterViewClick)
+            
+            } finally {
+                ctrl.close()
             }
-
-            ctrl.close()
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("automatically requests focus on initial mount, enabling immediate keyboard input without mouse click.") {
+        composeUiTest("automatically requests focus on initial mount, enabling immediate keyboard input without mouse click.") {
             val doc = MarkdownCodec.parse("peer-a", "Initial")
             val ctrl = MdEditorController(document = doc)
 
-            runComposeUiTest {
+            
+            try {
                 setContent { LavaTheme { MdEditorView(controller = ctrl) } }
 
                 waitForIdle()
@@ -116,17 +118,19 @@ val MdEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 waitForIdle()
 
                 assertTrue(ctrl.rope.value.text().startsWith("a", ignoreCase = true))
+            
+            } finally {
+                ctrl.close()
             }
-
-            ctrl.close()
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("restores focus to editor viewport after toolbar formatting buttons and inline action bar clicks.") {
+        composeUiTest("restores focus to editor viewport after toolbar formatting buttons and inline action bar clicks.") {
             val doc = MarkdownCodec.parse("peer-a", "Markdown text")
             val ctrl = MdEditorController(document = doc, inlineActionBarDebounceMs = 10L)
 
-            runComposeUiTest {
+            
+            try {
                 setContent { LavaTheme { MdEditorView(controller = ctrl) } }
 
                 waitForIdle()
@@ -159,35 +163,35 @@ val MdEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 }
                 waitForIdle()
                 assertTrue(ctrl.rope.value.text().startsWith("z") || ctrl.rope.value.text().startsWith("Z"))
+            
+            } finally {
+                ctrl.close()
             }
-
-            ctrl.close()
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("MdEditorPreview renders the absurd kitchen appliance document with full Markdown CRDT formatting.") {
-            runComposeUiTest {
-                setContent {
-                    MdEditorPreview()
-                }
-
-                waitForIdle()
-                onNodeWithText("Hyper-Quantum Bagel Defabricator 9000™").assertExists()
-                onNodeWithText("Technical Specifications").assertExists()
-                onNodeWithText("Operating Instructions").assertExists()
-                onNodeWithText("Pre-Toast Safety Checklist").assertExists()
-                onNodeWithTag("callout_header_warning").assertExists()
+        composeUiTest("MdEditorPreview renders the absurd kitchen appliance document with full Markdown CRDT formatting.") {
+            setContent {
+                MdEditorPreview()
             }
 
-            runComposeUiTest {
-                setContent {
-                    MdEditorPreview(initialFirstVisibleItemIndex = 12)
-                }
+            waitForIdle()
+            onNodeWithText("Hyper-Quantum Bagel Defabricator 9000™").assertExists()
+            onNodeWithText("Technical Specifications").assertExists()
+            onNodeWithText("Operating Instructions").assertExists()
+            onNodeWithText("Pre-Toast Safety Checklist").assertExists()
+            onNodeWithTag("callout_header_warning").assertExists()
+        }
 
-                waitForIdle()
-                onNodeWithTag("callout_header_tip").assertExists()
-                onNodeWithTag("callout_header_note").assertExists()
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("MdEditorPreview renders scrolled callouts in the absurd kitchen appliance document.") {
+            setContent {
+                MdEditorPreview(initialFirstVisibleItemIndex = 12)
             }
+
+            waitForIdle()
+            onNodeWithTag("callout_header_tip").assertExists()
+            onNodeWithTag("callout_header_note").assertExists()
         }
     }
 }

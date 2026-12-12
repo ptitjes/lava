@@ -4,7 +4,6 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.TestConfig
@@ -126,10 +125,10 @@ val OnboardingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
         }
     }
 
-    test("OnboardingHubUi renders primary tiles and secondary restore action and dispatches events") {
+    composeUiTest("OnboardingHubUi renders primary tiles and secondary restore action and dispatches events") {
         val events = mutableListOf<OnboardingHubScreen.Event>()
 
-        runComposeUiTest {
+        
             setContent {
                 LavaTheme {
                     OnboardingHubUi(
@@ -152,6 +151,6 @@ val OnboardingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
                 ),
                 events,
             )
-        }
+        
     }
 }

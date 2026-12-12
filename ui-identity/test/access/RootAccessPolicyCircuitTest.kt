@@ -4,7 +4,6 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.TestConfig
@@ -246,7 +245,8 @@ val RootAccessPolicyCircuitTest by testSuite(testConfig = TestConfig.composeUiTe
     }
 
     testSuite("Stateless UI event sink") {
-        test("dispatches UI events for copy invite, add member, role change, and revocation confirmation.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("dispatches UI events for copy invite, add member, role change, and revocation confirmation.") {
             val events = TestEventSink<RootAccessPolicyScreen.Event>()
             val ownerMember = MemberPolicyItemState(
                 userId = "user-alice",
@@ -273,8 +273,7 @@ val RootAccessPolicyCircuitTest by testSuite(testConfig = TestConfig.composeUiTe
                 eventSink = events::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         RootAccessPolicyUi(state = state)
@@ -308,10 +307,11 @@ val RootAccessPolicyCircuitTest by testSuite(testConfig = TestConfig.composeUiTe
                     GrantRole("user-bob", AccessRole.Viewer),
                     RequestRevokeMember(editorMember),
                 )
-            }
+            
         }
 
-        test("dispatches dialog events for AddMember submission and ConfirmRevoke confirmation.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("dispatches dialog event for AddMember submission.") {
             val addMemberEvents = TestEventSink<RootAccessPolicyScreen.Event>()
             val addMemberState = RootAccessPolicyScreen.State(
                 rootId = "shared-vault",
@@ -322,18 +322,18 @@ val RootAccessPolicyCircuitTest by testSuite(testConfig = TestConfig.composeUiTe
                 eventSink = addMemberEvents::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
-                setContent {
-                    LavaTheme {
-                        RootAccessPolicyUi(state = addMemberState)
-                    }
+            setContent {
+                LavaTheme {
+                    RootAccessPolicyUi(state = addMemberState)
                 }
-
-                onNodeWithText("Grant Access").performClick()
-                addMemberEvents.assertEvent(AddMember("user-charlie", AccessRole.Viewer))
             }
 
+            onNodeWithText("Grant Access").performClick()
+            addMemberEvents.assertEvent(AddMember("user-charlie", AccessRole.Viewer))
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("dispatches dialog event for ConfirmRevoke confirmation.") {
             val confirmRevokeEvents = TestEventSink<RootAccessPolicyScreen.Event>()
             val editorMember = MemberPolicyItemState(
                 userId = "user-bob",
@@ -350,17 +350,14 @@ val RootAccessPolicyCircuitTest by testSuite(testConfig = TestConfig.composeUiTe
                 eventSink = confirmRevokeEvents::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
-                setContent {
-                    LavaTheme {
-                        RootAccessPolicyUi(state = confirmRevokeState)
-                    }
+            setContent {
+                LavaTheme {
+                    RootAccessPolicyUi(state = confirmRevokeState)
                 }
-
-                onNodeWithText("Revoke & Rotate Keys").performClick()
-                confirmRevokeEvents.assertEvent(ConfirmRevokeMember("user-bob"))
             }
+
+            onNodeWithText("Revoke & Rotate Keys").performClick()
+            confirmRevokeEvents.assertEvent(ConfirmRevokeMember("user-bob"))
         }
     }
 }

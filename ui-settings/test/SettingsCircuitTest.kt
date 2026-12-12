@@ -8,7 +8,6 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.test
@@ -108,7 +107,8 @@ val SettingsCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
     }
 
     testSuite("Responsive UI Rendering") {
-        test("renders expanded dual-pane layout and responds to node selection.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders expanded dual-pane layout and responds to node selection.") {
             val rootNode =
                 SettingsScreen.TreeNode(
                     node = SettingsNode(id = SettingsNodeId("general"), titleKey = "General"),
@@ -139,8 +139,7 @@ val SettingsCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                     },
                 )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         Box(modifier = Modifier.size(800.dp, 600.dp)) {
@@ -156,10 +155,11 @@ val SettingsCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 accountNodes.assertCountEquals(2)
                 accountNodes[0].performClick()
                 assertEquals("general.account", selectedNodeId?.value)
-            }
+            
         }
 
-        test("renders compact drill-down layout with back navigation.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders compact drill-down layout with back navigation.") {
             val childNode =
                 SettingsScreen.TreeNode(
                     node = SettingsNode(
@@ -189,8 +189,7 @@ val SettingsCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                     },
                 )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         Box(modifier = Modifier.size(360.dp, 600.dp)) {
@@ -205,7 +204,7 @@ val SettingsCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
                 onNodeWithText("Back").performClick()
                 assertTrue(backClicked)
-            }
+            
         }
     }
 }

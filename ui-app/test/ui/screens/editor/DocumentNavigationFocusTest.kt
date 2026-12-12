@@ -9,7 +9,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.v2.runComposeUiTest
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.text.Text
@@ -36,7 +35,7 @@ import kotlin.test.assertTrue
 val DocumentNavigationFocusTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
     testSuite("Editor Pane Tab Navigation") {
-        test("switching to plain text tab focuses editor canvas for immediate typing") {
+        composeUiTest("switching to plain text tab focuses editor canvas for immediate typing") {
             val doc1 = Text(replicaId = "peer-a")
             val doc2 = Text(replicaId = "peer-a")
             val ctrl1 = TextEditorController(document = doc1)
@@ -53,7 +52,8 @@ val DocumentNavigationFocusTest by testSuite(testConfig = TestConfig.composeUiTe
                 )
             )
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         EditorPaneView(
@@ -115,13 +115,14 @@ val DocumentNavigationFocusTest by testSuite(testConfig = TestConfig.composeUiTe
                 waitForIdle()
                 assertEquals("xz", doc1.view.value.text().lowercase())
                 assertEquals("y", doc2.view.value.text().lowercase())
-            }
-
-            ctrl1.close()
+            
+            } finally {
+                ctrl1.close()
             ctrl2.close()
+            }
         }
 
-        test("switching to markdown tab focuses editor canvas for immediate typing") {
+        composeUiTest("switching to markdown tab focuses editor canvas for immediate typing") {
             val doc1 = MarkdownCodec.parse("peer-a", "Doc One")
             val doc2 = MarkdownCodec.parse("peer-a", "Doc Two")
             val ctrl1 = MdEditorController(document = doc1)
@@ -138,7 +139,8 @@ val DocumentNavigationFocusTest by testSuite(testConfig = TestConfig.composeUiTe
                 )
             )
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         EditorPaneView(
@@ -185,13 +187,14 @@ val DocumentNavigationFocusTest by testSuite(testConfig = TestConfig.composeUiTe
                 }
                 waitForIdle()
                 assertTrue(ctrl2.rope.value.text().contains("b", ignoreCase = true))
-            }
-
-            ctrl1.close()
+            
+            } finally {
+                ctrl1.close()
             ctrl2.close()
+            }
         }
 
-        test("switching to semantic MD-LD tab focuses editor canvas for immediate typing") {
+        composeUiTest("switching to semantic MD-LD tab focuses editor canvas for immediate typing") {
             val doc1 = MDLDCodec.parse("peer-a", "Semantic One")
             val doc2 = MDLDCodec.parse("peer-a", "Semantic Two")
             val ctrl1 = MdLdEditorController(document = doc1, docId = "doc-1")
@@ -208,7 +211,8 @@ val DocumentNavigationFocusTest by testSuite(testConfig = TestConfig.composeUiTe
                 )
             )
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         EditorPaneView(
@@ -255,20 +259,22 @@ val DocumentNavigationFocusTest by testSuite(testConfig = TestConfig.composeUiTe
                 }
                 waitForIdle()
                 assertTrue(ctrl2.rope.value.text().contains("b", ignoreCase = true))
-            }
-
-            ctrl1.close()
+            
+            } finally {
+                ctrl1.close()
             ctrl2.close()
+            }
         }
     }
 
     testSuite("Navigation Reveal Focus") {
-        test("reveal request on existing document restores focus to editor canvas") {
+        composeUiTest("reveal request on existing document restores focus to editor canvas") {
             val doc = MarkdownCodec.parse("peer-a", "# Section 1\n\nContent")
             val ctrl = MdEditorController(document = doc)
             val firstBlockId = ctrl.rope.value.blocks.first().id
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         MdEditorView(controller = ctrl)
@@ -289,20 +295,22 @@ val DocumentNavigationFocusTest by testSuite(testConfig = TestConfig.composeUiTe
                 waitForIdle()
 
                 assertTrue(ctrl.rope.value.text().contains("z", ignoreCase = true))
+            
+            } finally {
+                ctrl.close()
             }
-
-            ctrl.close()
         }
     }
 
     testSuite("Vertical Arrow Boundary Navigation") {
-        test("pressing DirectionUp on first line and DirectionDown on last line preserves caret position in TextEditorView") {
+        composeUiTest("pressing DirectionUp on first line and DirectionDown on last line preserves caret position in TextEditorView") {
             val doc = Text(replicaId = "peer-a").apply {
                 edit { insert(0, "0123456789\nLine Two\n0123456789") }
             }
             val ctrl = TextEditorController(document = doc)
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         TextEditorView(controller = ctrl)
@@ -353,16 +361,18 @@ val DocumentNavigationFocusTest by testSuite(testConfig = TestConfig.composeUiTe
                 }
                 waitForIdle()
                 assertEquals(25, ctrl.selection.value.focus.index)
+            
+            } finally {
+                ctrl.close()
             }
-
-            ctrl.close()
         }
 
-        test("pressing DirectionUp on first line and DirectionDown on last line preserves caret position in MdEditorView") {
+        composeUiTest("pressing DirectionUp on first line and DirectionDown on last line preserves caret position in MdEditorView") {
             val doc = MarkdownCodec.parse("peer-a", "# Heading One\n\nSecond paragraph\n\nLast paragraph")
             val ctrl = MdEditorController(document = doc)
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         MdEditorView(controller = ctrl)
@@ -395,16 +405,18 @@ val DocumentNavigationFocusTest by testSuite(testConfig = TestConfig.composeUiTe
                 }
                 waitForIdle()
                 assertEquals(lastBlockMid, ctrl.selection.value.focus.index)
+            
+            } finally {
+                ctrl.close()
             }
-
-            ctrl.close()
         }
 
-        test("pressing DirectionUp on first line and DirectionDown on last line preserves caret position in MdLdEditorView") {
+        composeUiTest("pressing DirectionUp on first line and DirectionDown on last line preserves caret position in MdLdEditorView") {
             val doc = MDLDCodec.parse("peer-a", "First block\n\nSecond block\n\nThird block")
             val ctrl = MdLdEditorController(document = doc)
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         MdLdEditorView(controller = ctrl)
@@ -437,9 +449,10 @@ val DocumentNavigationFocusTest by testSuite(testConfig = TestConfig.composeUiTe
                 }
                 waitForIdle()
                 assertEquals(lastBlockMid, ctrl.selection.value.focus.index)
+            
+            } finally {
+                ctrl.close()
             }
-
-            ctrl.close()
         }
     }
 }

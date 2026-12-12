@@ -19,7 +19,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.ui.runKeyInputTest
+import io.github.ptitjes.lava.ui.testing.composeKeyInputTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.theme.ThemeMode
 import io.github.ptitjes.lava.ui.util.createClipEntry
@@ -53,12 +53,12 @@ private class InMemoryClipboard : Clipboard {
 
 @OptIn(ExperimentalComposeUiApi::class)
 val LavaTextFieldClipboardTest by testSuite {
-    test("LavaTextField supports Ctrl+A, Ctrl+C, Ctrl+V on QWERTY and non-QWERTY layouts.") {
-        var targetValue = ""
-        val clipboard = InMemoryClipboard()
+    var targetValue = ""
+    val clipboard = InMemoryClipboard()
 
-        runKeyInputTest(
-            content = {
+    composeKeyInputTest(
+        "LavaTextField supports Ctrl+A, Ctrl+C, Ctrl+V on QWERTY and non-QWERTY layouts.",
+        content = {
                 CompositionLocalProvider(LocalClipboard provides clipboard) {
                     LavaTheme(themeMode = ThemeMode.DARK) {
                         Column {
@@ -195,5 +195,4 @@ val LavaTextFieldClipboardTest by testSuite {
             waitForIdle()
             assertEquals("lava:pair?k=test123", targetValue)
         }
-    }
 }

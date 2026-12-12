@@ -9,7 +9,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.ui.testing.composeUiTest
@@ -19,11 +18,11 @@ import kotlin.test.assertTrue
 
 val EditorToolbarButtonTest by testSuite(testConfig = TestConfig.composeUiTest()) {
     testSuite("EditorToolbarButton component") {
-        test("renders label and handles click callback") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders label and handles click callback") {
             var clicked = false
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         EditorToolbarButton(
@@ -39,14 +38,14 @@ val EditorToolbarButtonTest by testSuite(testConfig = TestConfig.composeUiTest()
                 onNodeWithTag("test_btn_bold").assertIsEnabled()
                 onNodeWithTag("test_btn_bold").performClick()
                 assertTrue(clicked)
-            }
+            
         }
 
-        test("respects enabled state and tooltip configuration") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("respects enabled state and tooltip configuration") {
             var clicked = false
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         EditorToolbarButton(
@@ -61,12 +60,11 @@ val EditorToolbarButtonTest by testSuite(testConfig = TestConfig.composeUiTest()
 
                 onNodeWithTag("test_btn_undo").assertIsDisplayed()
                 onNodeWithTag("test_btn_undo").assertIsNotEnabled()
-            }
+            
         }
 
-        test("renders active button state") {
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders active button state") {
                 setContent {
                     LavaTheme {
                         EditorToolbarButton(
@@ -80,7 +78,7 @@ val EditorToolbarButtonTest by testSuite(testConfig = TestConfig.composeUiTest()
                 }
 
                 onNodeWithTag("test_btn_edit").assertIsDisplayed()
-            }
+            
         }
     }
 }

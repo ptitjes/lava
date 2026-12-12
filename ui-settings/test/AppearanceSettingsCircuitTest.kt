@@ -3,7 +3,6 @@ package io.github.ptitjes.lava.ui.settings
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
@@ -83,7 +82,7 @@ val AppearanceSettingsCircuitTest by testSuite(testConfig = TestConfig.composeUi
     }
 
     testSuite("AppearanceSettingsUi Compose rendering") {
-        test("renders SectionCard, SettingBox, and triggers SelectThemeMode event") {
+        composeUiTest("renders SectionCard, SettingBox, and triggers SelectThemeMode event") {
             var selectedMode: ThemeMode? = null
             val state =
                 AppearanceSettingsScreen.State(
@@ -95,7 +94,7 @@ val AppearanceSettingsCircuitTest by testSuite(testConfig = TestConfig.composeUi
                     },
                 )
 
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         AppearanceSettingsUi(state)
@@ -107,7 +106,7 @@ val AppearanceSettingsCircuitTest by testSuite(testConfig = TestConfig.composeUi
                 onNodeWithText("Dark").assertExists()
                 onNodeWithText("Dark").performClick()
                 assertEquals(ThemeMode.DARK, selectedMode)
-            }
+            
         }
     }
 }

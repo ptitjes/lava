@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.TestEventSink
@@ -329,7 +328,8 @@ val DocumentEditorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest
     }
 
     testSuite("DocumentEditorUi Compose UI rendering across Stage 1, Stage 2, and Stage 3") {
-        test("renders Stage 1, Stage 2, and Stage 3 views and collaborator roster controls.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders Stage 1, Stage 2, and Stage 3 views and collaborator roster controls.") {
             val events = TestEventSink<DocumentEditorScreen.Event>()
             val bob = CollaboratorRosterItem(
                 peerId = ReplicaId("peer-bob"),
@@ -356,8 +356,8 @@ val DocumentEditorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest
                 eventSink = events::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         DocumentEditorUi(state = state)
@@ -377,9 +377,10 @@ val DocumentEditorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest
                     FollowCollaborator(ReplicaId("peer-bob")),
                     JumpToCollaborator(ReplicaId("peer-bob")),
                 )
+            
+            } finally {
+                mdCtrl.close()
             }
-
-            mdCtrl.close()
         }
     }
 

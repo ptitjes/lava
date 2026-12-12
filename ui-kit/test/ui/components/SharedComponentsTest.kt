@@ -14,7 +14,6 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
@@ -25,11 +24,11 @@ import kotlin.test.assertTrue
 
 val SharedComponentsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
     testSuite("DrawerCard container") {
-        test("renders content inside bottom drawer card and triggers onDismissRequest on scrim click.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders content inside bottom drawer card and triggers onDismissRequest on scrim click.") {
             var dismissed = false
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         DrawerCard(
@@ -43,16 +42,16 @@ val SharedComponentsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
                 onNodeWithTag("test_drawer_card").assertIsDisplayed()
                 onNodeWithTag("drawer_content_text", useUnmergedTree = true).assertTextEquals("Drawer Content")
-            }
+            
         }
     }
 
     testSuite("DrawerCardHeader component") {
-        test("renders icon, title, badge, and fires onCloseClick callback.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders icon, title, badge, and fires onCloseClick callback.") {
             var closed = false
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         DrawerCardHeader(
@@ -74,14 +73,13 @@ val SharedComponentsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
                 onNodeWithText("✕").performClick()
                 assertTrue(closed)
-            }
+            
         }
     }
 
     testSuite("AvatarCircle component") {
-        test("displays initial letter formatted and uppercase.") {
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("displays initial letter formatted and uppercase.") {
                 setContent {
                     LavaTheme {
                         AvatarCircle(
@@ -93,14 +91,13 @@ val SharedComponentsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
                 onNodeWithTag("avatar_circle").assertIsDisplayed()
                 onNodeWithText("A").assertIsDisplayed()
-            }
+            
         }
     }
 
     testSuite("SectionCardItem component") {
-        test("renders content and trailing slots.") {
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders content and trailing slots.") {
                 setContent {
                     LavaTheme {
                         SectionCardItem(
@@ -117,14 +114,13 @@ val SharedComponentsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 onNodeWithTag("section_item").assertIsDisplayed()
                 onNodeWithTag("item_label").assertTextEquals("Item Label")
                 onNodeWithTag("item_trailing").assertTextEquals("12 ms")
-            }
+            
         }
     }
 
     testSuite("SectionCard container") {
-        test("renders title, subtitle, headerTrailing, and content.") {
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders title, subtitle, headerTrailing, and content.") {
                 setContent {
                     LavaTheme {
                         SectionCard(
@@ -145,14 +141,13 @@ val SharedComponentsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 onNodeWithText("Real-time metrics overview").assertIsDisplayed()
                 onNodeWithTag("trailing_info").assertTextEquals("Trailing Info")
                 onNodeWithTag("section_body").assertTextEquals("Section Body")
-            }
+            
         }
     }
 
     testSuite("StatusBanner component") {
-        test("displays status message.") {
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("displays status message.") {
                 setContent {
                     LavaTheme {
                         StatusBanner(
@@ -164,14 +159,13 @@ val SharedComponentsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
                 onNodeWithTag("status_banner").assertIsDisplayed()
                 onNodeWithText("Sync completed successfully").assertIsDisplayed()
-            }
+            
         }
     }
 
     testSuite("StatusBadge component") {
-        test("displays badge text.") {
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("displays badge text.") {
                 setContent {
                     LavaTheme {
                         StatusBadge(
@@ -183,14 +177,13 @@ val SharedComponentsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
                 onNodeWithTag("status_badge").assertIsDisplayed()
                 onNodeWithText("Direct P2P Mesh").assertIsDisplayed()
-            }
+            
         }
     }
 
     testSuite("SettingBox component") {
-        test("renders label and optional description.") {
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders label and optional description.") {
                 setContent {
                     LavaTheme {
                         SettingBox(
@@ -207,12 +200,11 @@ val SharedComponentsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 onNodeWithText("Theme Mode").assertIsDisplayed()
                 onNodeWithText("Select your preferred color theme").assertIsDisplayed()
                 onNodeWithTag("setting_control").assertIsDisplayed()
-            }
+            
         }
 
-        test("renders narrow content inline to the right of label.") {
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders narrow content inline to the right of label.") {
                 setContent {
                     LavaTheme {
                         Box(modifier = Modifier.width(400.dp)) {
@@ -231,12 +223,11 @@ val SharedComponentsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
                 // Narrow control should be positioned to the right of the label (inline)
                 assertTrue(controlBounds.left >= labelBounds.right)
-            }
+            
         }
 
-        test("renders wide content wrapped below label.") {
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders wide content wrapped below label.") {
                 setContent {
                     LavaTheme {
                         Box(modifier = Modifier.width(300.dp)) {
@@ -256,7 +247,7 @@ val SharedComponentsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
                 // Wide fillMaxWidth control should wrap below the label and description
                 assertTrue(controlBounds.top >= descBounds.bottom)
-            }
+            
         }
     }
 }

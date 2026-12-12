@@ -7,7 +7,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.v2.runComposeUiTest
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.editor.controller.TextEditorController
@@ -21,15 +20,16 @@ import kotlin.test.assertTrue
 val TextEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
     testSuite("Stage 1 TextEditorView rendering, layout cache reuse, and Edit/View mode") {
-        test("renders virtualized blocks via BlockTextCanvas, reuses IncrementalLayoutCache on single-block typing, and toggles Edit/View mode.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders virtualized blocks via BlockTextCanvas, reuses IncrementalLayoutCache on single-block typing, and toggles Edit/View mode.") {
             val doc = Text(replicaId = "peer-a")
             doc.edit(coalesce = false) {
                 insert(0, "First block line\nSecond block line\nThird block line")
             }
             val controller = TextEditorController(document = doc, inlineActionBarDebounceMs = 10L)
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         TextEditorView(controller = controller)
@@ -85,17 +85,19 @@ val TextEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 onNodeWithTag("inline_copy").assertExists()
                 onNodeWithTag("inline_cut").assertDoesNotExist()
                 onNodeWithTag("inline_paste").assertDoesNotExist()
+            
+            } finally {
+                controller.close()
             }
-
-            controller.close()
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("automatically requests focus on initial mount, enabling immediate keyboard input without mouse click.") {
+        composeUiTest("automatically requests focus on initial mount, enabling immediate keyboard input without mouse click.") {
             val doc = Text(replicaId = "peer-a")
             val controller = TextEditorController(document = doc)
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         TextEditorView(controller = controller)
@@ -112,17 +114,19 @@ val TextEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 waitForIdle()
 
                 assertEquals("a", controller.rope.value.text().lowercase())
+            
+            } finally {
+                controller.close()
             }
-
-            controller.close()
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("does not insert character when Shift or modifier keys are pressed.") {
+        composeUiTest("does not insert character when Shift or modifier keys are pressed.") {
             val doc = Text(replicaId = "peer-a")
             val controller = TextEditorController(document = doc)
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         TextEditorView(controller = controller)
@@ -137,18 +141,20 @@ val TextEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 waitForIdle()
 
                 assertEquals("", controller.rope.value.text())
+            
+            } finally {
+                controller.close()
             }
-
-            controller.close()
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("restores focus to editor viewport after toolbar and inline action bar clicks.") {
+        composeUiTest("restores focus to editor viewport after toolbar and inline action bar clicks.") {
             val doc = Text(replicaId = "peer-a")
             doc.edit(coalesce = false) { insert(0, "Hello World") }
             val controller = TextEditorController(document = doc, inlineActionBarDebounceMs = 10L)
 
-            runComposeUiTest {
+            
+            try {
                 setContent { LavaTheme { TextEditorView(controller = controller) } }
 
                 waitForIdle()
@@ -176,18 +182,20 @@ val TextEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 }
                 waitForIdle()
                 assertEquals("y", controller.rope.value.text().lowercase())
+            
+            } finally {
+                controller.close()
             }
-
-            controller.close()
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("navigates word-by-word with Ctrl/Alt and line start/end with Home/End/Meta, including Shift selection extension.") {
+        composeUiTest("navigates word-by-word with Ctrl/Alt and line start/end with Home/End/Meta, including Shift selection extension.") {
             val doc = Text(replicaId = "peer-a")
             doc.edit(coalesce = false) { insert(0, "First word second word\nThird line here") }
             val controller = TextEditorController(document = doc)
 
-            runComposeUiTest {
+            
+            try {
                 setContent { LavaTheme { TextEditorView(controller = controller) } }
 
                 waitForIdle()
@@ -337,20 +345,22 @@ val TextEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 waitForIdle()
                 assertEquals(5, controller.selection.value.anchor.index)
                 assertEquals(10, controller.selection.value.focus.index)
+            
+            } finally {
+                controller.close()
             }
-
-            controller.close()
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("navigates cursor across block boundaries with zero layout cache misses and immediate selection dispatch.") {
+        composeUiTest("navigates cursor across block boundaries with zero layout cache misses and immediate selection dispatch.") {
             val doc = Text(replicaId = "peer-a")
             doc.edit(coalesce = false) {
                 insert(0, "Alpha\nBeta\nGamma\nDelta")
             }
             val controller = TextEditorController(document = doc)
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         TextEditorView(controller = controller)
@@ -424,9 +434,10 @@ val TextEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 // Moving the cursor and extending selection did NOT cause any cache misses
                 assertEquals(initialMisses, controller.layoutCache.missCount)
                 assertTrue(controller.layoutCache.hitCount >= initialHits)
+            
+            } finally {
+                controller.close()
             }
-
-            controller.close()
         }
     }
 }
