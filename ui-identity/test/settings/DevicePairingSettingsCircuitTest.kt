@@ -12,7 +12,6 @@ import io.github.ptitjes.lava.ui.contracts.SettingsNodeId
 import io.github.ptitjes.lava.ui.contracts.SettingsPanelId
 import io.github.ptitjes.lava.ui.identity.IdentityTestGraph
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 import us.tractat.kuilt.core.PeerId
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -25,7 +24,7 @@ val DevicePairingSettingsCircuitTest by testSuite {
                 createGraphFactory<CoreGraph.Factory>()
                     .create(
                         store = InMemoryDurableStore(),
-                        database = runBlocking { LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH) },
+                        database = LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH),
                         peerId = "peer-pairing-settings-test",
                         loom = InMemoryMeshLoom(selfPeerId = PeerId("peer-pairing-settings-test")),
                         dispatcher = Dispatchers.Default,

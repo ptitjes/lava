@@ -10,7 +10,6 @@ import io.github.ptitjes.lava.core.foundation.di.CoreConfig
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
@@ -26,7 +25,7 @@ public val CoreGraphTest by testSuite {
             createGraphFactory<CoreGraph.Factory>()
                 .create(
                     store = store,
-                    database = runBlocking { LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH) },
+                    database = LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH),
                     peerId = peerId,
                     loom = loom,
                     dispatcher = Dispatchers.Default,
@@ -70,7 +69,7 @@ public val CoreGraphTest by testSuite {
             createGraphFactory<CoreGraph.Factory>()
                 .create(
                     store = store,
-                    database = runBlocking { LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH) },
+                    database = LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH),
                     peerId = peerId,
                     loom = loom,
                     dispatcher = Dispatchers.Default,
