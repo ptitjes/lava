@@ -8,7 +8,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
-import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.presenterTestOf
 import com.slack.circuit.test.test
@@ -575,7 +574,7 @@ val EditorGridCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
 
     @OptIn(ExperimentalTestApi::class)
     testSuite("EditorGridUi Composable Rendering") {
-        test("renders tab strip with tab items and responds to tab selection.") {
+        composeUiTest("renders tab strip with tab items and responds to tab selection.") {
             var selectedTabId: String? = null
             val state = EditorGridScreen.State(
                 rootPane = PaneNode.Leaf(
@@ -595,7 +594,7 @@ val EditorGridCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
                 },
             )
 
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         EditorGridUi(
@@ -610,10 +609,10 @@ val EditorGridCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
 
                 onNodeWithText("Document Two").performClick()
                 assertEquals("tab-2", selectedTabId)
-            }
+            
         }
 
-        test("initiates and tracks drag gestures across partitions in Compose UI.") {
+        composeUiTest("initiates and tracks drag gestures across partitions in Compose UI.") {
             val emittedEvents = mutableListOf<EditorGridScreen.Event>()
             val tab1 = EditorTab("tab-1", RootId("root-1"), DocId("doc1"), "Document One")
             val tab2 = EditorTab("tab-2", RootId("root-1"), DocId("doc2"), "Document Two")
@@ -628,7 +627,7 @@ val EditorGridCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
 
             var tabDragState by mutableStateOf<EditorGridScreen.TabDragState?>(null)
 
-            runComposeUiTest {
+            
                 setContent {
                     val state =
                         EditorGridScreen.State(
@@ -671,7 +670,7 @@ val EditorGridCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
                 // Verify drag events were initiated and finished
                 assertTrue(emittedEvents.any { it is StartTabDrag })
                 assertTrue(emittedEvents.any { it is EndTabDrag })
-            }
+            
         }
     }
 

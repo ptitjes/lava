@@ -6,7 +6,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.v2.runComposeUiTest
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.editor.controller.MdLdEditorController
@@ -25,7 +24,8 @@ import kotlin.test.assertTrue
 val MdLdEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
     testSuite("Stage 3 MdLdEditorView zero-offset semantic pills, popups, QuadInspector, and View mode navigation") {
-        test("renders prefix cards, block LD badges, zero-offset Semantic Pill rects, @ completion, and QuadInspectorPopover.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders prefix cards, block LD badges, zero-offset Semantic Pill rects, @ completion, and QuadInspectorPopover.") {
             val mdld = """
                 [ex] <http://example.org/>
                 [schema] <http://schema.org/>
@@ -40,8 +40,8 @@ val MdLdEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             val registry = VisibleBlockLayoutRegistry()
             var navigatedTarget: SemanticNavigationTarget? = null
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         MdLdEditorView(
@@ -97,17 +97,19 @@ val MdLdEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 waitForIdle()
                 onNodeWithTag("quad_inspector_popover").assertExists()
                 onNodeWithTag("inspector_apply_button").assertDoesNotExist()
+            
+            } finally {
+                ctrl.close()
             }
-
-            ctrl.close()
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("automatically requests focus on initial mount, enabling immediate keyboard input without mouse click.") {
+        composeUiTest("automatically requests focus on initial mount, enabling immediate keyboard input without mouse click.") {
             val doc = MDLDCodec.parse("peer-a", "Initial")
             val ctrl = MdLdEditorController(document = doc, docId = "doc-1")
 
-            runComposeUiTest {
+            
+            try {
                 setContent { LavaTheme { MdLdEditorView(controller = ctrl) } }
 
                 waitForIdle()
@@ -120,17 +122,19 @@ val MdLdEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 waitForIdle()
 
                 assertTrue(ctrl.rope.value.text().startsWith("a", ignoreCase = true))
+            
+            } finally {
+                ctrl.close()
             }
-
-            ctrl.close()
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("restores focus to editor viewport after toolbar and inline action bar clicks.") {
+        composeUiTest("restores focus to editor viewport after toolbar and inline action bar clicks.") {
             val doc = MDLDCodec.parse("peer-a", "Semantic document")
             val ctrl = MdLdEditorController(document = doc, docId = "doc-1", inlineActionBarDebounceMs = 10L)
 
-            runComposeUiTest {
+            
+            try {
                 setContent { LavaTheme { MdLdEditorView(controller = ctrl) } }
 
                 waitForIdle()
@@ -160,19 +164,21 @@ val MdLdEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 }
                 waitForIdle()
                 assertTrue(ctrl.rope.value.text().contains("a", ignoreCase = true))
+            
+            } finally {
+                ctrl.close()
             }
-
-            ctrl.close()
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("aligns caret and semantic pill bounds so cursor renders outside pill highlight at span boundaries and inside when navigating span.") {
+        composeUiTest("aligns caret and semantic pill bounds so cursor renders outside pill highlight at span boundaries and inside when navigating span.") {
             val mdld = "Maintained by [Alice] {+ex:alice ?schema:maintainer .schema:Person}."
             val doc = MDLDCodec.parse("peer-a", mdld)
             val ctrl = MdLdEditorController(document = doc, docId = "doc-1")
             val registry = VisibleBlockLayoutRegistry()
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         MdLdEditorView(
@@ -211,9 +217,10 @@ val MdLdEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                     val cursorInside = blockLayout.textLayoutResult.getCursorRect(offset)
                     assertTrue(cursorInside.left > pillRect.left && cursorInside.left < pillRect.right)
                 }
+            
+            } finally {
+                ctrl.close()
             }
-
-            ctrl.close()
         }
     }
 }

@@ -8,7 +8,6 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
@@ -20,7 +19,6 @@ import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.text.Text
 import io.github.ptitjes.lava.core.text.md.MdBlockKind
 import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry
-import io.github.ptitjes.lava.ui.testing.awaitCompletion
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
@@ -31,7 +29,7 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
 
     testSuite("TextEditorView caret-following viewport scrolling") {
         @OptIn(ExperimentalTestApi::class)
-        test("pressing DirectionDown past visible viewport scrolls LazyColumn downward to keep caret visible.") {
+        composeUiTest("pressing DirectionDown past visible viewport scrolls LazyColumn downward to keep caret visible.") {
             val doc = Text(replicaId = "peer-a")
             val lines = (1..40).joinToString("\n") { "Block line $it with some text to fill width" }
             doc.edit(coalesce = false) {
@@ -39,7 +37,8 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
             }
             val controller = TextEditorController(document = doc)
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         Box(modifier = Modifier.size(400.dp, 200.dp)) {
@@ -74,13 +73,14 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
                 }
                 assertNotNull(delta)
                 assertEquals(0f, delta)
-            }.awaitCompletion()
-
-            controller.close()
+            
+            } finally {
+                controller.close()
+            }
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("moving down with down arrow key at bottom of viewport scrolls incrementally without jumping caret to top.") {
+        composeUiTest("moving down with down arrow key at bottom of viewport scrolls incrementally without jumping caret to top.") {
             val doc = Text(replicaId = "peer-a")
             val lines = (1..40).joinToString("\n") { "Block line $it" }
             doc.edit(coalesce = false) {
@@ -89,7 +89,8 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
             val controller = TextEditorController(document = doc)
             val listState = LazyListState()
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         Box(modifier = Modifier.size(400.dp, 200.dp)) {
@@ -130,13 +131,14 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
                 }
                 assertNotNull(delta)
                 assertEquals(0f, delta)
-            }.awaitCompletion()
-
-            controller.close()
+            
+            } finally {
+                controller.close()
+            }
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("pressing DirectionUp past top of viewport scrolls LazyColumn upward to keep caret visible.") {
+        composeUiTest("pressing DirectionUp past top of viewport scrolls LazyColumn upward to keep caret visible.") {
             val doc = Text(replicaId = "peer-a")
             val lines = (1..40).joinToString("\n") { "Block line $it with some text to fill width" }
             doc.edit(coalesce = false) {
@@ -144,7 +146,8 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
             }
             val controller = TextEditorController(document = doc)
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         Box(modifier = Modifier.size(400.dp, 200.dp)) {
@@ -175,20 +178,22 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
                 }
                 assertNotNull(delta)
                 assertEquals(0f, delta)
-            }.awaitCompletion()
-
-            controller.close()
+            
+            } finally {
+                controller.close()
+            }
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("pasting multi-line content scrolls viewport to keep caret at end of pasted text visible.") {
+        composeUiTest("pasting multi-line content scrolls viewport to keep caret at end of pasted text visible.") {
             val doc = Text(replicaId = "peer-a")
             doc.edit(coalesce = false) {
                 insert(0, "Initial line")
             }
             val controller = TextEditorController(document = doc)
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         Box(modifier = Modifier.size(400.dp, 200.dp)) {
@@ -210,20 +215,22 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
                 }
                 assertNotNull(delta)
                 assertEquals(0f, delta)
-            }.awaitCompletion()
-
-            controller.close()
+            
+            } finally {
+                controller.close()
+            }
         }
     }
 
     testSuite("MdEditorView caret-following viewport scrolling") {
         @OptIn(ExperimentalTestApi::class)
-        test("pressing DirectionDown past visible viewport scrolls MdEditorView downward.") {
+        composeUiTest("pressing DirectionDown past visible viewport scrolls MdEditorView downward.") {
             val lines = (1..40).joinToString("\n") { "Markdown block line $it" }
             val doc = MarkdownCodec.parse("peer-a", lines)
             val controller = MdEditorController(document = doc)
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         Box(modifier = Modifier.size(400.dp, 200.dp)) {
@@ -251,13 +258,14 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
                 }
                 assertNotNull(delta)
                 assertEquals(0f, delta)
-            }.awaitCompletion()
-
-            controller.close()
+            
+            } finally {
+                controller.close()
+            }
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("navigating with DirectionDown across a horizontal rule does not jump ruler to the top of viewport.") {
+        composeUiTest("navigating with DirectionDown across a horizontal rule does not jump ruler to the top of viewport.") {
             val md = buildString {
                 for (i in 1..4) {
                     appendLine("Paragraph before ruler $i")
@@ -274,7 +282,8 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
             val controller = MdEditorController(document = doc)
             val listState = LazyListState()
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         Box(modifier = Modifier.size(400.dp, 400.dp)) {
@@ -303,20 +312,22 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
                 assertEquals(MdBlockKind.HorizontalRule, caretBlock.attributes.kind)
 
                 assertEquals(0, listState.firstVisibleItemIndex)
-            }.awaitCompletion()
-
-            controller.close()
+            
+            } finally {
+                controller.close()
+            }
         }
     }
 
     testSuite("MdLdEditorView caret-following viewport scrolling") {
         @OptIn(ExperimentalTestApi::class)
-        test("pressing DirectionDown past visible viewport scrolls MdLdEditorView downward.") {
+        composeUiTest("pressing DirectionDown past visible viewport scrolls MdLdEditorView downward.") {
             val lines = (1..40).joinToString("\n") { "MD-LD block line $it" }
             val doc = MDLDCodec.parse("peer-a", lines)
             val controller = MdLdEditorController(document = doc, docId = "doc-1")
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         Box(modifier = Modifier.size(400.dp, 200.dp)) {
@@ -344,13 +355,14 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
                 }
                 assertNotNull(delta)
                 assertEquals(0f, delta)
-            }.awaitCompletion()
-
-            controller.close()
+            
+            } finally {
+                controller.close()
+            }
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("navigating with DirectionDown across a horizontal rule does not jump ruler to the top of viewport.") {
+        composeUiTest("navigating with DirectionDown across a horizontal rule does not jump ruler to the top of viewport.") {
             val md = buildString {
                 for (i in 1..4) {
                     appendLine("MD-LD block line $i")
@@ -367,7 +379,8 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
             val controller = MdLdEditorController(document = doc, docId = "doc-1")
             val listState = LazyListState()
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         Box(modifier = Modifier.size(400.dp, 400.dp)) {
@@ -396,9 +409,10 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
                 assertEquals(MdBlockKind.HorizontalRule, caretBlock.attributes.kind)
 
                 assertEquals(0, listState.firstVisibleItemIndex)
-            }.awaitCompletion()
-
-            controller.close()
+            
+            } finally {
+                controller.close()
+            }
         }
     }
 }

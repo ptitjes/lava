@@ -7,7 +7,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.TestConfig
@@ -145,11 +144,11 @@ val CreateLocalVaultTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         coreGraph.close()
     }
 
-    test("CreateLocalVaultUi renders Step 1 with 24 words, copy button, and checkbox gate") {
+    composeUiTest("CreateLocalVaultUi renders Step 1 with 24 words, copy button, and checkbox gate") {
         val events = mutableListOf<CreateLocalVaultScreen.Event>()
         val words = List(24) { "word${it + 1}" }
 
-        runComposeUiTest {
+        
             setContent {
                 LavaTheme {
                     CreateLocalVaultUi(
@@ -177,61 +176,60 @@ val CreateLocalVaultTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
             assertTrue(events.contains(CreateLocalVaultScreen.Event.CopyPhrase))
             assertTrue(events.contains(CreateLocalVaultScreen.Event.ToggleSavedPhrase(true)))
-        }
+        
     }
 
-    test("CreateLocalVaultUi renders Step 2 and Step 3 and dispatches input and toggle events") {
+    composeUiTest("CreateLocalVaultUi renders Step 2 and dispatches input events") {
         val events = mutableListOf<CreateLocalVaultScreen.Event>()
 
-        runComposeUiTest {
-            setContent {
-                LavaTheme {
-                    CreateLocalVaultUi(
-                        state =
-                            CreateLocalVaultScreen.State(
-                                step = CreateLocalVaultScreen.Step.NAMES,
-                                displayName = "",
-                                deviceName = "my-host",
-                                eventSink = { events.add(it) },
-                            ),
-                    )
-                }
+        setContent {
+            LavaTheme {
+                CreateLocalVaultUi(
+                    state =
+                        CreateLocalVaultScreen.State(
+                            step = CreateLocalVaultScreen.Step.NAMES,
+                            displayName = "",
+                            deviceName = "my-host",
+                            eventSink = { events.add(it) },
+                        ),
+                )
             }
-
-            onNodeWithText("Step 2 of 3").assertIsDisplayed()
-            val textFields = onAllNodes(hasSetTextAction())
-            textFields[0].performTextInput("Bob")
-            textFields[1].performTextReplacement("Bob Desktop")
-            onNodeWithText("Continue").performClick()
-
-            assertTrue(events.contains(CreateLocalVaultScreen.Event.UpdateDisplayName("Bob")))
-            assertTrue(
-                events.contains(CreateLocalVaultScreen.Event.UpdateDeviceName("Bob Desktop")),
-            )
-            assertTrue(events.contains(CreateLocalVaultScreen.Event.NextFromNames))
         }
 
-        events.clear()
-        runComposeUiTest {
-            setContent {
-                LavaTheme {
-                    CreateLocalVaultUi(
-                        state =
-                            CreateLocalVaultScreen.State(
-                                step = CreateLocalVaultScreen.Step.BIOMETRIC_PREFERENCE,
-                                biometricLockEnabled = false,
-                                eventSink = { events.add(it) },
-                            ),
-                    )
-                }
+        onNodeWithText("Step 2 of 3").assertIsDisplayed()
+        val textFields = onAllNodes(hasSetTextAction())
+        textFields[0].performTextInput("Bob")
+        textFields[1].performTextReplacement("Bob Desktop")
+        onNodeWithText("Continue").performClick()
+
+        assertTrue(events.contains(CreateLocalVaultScreen.Event.UpdateDisplayName("Bob")))
+        assertTrue(
+            events.contains(CreateLocalVaultScreen.Event.UpdateDeviceName("Bob Desktop")),
+        )
+        assertTrue(events.contains(CreateLocalVaultScreen.Event.NextFromNames))
+    }
+
+    composeUiTest("CreateLocalVaultUi renders Step 3 and dispatches toggle and complete events") {
+        val events = mutableListOf<CreateLocalVaultScreen.Event>()
+
+        setContent {
+            LavaTheme {
+                CreateLocalVaultUi(
+                    state =
+                        CreateLocalVaultScreen.State(
+                            step = CreateLocalVaultScreen.Step.BIOMETRIC_PREFERENCE,
+                            biometricLockEnabled = false,
+                            eventSink = { events.add(it) },
+                        ),
+                )
             }
-
-            onNodeWithText("Step 3 of 3").assertIsDisplayed()
-            onNodeWithText("Enable biometric lock").performClick()
-            onNodeWithText("Create Vault").performClick()
-
-            assertTrue(events.contains(CreateLocalVaultScreen.Event.ToggleBiometricLock(true)))
-            assertTrue(events.contains(CreateLocalVaultScreen.Event.Complete))
         }
+
+        onNodeWithText("Step 3 of 3").assertIsDisplayed()
+        onNodeWithText("Enable biometric lock").performClick()
+        onNodeWithText("Create Vault").performClick()
+
+        assertTrue(events.contains(CreateLocalVaultScreen.Event.ToggleBiometricLock(true)))
+        assertTrue(events.contains(CreateLocalVaultScreen.Event.Complete))
     }
 }

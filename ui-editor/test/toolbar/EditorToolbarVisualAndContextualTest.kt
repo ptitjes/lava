@@ -12,7 +12,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
@@ -27,7 +26,6 @@ import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.editor.MdEditorView
 import io.github.ptitjes.lava.ui.editor.MdLdEditorView
 import io.github.ptitjes.lava.ui.editor.PresenceDensityToolbar
-import io.github.ptitjes.lava.ui.testing.awaitCompletion
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
@@ -37,12 +35,12 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
 
     testSuite("EditorActionToolbar layout and icon rendering") {
         @OptIn(ExperimentalTestApi::class)
-        test("renders single-row pinned trailing actions and icon-based buttons in compact viewport widths.") {
+        composeUiTest("renders single-row pinned trailing actions and icon-based buttons in compact viewport widths.") {
             var mode = EditorMode.Edit
             var undoCount = 0
             var redoCount = 0
 
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         Box(modifier = Modifier.size(width = 360.dp, height = 50.dp)) {
@@ -88,15 +86,15 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
 
                 onNodeWithTag("toolbar_mode_view", useUnmergedTree = true).performClick()
                 assertEquals(EditorMode.View, mode)
-            }.awaitCompletion()
+            
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("scrolls horizontally in narrow viewports so all leading and trailing controls remain accessible.") {
+        composeUiTest("scrolls horizontally in narrow viewports so all leading and trailing controls remain accessible.") {
             var mode = EditorMode.Edit
             var codeBlockClicks = 0
 
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         Box(modifier = Modifier.size(width = 160.dp, height = 50.dp)) {
@@ -138,14 +136,14 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
                     .assertIsDisplayed()
                     .performClick()
                 assertEquals(EditorMode.View, mode)
-            }.awaitCompletion()
+            
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("EditorToolbarButton renders Canvas icons and supports custom icon composables.") {
+        composeUiTest("EditorToolbarButton renders Canvas icons and supports custom icon composables.") {
             var clicked = false
 
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         EditorToolbarButton(
@@ -161,17 +159,17 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
                 onNodeWithTag("custom_icon_btn").assertIsDisplayed()
                 onNodeWithTag("custom_icon_btn").performClick()
                 assertTrue(clicked)
-            }
+            
         }
     }
 
     testSuite("PresenceDensityToolbar compact single-button controls") {
         @OptIn(ExperimentalTestApi::class)
-        test("cycles presence density states: FullAwareness -> SubtleGutter -> DistractionFree -> FullAwareness.") {
+        composeUiTest("cycles presence density states: FullAwareness -> SubtleGutter -> DistractionFree -> FullAwareness.") {
             var density by mutableStateOf(PresenceDensity.FullAwareness)
             var incognito by mutableStateOf(false)
 
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         PresenceDensityToolbar(
@@ -206,17 +204,18 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
                 // 5. Click incognito button: true -> false
                 onNodeWithTag("toolbar_presence_incognito").performClick()
                 assertEquals(false, incognito)
-            }
+            
         }
     }
 
     testSuite("MdEditorView contextual toolbar action visibility and wrapper active states") {
         @OptIn(ExperimentalTestApi::class)
-        test("hides inline formatting actions when selection is collapsed and shows them when text is selected.") {
+        composeUiTest("hides inline formatting actions when selection is collapsed and shows them when text is selected.") {
             val doc = MarkdownCodec.parse("peer-a", "Hello world markdown text")
             val ctrl = MdEditorController(document = doc)
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         MdEditorView(controller = ctrl)
@@ -253,13 +252,14 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
                 // Test clicking toolbar_clear clears formatting
                 onNodeWithTag("toolbar_clear").performClick()
                 waitForIdle()
+            
+            } finally {
+                ctrl.close()
             }
-
-            ctrl.close()
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("hides heading and list actions when active block is CodeBlock, while CodeBlock action remains active.") {
+        composeUiTest("hides heading and list actions when active block is CodeBlock, while CodeBlock action remains active.") {
             val md = """
                 ```kotlin
                 val a = 1
@@ -268,7 +268,8 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
             val doc = MarkdownCodec.parse("peer-a", md)
             val ctrl = MdEditorController(document = doc)
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         MdEditorView(controller = ctrl)
@@ -297,13 +298,14 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
                 assertEquals(MdBlockKind.Paragraph, ctrl.rope.value.blockByIndex(0).attributes.kind)
                 onNodeWithTag("toolbar_h1").assertIsDisplayed()
                 onNodeWithTag("toolbar_bullet_list").assertIsDisplayed()
+            
+            } finally {
+                ctrl.close()
             }
-
-            ctrl.close()
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("accurately reflects active wrapper state for Bullet List, Ordered List, Task List, Quote, and Callout.") {
+        composeUiTest("accurately reflects active wrapper state for Bullet List, Ordered List, Task List, Quote, and Callout.") {
             val md = """
                 - Bullet item
 
@@ -319,7 +321,8 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
             val doc = MarkdownCodec.parse("peer-a", md)
             val ctrl = MdEditorController(document = doc)
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         MdEditorView(controller = ctrl)
@@ -357,22 +360,24 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
                 ctrl.setCollapsedCaret(b4.charRange.first)
                 waitForIdle()
                 onNodeWithTag("toolbar_callout").assertIsDisplayed()
+            
+            } finally {
+                ctrl.close()
             }
-
-            ctrl.close()
         }
     }
 
     testSuite("MdLdEditorView contextual toolbar action visibility and semantic role actions") {
         @OptIn(ExperimentalTestApi::class)
-        test("shows inline formatting and semantic role actions only when text is selected.") {
+        composeUiTest("shows inline formatting and semantic role actions only when text is selected.") {
             val mdld = """
                 Maintained by [Alice].
             """.trimIndent()
             val doc = MDLDCodec.parse("peer-a", mdld)
             val ctrl = MdLdEditorController(document = doc, docId = "doc-test")
 
-            runComposeUiTest {
+            
+            try {
                 setContent {
                     LavaTheme {
                         MdLdEditorView(controller = ctrl)
@@ -405,9 +410,10 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
                 onNodeWithTag("toolbar_semantic_predicate").assertIsDisplayed()
                 onNodeWithTag("toolbar_semantic_class").assertIsDisplayed()
                 onNodeWithTag("toolbar_clear").assertIsDisplayed()
+            
+            } finally {
+                ctrl.close()
             }
-
-            ctrl.close()
         }
     }
 }

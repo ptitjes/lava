@@ -6,7 +6,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
@@ -256,7 +255,8 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
     }
 
     testSuite("Stateless UI event sink") {
-        test("dispatches UI events for share dialog and contact removal.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("dispatches UI events for share dialog and contact removal.") {
             val events = TestEventSink<PeerKeyringScreen.Event>()
             val contact = ContactCardItemState(
                 userId = "user-alice",
@@ -270,8 +270,7 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
                 eventSink = events::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         PeerKeyringUi(state = state)
@@ -302,10 +301,11 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
                     RemoveContact("user-alice"),
                     UpdateSearchQuery("bob"),
                 )
-            }
+            
         }
 
-        test("renders share contact card dialog and copies contact card URI.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders share contact card dialog and copies contact card URI.") {
             val events = TestEventSink<PeerKeyringScreen.Event>()
             val sampleUri = "lava:user?id=user-1&key=01020304"
             val state = PeerKeyringScreen.State(
@@ -318,8 +318,7 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
                 eventSink = events::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         PeerKeyringUi(state = state)
@@ -330,10 +329,11 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
                 onNodeWithText(sampleUri).assertExists()
                 onNodeWithText("Copy Link").performClick()
                 onNodeWithText("Copied!").assertExists()
-            }
+            
         }
 
-        test("renders import contact card dialog with validation error message.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders import contact card dialog with validation error message.") {
             val events = TestEventSink<PeerKeyringScreen.Event>()
             val formState = ImportContactFormState(initialInput = "invalid:uri")
             formState.submit()
@@ -342,8 +342,7 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
                 eventSink = events::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         PeerKeyringUi(state = state)
@@ -352,7 +351,7 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
 
                 onNodeWithText("Import Contact Card").assertExists()
                 onNodeWithText("Invalid Contact Card invite link or payload.").assertExists()
-            }
+            
         }
     }
 }

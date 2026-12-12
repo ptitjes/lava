@@ -3,7 +3,6 @@ package io.github.ptitjes.lava.diagnostics
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
@@ -278,15 +277,15 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
     }
 
     testSuite("Stateless UI event sink") {
-        test("dispatches close drawer intent when close button is clicked in UI.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("dispatches close drawer intent when close button is clicked in UI.") {
             val events = TestEventSink<NetworkDiagnosticsScreen.Event>()
             val state = NetworkDiagnosticsScreen.State(
                 isOpen = true,
                 eventSink = events::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         NetworkDiagnosticsUi(state = state)
@@ -295,18 +294,18 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
 
                 onNodeWithText("✕").performClick()
                 events.assertEvent(NetworkDiagnosticsScreen.Event.CloseDrawer)
-            }
+            
         }
 
-        test("dispatches ForceAntiEntropyResync intent when force resync button is clicked in UI.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("dispatches ForceAntiEntropyResync intent when force resync button is clicked in UI.") {
             val events = TestEventSink<NetworkDiagnosticsScreen.Event>()
             val state = NetworkDiagnosticsScreen.State(
                 isOpen = true,
                 eventSink = events::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         NetworkDiagnosticsUi(state = state)
@@ -315,18 +314,18 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
 
                 onNodeWithText("🔄 Force Anti-Entropy Resync").performClick()
                 events.assertEvent(NetworkDiagnosticsScreen.Event.ForceAntiEntropyResync())
-            }
+            
         }
 
-        test("dispatches RebuildDerivedProjections intent when rebuild projections button is clicked in UI.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("dispatches RebuildDerivedProjections intent when rebuild projections button is clicked in UI.") {
             val events = TestEventSink<NetworkDiagnosticsScreen.Event>()
             val state = NetworkDiagnosticsScreen.State(
                 isOpen = true,
                 eventSink = events::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         NetworkDiagnosticsUi(state = state)
@@ -335,10 +334,11 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
 
                 onNodeWithText("Rebuild Derived Projections").performClick()
                 events.assertEvent(NetworkDiagnosticsScreen.Event.RebuildDerivedProjections)
-            }
+            
         }
 
-        test("renders empty state messages when peer and channel metrics are empty.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders empty state messages when peer and channel metrics are empty.") {
             val state = NetworkDiagnosticsScreen.State(
                 isOpen = true,
                 peerMetrics = emptyMap(),
@@ -346,8 +346,7 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
                 eventSink = {},
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         NetworkDiagnosticsUi(state = state)
@@ -358,10 +357,11 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
                 onNodeWithText("No active peers connected in mesh.").assertExists()
                 onNodeWithText("Active Replication Channels (0)").assertExists()
                 onNodeWithText("No active replication channels.").assertExists()
-            }
+            
         }
 
-        test("renders live peer and channel metrics without fake fallback data.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders live peer and channel metrics without fake fallback data.") {
             val state = NetworkDiagnosticsScreen.State(
                 isOpen = true,
                 peerMetrics = mapOf(
@@ -390,8 +390,7 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
                 eventSink = {},
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         NetworkDiagnosticsUi(state = state)
@@ -402,18 +401,18 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
                 onNodeWithText("Node-X (Direct)").assertExists()
                 onNodeWithText("Active Replication Channels (1)").assertExists()
                 onNodeWithText("Team Document Tree").assertExists()
-            }
+            
         }
 
-        test("renders in-flight progress indicator when resyncing is active.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders in-flight progress indicator when resyncing is active.") {
             val state = NetworkDiagnosticsScreen.State(
                 isOpen = true,
                 maintenanceStatus = NetworkDiagnosticsScreen.MaintenanceStatus.Resyncing,
                 eventSink = {},
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         NetworkDiagnosticsUi(state = state)
@@ -422,18 +421,18 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
 
                 onNodeWithText("Resyncing Merkle Trees...").assertExists()
                 onNodeWithText("Executing Merkle anti-entropy resync...").assertExists()
-            }
+            
         }
 
-        test("renders in-flight progress indicator when rebuilding projections is active.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders in-flight progress indicator when rebuilding projections is active.") {
             val state = NetworkDiagnosticsScreen.State(
                 isOpen = true,
                 maintenanceStatus = NetworkDiagnosticsScreen.MaintenanceStatus.RebuildingProjections,
                 eventSink = {},
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         NetworkDiagnosticsUi(state = state)
@@ -442,18 +441,18 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
 
                 onNodeWithText("Rebuilding SQLite...").assertExists()
                 onNodeWithText("Reconstructing SQLite indices from authoritative CRDT snapshots...").assertExists()
-            }
+            
         }
 
-        test("renders completed status banner message.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders completed status banner message.") {
             val state = NetworkDiagnosticsScreen.State(
                 isOpen = true,
                 maintenanceStatus = NetworkDiagnosticsScreen.MaintenanceStatus.Completed("Anti-entropy resync completed successfully for default"),
                 eventSink = {},
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         NetworkDiagnosticsUi(state = state)
@@ -461,18 +460,18 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
                 }
 
                 onNodeWithText("Anti-entropy resync completed successfully for default").assertExists()
-            }
+            
         }
 
-        test("renders failed status banner message.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders failed status banner message.") {
             val state = NetworkDiagnosticsScreen.State(
                 isOpen = true,
                 maintenanceStatus = NetworkDiagnosticsScreen.MaintenanceStatus.Failed("Resync failed: peer unreachable"),
                 eventSink = {},
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         NetworkDiagnosticsUi(state = state)
@@ -480,7 +479,7 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
                 }
 
                 onNodeWithText("Resync failed: peer unreachable").assertExists()
-            }
+            
         }
     }
 }

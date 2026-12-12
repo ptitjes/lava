@@ -8,7 +8,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
@@ -681,7 +680,8 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
     }
 
     testSuite("Stateless UI event sink") {
-        test("dispatches UI events for mode switching, sub-tabs, torch, and device revocation.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("dispatches UI events for mode switching, sub-tabs, torch, and device revocation.") {
             val events = TestEventSink<DevicePairingScreen.Event>()
             val enrolledList = listOf(
                 EnrolledDeviceState(
@@ -712,8 +712,7 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 eventSink = events::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         DevicePairingUi(state = state)
@@ -746,10 +745,11 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                     DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.SAS_CODE),
                     DevicePairingScreen.Event.RefreshPairingPayload,
                 )
-            }
+            
         }
 
-        test("dispatches UI events for scanner authorization and simulated QR input.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("dispatches UI events for scanner authorization and simulated QR input.") {
             val events = TestEventSink<DevicePairingScreen.Event>()
             val state = DevicePairingScreen.State(
                 mode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE,
@@ -757,8 +757,7 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 eventSink = events::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         DevicePairingUi(state = state)
@@ -776,10 +775,11 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                     DevicePairingScreen.Event.ToggleTorch,
                     DevicePairingScreen.Event.ScanQrPayload("lava:pair?k=test&r=123&t=180"),
                 )
-            }
+            
         }
 
-        test("dispatches UI events for device revocation in device management panel.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("dispatches UI events for device revocation in device management panel.") {
             val events = TestEventSink<DevicePairingScreen.Event>()
             val enrolledList = listOf(
                 EnrolledDeviceState(
@@ -808,8 +808,7 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 eventSink = events::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         DevicePairingUi(state = state)
@@ -819,10 +818,11 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 // Click revoke button for secondary device
                 onNodeWithText("Revoke").performClick()
                 events.assertEvent(DevicePairingScreen.Event.RevokeDevice("device-2"))
-            }
+            
         }
 
-        test("renders copy pairing URI button and text on host enrollment screen.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders copy pairing URI button and text on host enrollment screen.") {
             val events = TestEventSink<DevicePairingScreen.Event>()
             val sampleUri = "lava:pair?k=ephemeralKey&r=rendezvous-123456&t=180000"
             val payload = PairingPayloadState(
@@ -842,8 +842,7 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 eventSink = events::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         DevicePairingUi(state = state)
@@ -853,10 +852,11 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 onNodeWithText(sampleUri).assertExists()
                 onNodeWithText("Copy Pairing URI").performClick()
                 onNodeWithText("Copied Pairing URI!").assertExists()
-            }
+            
         }
 
-        test("renders copy SAS code button and text on SAS tab.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders copy SAS code button and text on SAS tab.") {
             val events = TestEventSink<DevicePairingScreen.Event>()
             val state = DevicePairingScreen.State(
                 mode = DevicePairingScreen.Mode.HOST_ENROLL,
@@ -866,8 +866,7 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 eventSink = events::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         DevicePairingUi(state = state)
@@ -877,18 +876,18 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 onAllNodesWithText("9A2F-4B8C").assertCountEquals(2)
                 onNodeWithText("Copy SAS Code").performClick()
                 onNodeWithText("Copied SAS Code!").assertExists()
-            }
+            
         }
 
-        test("renders and edits local device name in top header card.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders and edits local device name in top header card.") {
             val events = TestEventSink<DevicePairingScreen.Event>()
             val state = DevicePairingScreen.State(
                 currentDeviceName = "My Primary Machine",
                 eventSink = events::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         DevicePairingUi(state = state)
@@ -906,10 +905,11 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 onNodeWithText("Save").performClick()
 
                 events.assertEvent(DevicePairingScreen.Event.UpdateCurrentDeviceName("My Primary Machine Updated"))
-            }
+            
         }
 
-        test("renders read-only advertised name badge and confirms authorization in scanner panel.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders read-only advertised name badge and confirms authorization in scanner panel.") {
             val events = TestEventSink<DevicePairingScreen.Event>()
             val samplePayload = PairingPayloadState(
                 rendezvousToken = "token-123",
@@ -929,8 +929,7 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 eventSink = events::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         DevicePairingUi(state = state)
@@ -943,10 +942,11 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
 
                 onNodeWithText("Authorize & Issue Certificate").performClick()
                 events.assertEvent(DevicePairingScreen.Event.ConfirmAuthorization("Bob Pixel Tablet"))
-            }
+            
         }
 
-        test("omits mode header tabs including Authorize another device when enrollOnly is true.") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("omits mode header tabs including Authorize another device when enrollOnly is true.") {
             val events = TestEventSink<DevicePairingScreen.Event>()
             val state = DevicePairingScreen.State.HostEnroll(
                 currentDeviceName = "My Laptop",
@@ -954,8 +954,7 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 eventSink = events::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         DevicePairingUi(state = state)
@@ -965,7 +964,7 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 onNodeWithText("This Device Name").assertExists()
                 onNodeWithText("My Laptop").assertExists()
                 onNodeWithText("Authorize another device").assertDoesNotExist()
-            }
+            
         }
     }
 }

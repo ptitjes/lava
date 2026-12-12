@@ -10,7 +10,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
@@ -29,8 +28,7 @@ import kotlin.test.assertTrue
 val VisibleBlockLayoutRegistryUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
     testSuite("VisibleBlockLayoutRegistry selection bounds and padding") {
         @OptIn(ExperimentalTestApi::class)
-        test("computeLineSegmentRects expands vertical bounds on outer lines without double-blending overlap.") {
-            runComposeUiTest {
+        composeUiTest("computeLineSegmentRects expands vertical bounds on outer lines without double-blending overlap.") {
                 setContent {
                     LavaTheme {
                         val textMeasurer = rememberTextMeasurer()
@@ -96,11 +94,11 @@ val VisibleBlockLayoutRegistryUiTest by testSuite(testConfig = TestConfig.compos
                         assertEquals(line1BaseTop, line1.top)
                     }
                 }
-            }
+            
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("selectionRectsInViewport and selectionAnchorBoundsInWindow expand vertical bounds for remote presence and inline action bar.") {
+        composeUiTest("selectionRectsInViewport and selectionAnchorBoundsInWindow expand vertical bounds for remote presence and inline action bar.") {
             val doc =
                 Text(replicaId = "peer-a").apply {
                     edit {
@@ -113,7 +111,7 @@ val VisibleBlockLayoutRegistryUiTest by testSuite(testConfig = TestConfig.compos
             val block2 = rope.blockByIndex(2)
             val registry = VisibleBlockLayoutRegistry()
 
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         val density = LocalDensity.current
@@ -230,7 +228,7 @@ val VisibleBlockLayoutRegistryUiTest by testSuite(testConfig = TestConfig.compos
                 val moveDownAtBottom =
                     registry.resolveVerticalMove(currentIndex = 17, direction = 1, preferredX = 50f)
                 assertEquals(17, moveDownAtBottom)
-            }
+            
         }
     }
 }

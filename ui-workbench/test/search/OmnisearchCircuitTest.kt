@@ -4,7 +4,6 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
@@ -401,7 +400,8 @@ val OmnisearchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
 
     testSuite("OmnisearchUi Compose UI rendering and interactions") {
 
-        test("renders search bar, FTS5 results, and dispatches item selection") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders search bar, FTS5 results, and dispatches item selection") {
             val events = TestEventSink<OmnisearchScreen.Event>()
             val doc1 = SearchResultItemState(
                 docId = DocId("architecture.md"),
@@ -425,8 +425,7 @@ val OmnisearchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
                 eventSink = events::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         OmnisearchUi(state = state)
@@ -447,10 +446,11 @@ val OmnisearchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
                     SelectResult(docId = "architecture.md", rootId = "root-1"),
                     ClearQuery,
                 )
-            }
+            
         }
 
-        test("renders command palette items in command mode and dispatches command execution") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders command palette items in command mode and dispatches command execution") {
             val events = TestEventSink<OmnisearchScreen.Event>()
             val cmd1 = CommandPaletteItem(
                 id = "workbench:toggle-sidebar",
@@ -472,8 +472,7 @@ val OmnisearchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
                 eventSink = events::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         OmnisearchUi(state = state)
@@ -489,10 +488,11 @@ val OmnisearchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
                 // Click command item
                 onNodeWithText("Toggle Primary Sidebar").performClick()
                 events.assertEvent(ExecuteCommand("workbench:toggle-sidebar"))
-            }
+            
         }
 
-        test("renders placeholder when search query is empty") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders placeholder when search query is empty") {
             val events = TestEventSink<OmnisearchScreen.Event>()
             val state = OmnisearchScreen.State(
                 query = "",
@@ -501,8 +501,7 @@ val OmnisearchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
                 eventSink = events::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         OmnisearchUi(state = state)
@@ -511,10 +510,11 @@ val OmnisearchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
 
                 onNodeWithText("Type to search workspace documents…").assertExists()
                 onNodeWithText("Documents").assertExists()
-            }
+            
         }
 
-        test("renders no documents found when non-empty search query has no results") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders no documents found when non-empty search query has no results") {
             val events = TestEventSink<OmnisearchScreen.Event>()
             val state = OmnisearchScreen.State(
                 query = "nonexistent query",
@@ -523,8 +523,7 @@ val OmnisearchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
                 eventSink = events::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         OmnisearchUi(state = state)
@@ -532,10 +531,11 @@ val OmnisearchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
                 }
 
                 onNodeWithText("No documents found").assertExists()
-            }
+            
         }
 
-        test("renders no matching commands when filtered command palette is empty") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders no matching commands when filtered command palette is empty") {
             val events = TestEventSink<OmnisearchScreen.Event>()
             val state = OmnisearchScreen.State(
                 query = ">unknown",
@@ -544,8 +544,7 @@ val OmnisearchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
                 eventSink = events::invoke,
             )
 
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         OmnisearchUi(state = state)
@@ -554,7 +553,7 @@ val OmnisearchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
 
                 onNodeWithText("No matching commands found").assertExists()
                 onNodeWithText("Commands").assertExists()
-            }
+            
         }
     }
 }

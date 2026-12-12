@@ -6,7 +6,6 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.TestConfig
@@ -205,10 +204,10 @@ val RestoreRecoveryPhraseTest by testSuite(testConfig = TestConfig.composeUiTest
         coreGraph.close()
     }
 
-    test("RestoreRecoveryPhraseUi renders Step 1 with phrase input and error, and dispatches events") {
+    composeUiTest("RestoreRecoveryPhraseUi renders Step 1 with phrase input and error, and dispatches events") {
         val events = mutableListOf<RestoreRecoveryPhraseScreen.Event>()
 
-        runComposeUiTest {
+        
             setContent {
                 LavaTheme {
                     RestoreRecoveryPhraseUi(
@@ -231,13 +230,13 @@ val RestoreRecoveryPhraseTest by testSuite(testConfig = TestConfig.composeUiTest
             assertTrue(
                 events.contains(RestoreRecoveryPhraseScreen.Event.UpdatePhraseInput("abandon ability")),
             )
-        }
+        
     }
 
-    test("RestoreRecoveryPhraseUi renders Step 3 and dispatches Complete") {
+    composeUiTest("RestoreRecoveryPhraseUi renders Step 3 and dispatches Complete") {
         val events = mutableListOf<RestoreRecoveryPhraseScreen.Event>()
 
-        runComposeUiTest {
+        
             setContent {
                 LavaTheme {
                     RestoreRecoveryPhraseUi(
@@ -259,6 +258,6 @@ val RestoreRecoveryPhraseTest by testSuite(testConfig = TestConfig.composeUiTest
                 events.contains(RestoreRecoveryPhraseScreen.Event.ToggleBiometricLock(true)),
             )
             assertTrue(events.contains(RestoreRecoveryPhraseScreen.Event.Complete))
-        }
+        
     }
 }

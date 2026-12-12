@@ -9,7 +9,6 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.TestEventSink
@@ -747,7 +746,7 @@ val TreeNavigatorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
 
     testSuite("Compose UI rendering and event dispatch") {
         @OptIn(ExperimentalTestApi::class)
-        test("renders workspace roots and emits actions on click") {
+        composeUiTest("renders workspace roots and emits actions on click") {
             val events = TestEventSink<TreeNavigatorScreen.Event>()
             val state = TreeNavigatorScreen.State(
                 roots = listOf(RootItemState(rootId = RootId("root-1"), name = "Test Root", isShared = false)),
@@ -775,7 +774,7 @@ val TreeNavigatorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 eventSink = events::invoke,
             )
 
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         TreeNavigatorUi(state = state)
@@ -797,11 +796,11 @@ val TreeNavigatorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                     SelectNode("doc-row-1"),
                     OpenJoinRootDialog,
                 )
-            }
+            
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("renders join shared root dialog and submits input") {
+        composeUiTest("renders join shared root dialog and submits input") {
             val events = TestEventSink<TreeNavigatorScreen.Event>()
             val state = TreeNavigatorScreen.State(
                 joinRootDialog = TreeNavigatorScreen.JoinRootDialogState(
@@ -810,7 +809,7 @@ val TreeNavigatorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 eventSink = events::invoke,
             )
 
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         TreeNavigatorUi(state = state)
@@ -822,11 +821,11 @@ val TreeNavigatorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
 
                 onNodeWithTag("btn_submit_join_root").performClick()
                 events.assertEvent(SubmitJoinRoot("lava:root?id=123&name=Shared"))
-            }
+            
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("renders all new options in dropdown menu and emits typed creation events") {
+        composeUiTest("renders all new options in dropdown menu and emits typed creation events") {
             val events = TestEventSink<TreeNavigatorScreen.Event>()
             val fakeTxtAdapter = FakeStageAdapter(
                 docTypeId = DocTypeIds.TEXT,
@@ -861,7 +860,7 @@ val TreeNavigatorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                     eventSink = events::invoke,
                 )
 
-            runComposeUiTest {
+            
                 setContent {
                     LavaTheme {
                         TreeNavigatorUi(state = state)
@@ -888,7 +887,7 @@ val TreeNavigatorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                         parentFolderId = null,
                     ),
                 )
-            }
+            
         }
     }
 }

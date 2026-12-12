@@ -6,7 +6,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.v2.runComposeUiTest
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.text.md.MdCalloutKind
@@ -16,9 +15,8 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 val EditorIconsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
     testSuite("EditorIcons component") {
-        test("renders all material vector icons") {
-            @OptIn(ExperimentalTestApi::class)
-            runComposeUiTest {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders all material vector icons") {
                 setContent {
                     LavaTheme {
                         Column {
@@ -130,7 +128,7 @@ val EditorIconsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 onNodeWithTag("icon_h4").assertIsDisplayed()
                 onNodeWithTag("icon_h5").assertIsDisplayed()
                 onNodeWithTag("icon_h6").assertIsDisplayed()
-            }
+            
         }
     }
 }
