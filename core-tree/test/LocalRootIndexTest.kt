@@ -1,0 +1,154 @@
+package io.github.ptitjes.lava.core.tree
+
+import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
+import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.toRootId
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import us.tractat.kuilt.crdt.LWWMap
+import us.tractat.kuilt.crdt.ReplicaId
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+val LocalRootIndexTest by testSuite {
+
+    test("creating personal roots durably records their RootIds in the local Root index.") {
+        val store = InMemoryDurableStore()
+        val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-1"))
+
+        val personal1 = treeStore.createRoot("Personal Notes", rootId = RootId("root-personal-1"))
+        val personal2 = treeStore.createRoot("Work Projects", rootId = RootId("root-personal-2"))
+
+        val index = store.readLocalRootIndex()
+        assertEquals(setOf(RootId("root-personal-1"), RootId("root-personal-2")), index)
+
+        val directIndex = store.read(DurableStoreKeys.localRootIndex())
+        assertEquals(setOf(RootId("root-personal-1"), RootId("root-personal-2")), directIndex)
+
+        treeStore.close()
+    }
+
+    test("marking a root as shared durably records its RootId in the local Root index.") {
+        val store = InMemoryDurableStore()
+        val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-1"))
+
+        val root = treeStore.createRoot("Team Space", rootId = RootId("root-team"))
+        treeStore.setRootShared(root.rootId, isShared = true)
+
+        val index = store.readLocalRootIndex()
+        assertTrue(index.contains(RootId("root-team")))
+
+        val manifest = store.read(DurableStoreKeys.rootManifest(RootId("root-team")))
+        assertNotNull(manifest)
+        assertTrue(manifest.isShared)
+
+        treeStore.close()
+    }
+
+    test("joining and opening a shared root in another TreeStore records its RootId in the local Root index.") {
+        val store = InMemoryDurableStore()
+
+        // Peer 1 creates shared root
+        val treeStore1 = LavaTreeStore(store = store, peerId = ReplicaId("peer-1"))
+        val sharedRoot = treeStore1.createRoot("Shared Docs", rootId = RootId("root-shared-docs"))
+        treeStore1.setRootShared(sharedRoot.rootId, isShared = true)
+        treeStore1.close()
+
+        // Peer 2 joins existing shared root by opening it
+        val treeStore2 = LavaTreeStore(store = store, peerId = ReplicaId("peer-2"))
+        val opened = treeStore2.getOrOpenRoot(RootId("root-shared-docs"))
+        assertNotNull(opened)
+        assertEquals("Shared Docs", opened.manifest.name)
+        assertTrue(opened.manifest.isShared)
+
+        val index = store.readLocalRootIndex()
+        assertTrue(index.contains(RootId("root-shared-docs")))
+
+        treeStore2.close()
+    }
+
+    test("merging a remote Personal Root Catalog persists all RootIds in the local Root index.") {
+        val store = InMemoryDurableStore()
+        val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-local"))
+
+        var remoteCatalog = LWWMap.empty<String, RootManifest>()
+        val manifestA = RootManifest(rootId = RootId("root-remote-a"), name = "Remote A", createdAt = 1000L)
+        val manifestB = RootManifest(rootId = RootId("root-remote-b"), name = "Remote B", createdAt = 2000L)
+        val patchA = remoteCatalog.set(ReplicaId("peer-remote"), 1L, manifestA.rootId.value, manifestA)
+        remoteCatalog = remoteCatalog.piece(patchA.delta)
+        val patchB = remoteCatalog.set(ReplicaId("peer-remote"), 2L, manifestB.rootId.value, manifestB)
+        remoteCatalog = remoteCatalog.piece(patchB.delta)
+
+        treeStore.mergeRootCatalog(remoteCatalog)
+
+        val index = store.readLocalRootIndex()
+        assertTrue(index.contains(RootId("root-remote-a")))
+        assertTrue(index.contains(RootId("root-remote-b")))
+
+        val roots = treeStore.roots.value
+        assertEquals(2, roots.size)
+        assertTrue(roots.any { it.rootId == RootId("root-remote-a") && it.name == "Remote A" })
+        assertTrue(roots.any { it.rootId == RootId("root-remote-b") && it.name == "Remote B" })
+
+        treeStore.close()
+    }
+
+    test("closing and reopening TreeStore rediscovers all personal and shared roots with accurate metadata.") {
+        val store = InMemoryDurableStore()
+
+        // Session 1: Create personal and shared roots
+        val treeStore1 = LavaTreeStore(store = store, peerId = ReplicaId("peer-1"))
+        val r1 = treeStore1.createRoot("Personal Vault", rootId = RootId("root-p1"))
+        val r2 = treeStore1.createRoot("Shared Workspace", rootId = RootId("root-s1"))
+        treeStore1.setRootShared(r2.rootId, isShared = true)
+        treeStore1.renameRoot(r1.rootId, "Renamed Vault")
+        treeStore1.close()
+
+        // Session 2: Reopen TreeStore against same DurableStore
+        val treeStore2 = LavaTreeStore(store = store, peerId = ReplicaId("peer-1"))
+        treeStore2.refreshRoots()
+
+        val restoredRoots = treeStore2.roots.value
+        assertEquals(2, restoredRoots.size)
+
+        val personalItem = restoredRoots.find { it.rootId == RootId("root-p1") }
+        assertNotNull(personalItem)
+        assertEquals("Renamed Vault", personalItem.name)
+        assertFalse(personalItem.isShared)
+
+        val sharedItem = restoredRoots.find { it.rootId == RootId("root-s1") }
+        assertNotNull(sharedItem)
+        assertEquals("Shared Workspace", sharedItem.name)
+        assertTrue(sharedItem.isShared)
+
+        treeStore2.close()
+    }
+
+    test("concurrent root creations and joins safely record all roots into the local Root index.") {
+        val store = InMemoryDurableStore()
+        val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-concurrent"))
+
+        val count = 20
+        coroutineScope {
+            val jobs = (1..count).map { i ->
+                async {
+                    treeStore.createRoot("Root $i", rootId = RootId("root-$i"))
+                }
+            }
+            jobs.awaitAll()
+        }
+
+        val index = store.readLocalRootIndex()
+        assertEquals(count, index.size)
+        for (i in 1..count) {
+            assertTrue(index.contains(RootId("root-$i")))
+        }
+
+        treeStore.close()
+    }
+}
