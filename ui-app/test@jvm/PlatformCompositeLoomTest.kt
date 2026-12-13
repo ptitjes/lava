@@ -36,7 +36,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
-private fun createStartedInMemoryCoreGraph(
+private suspend fun createStartedInMemoryCoreGraph(
     peerId: String = "peer-jvm-1",
     store: DurableStore = InMemoryDurableStore(),
     loom: us.tractat.kuilt.core.Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
@@ -54,7 +54,7 @@ private fun createStartedInMemoryCoreGraph(
     return coreGraph
 }
 
-private fun createStartedCoreGraph(
+private suspend fun createStartedCoreGraph(
     dataDir: String,
     loom: us.tractat.kuilt.core.Loom? = null,
 ): CoreGraph {
@@ -707,20 +707,16 @@ val PlatformCompositeLoomTest by testSuite {
         val dir2 = java.nio.file.Files.createTempDirectory("lava-pres-reopen-2").toFile().absolutePath
 
         val id1Stored =
-            kotlinx.coroutines.runBlocking {
-                io.github.ptitjes.lava.core.foundation.storage.LavaDatabase.open("$dir1/lava.db").use { database ->
-                    io.github.ptitjes.lava.core.identity.IdentityStore.bootstrap(
-                        io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore(database),
-                    )
-                }
+            io.github.ptitjes.lava.core.foundation.storage.LavaDatabase.open("$dir1/lava.db").use { database ->
+                io.github.ptitjes.lava.core.identity.IdentityStore.bootstrap(
+                    io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore(database),
+                )
             }
         val id2Stored =
-            kotlinx.coroutines.runBlocking {
-                io.github.ptitjes.lava.core.foundation.storage.LavaDatabase.open("$dir2/lava.db").use { database ->
-                    io.github.ptitjes.lava.core.identity.IdentityStore.bootstrap(
-                        io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore(database),
-                    )
-                }
+            io.github.ptitjes.lava.core.foundation.storage.LavaDatabase.open("$dir2/lava.db").use { database ->
+                io.github.ptitjes.lava.core.identity.IdentityStore.bootstrap(
+                    io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore(database),
+                )
             }
 
         val loom1 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(id1Stored.peerId.value), useLoopbackRegistry = false)
