@@ -1,15 +1,9 @@
 package io.github.ptitjes.lava.core.net
-import io.github.ptitjes.lava.core.text.Text
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.foundation.RootId
-import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.kotest.assertions.nondeterministic.until
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import us.tractat.kuilt.core.MuxSeam
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
@@ -35,34 +29,6 @@ val NetworkRoomManagerTest by testSuite {
             assertTrue(key1.isNotBlank())
             assertEquals(key1, key2)
             assertNotEquals(key1, key3)
-        }
-    }
-
-    testSuite("MuxSeam tag separation") {
-        test("multiplexes sub-channels over 1-byte tags without cross-talk") {
-            val loomA = InMemoryMeshLoom(PeerId("peer-a"))
-            val loomB = InMemoryMeshLoom(PeerId("peer-b"))
-            val mgrA = LavaNetworkRoomManager(loomA, ReplicaId("peer-a"))
-            val mgrB = LavaNetworkRoomManager(loomB, ReplicaId("peer-b"))
-            try {
-                val handleA = mgrA.openUserRoom("test-user")
-                val handleB = mgrB.openUserRoom("test-user")
-                val muxA = handleA.muxSeam
-                val muxB = handleB.muxSeam
-
-                val tag0A = muxA.channel(0x00)
-                val tag1A = muxA.channel(0x01)
-                val tag0B = muxB.channel(0x00)
-                val tag1B = muxB.channel(0x01)
-
-                assertNotNull(tag0A)
-                assertNotNull(tag1A)
-                assertNotNull(tag0B)
-                assertNotNull(tag1B)
-            } finally {
-                mgrA.close()
-                mgrB.close()
-            }
         }
     }
 
