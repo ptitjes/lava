@@ -485,8 +485,10 @@ public class LavaTreeStore(
         scope
             .async {
                 val root = getOrOpenRoot(rootId)
-                root?.setShared(isShared)
-                recordLocalRootId(rootId)
+                if (root != null) {
+                    root.setShared(isShared)
+                    recordLocalRootId(rootId)
+                }
                 refreshRoots()
             }
             .await()

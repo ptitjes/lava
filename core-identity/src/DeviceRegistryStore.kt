@@ -7,6 +7,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
+import io.github.ptitjes.lava.core.foundation.storage.PrefixedDurableStore
 import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
@@ -174,8 +175,8 @@ public class LavaDeviceRegistryStore(
     private suspend fun getOrOpenRevocationList(): RevocationList? {
         if (localRevocationList == null) {
             localRevocationList =
-                runCatching {
-                    RevocationList.open(store)
+                runSuspendCatching {
+                    RevocationList.open(PrefixedDurableStore(store))
                 }
                     .getOrNull()
         }
