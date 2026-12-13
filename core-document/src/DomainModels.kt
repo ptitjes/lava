@@ -5,7 +5,7 @@ import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
-import io.github.ptitjes.lava.core.foundation.storage.StoreKey
+import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
 import kotlinx.serialization.Serializable
 
 /** Canonical `DocTypeId` constants for Lava's 3-stage prose document architecture. */
@@ -24,11 +24,11 @@ public data class DocumentMetadata(
     public val docTypeId: String,
 )
 
-public fun DurableStoreKeys.docMeta(docId: DocId): StoreKey<DocumentMetadata> =
-    StoreKey("docs/${docId.value}/meta.json", DocumentMetadata.serializer())
+public fun DurableStoreKeys.docMeta(docId: DocId): TypedStoreKey<DocumentMetadata> =
+    TypedStoreKey("docs/${docId.value}/meta.json", DocumentMetadata.serializer())
 
-public fun DurableStoreKeys.docSyncSummary(docId: DocId): StoreKey<DocSyncSummary> =
-    StoreKey("docs/${docId.value}/sync-summary.cbor", DocSyncSummary.serializer())
+public fun DurableStoreKeys.docSyncSummary(docId: DocId): TypedStoreKey<DocSyncSummary> =
+    TypedStoreKey("docs/${docId.value}/sync-summary.cbor", DocSyncSummary.serializer())
 
 @Serializable
 public data class DocumentState(

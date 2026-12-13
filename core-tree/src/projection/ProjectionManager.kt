@@ -21,6 +21,7 @@ import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
+import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.util.defaultSqliteDispatcher
 import io.github.ptitjes.lava.core.text.MdLdRichTextRope
 import io.github.ptitjes.lava.core.text.mdld.MdLdPayload
