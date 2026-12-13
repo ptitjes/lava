@@ -85,11 +85,15 @@ The device-scoped, optionally encrypted on-disk persistence container holding th
 _Avoid_: Root, workspace, account database
 
 **Device Key**:
-A local cryptographic keypair generated and held exclusively by a single physical device for signing and encryption.
+A physical device's local, non-exportable P-256 cryptographic identity managed by `kuilt-identity` (`DeviceKey` in `DeviceKeyStore.platform(...)`, identified by a W3C `DidKey` and signing application payloads via domain-separated `signApp`/`verifyApp`), paired with a local non-exportable P-256 `SealKeyPair` (`kuilt-seal`) for `Encrypted Key Box` decryption.
 _Avoid_: User key, session token, client secret
 
+**DidKey**:
+A W3C `did:key` (`did:key:zDn…`) identifier representing a physical device's P-256 `DeviceKey` in `kuilt-identity`, verified on every `Sync Room` `Member` and hashed (16-hex `SHA-256` prefix) to derive the device's compact CRDT `ReplicaId`.
+_Avoid_: Device UUID, raw pubkey hex, peer token
+
 **Device Certificate**:
-A cryptographic attestation signed by the User Master Identity delegating authoring and replication authority to a specific Device Key.
+A cryptographic attestation signed by the User Master Identity delegating authoring and replication authority to a specific device's `DidKey` and per-device `SealPublicKey`.
 _Avoid_: API token, bearer token, auth header
 
 **Device Registry**:
@@ -105,8 +109,12 @@ An ephemeral, high-utility QR code containing a short-lived rendezvous token and
 _Avoid_: Login barcode, auth code, sync link
 
 **Sync Room**:
-A Kuilt `SeamRoom` instance bound to either a user's paired personal devices (`lava:user:<userId>`) or a specific Shared Root (`lava:root:<rootId>`), converging symmetrically via deterministic host election (`min(PeerId)`) over a long-lived `CompositeLoom` mesh `Seam` and multiplexing entity-scoped `RoomChannel`s.
+A Kuilt `SeamRoom` instance bound to either a user's paired personal devices (`lava:user:<userId>`) or a specific Shared Root (`lava:root:<rootId>`), authenticating members by proven `DidKey` under `HostAdmission` (`RoomAdmissionPolicy` + persisted `RevocationList`), converging symmetrically via deterministic host election (`min(PeerId)`) with `AdoptRole` over a long-lived `CompositeLoom` mesh `Seam`, and multiplexing entity-scoped `RoomChannel`s.
 _Avoid_: Sync socket, collaboration session, network hub
+
+**RoomAdmissionPolicy**:
+The Persona-ready `HostAdmission` seam in `core-sync` controlling which newcomers a `Sync Room` host admits (strict `DeviceRegistryStore` `DidKey` allowlist + persisted `RevocationList` for `Personal Sync Room`s; epoch-bound `roomKey` capability + `RevocationList` for `Shared Root Sync Room`s on Kuilt `0.7.8`, upgrading to proven `PersonaId` admission when Kuilt Personas ships).
+_Avoid_: Auth filter, socket gatekeeper, room ACL
 
 **Personal Sync Room**:
 The shared `Sync Room` (`lava:user:<userId>`) woven across all of a user's enrolled devices, multiplexing the User Channel (`lava:user:<userId>`), per-root channels (`lava:root:<rootId>`), and per-document channels (`lava:doc:<docId>`) across all personal Roots.
@@ -149,7 +157,7 @@ A Root explicitly configured with multi-peer access permissions and encrypted wi
 _Avoid_: Shared folder, shared vault, collaborative workspace
 
 **Root Access Policy**:
-A root-level replicated access control declaration defining authorized User Master Identities and their assigned roles (Owner, Editor, Viewer).
+A root-level replicated access control declaration defining authorized User Master Identities, their assigned roles (`Owner`, `Editor`, `Viewer`), member-published verified `Device Certificate`s, and per-device `Encrypted Key Box`es.
 _Avoid_: Permission list, ACL table, role config
 
 **Root Content Key**:
@@ -161,7 +169,7 @@ A monotonically increasing generation number for a Root Content Key, rotated upo
 _Avoid_: Key version, ratchet stage, crypto generation
 
 **Encrypted Key Box**:
-An X25519-encapsulated symmetric payload distributing the active Root Content Key to an authorized collaborator's User Master Public Key.
+A `kuilt-seal` P-256 `SealedBox` payload `(epoch, sealedBytes)` authenticated with `rootId` and `Key Epoch` in AAD, distributing the active `Root Content Key` to an authorized collaborator device's per-device `SealPublicKey`.
 _Avoid_: Key envelope, secret locker, crypto payload
 
 **Durable Store**:
@@ -225,11 +233,11 @@ The CRDT and projection module (`io.github.ptitjes.lava.core.tree` / `core.proje
 _Avoid_: Folder manager, tree service, hierarchy library
 
 **Core Identity Module (`core-identity`)**:
-The cryptographic identity and access module (`io.github.ptitjes.lava.core.identity` / `core.access`) providing decentralized device key management (Ed25519/X25519), delegation certificates, deterministic recovery phrases, and decentralized access control.
+The cryptographic identity and access module (`io.github.ptitjes.lava.core.identity` / `core.access`) providing `User Master Identity` (Ed25519 + deterministic `Recovery Phrase`), `kuilt-identity` P-256 `Device Key` / `DidKey` delegation certificates, P-256 pairing, `kuilt-seal` key boxes, and decentralized access control.
 _Avoid_: Auth module, crypto service, login manager
 
 **Core Access Package (`core-identity`, `core.access`)**:
-The CRDT access-control layer inside `core-identity` providing decentralized access control via replicated access policy CRDTs, pairwise X25519 encrypted key boxes, and lazy epoch ratchets.
+The CRDT access-control layer inside `core-identity` providing decentralized access control via replicated `Root Access Policy` CRDTs, per-device `kuilt-seal` P-256 `Encrypted Key Box`es, and lazy epoch ratchets.
 _Avoid_: Permission manager, ACL module, authz service
 
 **Domain Store**:
@@ -349,7 +357,7 @@ The dedicated two-device interaction screen managing ephemeral rendezvous listen
 _Avoid_: Enrollment wizard, pair view, device linker
 
 **Contact Card**:
-An exportable cryptographic identity credential containing a user's permanent `UserMasterPubKey`, default display alias, and network rendezvous hints, shared via QR code or `lava:user?...` URI.
+An exportable cryptographic identity credential containing a user's permanent `UserMasterPubKey`, default display alias, active `Device Certificate`s (binding each device's `DidKey` and per-device `SealPublicKey`), and network rendezvous hints, shared via QR code or `lava:user?...` URI.
 _Avoid_: Business card, profile link, user barcode
 
 **Sharing Dialog**:
@@ -365,7 +373,7 @@ A reassuring, jargon-free confirmation interface explaining forward secrecy in n
 _Avoid_: Forward secrecy alert, key ratchet modal, crypto warning
 
 **AppGraph**:
-The root Metro compile-time dependency injection graph interface in `ui-app` (`io.github.ptitjes.lava.ui.app`), instantiated by platform graph builders (`JvmAppGraphs`, `AndroidAppGraphs`, `IosAppGraphs`, `WasmJsAppGraphs`) that supply platform `Loom`, `DurableStore`, and `LavaDatabase` bindings into `CoreGraph` (`core-runtime`) and assemble the multibound Slack `Circuit` runtime instance from `@CircuitInject`-annotated `Presenter` classes and top-level `Ui` functions across `ui-*` feature modules.
+The root Metro compile-time dependency injection graph interface in `ui-app` (`io.github.ptitjes.lava.ui.app`), instantiated by platform graph builders (`JvmAppGraphs`, `AndroidAppGraphs`, `IosAppGraphs`, `WasmJsAppGraphs`) that supply platform `Loom`, `DurableStore`, `LavaDatabase`, and `DeviceKeyStore` bindings into `CoreGraph` (`core-runtime`) and assemble the multibound Slack `Circuit` runtime instance from `@CircuitInject`-annotated `Presenter` classes and top-level `Ui` functions across `ui-*` feature modules.
 _Avoid_: ServiceLocator, AppContainer, AppModule
 
 **CompositeLoom**:
