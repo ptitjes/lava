@@ -69,8 +69,8 @@ val OnboardingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
                 deviceCertificate = DeviceCertificate(
                     payload = DeviceCertificatePayload(
                         userId = "user-1",
-                        deviceSigningPublicKey = byteArrayOf(),
-                        deviceEncryptionPublicKey = byteArrayOf(),
+                        deviceDidKey = "did:key:zDn1",
+                        deviceSealPublicKey = byteArrayOf(),
                     ),
                     signature = byteArrayOf(),
                 ),

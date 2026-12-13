@@ -14,6 +14,14 @@ import dev.whyoleg.cryptography.algorithms.SHA256
 import kotlin.time.Clock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import us.tractat.kuilt.identity.DeviceKey
+import us.tractat.kuilt.identity.DeviceKeyStore
+import us.tractat.kuilt.identity.DidKey
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.signApp
+import us.tractat.kuilt.identity.verifyApp
+import us.tractat.kuilt.seal.SealPrivateKey
+import us.tractat.kuilt.seal.SealPublicKey
 
 /**
  * Permanent User Master Identity represented by a long-lived Ed25519 keypair.
@@ -22,47 +30,42 @@ import kotlinx.serialization.json.Json
  * compromises the master identity.
  */
 public class UserIdentity(
-    public val keyPair: EdDSA.KeyPair,
+    public val keyPair: EdDSA.KeyPair?,
     public val publicKeyBytes: ByteArray,
-    public val privateKeyBytes: ByteArray,
+    public val privateKeyBytes: ByteArray? = null,
 ) {
     private val eddsa = CryptographyProvider.Default.get(EdDSA)
+
+    public val isReadOnly: Boolean
+        get() = keyPair == null || privateKeyBytes == null
 
     /** Human-readable identifier derived from the public key (first 16 hex chars). */
     public val userId: String = publicKeyBytes.toHexString().take(16)
 
     /**
-     * Issue a [DeviceCertificate] delegating authority to a device's public key.
+     * Issue a [DeviceCertificate] delegating authority to a device's DidKey and SealPublicKey.
      *
-     * The certificate is signed by the user's master private key, binding the device's Ed25519
-     * signing key and P-256 encryption key to this user identity.
+     * The certificate is signed by the user's master private key, binding the device's DidKey and
+     * SealPublicKey to this user identity.
      */
     public suspend fun issueDeviceCertificate(
-        deviceSigningPublicKey: EdDSA.PublicKey,
-        deviceEncryptionPublicKey: ECDH.PublicKey,
+        deviceDidKey: String,
+        deviceSealPublicKey: ByteArray,
+        issuedAt: Long = Clock.System.now().toEpochMilliseconds(),
     ): DeviceCertificate {
-        return issueDeviceCertificate(
-            deviceSigningPublicKeyBytes =
-                deviceSigningPublicKey.encodeToByteArray(EdDSA.PublicKey.Format.RAW),
-            deviceEncryptionPublicKeyBytes =
-                deviceEncryptionPublicKey.encodeToByteArray(EC.PublicKey.Format.RAW),
-        )
-    }
-
-    /** Issue a [DeviceCertificate] delegating authority to a device's raw public key bytes. */
-    public suspend fun issueDeviceCertificate(
-        deviceSigningPublicKeyBytes: ByteArray,
-        deviceEncryptionPublicKeyBytes: ByteArray,
-    ): DeviceCertificate {
+        val signingKeyPair =
+            checkNotNull(keyPair) { "Master private key required to issue device certificate" }
         val certPayload =
             DeviceCertificatePayload(
                 userId = userId,
-                deviceSigningPublicKey = deviceSigningPublicKeyBytes,
-                deviceEncryptionPublicKey = deviceEncryptionPublicKeyBytes,
+                deviceDidKey = deviceDidKey,
+                deviceSealPublicKey = deviceSealPublicKey,
+                issuedAt = issuedAt,
             )
 
         val payloadBytes = Json.encodeToString(certPayload).encodeToByteArray()
-        val signatureBytes = keyPair.privateKey.signatureGenerator().generateSignature(payloadBytes)
+        val signatureBytes =
+            signingKeyPair.privateKey.signatureGenerator().generateSignature(payloadBytes)
 
         return DeviceCertificate(
             payload = certPayload,
@@ -70,38 +73,84 @@ public class UserIdentity(
         )
     }
 
+    public suspend fun issueDeviceCertificate(
+        deviceDidKey: DidKey,
+        deviceSealPublicKey: SealPublicKey,
+        issuedAt: Long = Clock.System.now().toEpochMilliseconds(),
+    ): DeviceCertificate =
+        issueDeviceCertificate(
+            deviceDidKey = deviceDidKey.value,
+            deviceSealPublicKey = deviceSealPublicKey.encoded(),
+            issuedAt = issuedAt,
+        )
+
+    public suspend fun issueDeviceCertificate(
+        deviceKeyPair: DeviceKeyPair,
+        issuedAt: Long = Clock.System.now().toEpochMilliseconds(),
+    ): DeviceCertificate =
+        issueDeviceCertificate(
+            deviceDidKey = deviceKeyPair.didKey,
+            deviceSealPublicKey = deviceKeyPair.sealPublicKey,
+            issuedAt = issuedAt,
+        )
+
+    public suspend fun issueDeviceCertificate(
+        deviceIdentity: DeviceIdentity,
+        sealPublicKey: SealPublicKey,
+        issuedAt: Long = Clock.System.now().toEpochMilliseconds(),
+    ): DeviceCertificate =
+        issueDeviceCertificate(
+            deviceDidKey = deviceIdentity.didKey,
+            deviceSealPublicKey = sealPublicKey,
+            issuedAt = issuedAt,
+        )
+
+    /** Legacy overload for raw public key bytes. */
+    public suspend fun issueDeviceCertificate(
+        deviceSigningPublicKeyBytes: ByteArray,
+        deviceEncryptionPublicKeyBytes: ByteArray,
+    ): DeviceCertificate =
+        issueDeviceCertificate(
+            deviceDidKey =
+                deviceSigningPublicKeyBytes.decodeToString().ifBlank {
+                    deviceSigningPublicKeyBytes.toHexString()
+                },
+            deviceSealPublicKey = deviceEncryptionPublicKeyBytes,
+        )
+
+    public suspend fun issueDeviceCertificate(
+        deviceSigningPublicKey: EdDSA.PublicKey,
+        deviceEncryptionPublicKey: ECDH.PublicKey,
+    ): DeviceCertificate =
+        issueDeviceCertificate(
+            deviceSigningPublicKeyBytes =
+                deviceSigningPublicKey.encodeToByteArray(EdDSA.PublicKey.Format.RAW),
+            deviceEncryptionPublicKeyBytes =
+                deviceEncryptionPublicKey.encodeToByteArray(EC.PublicKey.Format.RAW),
+        )
+
     /**
      * Verify a signature was produced by a device authorized by this user identity.
      *
      * The [certificate] must have been issued by this user (checked via signature verification
-     * against the master public key).
+     * against the master public key), and the data signature is verified via Kuilt DidKey.
      */
     public suspend fun verifyDeviceSignature(
         data: ByteArray,
         signature: ByteArray,
         certificate: DeviceCertificate,
+        context: String = DeviceIdentity.CONTEXT_COMMIT_V1,
     ): Boolean {
         // Verify the certificate was signed by this master key
         if (!verifyCertificateSignature(certificate)) return false
 
-        // Decode the device signing public key from the certificate
-        val devicePublicKey =
-            eddsa
-                .publicKeyDecoder(EdDSA.Curve.Ed25519)
-                .decodeFromByteArray(
-                    EdDSA.PublicKey.Format.RAW,
-                    certificate.payload.deviceSigningPublicKey,
-                )
-
-        return devicePublicKey.signatureVerifier().tryVerifySignature(data, signature)
+        val didKey = DidKey.parse(certificate.payload.deviceDidKey)
+        return didKey.verifyApp(context, data, signature)
     }
 
     /** Verify that a [DeviceCertificate] was signed by this user's master key. */
     public suspend fun verifyCertificateSignature(certificate: DeviceCertificate): Boolean {
-        val payloadBytes = Json.encodeToString(certificate.payload).encodeToByteArray()
-        return keyPair.publicKey
-            .signatureVerifier()
-            .tryVerifySignature(payloadBytes, certificate.signature)
+        return verifyCertificateSignature(publicKeyBytes, certificate)
     }
 
     public companion object {
@@ -144,14 +193,24 @@ public class UserIdentity(
         public suspend fun fromRecoveryPhrase(phrase: String): UserIdentity =
             fromRecoveryPhrase(RecoveryPhrase.parse(phrase))
 
+        public fun fromPublicKeyBytes(publicKeyBytes: ByteArray): UserIdentity =
+            UserIdentity(keyPair = null, publicKeyBytes = publicKeyBytes, privateKeyBytes = null)
+
         /**
          * Restore a User Master Identity from raw Ed25519 private key seed and public key bytes.
          */
         @OptIn(CryptographyProviderApi::class)
         public suspend fun fromKeyBytes(
-            privateKeyBytes: ByteArray,
+            privateKeyBytes: ByteArray?,
             publicKeyBytes: ByteArray,
         ): UserIdentity {
+            if (
+                privateKeyBytes == null ||
+                    privateKeyBytes.isEmpty() ||
+                    privateKeyBytes.all { it == 0.toByte() }
+            ) {
+                return fromPublicKeyBytes(publicKeyBytes)
+            }
             val eddsa = CryptographyProvider.Default.get(EdDSA)
             val privateKey =
                 eddsa
@@ -171,7 +230,7 @@ public class UserIdentity(
 
         /** Restore a User Master Identity from a 32-byte raw Ed25519 private key seed. */
         public suspend fun fromPrivateKeyBytes(
-            privateKeyBytes: ByteArray,
+            privateKeyBytes: ByteArray?,
             publicKeyBytes: ByteArray,
         ): UserIdentity {
             return fromKeyBytes(privateKeyBytes, publicKeyBytes)
@@ -192,157 +251,193 @@ public class UserIdentity(
                 .signatureVerifier()
                 .tryVerifySignature(payloadBytes, certificate.signature)
         }
+
+        public suspend fun verifyDeviceSignature(
+            masterPublicKeyBytes: ByteArray,
+            data: ByteArray,
+            signature: ByteArray,
+            certificate: DeviceCertificate,
+            context: String = DeviceIdentity.CONTEXT_COMMIT_V1,
+        ): Boolean {
+            if (!verifyCertificateSignature(masterPublicKeyBytes, certificate)) return false
+            val didKey = DidKey.parse(certificate.payload.deviceDidKey)
+            return didKey.verifyApp(context, data, signature)
+        }
     }
 }
 
 /**
  * Local cryptographic keypair for a single physical device.
  *
- * Contains an Ed25519 keypair for signing and a P-256 keypair for encryption/key exchange. Device
- * keys are delegated by the User Master Identity via a [DeviceCertificate].
+ * Contains a Kuilt P-256 [DeviceKey] for signing and a Kuilt P-256 [SealPrivateKey] for
+ * encryption/key exchange. Device keys are delegated by the User Master Identity via a
+ * [DeviceCertificate].
  */
 public class DeviceKeyPair(
-    public val signingKeyPair: EdDSA.KeyPair,
-    public val encryptionKeyPair: ECDH.KeyPair,
-    public val signingPublicKeyBytes: ByteArray,
-    public val encryptionPublicKeyBytes: ByteArray,
-    public val signingPrivateKeyBytes: ByteArray,
-    public val encryptionPrivateKeyBytes: ByteArray,
+    public val deviceIdentity: DeviceIdentity,
+    public val sealPrivateKey: SealPrivateKey,
+    public val sealPublicKey: SealPublicKey = sealPrivateKey.publicKey,
 ) {
-    /** Sign arbitrary data with the device's Ed25519 private key. */
-    public suspend fun sign(data: ByteArray): ByteArray {
-        return signingKeyPair.privateKey.signatureGenerator().generateSignature(data)
-    }
+    public val didKey: DidKey
+        get() = deviceIdentity.didKey
+
+    public val deviceKey: DeviceKey
+        get() = deviceIdentity.deviceKey
+
+    public val signingPublicKeyBytes: ByteArray
+        get() = didKey.value.encodeToByteArray()
+
+    public val signingPrivateKeyBytes: ByteArray
+        get() = ByteArray(0)
+
+    public suspend fun encodeEncryptionPrivateKey(): ByteArray = sealPrivateKey.encodePkcs8()
+
+    public val encryptionPublicKeyBytes: ByteArray
+        get() = sealPublicKey.encoded()
+
+    /** Sign arbitrary data with the device's Kuilt DeviceKey. */
+    public suspend fun sign(
+        data: ByteArray,
+        context: String = DeviceIdentity.CONTEXT_COMMIT_V1,
+    ): ByteArray = deviceIdentity.signApp(context, data)
 
     public companion object {
-        /** Generate a new Device KeyPair with fresh Ed25519 and P-256 keypairs. */
-        public suspend fun generate(): DeviceKeyPair {
-            val signingKeyPair =
-                CryptographyProvider.Default.get(EdDSA)
-                    .keyPairGenerator(EdDSA.Curve.Ed25519)
-                    .generateKey()
-            val encryptionKeyPair =
-                CryptographyProvider.Default.get(ECDH).keyPairGenerator(EC.Curve.P256).generateKey()
-            val signingPublicKeyBytes =
-                signingKeyPair.publicKey.encodeToByteArray(EdDSA.PublicKey.Format.RAW)
-            val encryptionPublicKeyBytes =
-                encryptionKeyPair.publicKey.encodeToByteArray(EC.PublicKey.Format.RAW)
-            val signingPrivateKeyBytes =
-                signingKeyPair.privateKey.encodeToByteArray(EdDSA.PrivateKey.Format.RAW)
-            val encryptionPrivateKeyBytes =
-                encryptionKeyPair.privateKey.encodeToByteArray(EC.PrivateKey.Format.RAW)
+        /** Generate a new Device KeyPair with Kuilt DeviceKey and SealPrivateKey. */
+        public suspend fun generate(
+            deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
+            sealPrivateKey: SealPrivateKey? = null,
+        ): DeviceKeyPair {
+            val key = sealPrivateKey ?: SealPrivateKey.generate()
             return DeviceKeyPair(
-                signingKeyPair = signingKeyPair,
-                encryptionKeyPair = encryptionKeyPair,
-                signingPublicKeyBytes = signingPublicKeyBytes,
-                encryptionPublicKeyBytes = encryptionPublicKeyBytes,
-                signingPrivateKeyBytes = signingPrivateKeyBytes,
-                encryptionPrivateKeyBytes = encryptionPrivateKeyBytes,
+                deviceIdentity = DeviceIdentity(deviceKeyStore.deviceKey()),
+                sealPrivateKey = key,
+                sealPublicKey = key.publicKey,
             )
         }
 
-        /** Restore a Device KeyPair from raw private and public key bytes. */
-        @OptIn(CryptographyProviderApi::class)
+        /** Restore a Device KeyPair from SealPrivateKey PKCS8 bytes. */
+        public suspend fun fromKeyBytes(
+            deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
+            encryptionPrivateKeyBytes: ByteArray,
+            encryptionPublicKeyBytes: ByteArray? = null,
+        ): DeviceKeyPair {
+            val sealPriv = SealPrivateKey.decodePkcs8(encryptionPrivateKeyBytes)
+            val sealPub =
+                encryptionPublicKeyBytes?.let { SealPublicKey.decode(it) } ?: sealPriv.publicKey
+            return DeviceKeyPair(
+                deviceIdentity = DeviceIdentity(deviceKeyStore.deviceKey()),
+                sealPrivateKey = sealPriv,
+                sealPublicKey = sealPub,
+            )
+        }
+
+        @Suppress("UnusedParameter")
         public suspend fun fromKeyBytes(
             signingPrivateKeyBytes: ByteArray,
             signingPublicKeyBytes: ByteArray,
             encryptionPrivateKeyBytes: ByteArray,
             encryptionPublicKeyBytes: ByteArray,
-        ): DeviceKeyPair {
-            val eddsa = CryptographyProvider.Default.get(EdDSA)
-            val signingPrivateKey =
-                eddsa
-                    .privateKeyDecoder(EdDSA.Curve.Ed25519)
-                    .decodeFromByteArray(
-                        EdDSA.PrivateKey.Format.RAW,
-                        signingPrivateKeyBytes,
-                    )
-            val signingPublicKey =
-                eddsa
-                    .publicKeyDecoder(EdDSA.Curve.Ed25519)
-                    .decodeFromByteArray(EdDSA.PublicKey.Format.RAW, signingPublicKeyBytes)
-
-            val ecdh = CryptographyProvider.Default.get(ECDH)
-            val encryptionPrivateKey =
-                ecdh
-                    .privateKeyDecoder(EC.Curve.P256)
-                    .decodeFromByteArray(
-                        EC.PrivateKey.Format.RAW,
-                        encryptionPrivateKeyBytes,
-                    )
-            val encryptionPublicKey =
-                ecdh
-                    .publicKeyDecoder(EC.Curve.P256)
-                    .decodeFromByteArray(EC.PublicKey.Format.RAW, encryptionPublicKeyBytes)
-
-            val signingKeyPair =
-                object : EdDSA.KeyPair {
-                    override val publicKey: EdDSA.PublicKey = signingPublicKey
-                    override val privateKey: EdDSA.PrivateKey = signingPrivateKey
-                }
-            val encryptionKeyPair =
-                object : ECDH.KeyPair {
-                    override val publicKey: ECDH.PublicKey = encryptionPublicKey
-                    override val privateKey: ECDH.PrivateKey = encryptionPrivateKey
-                }
-            return DeviceKeyPair(
-                signingKeyPair = signingKeyPair,
-                encryptionKeyPair = encryptionKeyPair,
-                signingPublicKeyBytes = signingPublicKeyBytes,
-                encryptionPublicKeyBytes = encryptionPublicKeyBytes,
-                signingPrivateKeyBytes = signingPrivateKeyBytes,
+        ): DeviceKeyPair =
+            fromKeyBytes(
+                deviceKeyStore = InMemoryDeviceKeyStore(),
                 encryptionPrivateKeyBytes = encryptionPrivateKeyBytes,
+                encryptionPublicKeyBytes = encryptionPublicKeyBytes,
             )
-        }
 
-        /** Restore a Device KeyPair from raw private and public key bytes. */
+        @Suppress("UnusedParameter")
         public suspend fun fromPrivateKeyBytes(
             signingPrivateKeyBytes: ByteArray,
             signingPublicKeyBytes: ByteArray,
             encryptionPrivateKeyBytes: ByteArray,
             encryptionPublicKeyBytes: ByteArray,
-        ): DeviceKeyPair {
-            return fromKeyBytes(
+        ): DeviceKeyPair =
+            fromKeyBytes(
                 signingPrivateKeyBytes = signingPrivateKeyBytes,
                 signingPublicKeyBytes = signingPublicKeyBytes,
                 encryptionPrivateKeyBytes = encryptionPrivateKeyBytes,
                 encryptionPublicKeyBytes = encryptionPublicKeyBytes,
             )
-        }
     }
 }
 
 /**
  * Serializable payload carried in a [DeviceCertificate].
  *
- * Binds a device's signing and encryption public keys to a specific user identity.
+ * Binds a device's DidKey and Seal public key to a specific user identity.
  */
 @Serializable
 public data class DeviceCertificatePayload(
     val userId: String,
-    val deviceSigningPublicKey: ByteArray,
-    val deviceEncryptionPublicKey: ByteArray,
-)
+    val deviceDidKey: String,
+    val deviceSealPublicKey: ByteArray,
+    val issuedAt: Long = 0L,
+) {
+    public val deviceSigningPublicKey: ByteArray
+        get() = deviceDidKey.encodeToByteArray()
+
+    public val deviceEncryptionPublicKey: ByteArray
+        get() = deviceSealPublicKey
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is DeviceCertificatePayload) return false
+        if (userId != other.userId) return false
+        if (deviceDidKey != other.deviceDidKey) return false
+        if (!deviceSealPublicKey.contentEquals(other.deviceSealPublicKey)) return false
+        if (issuedAt != other.issuedAt) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = userId.hashCode()
+        result = 31 * result + deviceDidKey.hashCode()
+        result = 31 * result + deviceSealPublicKey.contentHashCode()
+        result = 31 * result + issuedAt.hashCode()
+        return result
+    }
+}
 
 /**
  * Cryptographic attestation signed by a [UserIdentity] that delegates authoring and replication
  * authority to a specific [DeviceKeyPair].
  *
- * The certificate binds the device's Ed25519 signing key and P-256 encryption key to the issuing
- * user's master identity.
+ * The certificate binds the device's DidKey and Seal public key to the issuing user's master
+ * identity.
  */
 @Serializable
 public data class DeviceCertificate(
     val payload: DeviceCertificatePayload,
     val signature: ByteArray,
 ) {
-    /** The device's Ed25519 signing public key bytes from the certificate payload. */
+    public val deviceDidKey: String
+        get() = payload.deviceDidKey
+
+    public val deviceSealPublicKeyBytes: ByteArray
+        get() = payload.deviceSealPublicKey
+
+    public val issuedAt: Long
+        get() = payload.issuedAt
+
     public val deviceSigningPublicKeyBytes: ByteArray
-        get() = payload.deviceSigningPublicKey
+        get() = payload.deviceDidKey.encodeToByteArray()
 
     /** The device's P-256 encryption public key bytes from the certificate payload. */
     public val deviceEncryptionPublicKeyBytes: ByteArray
-        get() = payload.deviceEncryptionPublicKey
+        get() = payload.deviceSealPublicKey
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is DeviceCertificate) return false
+        if (payload != other.payload) return false
+        if (!signature.contentEquals(other.signature)) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = payload.hashCode()
+        result = 31 * result + signature.contentHashCode()
+        return result
+    }
 }
 
 /**
@@ -353,7 +448,23 @@ public data class SignedCommit(
     val data: ByteArray,
     val signature: ByteArray,
     val certificate: DeviceCertificate,
-)
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is SignedCommit) return false
+        if (!data.contentEquals(other.data)) return false
+        if (!signature.contentEquals(other.signature)) return false
+        if (certificate != other.certificate) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = data.contentHashCode()
+        result = 31 * result + signature.contentHashCode()
+        result = 31 * result + certificate.hashCode()
+        return result
+    }
+}
 
 internal fun ByteArray.toHexString(): String =
     joinToString("") { byte ->
@@ -811,9 +922,12 @@ public object PairingProtocol {
 @Serializable
 public data class DeviceRevocation(
     val userId: String,
-    val revokedDeviceSigningPublicKey: ByteArray,
+    val revokedDeviceDidKey: String,
     val revocationTimestamp: Long,
-)
+) {
+    public val revokedDeviceSigningPublicKey: ByteArray
+        get() = revokedDeviceDidKey.encodeToByteArray()
+}
 
 /**
  * A signed [DeviceRevocation] statement that can be verified against the issuing user's master
@@ -823,23 +937,47 @@ public data class DeviceRevocation(
 public data class SignedDeviceRevocation(
     val revocation: DeviceRevocation,
     val signature: ByteArray,
-)
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is SignedDeviceRevocation) return false
+        if (revocation != other.revocation) return false
+        if (!signature.contentEquals(other.signature)) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = revocation.hashCode()
+        result = 31 * result + signature.contentHashCode()
+        return result
+    }
+}
 
 /** Extension on [UserIdentity] to publish a signed revocation statement. */
 public suspend fun UserIdentity.revokeDevice(
-    deviceSigningPublicKey: EdDSA.PublicKey,
+    deviceDidKey: String,
 ): SignedDeviceRevocation {
+    val signingKeyPair = checkNotNull(keyPair) { "Master private key required to revoke device" }
     val revocation =
         DeviceRevocation(
             userId = userId,
-            revokedDeviceSigningPublicKey =
-                deviceSigningPublicKey.encodeToByteArray(EdDSA.PublicKey.Format.RAW),
+            revokedDeviceDidKey = deviceDidKey,
             revocationTimestamp = Clock.System.now().toEpochMilliseconds(),
         )
     val payloadBytes = Json.encodeToString(revocation).encodeToByteArray()
-    val signatureBytes = keyPair.privateKey.signatureGenerator().generateSignature(payloadBytes)
+    val signatureBytes =
+        signingKeyPair.privateKey.signatureGenerator().generateSignature(payloadBytes)
     return SignedDeviceRevocation(revocation, signatureBytes)
 }
+
+public suspend fun UserIdentity.revokeDevice(
+    deviceDidKey: DidKey,
+): SignedDeviceRevocation = revokeDevice(deviceDidKey.value)
+
+public suspend fun UserIdentity.revokeDevice(
+    deviceSigningPublicKey: EdDSA.PublicKey,
+): SignedDeviceRevocation =
+    revokeDevice(deviceSigningPublicKey.encodeToByteArray(EdDSA.PublicKey.Format.RAW).toHexString())
 
 /**
  * Verify that a [SignedDeviceRevocation] was signed by the user whose identity matches the
@@ -850,9 +988,12 @@ public suspend fun UserIdentity.verifyRevocation(revocation: SignedDeviceRevocat
     if (revocation.revocation.userId != userId) return false
 
     val payloadBytes = Json.encodeToString(revocation.revocation).encodeToByteArray()
-    return keyPair.publicKey
-        .signatureVerifier()
-        .tryVerifySignature(payloadBytes, revocation.signature)
+    val eddsa = CryptographyProvider.Default.get(EdDSA)
+    val publicKey =
+        eddsa
+            .publicKeyDecoder(EdDSA.Curve.Ed25519)
+            .decodeFromByteArray(EdDSA.PublicKey.Format.RAW, publicKeyBytes)
+    return publicKey.signatureVerifier().tryVerifySignature(payloadBytes, revocation.signature)
 }
 
 // -----------------------------------------------------------------------
@@ -871,10 +1012,24 @@ public class RevocationList(
     public fun add(revocation: SignedDeviceRevocation): RevocationList =
         RevocationList(revocations + revocation)
 
-    /** Check whether a device signing public key has been revoked. */
-    public fun isRevoked(deviceSigningPublicKey: ByteArray): Boolean = revocations.any { r ->
-        r.revocation.revokedDeviceSigningPublicKey.contentEquals(deviceSigningPublicKey)
+    /** Check whether a device DidKey has been revoked. */
+    public fun isRevoked(deviceDidKey: String): Boolean = revocations.any { r ->
+        r.revocation.revokedDeviceDidKey == deviceDidKey ||
+            r.revocation.revokedDeviceDidKey == deviceDidKey.encodeToByteArray().toHexString()
     }
+
+    public fun isRevoked(deviceDidKey: DidKey): Boolean = isRevoked(deviceDidKey.value)
+
+    /** Check whether a device signing public key has been revoked. */
+    public fun isRevoked(deviceSigningPublicKey: ByteArray): Boolean =
+        isRevoked(
+            deviceSigningPublicKey.decodeToString().ifBlank {
+                deviceSigningPublicKey.toHexString()
+            },
+        ) ||
+            revocations.any {
+                it.revocation.revokedDeviceSigningPublicKey.contentEquals(deviceSigningPublicKey)
+            }
 
     /** Merge two revocation lists, keeping all unique revocations. */
     public fun merge(other: RevocationList): RevocationList =
@@ -892,10 +1047,16 @@ public class RevocationList(
 public suspend fun RevocationList.verifyCommitNotRevoked(
     commit: SignedCommit,
     userIdentity: UserIdentity,
+    context: String = DeviceIdentity.CONTEXT_COMMIT_V1,
 ): Boolean {
-    val deviceSigningKey = commit.certificate.payload.deviceSigningPublicKey
-    if (isRevoked(deviceSigningKey)) return false
-    return userIdentity.verifyDeviceSignature(commit.data, commit.signature, commit.certificate)
+    val deviceDidKey = commit.certificate.payload.deviceDidKey
+    if (isRevoked(deviceDidKey)) return false
+    return userIdentity.verifyDeviceSignature(
+        commit.data,
+        commit.signature,
+        commit.certificate,
+        context,
+    )
 }
 
 // -----------------------------------------------------------------------

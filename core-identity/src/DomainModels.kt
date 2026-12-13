@@ -10,7 +10,8 @@ import us.tractat.kuilt.crdt.ReplicaId
 public data class UserIdentityState(
     public val userId: String,
     public val masterPublicKeyHex: String,
-    public val deviceSigningPublicKeyHex: String? = null,
+    public val deviceDidKey: String? = null,
+    public val deviceSigningPublicKeyHex: String? = deviceDidKey,
     public val deviceEncryptionPublicKeyHex: String? = null,
 )
 
@@ -27,10 +28,11 @@ public data class ContactCardState(
 @Serializable
 public data class StoredProfileIdentity(
     public val peerId: ReplicaId,
-    public val masterPrivateKeyHex: String,
+    public val masterPrivateKeyHex: String? = null,
     public val masterPublicKeyHex: String,
-    public val deviceSigningPrivateKeyHex: String,
-    public val deviceSigningPublicKeyHex: String,
+    public val deviceDidKey: String? = null,
+    public val deviceSigningPrivateKeyHex: String? = null,
+    public val deviceSigningPublicKeyHex: String? = deviceDidKey,
     public val deviceEncryptionPrivateKeyHex: String,
     public val deviceEncryptionPublicKeyHex: String,
     public val deviceCertificate: DeviceCertificate,
@@ -40,7 +42,8 @@ public data class StoredProfileIdentity(
 @Serializable
 public data class DeviceCertificateState(
     public val userId: String,
-    public val deviceSigningPublicKeyHex: String,
+    public val deviceDidKey: String? = null,
+    public val deviceSigningPublicKeyHex: String = deviceDidKey.orEmpty(),
     public val deviceEncryptionPublicKeyHex: String,
     public val signatureHex: String,
     public val issuedAt: Long = 0L,
@@ -51,7 +54,8 @@ public data class DeviceCertificateState(
 public data class EnrolledDeviceState(
     public val deviceId: String,
     public val deviceName: String,
-    public val deviceSigningPublicKeyHex: String,
+    public val deviceDidKey: String = deviceId,
+    public val deviceSigningPublicKeyHex: String = deviceDidKey,
     public val deviceEncryptionPublicKeyHex: String,
     public val enrolledAt: Long = 0L,
     public val isRevoked: Boolean = false,

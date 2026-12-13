@@ -141,8 +141,7 @@ public class LavaKeyManagementService(
         withContext(dispatcher) {
             runCatching {
                 val privateKeyBytes =
-                    recipientPrivateKey
-                        ?: identityStore.getLocalDeviceKeyPair().encryptionPrivateKeyBytes
+                    recipientPrivateKey ?: identityStore.getDeviceSealPrivateKey().encodePkcs8()
 
                 val sealPrivateKey = SealPrivateKey.decodePkcs8(privateKeyBytes)
                 val associatedData =
