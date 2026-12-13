@@ -5,6 +5,7 @@ import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.format.mdld.insertMdLd
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.text.MdLdRichText
 import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen

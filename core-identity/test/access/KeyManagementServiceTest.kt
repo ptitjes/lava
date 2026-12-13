@@ -2,10 +2,12 @@ package io.github.ptitjes.lava.core.access
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.foundation.RootId
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import kotlinx.coroutines.Dispatchers
 import us.tractat.kuilt.seal.SealPrivateKey
+import us.tractat.kuilt.store.InMemoryDurableStore
+import us.tractat.kuilt.store.StoreKey
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -36,6 +38,17 @@ val KeyManagementServiceTest by testSuite {
             val retrievedEpoch2 = kms.getRootContentKey(rootId, epoch = 2L)
             assertNotNull(retrievedEpoch2)
             assertTrue(keyEpoch2.contentEquals(retrievedEpoch2))
+
+            // Verify raw byte storage without CBOR double-encoding envelope
+            val rawContentKey = store.read(DurableStoreKeys.rootContentKey(rootId))
+            assertNotNull(rawContentKey)
+            assertEquals(32, rawContentKey.size)
+            assertTrue(keyEpoch2.contentEquals(rawContentKey))
+
+            val rawEpoch1Key = store.read(StoreKey("keys/roots/${rootId.value}/epoch-1.key"))
+            assertNotNull(rawEpoch1Key)
+            assertEquals(32, rawEpoch1Key.size)
+            assertTrue(keyEpoch1.contentEquals(rawEpoch1Key))
         }
 
         test("seals and unseals key box with kuilt-seal and AAD") {

@@ -7,9 +7,9 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
-import io.github.ptitjes.lava.core.foundation.storage.DurableStore
-import io.github.ptitjes.lava.core.foundation.storage.StoreKey
-import io.github.ptitjes.lava.core.foundation.storage.asKuiltDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
+import io.github.ptitjes.lava.core.foundation.storage.read
+import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
@@ -32,6 +32,7 @@ import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.identity.DidKey
 import us.tractat.kuilt.identity.RevocationList
+import us.tractat.kuilt.store.DurableStore
 
 /** Representation of an enrolled physical device in the [DeviceRegistryStore]. */
 @Serializable
@@ -174,7 +175,7 @@ public class LavaDeviceRegistryStore(
         if (localRevocationList == null) {
             localRevocationList =
                 runCatching {
-                    RevocationList.open(store.asKuiltDurableStore())
+                    RevocationList.open(store)
                 }
                     .getOrNull()
         }
@@ -221,13 +222,13 @@ public class LavaDeviceRegistryStore(
     }
 
     private object DevicesKey :
-        StoreKey<LWWMap<String, EnrolledDevice>>(
+        TypedStoreKey<LWWMap<String, EnrolledDevice>>(
             "identity/devices.json",
             LWWMap.serializer(String.serializer(), EnrolledDevice.serializer()),
         )
 
     private object LegacyDevicesKey :
-        StoreKey<List<EnrolledDeviceState>>(
+        TypedStoreKey<List<EnrolledDeviceState>>(
             "identity/devices.json",
             ListSerializer(EnrolledDeviceState.serializer()),
         )

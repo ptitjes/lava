@@ -65,14 +65,14 @@ public object DurableStoreKeys {
     public fun rootClock(rootId: RootId): StoreKey<Long> =
         StoreKey("roots/${rootId.value}/clock.meta", Long.serializer())
 
-    public fun rootPolicy(rootId: RootId): StoreKey<ByteArray> =
-        StoreKey("roots/${rootId.value}/policy.crdt", ByteArraySerializer())
+    public fun rootPolicy(rootId: RootId): KuiltStoreKey =
+        KuiltStoreKey("roots/${rootId.value}/policy.crdt")
 
     public fun rootSyncMetadata(rootId: RootId): StoreKey<ByteArray> =
         StoreKey("${ROOT_SYNC_METADATA_PREFIX}${rootId.value}.json", ByteArraySerializer())
 
-    public fun rootContentKey(rootId: RootId): StoreKey<ByteArray> =
-        StoreKey("keys/roots/${rootId.value}.bin", ByteArraySerializer())
+    public fun rootContentKey(rootId: RootId): KuiltStoreKey =
+        KuiltStoreKey("keys/roots/${rootId.value}.bin")
 
     public fun docContent(docId: DocId): StoreKey<ByteArray> =
         StoreKey("docs/${docId.value}/content.crdt", ByteArraySerializer())

@@ -7,8 +7,9 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
-import io.github.ptitjes.lava.core.foundation.storage.DurableStore
-import io.github.ptitjes.lava.core.foundation.storage.StoreKey
+import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
+import io.github.ptitjes.lava.core.foundation.storage.read
+import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -22,13 +23,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.builtins.ByteArraySerializer
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.identity.DeviceKeyStore
 import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
 import us.tractat.kuilt.seal.SealPrivateKey
 import us.tractat.kuilt.seal.SealPublicKey
+import us.tractat.kuilt.store.DurableStore
+import us.tractat.kuilt.store.StoreKey
 
 /**
  * Domain Store responsible for managing local cryptographic identity credentials, Device Key pair,
@@ -107,7 +109,7 @@ public interface IdentityStore : AutoCloseable {
 
     public companion object {
         public object SelfIdentityKey :
-            StoreKey<StoredProfileIdentity>(
+            TypedStoreKey<StoredProfileIdentity>(
                 "identity/self.json",
                 StoredProfileIdentity.serializer(),
             )
@@ -485,13 +487,12 @@ public class LavaIdentityStore(
 
     public companion object {
         public object SelfIdentityKey :
-            StoreKey<StoredProfileIdentity>(
+            TypedStoreKey<StoredProfileIdentity>(
                 "identity/self.json",
                 StoredProfileIdentity.serializer(),
             )
 
-        public object PersonalSyncSecretKey :
-            StoreKey<ByteArray>("identity/personal_sync_secret", ByteArraySerializer())
+        public val PersonalSyncSecretKey: StoreKey = StoreKey("identity/personal_sync_secret")
 
         public suspend fun bootstrap(
             store: DurableStore,
