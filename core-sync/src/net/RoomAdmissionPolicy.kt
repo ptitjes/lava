@@ -1,19 +1,12 @@
 package io.github.ptitjes.lava.core.net
 
-import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.ContributesBinding
-import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Inject
-import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
-import io.github.ptitjes.lava.core.foundation.storage.DurableStore
-import io.github.ptitjes.lava.core.foundation.storage.asKuiltDurableStore
-import io.github.ptitjes.lava.core.foundation.util.runBlockingPlatform
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import kotlin.time.Duration.Companion.hours
-import kotlinx.coroutines.CoroutineDispatcher
 import us.tractat.kuilt.identity.RevocationList
 import us.tractat.kuilt.session.admit.AdmissionDecision
 import us.tractat.kuilt.session.admit.AdmissionPolicy
@@ -45,20 +38,6 @@ public fun interface RoomAdmissionPolicy {
             revocations: RevocationList,
         ): RoomAdmissionPolicy = DefaultRoomAdmissionPolicy(deviceRegistryStore, revocations)
     }
-}
-
-@ContributesTo(CoreScope::class)
-@BindingContainer
-public object RoomAdmissionModule {
-    @SingleIn(CoreScope::class)
-    @Provides
-    public fun provideRevocationList(
-        store: DurableStore,
-        dispatcher: CoroutineDispatcher,
-    ): RevocationList =
-        runBlockingPlatform(dispatcher) {
-            RevocationList.open(store.asKuiltDurableStore())
-        }
 }
 
 /** Default strict-host admission policy for network rooms. */

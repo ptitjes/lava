@@ -5,12 +5,10 @@ import io.github.ptitjes.lava.core.format.mdld.insertMdLd
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
-import io.github.ptitjes.lava.core.foundation.util.runBlockingPlatform
 import io.github.ptitjes.lava.core.text.MdLdRichText
 import io.github.ptitjes.lava.core.text.Text
 import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -25,7 +23,7 @@ import kotlin.time.Duration.Companion.seconds
 
 val DocumentPersisterTest by testSuite {
 
-    class PersisterFixture(debounceTimeoutMs: Long = 50L) : AutoCloseable {
+    class PersisterFixture(debounceTimeoutMs: Long = 50L) {
         val store = InMemoryDurableStore()
         val metadataResolver = DocumentMetadataAndOfflineResolver(store = store, peerId = ReplicaId("peer-test"))
         val persister =
@@ -43,16 +41,14 @@ val DocumentPersisterTest by testSuite {
             return events to job
         }
 
-        override fun close() {
-            runBlockingPlatform(Dispatchers.Default) {
-                persister.close()
-            }
+        suspend fun close() {
+            persister.close()
             store.close()
         }
     }
 
     testSuite("Debounced Persistence & Event Emission") {
-        testFixture { PersisterFixture(debounceTimeoutMs = 50L) } asParameterForEach {
+        testFixture { PersisterFixture(debounceTimeoutMs = 50L) } closeWith { close() } asParameterForEach {
             test("schedules debounced persistence and emits ContentChanged event.") { f ->
                 val textDoc = Text(replicaId = ReplicaId("peer-test"))
                 f.persister.trackDocument(DocId("doc-1"), textDoc, DocTypeIds.Text)
@@ -85,7 +81,7 @@ val DocumentPersisterTest by testSuite {
             }
         }
 
-        testFixture { PersisterFixture(debounceTimeoutMs = 150L) } asParameterForEach {
+        testFixture { PersisterFixture(debounceTimeoutMs = 150L) } closeWith { close() } asParameterForEach {
             test("coalesces rapid consecutive edits into a single persistence and event.") { f ->
                 val textDoc = Text(replicaId = ReplicaId("peer-test"))
                 f.persister.trackDocument(DocId("doc-coalesce"), textDoc, DocTypeIds.Text)
@@ -116,7 +112,7 @@ val DocumentPersisterTest by testSuite {
     }
 
     testSuite("Sequence-Gated Flushing & Dirty State") {
-        testFixture { PersisterFixture(debounceTimeoutMs = 5000L) } asParameterForEach {
+        testFixture { PersisterFixture(debounceTimeoutMs = 5000L) } closeWith { close() } asParameterForEach {
             test("immediate flush persists pending un-debounced edits deterministically.") { f ->
                 val textDoc = Text(replicaId = ReplicaId("peer-test"))
                 f.persister.trackDocument(DocId("doc-flush"), textDoc, DocTypeIds.Text)
@@ -137,7 +133,7 @@ val DocumentPersisterTest by testSuite {
             }
         }
 
-        testFixture { PersisterFixture(debounceTimeoutMs = 50L) } asParameterForEach {
+        testFixture { PersisterFixture(debounceTimeoutMs = 50L) } closeWith { close() } asParameterForEach {
             test("flush handles remote state merge with isLocal = false.") { f ->
                 val textDoc = Text(replicaId = ReplicaId("peer-test"))
                 f.persister.trackDocument(DocId("doc-remote"), textDoc, DocTypeIds.Text)
@@ -162,7 +158,7 @@ val DocumentPersisterTest by testSuite {
     }
 
     testSuite("Single-Pass Serialization & Quad Extraction") {
-        testFixture { PersisterFixture(debounceTimeoutMs = 50L) } asParameterForEach {
+        testFixture { PersisterFixture(debounceTimeoutMs = 50L) } closeWith { close() } asParameterForEach {
             test("extracts RDF quads and formats Markdown-LD document.") { f ->
                 @Suppress("UNCHECKED_CAST")
                 val mdldDoc = MdLdRichText(replicaId = ReplicaId("peer-test"))
