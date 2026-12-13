@@ -373,6 +373,11 @@ public class LavaTreeStore(
                 store = store,
             )
         openRootsRef.update { it + (rootId to root) }
+        val existingIndex =
+            runCatching { store.read(DurableStoreKeys.localRootIndex()) }.getOrNull() ?: emptySet()
+        if (!existingIndex.contains(rootId)) {
+            store.write(DurableStoreKeys.localRootIndex(), existingIndex + rootId)
+        }
         _treeEvents.tryEmit(
             TreeChangeEvent.RootOpened(rootId, manifest, buildTreeNodesFromRoot(root)),
         )
@@ -381,6 +386,20 @@ public class LavaTreeStore(
 
     @JvmName("getOrOpenRootByString")
     internal suspend fun getOrOpenRoot(rootId: String): LavaRoot? = getOrOpenRoot(rootId.toRootId())
+
+    private suspend fun recordLocalRootId(rootId: RootId) {
+        recordLocalRootIds(setOf(rootId))
+    }
+
+    private suspend fun recordLocalRootIds(newRootIds: Set<RootId>) = rootsMutex.withLock {
+        if (newRootIds.isEmpty()) return@withLock
+        val existing =
+            runCatching { store.read(DurableStoreKeys.localRootIndex()) }.getOrNull() ?: emptySet()
+        val merged = existing + newRootIds
+        if (merged != existing) {
+            store.write(DurableStoreKeys.localRootIndex(), merged)
+        }
+    }
 
     private suspend fun loadPinnedNodesForRoot(rootId: RootId) {
         val list = runCatching { store.read(pinnedStoreKey(rootId)) }.getOrNull() ?: return
@@ -406,19 +425,36 @@ public class LavaTreeStore(
     override suspend fun refreshRoots(): Unit =
         withContext(dispatcher) {
             loadPersonalRootCatalog()
-            val allRootKeys = store.list("roots").filter { it.endsWith("/manifest.json") }
-            val manifests = mutableListOf<RootManifest>()
+            val localIndex =
+                runCatching { store.read(DurableStoreKeys.localRootIndex()) }.getOrNull()
+                    ?: emptySet()
+            val catalogRootIds = _rootCatalog.value.entries.values.map { it.rootId }.toSet()
+            val openRootIds = openRootsRef.load().keys
+            val allKnownRootIds = localIndex + catalogRootIds + openRootIds
 
-            for (path in allRootKeys) {
-                val rootId = path.removePrefix("roots/").removeSuffix("/manifest.json").toRootId()
+            if (allKnownRootIds != localIndex) {
+                rootsMutex.withLock {
+                    val current =
+                        runCatching { store.read(DurableStoreKeys.localRootIndex()) }.getOrNull()
+                            ?: emptySet()
+                    val merged = current + allKnownRootIds
+                    if (merged != current) {
+                        store.write(DurableStoreKeys.localRootIndex(), merged)
+                    }
+                }
+            }
+
+            val manifests = mutableListOf<RootManifest>()
+            for (rootId in allKnownRootIds) {
                 val openRoot = openRootsRef.load()[rootId]
                 if (openRoot != null) {
                     manifests.add(openRoot.manifest)
                 } else {
-                    val manifest = runCatching {
-                        store.read(DurableStoreKeys.rootManifest(rootId))
-                    }
-                        .getOrNull()
+                    val manifest =
+                        runCatching {
+                            store.read(DurableStoreKeys.rootManifest(rootId))
+                        }
+                            .getOrNull() ?: _rootCatalog.value.entries[rootId.value]
                     if (manifest != null) {
                         manifests.add(manifest)
                     }
@@ -446,6 +482,7 @@ public class LavaTreeStore(
             .async {
                 val root = getOrOpenRoot(rootId)
                 root?.setShared(isShared)
+                recordLocalRootId(rootId)
                 refreshRoots()
             }
             .await()
@@ -587,6 +624,7 @@ public class LavaTreeStore(
                     it.piece(patch.delta)
                 }
                 persistPersonalRootCatalog()
+                recordLocalRootId(effectiveRootId)
 
                 openRootsRef.update { it + (effectiveRootId to root) }
                 refreshRoots()
@@ -627,6 +665,7 @@ public class LavaTreeStore(
                         it.piece(patch.delta)
                     }
                     persistPersonalRootCatalog()
+                    recordLocalRootId(rootId)
                     refreshRoots()
                     _treeEvents.tryEmit(TreeChangeEvent.RootRenamed(rootId, newName))
                 }
@@ -640,11 +679,20 @@ public class LavaTreeStore(
                 rootsMutex.withLock {
                     _rootCatalog.update { it.piece(remoteCatalog) }
                     persistPersonalRootCatalog()
+                    val manifestRootIds = mutableSetOf<RootId>()
                     for (manifest in _rootCatalog.value.entries.values) {
                         val manifestKey = DurableStoreKeys.rootManifest(manifest.rootId)
                         if (store.read(manifestKey) == null) {
                             store.write(manifestKey, manifest)
                         }
+                        manifestRootIds.add(manifest.rootId)
+                    }
+                    val existing =
+                        runCatching { store.read(DurableStoreKeys.localRootIndex()) }.getOrNull()
+                            ?: emptySet()
+                    val merged = existing + manifestRootIds
+                    if (merged != existing) {
+                        store.write(DurableStoreKeys.localRootIndex(), merged)
                     }
                 }
                 refreshRoots()

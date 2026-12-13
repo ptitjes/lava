@@ -5,12 +5,20 @@ import io.github.ptitjes.lava.core.foundation.AccessRole
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
 import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.foundation.storage.StoreKey
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.SetSerializer
 
 public fun DurableStoreKeys.rootManifest(rootId: RootId): StoreKey<RootManifest> =
     StoreKey("roots/${rootId.value}/manifest.json", RootManifest.serializer())
+
+public fun DurableStoreKeys.localRootIndex(): StoreKey<Set<RootId>> =
+    StoreKey("roots/index.json", SetSerializer(RootId.serializer()))
+
+public suspend fun DurableStore.readLocalRootIndex(): Set<RootId> =
+    runCatching { read(DurableStoreKeys.localRootIndex()) }.getOrNull() ?: emptySet()
 
 public sealed class TreeChangeEvent {
     public abstract val rootId: RootId
