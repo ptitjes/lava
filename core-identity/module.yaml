@@ -19,6 +19,9 @@ dependencies:
   - $libs.kotlinx.io.core
   - $libs.metro.runtime
 
+dependencies@android:
+  - $libs.cryptography.provider.jdk.bc
+
 settings:
   kotlin:
     serialization: enabled
