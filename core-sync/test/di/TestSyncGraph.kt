@@ -40,6 +40,7 @@ import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.identity.DeviceKeyStore
 import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.RevocationList
 
 @SingleIn(CoreScope::class)
 @DependencyGraph(CoreScope::class)
@@ -51,6 +52,7 @@ public interface TestSyncGraph {
     public val dispatcher: CoroutineDispatcher
     public val loom: Loom
     public val deviceKeyStore: DeviceKeyStore
+    public val revocationList: RevocationList
     public val roomAdmissionPolicy: RoomAdmissionPolicy
     public val config: CoreConfig
 
