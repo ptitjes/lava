@@ -28,6 +28,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.ui.components.AvatarCircle
+import io.github.ptitjes.lava.ui.contracts.BreadcrumbKind
+import io.github.ptitjes.lava.ui.contracts.BreadcrumbSegment
+import io.github.ptitjes.lava.ui.contracts.BreadcrumbSibling
+import io.github.ptitjes.lava.ui.contracts.SyncStatus
+import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.kit.LavaDropdownMenu
 import io.github.ptitjes.lava.ui.kit.LavaIconButton
 import io.github.ptitjes.lava.ui.kit.LavaIndicatorLed

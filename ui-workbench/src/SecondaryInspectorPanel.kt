@@ -30,6 +30,9 @@ import io.github.ptitjes.lava.core.tree.OutgoingReferenceKind
 import io.github.ptitjes.lava.core.tree.OutgoingReferenceState
 import io.github.ptitjes.lava.core.tree.SemanticAssertionGroupState
 import io.github.ptitjes.lava.core.tree.UnlinkedMentionItemState
+import io.github.ptitjes.lava.ui.contracts.InspectorSection
+import io.github.ptitjes.lava.ui.contracts.InspectorTab
+import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.workbench.ToolWindow
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -110,9 +113,10 @@ private fun DefaultInspectorContent(
                     style = typography.labelSmall,
                     color = colors.textMuted,
                 )
-                if (state.activeHeading != null) {
+                val activeHeading = state.activeHeading
+                if (activeHeading != null) {
                     LavaText(
-                        text = state.activeHeading,
+                        text = activeHeading,
                         style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.accentPrimary,
                     )

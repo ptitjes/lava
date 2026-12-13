@@ -6,17 +6,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.slack.circuit.retained.collectAsRetainedState
-import com.slack.circuit.runtime.CircuitUiEvent
-import com.slack.circuit.runtime.CircuitUiState
 import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.foundation.toDocId
-import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
-import io.github.ptitjes.lava.core.tree.BacklinkGroupState
-import io.github.ptitjes.lava.core.tree.OutgoingReferenceState
-import io.github.ptitjes.lava.core.tree.SemanticAssertionGroupState
-import io.github.ptitjes.lava.core.tree.UnlinkedMentionItemState
 import io.github.ptitjes.lava.core.tree.projection.SearchQueryService
 import io.github.ptitjes.lava.ui.contracts.CollaboratorPresenceStateProducer
+import io.github.ptitjes.lava.ui.contracts.InspectorSection
+import io.github.ptitjes.lava.ui.contracts.InspectorTab
+import io.github.ptitjes.lava.ui.contracts.SecondaryInspectorEvent
+import io.github.ptitjes.lava.ui.contracts.SecondaryInspectorState
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.flow.flowOf
 
@@ -34,28 +31,6 @@ public class SecondaryInspectorPresenter(
     private val collaboratorPresenceProducer: CollaboratorPresenceStateProducer,
 ) {
 
-    public sealed interface Event : CircuitUiEvent {
-        public data class SelectTab(val tab: InspectorTab) : Event
-
-        public data class ToggleSection(val section: InspectorSection) : Event
-    }
-
-    public data class State(
-        val activeTab: InspectorTab = InspectorTab.METADATA,
-        val expandedSections: Set<InspectorSection> =
-            setOf(
-                InspectorSection.INCOMING_BACKLINKS,
-                InspectorSection.OUTGOING_REFERENCES,
-                InspectorSection.SEMANTIC_ASSERTIONS,
-            ),
-        val incomingBacklinks: List<BacklinkGroupState> = emptyList(),
-        val outgoingReferences: List<OutgoingReferenceState> = emptyList(),
-        val semanticAssertions: List<SemanticAssertionGroupState> = emptyList(),
-        val unlinkedMentions: List<UnlinkedMentionItemState> = emptyList(),
-        val collaborators: List<CollaboratorRosterItem> = emptyList(),
-        val eventSink: (Event) -> Unit = {},
-    ) : CircuitUiState
-
     @Composable
     public fun produce(
         currentDocId: String?,
@@ -63,7 +38,7 @@ public class SecondaryInspectorPresenter(
         currentDocText: String?,
         isInspectorVisible: Boolean,
         isBacklinksActive: Boolean = false,
-    ): State {
+    ): SecondaryInspectorState {
         var activeTab by retain { mutableStateOf(InspectorTab.METADATA) }
         var expandedSections by retain {
             mutableStateOf(
@@ -76,63 +51,12 @@ public class SecondaryInspectorPresenter(
         }
 
         val isKnowledgeGraphActive = isInspectorVisible || isBacklinksActive
-
-        val incomingBacklinks by
-            remember(isKnowledgeGraphActive, currentDocId) {
-                    if (isKnowledgeGraphActive && currentDocId != null) {
-                        searchQueryService.observeIncomingBacklinkGroups(
-                            currentDocId.toDocId(),
-                            emptyList(),
-                        )
-                    } else {
-                        flowOf(emptyList())
-                    }
-                }
-                .collectAsRetainedState(initial = emptyList())
-
-        val outgoingReferences by
-            remember(isKnowledgeGraphActive, currentDocId, currentDocText) {
-                    if (isKnowledgeGraphActive && currentDocId != null && currentDocText != null) {
-                        searchQueryService.observeOutgoingReferences(
-                            currentDocId.toDocId(),
-                            currentDocText,
-                        )
-                    } else {
-                        flowOf(emptyList())
-                    }
-                }
-                .collectAsRetainedState(initial = emptyList())
-
-        val semanticAssertions by
-            remember(isKnowledgeGraphActive, currentDocId) {
-                    if (isKnowledgeGraphActive && currentDocId != null) {
-                        searchQueryService.observeSemanticAssertionGroups(
-                            currentDocId.toDocId(),
-                            emptyList(),
-                        )
-                    } else {
-                        flowOf(emptyList())
-                    }
-                }
-                .collectAsRetainedState(initial = emptyList())
-
-        val unlinkedMentions by
-            remember(isKnowledgeGraphActive, currentDocId, currentDocTitle) {
-                    if (
-                        isKnowledgeGraphActive &&
-                            currentDocId != null &&
-                            !currentDocTitle.isNullOrBlank()
-                    ) {
-                        searchQueryService.observeUnlinkedMentions(
-                            currentDocId.toDocId(),
-                            currentDocTitle,
-                            emptyList(),
-                        )
-                    } else {
-                        flowOf(emptyList())
-                    }
-                }
-                .collectAsRetainedState(initial = emptyList())
+        val incomingBacklinks = observeIncomingBacklinks(isKnowledgeGraphActive, currentDocId)
+        val outgoingReferences =
+            observeOutgoingReferences(isKnowledgeGraphActive, currentDocId, currentDocText)
+        val semanticAssertions = observeSemanticAssertions(isKnowledgeGraphActive, currentDocId)
+        val unlinkedMentions =
+            observeUnlinkedMentions(isKnowledgeGraphActive, currentDocId, currentDocTitle)
 
         val presenceState =
             if (isInspectorVisible && currentDocId != null) {
@@ -142,7 +66,7 @@ public class SecondaryInspectorPresenter(
             }
         val collaborators = presenceState?.collaborators ?: emptyList()
 
-        return State(
+        return SecondaryInspectorState(
             activeTab = activeTab,
             expandedSections = expandedSections,
             incomingBacklinks = incomingBacklinks,
@@ -152,8 +76,8 @@ public class SecondaryInspectorPresenter(
             collaborators = collaborators,
             eventSink = { event ->
                 when (event) {
-                    is Event.SelectTab -> activeTab = event.tab
-                    is Event.ToggleSection -> {
+                    is SecondaryInspectorEvent.SelectTab -> activeTab = event.tab
+                    is SecondaryInspectorEvent.ToggleSection -> {
                         expandedSections =
                             if (expandedSections.contains(event.section)) {
                                 expandedSections - event.section
@@ -167,13 +91,82 @@ public class SecondaryInspectorPresenter(
     }
 
     @Composable
+    private fun observeIncomingBacklinks(isActive: Boolean, currentDocId: String?) =
+        remember(isActive, currentDocId) {
+                if (isActive && currentDocId != null) {
+                    searchQueryService.observeIncomingBacklinkGroups(
+                        currentDocId.toDocId(),
+                        emptyList(),
+                    )
+                } else {
+                    flowOf(emptyList())
+                }
+            }
+            .collectAsRetainedState(initial = emptyList())
+            .value
+
+    @Composable
+    private fun observeOutgoingReferences(
+        isActive: Boolean,
+        currentDocId: String?,
+        currentDocText: String?,
+    ) =
+        remember(isActive, currentDocId, currentDocText) {
+                if (isActive && currentDocId != null && currentDocText != null) {
+                    searchQueryService.observeOutgoingReferences(
+                        currentDocId.toDocId(),
+                        currentDocText,
+                    )
+                } else {
+                    flowOf(emptyList())
+                }
+            }
+            .collectAsRetainedState(initial = emptyList())
+            .value
+
+    @Composable
+    private fun observeSemanticAssertions(isActive: Boolean, currentDocId: String?) =
+        remember(isActive, currentDocId) {
+                if (isActive && currentDocId != null) {
+                    searchQueryService.observeSemanticAssertionGroups(
+                        currentDocId.toDocId(),
+                        emptyList(),
+                    )
+                } else {
+                    flowOf(emptyList())
+                }
+            }
+            .collectAsRetainedState(initial = emptyList())
+            .value
+
+    @Composable
+    private fun observeUnlinkedMentions(
+        isActive: Boolean,
+        currentDocId: String?,
+        currentDocTitle: String?,
+    ) =
+        remember(isActive, currentDocId, currentDocTitle) {
+                if (isActive && currentDocId != null && !currentDocTitle.isNullOrBlank()) {
+                    searchQueryService.observeUnlinkedMentions(
+                        currentDocId.toDocId(),
+                        currentDocTitle,
+                        emptyList(),
+                    )
+                } else {
+                    flowOf(emptyList())
+                }
+            }
+            .collectAsRetainedState(initial = emptyList())
+            .value
+
+    @Composable
     public operator fun invoke(
         currentDocId: String?,
         currentDocTitle: String?,
         currentDocText: String?,
         isInspectorVisible: Boolean,
         isBacklinksActive: Boolean = false,
-    ): State =
+    ): SecondaryInspectorState =
         produce(
             currentDocId = currentDocId,
             currentDocTitle = currentDocTitle,

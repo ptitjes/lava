@@ -14,8 +14,8 @@ import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen
 import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.contracts.SettingsScreen
 import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen
+import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.di.JvmAppGraphs
-import io.github.ptitjes.lava.ui.workbench.WorkbenchScreen
 import io.github.ptitjes.lava.ui.workbench.diagnostics.NetworkDiagnosticsScreen
 import io.github.ptitjes.lava.ui.workbench.search.OmnisearchScreen
 import java.nio.file.Files

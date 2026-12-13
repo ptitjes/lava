@@ -39,6 +39,8 @@ import com.slack.circuit.foundation.NavEvent
 import com.slack.circuit.runtime.screen.Screen
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.ui.components.DrawerCard
+import io.github.ptitjes.lava.ui.contracts.ActivityItem
+import io.github.ptitjes.lava.ui.contracts.DefaultWorkbenchShellHost
 import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.contracts.EditorGridScreen
@@ -46,6 +48,9 @@ import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen
 import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.contracts.SettingsScreen
 import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen
+import io.github.ptitjes.lava.ui.contracts.WorkbenchOverlay
+import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
+import io.github.ptitjes.lava.ui.contracts.WorkbenchShellHost
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.workbench.DraggableSplitter

@@ -6,6 +6,9 @@ import androidx.compose.runtime.remember
 import com.slack.circuit.retained.collectAsRetainedState
 import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.tree.TreeStore
+import io.github.ptitjes.lava.ui.contracts.BreadcrumbKind
+import io.github.ptitjes.lava.ui.contracts.BreadcrumbSegment
+import io.github.ptitjes.lava.ui.contracts.BreadcrumbSibling
 
 /**
  * Resolves the hierarchical breadcrumb path for the active workspace document, including root,

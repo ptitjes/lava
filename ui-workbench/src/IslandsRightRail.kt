@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.ui.workbench
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.contracts.InspectorTab
 import io.github.ptitjes.lava.ui.screens.tree.TreeDocumentIcon
 import io.github.ptitjes.lava.ui.screens.workbench.BacklinksIcon
 import io.github.ptitjes.lava.ui.screens.workbench.KeyringIcon

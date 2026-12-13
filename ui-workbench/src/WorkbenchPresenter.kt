@@ -26,8 +26,14 @@ import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.tree.navigation.NavigationHistoryManager
 import io.github.ptitjes.lava.core.tree.projection.SearchQueryService
+import io.github.ptitjes.lava.ui.contracts.ActivityItem
 import io.github.ptitjes.lava.ui.contracts.CollaboratorPresenceStateProducer
+import io.github.ptitjes.lava.ui.contracts.CursorPosition
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
+import io.github.ptitjes.lava.ui.contracts.SecondaryInspectorEvent
+import io.github.ptitjes.lava.ui.contracts.SyncStatus
+import io.github.ptitjes.lava.ui.contracts.WorkbenchOverlay
+import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.flow.flowOf
@@ -234,13 +240,15 @@ public class WorkbenchPresenter(
                         }
                     }
                     is WorkbenchScreen.Event.SelectDocument -> {
-                        if (event.rootId != null && event.docId != null) {
+                        val rootId = event.rootId
+                        val docId = event.docId
+                        if (rootId != null && docId != null) {
                             navHistory.recordNavigation(
-                                rootId = event.rootId,
-                                docId = event.docId,
+                                rootId = rootId,
+                                docId = docId,
                                 headingFragment = event.initialFragment,
                             )
-                        } else if (event.docId == null) {
+                        } else if (docId == null) {
                             navHistory.clearActiveDocument()
                         }
                     }
@@ -254,10 +262,11 @@ public class WorkbenchPresenter(
                         navHistory.recordNavPosition(event.position)
                     }
                     is WorkbenchScreen.Event.SelectBreadcrumbSibling -> {
-                        if (event.sibling.docId != null) {
+                        val siblingDocId = event.sibling.docId
+                        if (siblingDocId != null) {
                             navHistory.recordNavigation(
                                 rootId = event.sibling.rootId,
-                                docId = event.sibling.docId,
+                                docId = siblingDocId,
                             )
                         } else {
                             navHistory.recordNavigation(
@@ -267,15 +276,17 @@ public class WorkbenchPresenter(
                         }
                     }
                     is WorkbenchScreen.Event.NavigateToBreadcrumb -> {
-                        if (event.segment.docId != null && event.segment.rootId != null) {
+                        val segmentRootId = event.segment.rootId
+                        val segmentDocId = event.segment.docId
+                        if (segmentDocId != null && segmentRootId != null) {
                             navHistory.recordNavigation(
-                                rootId = event.segment.rootId,
-                                docId = event.segment.docId,
+                                rootId = segmentRootId,
+                                docId = segmentDocId,
                                 headingFragment = event.segment.fragment,
                             )
-                        } else if (event.segment.rootId != null) {
+                        } else if (segmentRootId != null) {
                             navHistory.recordNavigation(
-                                rootId = event.segment.rootId,
+                                rootId = segmentRootId,
                                 docId = navHistory.activeDocId ?: "",
                                 headingFragment = event.segment.fragment,
                             )
@@ -305,13 +316,13 @@ public class WorkbenchPresenter(
                     }
                     is WorkbenchScreen.Event.SelectInspectorTab -> {
                         inspectorState.eventSink(
-                            SecondaryInspectorPresenter.Event.SelectTab(event.tab),
+                            SecondaryInspectorEvent.SelectTab(event.tab),
                         )
                         isInspectorVisible = true
                     }
                     is WorkbenchScreen.Event.ToggleInspectorSection -> {
                         inspectorState.eventSink(
-                            SecondaryInspectorPresenter.Event.ToggleSection(event.section),
+                            SecondaryInspectorEvent.ToggleSection(event.section),
                         )
                     }
                     is WorkbenchScreen.Event.SetInspectorWidth -> {

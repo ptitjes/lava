@@ -36,7 +36,20 @@ import io.github.ptitjes.lava.core.sync.PeerPresence
 import io.github.ptitjes.lava.core.tree.RootItemState
 import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
+import io.github.ptitjes.lava.ui.contracts.ActivityItem
+import io.github.ptitjes.lava.ui.contracts.BreadcrumbKind
+import io.github.ptitjes.lava.ui.contracts.BreadcrumbSegment
+import io.github.ptitjes.lava.ui.contracts.BreadcrumbSibling
 import io.github.ptitjes.lava.ui.contracts.CollaboratorPresenceStateProducer
+import io.github.ptitjes.lava.ui.contracts.CursorPosition
+import io.github.ptitjes.lava.ui.contracts.InspectorSection
+import io.github.ptitjes.lava.ui.contracts.InspectorTab
+import io.github.ptitjes.lava.ui.contracts.SecondaryInspectorEvent
+import io.github.ptitjes.lava.ui.contracts.SecondaryInspectorState
+import io.github.ptitjes.lava.ui.contracts.SyncStatus
+import io.github.ptitjes.lava.ui.contracts.WorkbenchOverlay
+import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
+import io.github.ptitjes.lava.ui.contracts.WorkbenchShellHost
 import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.text.base.BlockId
@@ -494,9 +507,9 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         )
 
         val isInspectorVisibleFlow = MutableStateFlow(false)
-        val testPresenter = object : Presenter<SecondaryInspectorPresenter.State> {
+        val testPresenter = object : Presenter<SecondaryInspectorState> {
             @Composable
-            override fun present(): SecondaryInspectorPresenter.State {
+            override fun present(): SecondaryInspectorState {
                 val isInspectorVisible by isInspectorVisibleFlow.collectAsRetainedState(initial = false)
                 return inspectorPresenter(
                     currentDocId = "doc-1",
@@ -519,7 +532,7 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 assertTrue(state.unlinkedMentions.isEmpty())
 
                 // Toggle inspector tab
-                state.eventSink(SecondaryInspectorPresenter.Event.SelectTab(InspectorTab.ROSTER))
+                state.eventSink(SecondaryInspectorEvent.SelectTab(InspectorTab.ROSTER))
                 state = awaitItem()
                 while (state.activeTab != InspectorTab.ROSTER) {
                     state = awaitItem()
@@ -527,7 +540,7 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 assertEquals(InspectorTab.ROSTER, state.activeTab)
 
                 // Toggle collapsible section
-                state.eventSink(SecondaryInspectorPresenter.Event.ToggleSection(InspectorSection.INCOMING_BACKLINKS))
+                state.eventSink(SecondaryInspectorEvent.ToggleSection(InspectorSection.INCOMING_BACKLINKS))
                 state = awaitItem()
                 while (state.expandedSections.contains(InspectorSection.INCOMING_BACKLINKS)) {
                     state = awaitItem()
