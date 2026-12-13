@@ -5,6 +5,7 @@ import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.asKuiltDurableStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.runtime.CoreGraph
@@ -21,6 +22,7 @@ import us.tractat.kuilt.core.PlyId
 import us.tractat.kuilt.core.composite.CompositeLoom
 import us.tractat.kuilt.identity.DeviceKeyStore
 import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.RevocationList
 import us.tractat.kuilt.identity.platform
 
 public object IosAppGraphs {
@@ -54,12 +56,14 @@ public object IosAppGraphs {
         val activeLoom = loom ?: createDefaultLoom(peerId)
         val activeDeviceKeyStore = deviceKeyStore ?: DeviceKeyStore.platform("io.github.ptitjes.lava")
 
+        val revocationList = runBlocking { RevocationList.open(store.asKuiltDurableStore()) }
         val coreGraph = createGraphFactory<CoreGraph.Factory>().create(
             store = store,
             database = activeDatabase,
             peerId = peerId,
             loom = activeLoom,
             deviceKeyStore = activeDeviceKeyStore,
+            revocationList = revocationList,
             dispatcher = dispatcher,
         )
         val appGraph =

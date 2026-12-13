@@ -5,13 +5,11 @@ import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
-import io.github.ptitjes.lava.core.foundation.util.runBlockingPlatform
 import io.github.ptitjes.lava.core.text.RichText
 import io.github.ptitjes.lava.core.text.Text
 import io.github.ptitjes.lava.core.text.TextEditor
 import io.github.ptitjes.lava.core.text.TextRope
 import io.kotest.assertions.nondeterministic.until
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
@@ -28,7 +26,7 @@ val DocumentLeaseManagerTest by testSuite {
     class LeaseManagerFixture(
         evictionTimeoutMs: Long = 30_000L,
         debounceTimeoutMs: Long = 50L,
-    ) : AutoCloseable {
+    ) {
         val store = InMemoryDurableStore()
         val metadataResolver = DocumentMetadataAndOfflineResolver(store = store, peerId = ReplicaId("peer-test"))
         val persister =
@@ -46,17 +44,15 @@ val DocumentLeaseManagerTest by testSuite {
                 evictionTimeoutMs = evictionTimeoutMs,
             )
 
-        override fun close() {
-            runBlockingPlatform(Dispatchers.Default) {
-                leaseManager.close()
-                persister.close()
-            }
+        suspend fun close() {
+            leaseManager.close()
+            persister.close()
             store.close()
         }
     }
 
     testSuite("Lease Management & Reference Counting") {
-        testFixture { LeaseManagerFixture() } asParameterForEach {
+        testFixture { LeaseManagerFixture() } closeWith { close() } asParameterForEach {
             test("acquiring a lease loads document and persists docTypeId metadata in meta.json.") { f ->
                 val lease = f.leaseManager.acquireLease(DocId("doc-1"), DocTypeIds.MarkdownLd)
                 assertEquals(DocId("doc-1"), lease.docId)
@@ -108,7 +104,7 @@ val DocumentLeaseManagerTest by testSuite {
     }
 
     testSuite("Eviction Grace Period & Lifecycle") {
-        testFixture { LeaseManagerFixture(evictionTimeoutMs = 150L) } asParameterForEach {
+        testFixture { LeaseManagerFixture(evictionTimeoutMs = 150L) } closeWith { close() } asParameterForEach {
             test("re-acquiring lease within eviction grace period cancels eviction.") { f ->
                 val lease1 = f.leaseManager.acquireLease(DocId("grace-doc"), DocTypeIds.Text)
                 val docInstance = lease1.document
@@ -131,7 +127,7 @@ val DocumentLeaseManagerTest by testSuite {
             }
         }
 
-        testFixture { LeaseManagerFixture(evictionTimeoutMs = 0L) } asParameterForEach {
+        testFixture { LeaseManagerFixture(evictionTimeoutMs = 0L) } closeWith { close() } asParameterForEach {
             test("zero eviction timeout immediately evicts document upon lease release.") { f ->
                 val lease = f.leaseManager.acquireLease(DocId("zero-evict-doc"), DocTypeIds.Text)
                 val doc = lease.document as Text
@@ -150,7 +146,7 @@ val DocumentLeaseManagerTest by testSuite {
     }
 
     testSuite("Active Leases & getOrCreateDocument") {
-        testFixture { LeaseManagerFixture() } asParameterForEach {
+        testFixture { LeaseManagerFixture() } closeWith { close() } asParameterForEach {
             test("activeLeases reflects loaded and active documents.") { f ->
                 assertTrue(f.leaseManager.activeLeases.value.isEmpty())
 
@@ -174,7 +170,7 @@ val DocumentLeaseManagerTest by testSuite {
     }
 
     testSuite("Shutdown Flushing on Close") {
-        testFixture { LeaseManagerFixture() } asParameterForEach {
+        testFixture { LeaseManagerFixture() } closeWith { close() } asParameterForEach {
             test("close flushes active undo group and clears managed documents.") { f ->
                 val lease = f.leaseManager.acquireLease(DocId("close-doc"), DocTypeIds.Text)
                 val doc = lease.document

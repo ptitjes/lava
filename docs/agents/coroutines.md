@@ -18,6 +18,10 @@ Every `suspend` function must be **main-safe**:
 - **Thread-Unsafe External Resources (Single-Thread Dispatcher)**: Confine non-thread-safe stateful resources such as SQLite `SqlDriver` connections (`TreeProjection`, `FTS5SearchProjection`, `QuadStoreProjection`) to a dedicated single-thread `CoroutineDispatcher` (`Dispatchers.IO.limitedParallelism(1)` or a single-thread executor dispatcher) rather than locking with `lavaSynchronized`.
 - **CPU-Bound CRDT & Crypto Work (`defaultDispatcher`)**: Run `Fugue` / `RichTextCrdt` merges, causal compaction, Markdown-LD parsing, and Ed25519/P-256 cryptography inside `withContext(defaultDispatcher)`.
 - **Asynchronous Graph Bootstrap**: Run startup key generation and `ProjectionPipeline.catchUp()` asynchronously on the application scope rather than blocking the UI thread with `runBlocking` during `AppGraph` creation.
+- **No `runBlocking` or `runBlockingPlatform` Shims in Common Code**: Never introduce `expect fun runBlockingPlatform` or any fake/no-op `runBlocking` shim for common multiplatform code. WasmJS is single-threaded and cannot block; a no-op `Unit as T` shim silently breaks WasmJS with `ClassCastException` at runtime. Instead:
+  - Keep suspending initialization (`RevocationList.open`, `LavaDatabase.open`, etc.) outside synchronous DI graph factories and pass the opened instance into `CoreGraph.Factory.create(...)`.
+  - Keep cryptographic and I/O operations `suspend` (e.g., `DidKey.toReplicaId()`, `DeviceIdentity(deviceKey)`) rather than blocking or rolling custom crypto.
+  - In TestBalloon suites, use `testFixture { ... } closeWith { close() }` with a `suspend fun close()` instead of implementing synchronous `AutoCloseable.close()`.
 
 ---
 

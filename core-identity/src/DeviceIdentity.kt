@@ -2,8 +2,6 @@ package io.github.ptitjes.lava.core.identity
 
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.SHA256
-import io.github.ptitjes.lava.core.foundation.util.runBlockingPlatform
-import kotlinx.coroutines.Dispatchers
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.identity.DeviceKey
 import us.tractat.kuilt.identity.DidKey
@@ -46,17 +44,17 @@ public interface DeviceIdentity {
 
 public class LavaDeviceIdentity(
     override val deviceKey: DeviceKey,
-) : DeviceIdentity {
-    override val replicaId: ReplicaId = didKey.toReplicaId()
-}
+    override val replicaId: ReplicaId,
+) : DeviceIdentity
 
-public fun DeviceIdentity(deviceKey: DeviceKey): DeviceIdentity = LavaDeviceIdentity(deviceKey)
+public suspend fun DeviceIdentity(deviceKey: DeviceKey): DeviceIdentity =
+    LavaDeviceIdentity(
+        deviceKey = deviceKey,
+        replicaId = deviceKey.id.toReplicaId(),
+    )
 
 /** Deterministically derives a 16-character lowercase hex [ReplicaId] from [DidKey]. */
-public fun DidKey.toReplicaId(): ReplicaId {
-    val hash =
-        runBlockingPlatform(Dispatchers.Default) {
-            CryptographyProvider.Default.get(SHA256).hasher().hash(value.encodeToByteArray())
-        }
+public suspend fun DidKey.toReplicaId(): ReplicaId {
+    val hash = CryptographyProvider.Default.get(SHA256).hasher().hash(value.encodeToByteArray())
     return ReplicaId(hash.toHexString().take(16).lowercase())
 }

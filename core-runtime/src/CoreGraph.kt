@@ -94,6 +94,7 @@ public interface CoreGraph {
             @Provides peerId: String,
             @Provides loom: Loom,
             @Provides deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
+            @Provides revocationList: RevocationList = RevocationList.inMemory(),
             @Provides dispatcher: CoroutineDispatcher,
             @Provides config: CoreConfig = CoreConfig(),
         ): CoreGraph
