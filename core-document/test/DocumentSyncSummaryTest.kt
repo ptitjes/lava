@@ -88,13 +88,99 @@ val DocumentSyncSummaryTest by testSuite {
             assertEquals(null, backingStore.read(DurableStoreKeys.docSyncSummary(docId)))
 
             val store = LavaDocumentStore(store = backingStore, peerId = peerId)
-            val summaries = store.listSyncSummaries()
+            val summaries = store.listSyncSummaries(listOf(docId))
             val backfilled = assertNotNull(summaries[docId])
 
             assertEquals(savedSnapshot.syncSummary, backfilled)
             assertNotNull(backingStore.read(DurableStoreKeys.docSyncSummary(docId)))
 
             store.close()
+        }
+
+        test("backfills missing sync-summary.cbor via getSyncSummary.") {
+            val backingStore = InMemoryDurableStore()
+            val peerId = ReplicaId("peer-legacy-single")
+            val docId = DocId("legacy-doc-single")
+
+            val legacyText = Text(replicaId = peerId)
+            legacyText.edit { insert(0, "Single legacy content") }
+            val savedSnapshot = legacyText.save(backingStore, docId)
+            backingStore.write(
+                DurableStoreKeys.docMeta(docId),
+                DocumentMetadata(DocTypeIds.TEXT),
+            )
+
+            assertEquals(null, backingStore.read(DurableStoreKeys.docSyncSummary(docId)))
+
+            val store = LavaDocumentStore(store = backingStore, peerId = peerId)
+            val backfilled = assertNotNull(store.getSyncSummary(docId))
+
+            assertEquals(savedSnapshot.syncSummary, backfilled)
+            assertNotNull(backingStore.read(DurableStoreKeys.docSyncSummary(docId)))
+
+            store.close()
+        }
+    }
+
+    testSuite("Zero prefix scan and lazy per-DocId cold memoization") {
+        test("resolves cold sync summaries without calling store.list and memoizes per DocId.") {
+            var listCallCount = 0
+            val backingStore = InMemoryDurableStore()
+            val trackingStore =
+                object : io.github.ptitjes.lava.core.foundation.storage.DurableStore by backingStore {
+                    override suspend fun list(prefix: String): List<String> {
+                        listCallCount++
+                        return backingStore.list(prefix)
+                    }
+                }
+            val peerId = ReplicaId("peer-lazy")
+            val store1 = LavaDocumentStore(store = trackingStore, peerId = peerId, debounceTimeoutMs = 20L)
+
+            val doc1 = DocId("doc-1")
+            val doc2 = DocId("doc-2")
+            val doc3 = DocId("doc-3")
+
+            store1.insertText(doc1, 0, "Doc 1 text")
+            store1.insertText(doc2, 0, "Doc 2 text")
+            store1.insertText(doc3, 0, "Doc 3 text")
+            store1.flush()
+            store1.close()
+
+            assertEquals(0, listCallCount)
+
+            val store2 = LavaDocumentStore(store = trackingStore, peerId = peerId, debounceTimeoutMs = 20L)
+
+            // Querying a single cold doc should not scan store
+            val summary1 = assertNotNull(store2.getSyncSummary(doc1))
+            assertEquals(0, listCallCount)
+
+            // Second query for same docId should hit memoized cache
+            val summary1Again = assertNotNull(store2.getSyncSummary(doc1))
+            assertEquals(summary1, summary1Again)
+            assertEquals(0, listCallCount)
+
+            // Querying explicit collection of docIds
+            val batchSummaries = store2.listSyncSummaries(listOf(doc2, doc3))
+            assertEquals(2, batchSummaries.size)
+            assertNotNull(batchSummaries[doc2])
+            assertNotNull(batchSummaries[doc3])
+            assertEquals(0, listCallCount)
+
+            // Querying non-existent docId returns null without error or scan
+            val missingSummary = store2.getSyncSummary(DocId("non-existent"))
+            assertEquals(null, missingSummary)
+            assertEquals(0, listCallCount)
+
+            // Creating the missing document later should resolve correctly (no stale null)
+            val newDocId = DocId("newly-created")
+            assertEquals(null, store2.getSyncSummary(newDocId))
+            store2.insertText(newDocId, 0, "Fresh text")
+            store2.flush()
+            val newSummary = assertNotNull(store2.getSyncSummary(newDocId))
+            assertTrue(newSummary.stateRoot != 0L)
+            assertEquals(0, listCallCount)
+
+            store2.close()
         }
     }
 

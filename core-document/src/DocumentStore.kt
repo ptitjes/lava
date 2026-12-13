@@ -30,8 +30,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
@@ -138,8 +136,9 @@ public interface DocumentStore {
      */
     public suspend fun getSyncSummary(docId: DocId): DocSyncSummary? = null
 
-    /** Return all known [DocSyncSummary] entries, with hot leased documents overlaid. */
-    public suspend fun listSyncSummaries(): Map<DocId, DocSyncSummary> = emptyMap()
+    /** Return [DocSyncSummary] entries for [docIds], with hot leased documents overlaid. */
+    public suspend fun listSyncSummaries(docIds: Iterable<DocId>): Map<DocId, DocSyncSummary> =
+        emptyMap()
 
     /**
      * Merge remote binary CRDT patch or snapshot bytes into the canonical in-memory document and
@@ -242,8 +241,7 @@ public class LavaDocumentStore(
     )
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
-    private val summaryIndexMutex = Mutex()
-    private val coldSummaryIndex = AtomicReference<Map<DocId, DocSyncSummary>?>(null)
+    private val coldSummaryCache = AtomicReference<Map<DocId, DocSyncSummary>>(emptyMap())
 
     private class MemoizedHotSummary(
         val state: Any,
@@ -267,7 +265,7 @@ public class LavaDocumentStore(
             debounceTimeoutMs = debounceTimeoutMs,
             dispatcher = dispatcher,
             onSummaryPersisted = { docId, summary ->
-                coldSummaryIndex.update { it?.plus(docId to summary) }
+                coldSummaryCache.update { it + (docId to summary) }
             },
         )
     private val leaseManager =
@@ -338,17 +336,14 @@ public class LavaDocumentStore(
         if (hotDoc != null) {
             return computeHotSummary(docId, hotDoc)
         }
-        return ensureColdSummaryIndex()[docId]
+        return getColdSyncSummary(docId)
     }
 
-    override suspend fun listSyncSummaries(): Map<DocId, DocSyncSummary> {
-        val cold = ensureColdSummaryIndex()
-        val activeIds = activeLeases.value
-        if (activeIds.isEmpty()) return cold
-        val result = cold.toMutableMap()
-        for (docId in activeIds) {
-            val hotDoc = peekDocument(docId) ?: continue
-            result[docId] = computeHotSummary(docId, hotDoc)
+    override suspend fun listSyncSummaries(docIds: Iterable<DocId>): Map<DocId, DocSyncSummary> {
+        val result = LinkedHashMap<DocId, DocSyncSummary>()
+        for (docId in docIds) {
+            val summary = getSyncSummary(docId) ?: continue
+            result[docId] = summary
         }
         return result
     }
@@ -369,47 +364,27 @@ public class LavaDocumentStore(
 
     @OptIn(ExperimentalSerializationApi::class)
     @Suppress("UNCHECKED_CAST")
-    private suspend fun ensureColdSummaryIndex(): Map<DocId, DocSyncSummary> {
-        coldSummaryIndex.load()?.let {
+    private suspend fun getColdSyncSummary(docId: DocId): DocSyncSummary? {
+        coldSummaryCache.load()[docId]?.let {
             return it
         }
-        return summaryIndexMutex.withLock {
-            coldSummaryIndex.load()?.let {
-                return@withLock it
-            }
-            val keys = store.list("docs/")
-            val docIds =
-                keys
-                    .mapNotNull { path ->
-                        val rest = path.removePrefix("docs/")
-                        val id = rest.substringBefore('/', missingDelimiterValue = "")
-                        if (id.isNotEmpty()) DocId(id) else null
-                    }
-                    .distinct()
-            val index = LinkedHashMap<DocId, DocSyncSummary>(docIds.size)
-            for (docId in docIds) {
-                val decoded = runCatching {
-                    store.read(DurableStoreKeys.docSyncSummary(docId))
-                }
-                    .getOrNull()
-                if (decoded != null) {
-                    index[docId] = decoded
-                    continue
-                }
-                // One-time atomic backfill for legacy snapshots lacking a sidecar
-                val docTypeId =
-                    metadataAndOfflineResolver.resolvePersistedDocTypeIdOrNull(docId)
-                        ?: DocTypeIds.Text
-                val handler =
-                    typeRegistry.handlerFor(docTypeId) as DocumentTypeHandler<Document<*, *, *>>
-                val loaded = handler.loadDocument(store, docId, peerId) ?: continue
-                val summary = handler.computeSyncSummary(loaded)
-                store.write(DurableStoreKeys.docSyncSummary(docId), summary)
-                index[docId] = summary
-            }
-            coldSummaryIndex.store(index)
-            index
+        val decoded = runCatching {
+            store.read(DurableStoreKeys.docSyncSummary(docId))
         }
+            .getOrNull()
+        if (decoded != null) {
+            coldSummaryCache.update { it + (docId to decoded) }
+            return decoded
+        }
+        // One-time atomic backfill for legacy snapshots lacking a sidecar
+        val docTypeId =
+            metadataAndOfflineResolver.resolvePersistedDocTypeIdOrNull(docId) ?: DocTypeIds.Text
+        val handler = typeRegistry.handlerFor(docTypeId) as DocumentTypeHandler<Document<*, *, *>>
+        val loaded = handler.loadDocument(store, docId, peerId) ?: return null
+        val summary = handler.computeSyncSummary(loaded)
+        store.write(DurableStoreKeys.docSyncSummary(docId), summary)
+        coldSummaryCache.update { it + (docId to summary) }
+        return summary
     }
 
     override suspend fun mergeRemoteDocumentState(docId: DocId, remoteBytes: ByteArray): Boolean {

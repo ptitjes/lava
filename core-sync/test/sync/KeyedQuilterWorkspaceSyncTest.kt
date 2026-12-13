@@ -8,6 +8,7 @@ import dev.mokkery.MockMode
 import dev.mokkery.answering.returns
 import dev.mokkery.every
 import dev.mokkery.everySuspend
+import dev.mokkery.matcher.any
 import dev.mokkery.mock
 import io.github.ptitjes.lava.core.di.createTestCoreGraph
 import io.github.ptitjes.lava.core.access.AccessPolicyStore
@@ -47,7 +48,7 @@ val KeyedQuilterWorkspaceSyncTest by testSuite {
         )
 
         val documentStore = mock<DocumentStore>(MockMode.autofill) {
-            everySuspend { listSyncSummaries() } returns mapOf(
+            everySuspend { listSyncSummaries(any()) } returns mapOf(
                 docId to DocSyncSummary(
                     docTypeId = DocTypeIds.Text,
                     watermark = CausalWatermark(),

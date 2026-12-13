@@ -413,7 +413,6 @@ public class UserSyncEntityProvider(
     }
 
     private suspend fun refreshRootSummaries(map: MutableMap<UserSyncKey, EntitySyncSummary>) {
-        val docSummaries = documentStore.listSyncSummaries()
         val roots = treeStore.roots.value
         for (root in roots) {
             if (root.isShared) continue
@@ -427,6 +426,7 @@ public class UserSyncEntityProvider(
                 )
 
             val docIds = treeStore.docIdsForRoot(root.rootId)
+            val docSummaries = documentStore.listSyncSummaries(docIds)
             for (docId in docIds) {
                 val docSummary = docSummaries[docId] ?: continue
                 val key =
@@ -562,8 +562,8 @@ public class RootSyncEntityProvider(
                     stateRoot = treeBytes?.contentHashCode()?.toLong() ?: 0L,
                 )
 
-            val docSummaries = documentStore.listSyncSummaries()
             val docIds = treeStore.docIdsForRoot(rootId)
+            val docSummaries = documentStore.listSyncSummaries(docIds)
             for (docId in docIds) {
                 val docSummary = docSummaries[docId] ?: continue
                 val key = RootSyncKey.Doc(docId = docId, docTypeId = docSummary.docTypeId)
