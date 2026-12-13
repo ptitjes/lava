@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.ui.settings
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
+import com.slack.circuit.serialization.CircuitSerializable
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.ContributesTo
@@ -13,9 +14,8 @@ import io.github.ptitjes.lava.ui.contracts.SettingsNode
 import io.github.ptitjes.lava.ui.contracts.SettingsNodeId
 import io.github.ptitjes.lava.ui.contracts.SettingsPanel
 import io.github.ptitjes.lava.ui.contracts.SettingsPanelId
-import kotlinx.serialization.Serializable
 
-@Serializable
+@CircuitSerializable(AppScope::class)
 public data object AppearanceSettingsScreen : Screen {
     public sealed interface Event : CircuitUiEvent {
         public data class SelectThemeMode(val themeMode: ThemeMode) : Event

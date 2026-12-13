@@ -4,6 +4,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
+import com.slack.circuit.serialization.CircuitSerializable
+import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.core.settings.ThemeMode
 import kotlin.jvm.JvmInline
 import kotlinx.serialization.Serializable
@@ -41,7 +43,7 @@ public interface SettingsGraphModule {
     public fun settingsPanels(): Set<SettingsPanel>
 }
 
-@Serializable
+@CircuitSerializable(AppScope::class)
 public data class SettingsScreen(
     val initialNodeId: SettingsNodeId? = null,
 ) : Screen {
@@ -75,7 +77,7 @@ public data class SettingsScreen(
     ) : CircuitUiState
 }
 
-@Serializable
+@CircuitSerializable(AppScope::class)
 public data object AppearanceSettingsScreen : Screen {
     public sealed interface Event : CircuitUiEvent {
         public data class SelectThemeMode(val themeMode: ThemeMode) : Event

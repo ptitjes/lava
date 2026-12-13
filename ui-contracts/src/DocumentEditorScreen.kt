@@ -3,6 +3,8 @@ package io.github.ptitjes.lava.ui.contracts
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
+import com.slack.circuit.serialization.CircuitSerializable
+import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
 import io.github.ptitjes.lava.core.editor.model.EditorMode
@@ -18,10 +20,9 @@ import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.presence.ScrollbarMarker
 import io.github.ptitjes.lava.core.sync.PresenceCaret
 import io.github.ptitjes.lava.core.text.base.BlockId
-import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.ReplicaId
 
-@Serializable
+@CircuitSerializable(AppScope::class)
 public data class DocumentEditorScreen(
     val rootId: RootId,
     val docId: DocId,

@@ -20,6 +20,7 @@ dependencies:
   - $compose.components.resources
   - $libs.circuit.foundation: exported
   - $libs.circuit.codegen.annotations
+  - $libs.circuit.serialization
   - $libs.kotlinx.coroutines.core
 
 test-dependencies:

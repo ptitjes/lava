@@ -3,18 +3,19 @@ package io.github.ptitjes.lava.ui.contracts
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
+import com.slack.circuit.serialization.CircuitSerializable
+import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.access.KeyRatchetState
 import io.github.ptitjes.lava.core.access.RootAccessPolicyState
 import io.github.ptitjes.lava.core.foundation.RootId
-import kotlinx.serialization.Serializable
 
 public const val DEFAULT_REVOCATION_EXPLANATION: String =
     "Revoking this collaborator will generate fresh security keys for this Shared Root. " +
         "They will immediately lose access to all future edits and additions, " +
         "while historical edits already synced will remain on their device."
 
-@Serializable
+@CircuitSerializable(AppScope::class)
 public data class RootAccessPolicyScreen(
     val rootId: String,
 ) : Screen {

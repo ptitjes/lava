@@ -3,6 +3,8 @@ package io.github.ptitjes.lava.ui.workbench
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
+import com.slack.circuit.serialization.CircuitSerializable
+import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.tree.BacklinkGroupState
 import io.github.ptitjes.lava.core.tree.OutgoingReferenceState
@@ -19,7 +21,7 @@ public enum class InspectorSection {
     UNLINKED_MENTIONS,
 }
 
-@Serializable
+@CircuitSerializable(AppScope::class)
 public data class WorkbenchScreen(
     val initialRootId: String? = null,
     val initialDocId: String? = null,

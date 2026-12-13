@@ -2,7 +2,10 @@ package io.github.ptitjes.lava.ui.di
 
 import com.slack.circuit.foundation.Circuit
 import com.slack.circuit.runtime.presenter.Presenter
+import com.slack.circuit.runtime.screen.plus
 import com.slack.circuit.runtime.ui.Ui
+import com.slack.circuit.serialization.CircuitSerializerRegistration
+import com.slack.circuit.serialization.SerializableCircuitSaver
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.DependencyGraph
@@ -44,15 +47,21 @@ public interface CircuitGraphModule {
 
     @Multibinds(allowEmpty = true) public fun uiFactories(): Set<Ui.Factory>
 
+    @Multibinds(allowEmpty = true)
+    public fun serializerRegistrations(): Set<CircuitSerializerRegistration>
+
     @SingleIn(AppScope::class)
     @Provides
     public fun provideCircuit(
         presenterFactories: Set<Presenter.Factory>,
         uiFactories: Set<Ui.Factory>,
+        serializerRegistrations: Set<CircuitSerializerRegistration>,
     ): Circuit {
+        val serializableSaver = SerializableCircuitSaver(serializerRegistrations)
         return Circuit.Builder()
             .addPresenterFactories(presenterFactories)
             .addUiFactories(uiFactories)
+            .setCircuitSaver { fallbackSaver -> serializableSaver + fallbackSaver }
             .build()
     }
 }
