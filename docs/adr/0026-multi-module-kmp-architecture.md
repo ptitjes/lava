@@ -22,7 +22,7 @@ While intra-module KMP incremental compilation remains subject to `KT-62686`, Am
 
 ### 1. Root-Level `core-*` and `ui-*` KMP Library Layout
 
-Replace the monolithic `core/` and `app/shared/` directories with 20 cohesive, acyclic KMP library modules at the project root named `core-*` and `ui-*`, keeping `app/` strictly for the four runnable platform entrypoints (`app/desktopApp`, `app/androidApp`, `app/iosApp`, `app/webApp`) and `build-logic/` for build plugins.
+Replace the monolithic `core/` and `app/shared/` directories with 18 cohesive, acyclic KMP library modules at the project root named `core-*` and `ui-*`, keeping `app/` strictly for the four runnable platform entrypoints (`app/desktopApp`, `app/androidApp`, `app/iosApp`, `app/webApp`) and `build-logic/` for build plugins.
 
 All modules use unique leaf directory names so Kotlin Toolchain / Amper CLI targeting (`-m <module>`) never collides.
 
@@ -42,20 +42,17 @@ flowchart TD
 
     UIc[ui-icons] --> UK[ui-kit]
     CF --> UK
-    UK --> UCon[ui-contracts]
-    CR --> UCon
-    UCon --> UEd[ui-editor]
-    UCon --> UTr[ui-tree]
-    UCon --> UGr[ui-grid]
-    UCon --> UWb[ui-workbench]
-    UCon --> UId[ui-identity]
-    UCon --> USt[ui-settings]
-    UEd --> UApp[ui-app]
-    UTr --> UApp
-    UGr --> UApp
-    UWb --> UApp
-    UId --> UApp
-    USt --> UApp
+    UK --> UEd[ui-editor]
+    UK --> UTr[ui-tree]
+    UK --> USt[ui-settings]
+    UK --> UId[ui-identity]
+    USt --> UId
+    UEd --> UWb[ui-workbench]
+    UTr --> UWb
+    UId --> UWb
+    USt --> UWb
+    UWb --> UApp[ui-app]
+    CR --> UApp
     UApp --> Apps[app/desktopApp, androidApp, iosApp, webApp]
 ```
 
@@ -74,20 +71,18 @@ flowchart TD
 | `core-sync` | 5.5k | `SyncCoordinator`, `NetworkRoomManager`, `LavaDevicePairingCoordinator`, `LavaRendezvous`, `PairingMessage`, `PresenceService`, `NetworkDiagnosticsService`, dissolved sync/presence DTOs | Serialization, Metro |
 | `core-runtime` | 0.2k | Thin composition root owning `CoreGraph` (`@DependencyGraph(CoreScope::class)`) aggregating all `core-*` Metro contributions | Metro |
 
-#### `ui-*` Modules (10 Modules)
+#### `ui-*` Modules (8 Modules)
 
 | Module | ~LOC | Responsibility & Key Contents | Compiler Plugins |
 |---|---:|---|---|
-| `ui-icons` | 6.3k | Leaf module holding pure Compose `ImageVector` definitions (`LavaIcons`, `TreeIcons`, `EditorIcons`) with **zero** `core`, `ui-kit`, Jewel, Metro, or Serialization dependencies | Compose only |
-| `ui-kit` | 2.4k | `LavaTheme` (`PlatformTheme`, `LavaColors`, `LavaTypography`, `LavaSpacing`, `CollaboratorThemeColors`), `composeResources` (Inter fonts with `exposedAccessors: true`), `LavaUiKit` (19 `expect`/`actual` primitives), `components` (`SectionCard`, `SettingBox`, `StatusBadge`), shared chrome (`ToolWindowIcons` Jewel `expect`/`actual`, `DraggableSplitter`, `ToolWindowActionButton`, `LocalToolWindowHeaderActions`, `ResizePointerIcons`), `util` (`Clipboard`, `DeviceHostname`, `rememberStableCoroutineScope`, `retain`), and composable icon tint wrappers. **Sole module depending on Material 3 and Jewel UI primitives.** | Compose only |
-| `ui-contracts` | 1.2k | Shared Circuit `*Screen` keys, ADR-0024 `SettingsNode`/`SettingsPanel`/`SettingsGraphModule`, `DocumentStageAdapter`/`DocumentStageRegistry`, `WorkbenchGeometry`/`PaneNode`/`WorkbenchWindowCoordinator` interface/`WorkbenchShellHost`, `AppBootstrap`/`AppLifecycle`, `TreeViewStateStore`/`WorkbenchTreeStateProducer` & `CollaboratorPresenceStateProducer` interfaces | Compose, Serialization, Metro |
-| `ui-editor` | 8.5k | `DocumentEditor` screen/presenter/UI, canvas, IME, layout, popovers, toolbar (including `MdCalloutKind`/`PresenceDensity` icon lookup), stage adapters (`@ContributesIntoMap`), `CollaboratorPresenceStateProducer` impl | Compose, Metro + Circuit |
-| `ui-tree` | 2.6k | `TreeNavigator` screen/presenter/UI, `TreeItemRowView`, `TreeViewStateStore` & `WorkbenchTreeStateProducer` impls | Compose, Metro + Circuit |
-| `ui-grid` | 2.3k | `EditorGrid` & `DetachedEditorWindow`, `EditorTabBar`, `MultiWindowEditorHost` (`supportsNativeDetachedWindows`) | Compose, Metro + Circuit |
-| `ui-workbench` | 6.1k | `Workbench` shell, `Omnisearch`, `NetworkDiagnosticsDrawer`, `WorkbenchWindowCoordinator` impl, `WorkbenchGeometryStorage`, `SecondaryInspector` | Compose, Serialization, Metro + Circuit |
-| `ui-identity` | 5.5k | `onboarding` (`Splash`, `OnboardingHub`, `CreateLocalVault`, `RestoreRecoveryPhrase`), `pairing` (`DevicePairing` + `DevicePairingSettingsModule` `@IntoSet` settings contribution), `keyring` (`PeerKeyring`), `access` (`RootAccessPolicy`) | Compose, Metro + Circuit |
-| `ui-settings` | 1.0k | ADR-0024 `Settings` host screen and `AppearanceSettings` panel contribution | Compose, Metro + Circuit |
-| `ui-app` | 0.5k | Thin composition root owning `AppGraph` (`@DependencyGraph(AppScope::class)`), `CircuitGraphModule`, `App.kt`, and platform graph factories (`JvmAppGraphs`, `AndroidAppGraphs`, `IosAppGraphs`, `WasmJsAppGraphs`) | Compose, Metro |
+| `ui-icons` | 5.2k | Leaf module holding pure Compose `ImageVector` definitions (`LavaIcons`, `TreeIcons`, `EditorIcons`) with **zero** `core`, `ui-kit`, Jewel, Metro, or Serialization dependencies | Compose only |
+| `ui-kit` | 5.2k | `LavaTheme` (`PlatformTheme`, `LavaColors`, `LavaTypography`, `LavaSpacing`, `CollaboratorThemeColors`), `composeResources` (Inter fonts with `exposedAccessors: true`), `LavaUiKit` (19 `expect`/`actual` primitives), `components` (`SectionCard`, `SettingBox`, `StatusBadge`), shared chrome (`ToolWindowIcons` Jewel `expect`/`actual`, `DraggableSplitter`, `ToolWindowActionButton`, `LocalToolWindowHeaderActions`, `ResizePointerIcons`), `AppLifecycle`/`AppBootstrap`, `util` (`Clipboard`, `DeviceHostname`, `rememberStableCoroutineScope`, `retain`), and composable icon tint wrappers. **Sole module depending on Material 3 and Jewel UI primitives.** | Compose only |
+| `ui-settings` | 1.0k | Leaf feature module owning ADR-0024 `SettingsScreen`, `SettingsNode`/`SettingsPanel`/`SettingsGraphModule` extension points, and `AppearanceSettings` panel contribution | Compose, Metro + Circuit |
+| `ui-editor` | 9.0k | Leaf feature module owning `DocumentEditorScreen`/presenter/UI, `DocumentStageAdapter`/`DocumentStageRegistry`, `VisibleBlockLayoutRegistry`, `CollaboratorPresenceStateProducer`, canvas, IME, layout, popovers, toolbar (including `MdCalloutKind`/`PresenceDensity` icon lookup), and stage adapters (`@ContributesIntoMap`) | Compose, Metro + Circuit |
+| `ui-tree` | 2.7k | Leaf feature module owning `TreeNavigatorScreen`/presenter/UI, `TreeItemRow`/`TreeDropTarget`, `TreeItemRowView`, `TreeViewStateStore`, and `WorkbenchTreeStateProducer`; emits navigation events converted by `ui-workbench` rather than depending on `ui-editor` or `ui-identity` | Compose, Metro + Circuit |
+| `ui-identity` | 5.9k | Depends on `ui-kit` and `ui-settings`; owns `onboarding` (`Splash`, `OnboardingHub`, `CreateLocalVault`, `RestoreRecoveryPhrase`), `pairing` (`DevicePairing` + `DevicePairingSettingsModule` `@IntoSet` settings contribution), `keyring` (`PeerKeyring`), and `access` (`RootAccessPolicy`); emits onboarding-completion events via a sink handled by an outer screen in `ui-app` | Compose, Metro + Circuit |
+| `ui-workbench` | 9.9k | Top-level feature module depending on `ui-editor`, `ui-tree`, `ui-identity`, and `ui-settings`; owns `Workbench` shell, `EditorGrid` & `DetachedEditorWindow`, `EditorTabBar`, `MultiWindowEditorHost` (`supportsNativeDetachedWindows`), `WorkbenchGeometry`/`PaneNode`/`WorkbenchWindowCoordinator`/`WorkbenchShellHost`, `WorkbenchGeometryStorage`, `Omnisearch`, `NetworkDiagnosticsDrawer`, and `SecondaryInspector`; converts `ui-tree` events into document/access-policy navigation | Compose, Serialization, Metro + Circuit |
+| `ui-app` | 1.5k | Thin composition root owning `AppGraph` (`@DependencyGraph(AppScope::class)`), `CircuitGraphModule`, outer root/onboarding host screen converting `ui-identity` completion events to `WorkbenchScreen` navigation, `App.kt`, and platform graph factories (`JvmAppGraphs`, `AndroidAppGraphs`, `IosAppGraphs`, `WasmJsAppGraphs`) | Compose, Metro |
 
 ### 2. Seam & Cycle-Breaking Rules
 
@@ -95,7 +90,11 @@ flowchart TD
 - **Keep `DurableStore` Domain-Agnostic**: Move typed domain store keys (`DurableStoreKeys.rootManifest`, `docMeta`, `docSyncSummary`) as extension functions into `core-tree` and `core-document`.
 - **Break `core-format` ↔ `core-editor`**: Move `IntRangeAsPairSerializer` to `core-foundation` and `resolveEntity` to `core-format`, keeping `core-document` and `core-tree` completely decoupled from `core-editor`.
 - **Break `core-settings` ↔ `core-sync` & `core-document` ↔ `core-sync`**: Place `DefaultKeyedQuiltCbor` and the narrow `EntityBinding` interface in `core-foundation`; move `LavaDevicePairingCoordinator` into `core-sync` implementing `DevicePairingCoordinator` from `core-identity`.
-- **Leaf `ui-icons` Below `ui-kit`**: Keep all 6.3k LOC of static `ImageVector.Builder` definitions in `ui-icons` with zero theme/kit/core dependencies so editing `LavaTheme` or `LavaUiKit` never recompiles icons.
+- **Leaf `ui-icons` Below `ui-kit`**: Keep all 5.2k LOC of static `ImageVector.Builder` definitions in `ui-icons` with zero theme/kit/core dependencies so editing `LavaTheme` or `LavaUiKit` never recompiles icons.
+- **Layered UI DAG Without `ui-contracts`**: Each `ui-*` feature module owns its own Circuit `*Screen` contracts and public interfaces directly (`ui-settings`, `ui-editor`, `ui-tree` as independent leaf features; `ui-identity` depending only on `ui-settings`; `ui-workbench` absorbing `ui-grid` and sitting at the top of the feature DAG). Cross-feature navigation upward is inverted via events:
+  - `ui-tree` emits navigation events (e.g., open document, open root access policy) that `ui-workbench` converts into navigation.
+  - `ui-identity` onboarding/pairing screens emit completion events through a sink that an outer host screen in `ui-app` converts into `WorkbenchScreen` navigation.
+  - `AppLifecycle` / `AppBootstrap` live in `ui-kit` so all `ui-*` modules can register closeables without a separate contracts module.
 - **Compile-Time Material 3 Isolation**: Declare `org.jetbrains.compose.material3:material3` and Jewel UI dependencies strictly in `ui-kit/module.yaml` so feature modules cannot import Material 3 primitives at compile time (backed up by `config/detekt/detekt.yml` updated for `**/ui-kit/**`).
 
 ### 3. Package Layout, Flat `src/`, & `internal` Visibility
@@ -106,8 +105,8 @@ flowchart TD
 
 ### 4. Metro DI Aggregation & Plugin Scoping
 
-- **Thin Composition Roots**: Domain and UI feature modules depend only on `core-foundation` (`CoreScope`) or `ui-contracts` (`AppScope`) and never on `core-runtime` or `ui-app`.
-- **Classpath Visibility**: `core-runtime` depends directly on all `core-*` contributor modules; `ui-app` depends directly on `core-runtime`, `ui-contracts`, and all `ui-*` feature modules so Metro 1.5.2 aggregates all `@ContributesBinding`, `@ContributesTo`, `@ContributesIntoMap`, `@IntoSet` (`SettingsNode`/`SettingsPanel`), and `@CircuitInject` factories automatically.
+- **Thin Composition Roots**: Domain and UI feature modules depend only on `core-foundation` (`CoreScope`) or `ui-kit` / lower feature modules (`AppScope`) and never on `core-runtime` or `ui-app`.
+- **Classpath Visibility**: `core-runtime` depends directly on all `core-*` contributor modules; `ui-app` depends directly on `core-runtime` and all `ui-*` feature modules so Metro 1.5.2 aggregates all `@ContributesBinding`, `@ContributesTo`, `@ContributesIntoMap`, `@IntoSet` (`SettingsNode`/`SettingsPanel`), and `@CircuitInject` factories automatically.
 - **Minimal Plugins per Module**: Only modules containing `@CircuitInject` enable Metro's `enable-circuit-codegen: true`; `core-text`, `core-format`, and `core-editor` omit Metro; `ui-icons` and `ui-kit` omit both Metro and `kotlinx.serialization`.
 
 ### 5. Testing, Detekt Baselines, & Scoped Pre-Commit
@@ -120,4 +119,4 @@ flowchart TD
 ## Consequences
 
 - **Positive**: Cuts single-edit compilation blast radius from ~35–46k LOC down to ~1–11k LOC per module (typically 2–6s rebuilds even when `KT-62686` triggers non-incremental KMP builds); permanently caches 6.3k LOC of static icons and 21k LOC of pure CRDT/format/editor code; enforces ADR-0018 domain boundaries and ADR-0025 Material 3 isolation at compile time; keeps local git commits fast via module-scoped pre-commit checks.
-- **Negative**: Increases `project.yaml` and `module.yaml` surface area to 20 library modules plus 4 platform apps; requires explicit contract declarations in `core-foundation` and `ui-contracts` when cross-feature collaboration is needed; requires keeping `module.yaml` `exported` dependencies aligned with public API signatures.
+- **Negative**: Increases `project.yaml` and `module.yaml` surface area to 18 library modules plus 4 platform apps; public API changes in leaf UI modules (`ui-editor`, `ui-tree`, `ui-identity`, `ui-settings`) recompile `ui-workbench` (mitigated by `internal` visibility and Kotlin ABI snapshotting); requires keeping `module.yaml` `exported` dependencies aligned with public API signatures.
