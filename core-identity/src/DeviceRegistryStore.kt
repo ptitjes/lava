@@ -35,8 +35,9 @@ import us.tractat.kuilt.crdt.ReplicaId
 public data class EnrolledDevice(
     val deviceId: String,
     val deviceName: String,
-    val deviceSigningPublicKeyHex: String,
-    val deviceEncryptionPublicKeyHex: String,
+    val deviceDidKey: String = deviceId,
+    val deviceSigningPublicKeyHex: String = deviceDidKey,
+    val deviceEncryptionPublicKeyHex: String = "",
     val enrolledAt: Long = 0L,
     val isRevoked: Boolean = false,
     val signatureHex: String? = null,
@@ -148,8 +149,11 @@ public class LavaDeviceRegistryStore(
         cachedLocalDeviceId?.let {
             return it
         }
-        val keyPair = identityStore.getLocalDeviceKeyPair()
-        val id = keyPair.signingPublicKeyBytes.toHexString().take(16)
+        val cert = identityStore.getDeviceCertificate()
+        val id =
+            cert?.deviceDidKey
+                ?: identityStore.getOrCreateIdentity().deviceDidKey
+                ?: identityStore.getDeviceIdentity().didKey.value
         cachedLocalDeviceId = id
         return id
     }
@@ -210,15 +214,21 @@ public class LavaDeviceRegistryStore(
         }
 
         if (map.entries.isEmpty() || !map.entries.containsKey(localDeviceId)) {
-            val keyPair = identityStore.getLocalDeviceKeyPair()
+            val cert = identityStore.getDeviceCertificate()
+            val sealPubKeyHex =
+                cert?.deviceSealPublicKeyBytes?.toHexString()
+                    ?: identityStore.getOrCreateIdentity().deviceEncryptionPublicKeyHex
+                    ?: ""
             val initialDevice =
                 EnrolledDevice(
                     deviceId = localDeviceId,
                     deviceName = "Primary Workstation",
-                    deviceSigningPublicKeyHex = keyPair.signingPublicKeyBytes.toHexString(),
-                    deviceEncryptionPublicKeyHex = keyPair.encryptionPublicKeyBytes.toHexString(),
-                    enrolledAt = Clock.System.now().toEpochMilliseconds(),
+                    deviceDidKey = localDeviceId,
+                    deviceSigningPublicKeyHex = localDeviceId,
+                    deviceEncryptionPublicKeyHex = sealPubKeyHex,
+                    enrolledAt = cert?.issuedAt ?: Clock.System.now().toEpochMilliseconds(),
                     isRevoked = false,
+                    signatureHex = cert?.signature?.toHexString(),
                 )
             lamportClock++
             val patch =
@@ -243,6 +253,7 @@ public class LavaDeviceRegistryStore(
                     EnrolledDeviceState(
                         deviceId = dev.deviceId,
                         deviceName = dev.deviceName,
+                        deviceDidKey = dev.deviceDidKey,
                         deviceSigningPublicKeyHex = dev.deviceSigningPublicKeyHex,
                         deviceEncryptionPublicKeyHex = dev.deviceEncryptionPublicKeyHex,
                         enrolledAt = dev.enrolledAt,
@@ -269,11 +280,12 @@ public class LavaDeviceRegistryStore(
         signatureHex: String?,
     ): EnrolledDevice =
         withContext(dispatcher) {
-            val deviceId = signingPubKeyHex.take(16)
+            val deviceId = signingPubKeyHex
             val device =
                 EnrolledDevice(
                     deviceId = deviceId,
                     deviceName = deviceName,
+                    deviceDidKey = signingPubKeyHex,
                     deviceSigningPublicKeyHex = signingPubKeyHex,
                     deviceEncryptionPublicKeyHex = encryptionPubKeyHex,
                     enrolledAt = Clock.System.now().toEpochMilliseconds(),

@@ -40,14 +40,15 @@ val IdentityStoreTest by testSuite {
 
         test("reloads existing identity and certificate across store restart") {
             val store = InMemoryDurableStore()
-            val identityStore1 = LavaIdentityStore(store)
+            val deviceKeyStore = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
+            val identityStore1 = LavaIdentityStore(store, deviceKeyStore)
             val state1 = identityStore1.getOrCreateIdentity()
             val peerId1 = identityStore1.getPeerId()
             val secret1 = identityStore1.getPersonalSyncSecret()
             assertEquals(32, secret1.size)
             identityStore1.close()
 
-            val identityStore2 = LavaIdentityStore(store)
+            val identityStore2 = LavaIdentityStore(store, deviceKeyStore)
             val state2 = identityStore2.getOrCreateIdentity()
             val peerId2 = identityStore2.getPeerId()
             val secret2 = identityStore2.getPersonalSyncSecret()
@@ -69,13 +70,13 @@ val IdentityStoreTest by testSuite {
             val state = identityStore.getOrCreateIdentity()
 
             val remoteDeviceKeys = DeviceKeyPair.generate()
-            val signingHex = remoteDeviceKeys.signingPublicKeyBytes.toHexString()
+            val signingHex = remoteDeviceKeys.didKey.value
             val encryptionHex = remoteDeviceKeys.encryptionPublicKeyBytes.toHexString()
 
             val cert = identityStore.issueCertificateForDevice(signingHex, encryptionHex)
             assertEquals(state.userId, cert.payload.userId)
-            assertTrue(cert.payload.deviceSigningPublicKey.contentEquals(remoteDeviceKeys.signingPublicKeyBytes))
-            assertTrue(cert.payload.deviceEncryptionPublicKey.contentEquals(remoteDeviceKeys.encryptionPublicKeyBytes))
+            assertEquals(remoteDeviceKeys.didKey.value, cert.payload.deviceDidKey)
+            assertTrue(cert.payload.deviceSealPublicKey.contentEquals(remoteDeviceKeys.encryptionPublicKeyBytes))
 
             // Verify certificate signature against master public key
             val masterPubKeyBytes = state.masterPublicKeyHex.hexToByteArray()
@@ -109,6 +110,67 @@ val IdentityStoreTest by testSuite {
             assertEquals(primaryState.masterPublicKeyHex, updatedSecondaryState.masterPublicKeyHex)
             assertEquals(secondaryState.deviceSigningPublicKeyHex, updatedSecondaryState.deviceSigningPublicKeyHex)
 
+            // Verify stored profile has null masterPrivateKeyHex
+            val storedSecondary = secondaryStore.read(LavaIdentityStore.Companion.SelfIdentityKey)
+            assertNotNull(storedSecondary)
+            assertEquals(null, storedSecondary.masterPrivateKeyHex)
+
+            val (secUser, secDevice) = secondaryIdentityStore.getOrLoadIdentity()
+            assertTrue(secUser.isReadOnly)
+            assertEquals(null, secUser.privateKeyBytes)
+            assertEquals(secondaryState.deviceSigningPublicKeyHex, secDevice.didKey.value)
+
+            primaryIdentityStore.close()
+            secondaryIdentityStore.close()
+        }
+
+        test("rejects delegated identity import when DeviceCertificate binds different DidKey") {
+            val primaryStore = InMemoryDurableStore()
+            val primaryIdentityStore = LavaIdentityStore(primaryStore)
+            val primaryState = primaryIdentityStore.getOrCreateIdentity()
+
+            val secondaryStore = InMemoryDurableStore()
+            val secondaryIdentityStore = LavaIdentityStore(secondaryStore)
+            val secondaryState = secondaryIdentityStore.getOrCreateIdentity()
+
+            val differentDeviceKeys = DeviceKeyPair.generate()
+            val mismatchedCert = primaryIdentityStore.issueCertificateForDevice(
+                signingPubKeyHex = differentDeviceKeys.didKey.value,
+                encryptionPubKeyHex = secondaryState.deviceEncryptionPublicKeyHex!!,
+            )
+
+            val imported = secondaryIdentityStore.importDelegatedIdentity(
+                masterPublicKeyHex = primaryState.masterPublicKeyHex,
+                deviceCertificate = mismatchedCert,
+            )
+            assertFalse(imported)
+
+            primaryIdentityStore.close()
+            secondaryIdentityStore.close()
+        }
+
+        test("rejects delegated identity import when DeviceCertificate binds different SealPublicKey") {
+            val primaryStore = InMemoryDurableStore()
+            val primaryIdentityStore = LavaIdentityStore(primaryStore)
+            val primaryState = primaryIdentityStore.getOrCreateIdentity()
+
+            val secondaryStore = InMemoryDurableStore()
+            val secondaryIdentityStore = LavaIdentityStore(secondaryStore)
+            val secondaryState = secondaryIdentityStore.getOrCreateIdentity()
+
+            val differentDeviceKeys = DeviceKeyPair.generate()
+            val mismatchedCert =
+                primaryIdentityStore.issueCertificateForDevice(
+                    signingPubKeyHex = secondaryState.deviceSigningPublicKeyHex!!,
+                    encryptionPubKeyHex = differentDeviceKeys.sealPublicKey.encoded().toHexString(),
+                )
+
+            val imported = secondaryIdentityStore.importDelegatedIdentity(
+                masterPublicKeyHex = primaryState.masterPublicKeyHex,
+                deviceCertificate = mismatchedCert,
+            )
+            assertFalse(imported)
+
             primaryIdentityStore.close()
             secondaryIdentityStore.close()
         }
@@ -134,19 +196,20 @@ val IdentityStoreTest by testSuite {
             val (originalUser, recoveryPhrase) = UserIdentity.generateWithRecoveryPhrase()
 
             val store = InMemoryDurableStore()
-            val identityStore1 = LavaIdentityStore(store)
+            val deviceKeyStore = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
+            val identityStore1 = LavaIdentityStore(store, deviceKeyStore)
             val initialState = identityStore1.getOrCreateIdentity()
 
             val restoredState = identityStore1.restoreFromRecoveryPhrase(recoveryPhrase.phrase)
 
             assertEquals(originalUser.userId, restoredState.userId)
             assertEquals(originalUser.publicKeyBytes.toHexString(), restoredState.masterPublicKeyHex)
-            assertNotEquals(initialState.deviceSigningPublicKeyHex, restoredState.deviceSigningPublicKeyHex)
+            assertEquals(initialState.deviceSigningPublicKeyHex, restoredState.deviceSigningPublicKeyHex)
             assertNotEquals(initialState.deviceEncryptionPublicKeyHex, restoredState.deviceEncryptionPublicKeyHex)
 
             val (loadedUser, loadedDevice) = identityStore1.getOrLoadIdentity()
             assertTrue(originalUser.publicKeyBytes.contentEquals(loadedUser.publicKeyBytes))
-            assertTrue(originalUser.privateKeyBytes.contentEquals(loadedUser.privateKeyBytes))
+            assertTrue(originalUser.privateKeyBytes!!.contentEquals(loadedUser.privateKeyBytes!!))
 
             val cert = identityStore1.getDeviceCertificate()
             assertNotNull(cert)
@@ -156,7 +219,7 @@ val IdentityStoreTest by testSuite {
             identityStore1.close()
 
             // Reopen store and verify restored identity state persists
-            val identityStore2 = LavaIdentityStore(store)
+            val identityStore2 = LavaIdentityStore(store, deviceKeyStore)
             val persistedState = identityStore2.getOrCreateIdentity()
             assertEquals(restoredState.userId, persistedState.userId)
             assertEquals(restoredState.masterPublicKeyHex, persistedState.masterPublicKeyHex)
@@ -164,7 +227,7 @@ val IdentityStoreTest by testSuite {
             assertEquals(restoredState.deviceEncryptionPublicKeyHex, persistedState.deviceEncryptionPublicKeyHex)
 
             val (reloadedUser, _) = identityStore2.getOrLoadIdentity()
-            assertTrue(originalUser.privateKeyBytes.contentEquals(reloadedUser.privateKeyBytes))
+            assertTrue(originalUser.privateKeyBytes!!.contentEquals(reloadedUser.privateKeyBytes))
             identityStore2.close()
         }
 

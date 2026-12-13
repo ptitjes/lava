@@ -7,6 +7,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import us.tractat.kuilt.identity.signApp
+import us.tractat.kuilt.identity.verifyApp
 
 val IdentityTest by testSuite {
 
@@ -34,7 +36,7 @@ val IdentityTest by testSuite {
             )
             assertEquals(original.userId, restored.userId)
             assertTrue(original.publicKeyBytes.contentEquals(restored.publicKeyBytes))
-            assertTrue(original.privateKeyBytes.contentEquals(restored.privateKeyBytes))
+            assertTrue(original.privateKeyBytes!!.contentEquals(restored.privateKeyBytes!!))
         }
     }
 
@@ -44,7 +46,7 @@ val IdentityTest by testSuite {
 
             assertEquals(24, recoveryPhrase.words.size)
             assertEquals(32, identity.publicKeyBytes.size)
-            assertEquals(32, identity.privateKeyBytes.size)
+            assertEquals(32, identity.privateKeyBytes!!.size)
 
             val parsed = RecoveryPhrase.parse(recoveryPhrase.phrase)
             assertEquals(recoveryPhrase, parsed)
@@ -58,11 +60,11 @@ val IdentityTest by testSuite {
 
             assertEquals(original.userId, restored1.userId)
             assertTrue(original.publicKeyBytes.contentEquals(restored1.publicKeyBytes))
-            assertTrue(original.privateKeyBytes.contentEquals(restored1.privateKeyBytes))
+            assertTrue(original.privateKeyBytes!!.contentEquals(restored1.privateKeyBytes!!))
 
             assertEquals(original.userId, restored2.userId)
             assertTrue(original.publicKeyBytes.contentEquals(restored2.publicKeyBytes))
-            assertTrue(original.privateKeyBytes.contentEquals(restored2.privateKeyBytes))
+            assertTrue(original.privateKeyBytes!!.contentEquals(restored2.privateKeyBytes))
         }
 
         test("round-trips 32-byte entropy through RecoveryPhrase.") {
@@ -128,42 +130,39 @@ val IdentityTest by testSuite {
     }
 
     testSuite("Device KeyPair") {
-        test("generates a DeviceKeyPair with Ed25519 signing and P-256 encryption keys.") {
+        test("generates a DeviceKeyPair with Kuilt DeviceKey and SealPrivateKey.") {
             val deviceKeys = DeviceKeyPair.generate()
 
-            assertEquals(32, deviceKeys.signingPublicKeyBytes.size)
+            assertTrue(deviceKeys.didKey.value.startsWith("did:key:zDn"))
             assertEquals(65, deviceKeys.encryptionPublicKeyBytes.size)
         }
 
-        test("signs data and produces a valid Ed25519 signature.") {
+        test("signs data and produces a valid P-256 signature verified by DidKey.") {
             val deviceKeys = DeviceKeyPair.generate()
             val data = "test document content".encodeToByteArray()
             val signature = deviceKeys.sign(data)
 
-            assertEquals(64, signature.size)
             assertTrue(
-                deviceKeys.signingKeyPair.publicKey.signatureVerifier().tryVerifySignature(data, signature),
-                "Device signature must verify against its own public key"
+                deviceKeys.didKey.verifyApp(DeviceIdentity.CONTEXT_COMMIT_V1, data, signature),
+                "Device signature must verify against its own DidKey",
             )
         }
 
         test("restores DeviceKeyPair from private and public key bytes accurately.") {
             val original = DeviceKeyPair.generate()
-            val restored = DeviceKeyPair.fromKeyBytes(
-                signingPrivateKeyBytes = original.signingPrivateKeyBytes,
-                signingPublicKeyBytes = original.signingPublicKeyBytes,
-                encryptionPrivateKeyBytes = original.encryptionPrivateKeyBytes,
-                encryptionPublicKeyBytes = original.encryptionPublicKeyBytes,
-            )
-            assertTrue(original.signingPublicKeyBytes.contentEquals(restored.signingPublicKeyBytes))
-            assertTrue(original.signingPrivateKeyBytes.contentEquals(restored.signingPrivateKeyBytes))
+            val privBytes = original.encodeEncryptionPrivateKey()
+            val restored =
+                DeviceKeyPair.fromKeyBytes(
+                    encryptionPrivateKeyBytes = privBytes,
+                    encryptionPublicKeyBytes = original.encryptionPublicKeyBytes,
+                )
             assertTrue(original.encryptionPublicKeyBytes.contentEquals(restored.encryptionPublicKeyBytes))
-            assertTrue(original.encryptionPrivateKeyBytes.contentEquals(restored.encryptionPrivateKeyBytes))
+            assertTrue(privBytes.contentEquals(restored.encodeEncryptionPrivateKey()))
 
             val data = "test document content".encodeToByteArray()
             val signature = restored.sign(data)
             assertTrue(
-                restored.signingKeyPair.publicKey.signatureVerifier().tryVerifySignature(data, signature)
+                restored.didKey.verifyApp(DeviceIdentity.CONTEXT_COMMIT_V1, data, signature),
             )
         }
     }
@@ -173,19 +172,13 @@ val IdentityTest by testSuite {
             val user = UserIdentity.generate()
             val deviceKeys = DeviceKeyPair.generate()
 
-            val certificate = user.issueDeviceCertificate(
-                deviceSigningPublicKey = deviceKeys.signingKeyPair.publicKey,
-                deviceEncryptionPublicKey = deviceKeys.encryptionKeyPair.publicKey,
-            )
+            val certificate = user.issueDeviceCertificate(deviceKeys)
 
             assertEquals(user.userId, certificate.payload.userId)
+            assertEquals(deviceKeys.didKey.value, certificate.payload.deviceDidKey)
             assertTrue(
-                certificate.payload.deviceSigningPublicKey.contentEquals(deviceKeys.signingPublicKeyBytes),
-                "Certificate must carry the device's signing public key"
-            )
-            assertTrue(
-                certificate.payload.deviceEncryptionPublicKey.contentEquals(deviceKeys.encryptionPublicKeyBytes),
-                "Certificate must carry the device's encryption public key"
+                certificate.payload.deviceSealPublicKey.contentEquals(deviceKeys.encryptionPublicKeyBytes),
+                "Certificate must carry the device's seal public key",
             )
             assertTrue(user.verifyCertificateSignature(certificate))
         }
@@ -195,14 +188,11 @@ val IdentityTest by testSuite {
             val userB = UserIdentity.generate()
             val deviceKeys = DeviceKeyPair.generate()
 
-            val certificate = userA.issueDeviceCertificate(
-                deviceSigningPublicKey = deviceKeys.signingKeyPair.publicKey,
-                deviceEncryptionPublicKey = deviceKeys.encryptionKeyPair.publicKey,
-            )
+            val certificate = userA.issueDeviceCertificate(deviceKeys)
 
             assertFalse(
                 userB.verifyCertificateSignature(certificate),
-                "User B must not accept a certificate signed by User A"
+                "User B must not accept a certificate signed by User A",
             )
         }
     }
@@ -212,17 +202,14 @@ val IdentityTest by testSuite {
             val user = UserIdentity.generate()
             val deviceKeys = DeviceKeyPair.generate()
 
-            val certificate = user.issueDeviceCertificate(
-                deviceSigningPublicKey = deviceKeys.signingKeyPair.publicKey,
-                deviceEncryptionPublicKey = deviceKeys.encryptionKeyPair.publicKey,
-            )
+            val certificate = user.issueDeviceCertificate(deviceKeys)
 
             val data = "document commit payload".encodeToByteArray()
             val signature = deviceKeys.sign(data)
 
             assertTrue(
                 user.verifyDeviceSignature(data, signature, certificate),
-                "Valid device signature must verify through the certificate chain"
+                "Valid device signature must verify through the certificate chain",
             )
         }
 
@@ -231,17 +218,14 @@ val IdentityTest by testSuite {
             val authorizedDevice = DeviceKeyPair.generate()
             val unauthorizedDevice = DeviceKeyPair.generate()
 
-            val certificate = user.issueDeviceCertificate(
-                deviceSigningPublicKey = authorizedDevice.signingKeyPair.publicKey,
-                deviceEncryptionPublicKey = authorizedDevice.encryptionKeyPair.publicKey,
-            )
+            val certificate = user.issueDeviceCertificate(authorizedDevice)
 
             val data = "malicious edit".encodeToByteArray()
             val rogueSignature = unauthorizedDevice.sign(data)
 
             assertFalse(
                 user.verifyDeviceSignature(data, rogueSignature, certificate),
-                "Signature from unauthorized device must be rejected"
+                "Signature from unauthorized device must be rejected",
             )
         }
 
@@ -249,10 +233,7 @@ val IdentityTest by testSuite {
             val user = UserIdentity.generate()
             val deviceKeys = DeviceKeyPair.generate()
 
-            val certificate = user.issueDeviceCertificate(
-                deviceSigningPublicKey = deviceKeys.signingKeyPair.publicKey,
-                deviceEncryptionPublicKey = deviceKeys.encryptionKeyPair.publicKey,
-            )
+            val certificate = user.issueDeviceCertificate(deviceKeys)
 
             val originalData = "original content".encodeToByteArray()
             val signature = deviceKeys.sign(originalData)
@@ -260,7 +241,7 @@ val IdentityTest by testSuite {
 
             assertFalse(
                 user.verifyDeviceSignature(tamperedData, signature, certificate),
-                "Tampered data must fail verification even with a valid certificate"
+                "Tampered data must fail verification even with a valid certificate",
             )
         }
     }
@@ -270,19 +251,17 @@ val IdentityTest by testSuite {
             val user = UserIdentity.generate()
             val deviceKeys = DeviceKeyPair.generate()
 
-            val certificate = user.issueDeviceCertificate(
-                deviceSigningPublicKey = deviceKeys.signingKeyPair.publicKey,
-                deviceEncryptionPublicKey = deviceKeys.encryptionKeyPair.publicKey,
-            )
+            val certificate = user.issueDeviceCertificate(deviceKeys)
 
             val commitData = "tree mutation payload".encodeToByteArray()
             val signature = deviceKeys.sign(commitData)
 
-            val commit = SignedCommit(
-                data = commitData,
-                signature = signature,
-                certificate = certificate,
-            )
+            val commit =
+                SignedCommit(
+                    data = commitData,
+                    signature = signature,
+                    certificate = certificate,
+                )
 
             assertTrue(commit.data.contentEquals(commitData))
             assertTrue(commit.signature.contentEquals(signature))
@@ -291,7 +270,7 @@ val IdentityTest by testSuite {
             // Verify the commit is authentic
             assertTrue(
                 user.verifyDeviceSignature(commit.data, commit.signature, commit.certificate),
-                "Signed commit must verify through the certificate chain"
+                "Signed commit must verify through the certificate chain",
             )
         }
     }
@@ -454,25 +433,19 @@ val IdentityTest by testSuite {
             val sharedSecret = initiator.deriveSharedSecret(handshake)
 
             // Upon SAC confirmation, existing device issues certificate
-            val certificate = user.issueDeviceCertificate(
-                deviceSigningPublicKey = newDeviceKeys.signingKeyPair.publicKey,
-                deviceEncryptionPublicKey = newDeviceKeys.encryptionKeyPair.publicKey,
-            )
+            val certificate = user.issueDeviceCertificate(newDeviceKeys)
 
             // Verify the certificate is valid
             assertTrue(
                 user.verifyCertificateSignature(certificate),
-                "Issued certificate must verify against the user's master key"
+                "Issued certificate must verify against the user's master key",
             )
 
             // The new device can verify the certificate chain
+            assertEquals(newDeviceKeys.didKey.value, certificate.payload.deviceDidKey)
             assertTrue(
-                certificate.payload.deviceSigningPublicKey.contentEquals(newDeviceKeys.signingPublicKeyBytes),
-                "Certificate must bind the new device's signing key"
-            )
-            assertTrue(
-                certificate.payload.deviceEncryptionPublicKey.contentEquals(newDeviceKeys.encryptionPublicKeyBytes),
-                "Certificate must bind the new device's encryption key"
+                certificate.payload.deviceSealPublicKey.contentEquals(newDeviceKeys.encryptionPublicKeyBytes),
+                "Certificate must bind the new device's encryption key",
             )
         }
 
@@ -547,10 +520,7 @@ val IdentityTest by testSuite {
 
             // 4. Upon confirmation, existing device issues signed DeviceCertificate and transfers Root Content Keys
             val newDeviceKeys = DeviceKeyPair.generate()
-            val certificate = user.issueDeviceCertificate(
-                deviceSigningPublicKey = newDeviceKeys.signingKeyPair.publicKey,
-                deviceEncryptionPublicKey = newDeviceKeys.encryptionKeyPair.publicKey,
-            )
+            val certificate = user.issueDeviceCertificate(newDeviceKeys)
 
             val originalRootKey = RootContentKey("root-main-vault", ByteArray(32) { (it + 42).toByte() })
             val encryptedKeyBox = existingInitiator.encryptRootContentKey(sharedSecretExisting, originalRootKey)
@@ -566,7 +536,7 @@ val IdentityTest by testSuite {
 
             assertTrue(
                 user.verifyDeviceSignature(commitData, signature, certificate),
-                "Enrolled device commit must verify through the certificate chain"
+                "Enrolled device commit must verify through the certificate chain",
             )
         }
     }
@@ -576,13 +546,10 @@ val IdentityTest by testSuite {
             val user = UserIdentity.generate()
             val deviceKeys = DeviceKeyPair.generate()
 
-            val revocation = user.revokeDevice(deviceKeys.signingKeyPair.publicKey)
+            val revocation = user.revokeDevice(deviceKeys.didKey)
 
             assertEquals(user.userId, revocation.revocation.userId)
-            assertTrue(
-                revocation.revocation.revokedDeviceSigningPublicKey.contentEquals(deviceKeys.signingPublicKeyBytes),
-                "Revocation must designate the revoked device's signing public key"
-            )
+            assertEquals(deviceKeys.didKey.value, revocation.revocation.revokedDeviceDidKey)
             assertTrue(revocation.revocation.revocationTimestamp > 0)
         }
 
@@ -590,11 +557,11 @@ val IdentityTest by testSuite {
             val user = UserIdentity.generate()
             val deviceKeys = DeviceKeyPair.generate()
 
-            val revocation = user.revokeDevice(deviceKeys.signingKeyPair.publicKey)
+            val revocation = user.revokeDevice(deviceKeys.didKey)
 
             assertTrue(
                 user.verifyRevocation(revocation),
-                "Revocation must verify against the issuing user's master key"
+                "Revocation must verify against the issuing user's master key",
             )
         }
 
@@ -603,11 +570,11 @@ val IdentityTest by testSuite {
             val userB = UserIdentity.generate()
             val deviceKeys = DeviceKeyPair.generate()
 
-            val revocation = userA.revokeDevice(deviceKeys.signingKeyPair.publicKey)
+            val revocation = userA.revokeDevice(deviceKeys.didKey)
 
             assertFalse(
                 userB.verifyRevocation(revocation),
-                "User B must not accept a revocation signed by User A"
+                "User B must not accept a revocation signed by User A",
             )
         }
 
@@ -615,21 +582,23 @@ val IdentityTest by testSuite {
             val user = UserIdentity.generate()
             val deviceKeys = DeviceKeyPair.generate()
 
-            val revocation = user.revokeDevice(deviceKeys.signingKeyPair.publicKey)
+            val revocation = user.revokeDevice(deviceKeys.didKey)
 
             // Tamper with the userId in the revocation payload
-            val tamperedRevocation = SignedDeviceRevocation(
-                revocation = DeviceRevocation(
-                    userId = "tampered-user-id",
-                    revokedDeviceSigningPublicKey = revocation.revocation.revokedDeviceSigningPublicKey,
-                    revocationTimestamp = revocation.revocation.revocationTimestamp,
-                ),
-                signature = revocation.signature,
-            )
+            val tamperedRevocation =
+                SignedDeviceRevocation(
+                    revocation =
+                        DeviceRevocation(
+                            userId = "tampered-user-id",
+                            revokedDeviceDidKey = revocation.revocation.revokedDeviceDidKey,
+                            revocationTimestamp = revocation.revocation.revocationTimestamp,
+                        ),
+                    signature = revocation.signature,
+                )
 
             assertFalse(
                 user.verifyRevocation(tamperedRevocation),
-                "Revocation with mismatched userId must fail verification"
+                "Revocation with mismatched userId must fail verification",
             )
         }
     }
@@ -640,8 +609,8 @@ val IdentityTest by testSuite {
 
             val deviceKeys = DeviceKeyPair.generate()
             assertFalse(
-                list.isRevoked(deviceKeys.signingPublicKeyBytes),
-                "Empty revocation list must not reject any device"
+                list.isRevoked(deviceKeys.didKey),
+                "Empty revocation list must not reject any device",
             )
             assertEquals(0, list.size)
         }
@@ -650,12 +619,12 @@ val IdentityTest by testSuite {
             val user = UserIdentity.generate()
             val deviceKeys = DeviceKeyPair.generate()
 
-            val revocation = user.revokeDevice(deviceKeys.signingKeyPair.publicKey)
+            val revocation = user.revokeDevice(deviceKeys.didKey)
             val list = RevocationList().add(revocation)
 
             assertTrue(
-                list.isRevoked(deviceKeys.signingPublicKeyBytes),
-                "Device must be marked as revoked after adding the revocation"
+                list.isRevoked(deviceKeys.didKey),
+                "Device must be marked as revoked after adding the revocation",
             )
             assertEquals(1, list.size)
         }
@@ -665,13 +634,13 @@ val IdentityTest by testSuite {
             val revokedDevice = DeviceKeyPair.generate()
             val activeDevice = DeviceKeyPair.generate()
 
-            val revocation = user.revokeDevice(revokedDevice.signingKeyPair.publicKey)
+            val revocation = user.revokeDevice(revokedDevice.didKey)
             val list = RevocationList().add(revocation)
 
-            assertTrue(list.isRevoked(revokedDevice.signingPublicKeyBytes))
+            assertTrue(list.isRevoked(revokedDevice.didKey))
             assertFalse(
-                list.isRevoked(activeDevice.signingPublicKeyBytes),
-                "Active device must not be affected by another device's revocation"
+                list.isRevoked(activeDevice.didKey),
+                "Active device must not be affected by another device's revocation",
             )
         }
 
@@ -680,15 +649,15 @@ val IdentityTest by testSuite {
             val deviceA = DeviceKeyPair.generate()
             val deviceB = DeviceKeyPair.generate()
 
-            val revocationA = user.revokeDevice(deviceA.signingKeyPair.publicKey)
-            val revocationB = user.revokeDevice(deviceB.signingKeyPair.publicKey)
+            val revocationA = user.revokeDevice(deviceA.didKey)
+            val revocationB = user.revokeDevice(deviceB.didKey)
 
             val listA = RevocationList().add(revocationA)
             val listB = RevocationList().add(revocationB)
             val merged = listA.merge(listB)
 
-            assertTrue(merged.isRevoked(deviceA.signingPublicKeyBytes))
-            assertTrue(merged.isRevoked(deviceB.signingPublicKeyBytes))
+            assertTrue(merged.isRevoked(deviceA.didKey))
+            assertTrue(merged.isRevoked(deviceB.didKey))
             assertEquals(2, merged.size)
         }
 
@@ -697,8 +666,8 @@ val IdentityTest by testSuite {
             val deviceA = DeviceKeyPair.generate()
             val deviceB = DeviceKeyPair.generate()
 
-            val revocationA = user.revokeDevice(deviceA.signingKeyPair.publicKey)
-            val revocationB = user.revokeDevice(deviceB.signingKeyPair.publicKey)
+            val revocationA = user.revokeDevice(deviceA.didKey)
+            val revocationB = user.revokeDevice(deviceB.didKey)
 
             val listA = RevocationList().add(revocationA)
             val listB = RevocationList().add(revocationB)
@@ -706,8 +675,8 @@ val IdentityTest by testSuite {
 
             assertEquals(1, listA.size)
             assertEquals(1, listB.size)
-            assertFalse(listA.isRevoked(deviceB.signingPublicKeyBytes))
-            assertFalse(listB.isRevoked(deviceA.signingPublicKeyBytes))
+            assertFalse(listA.isRevoked(deviceB.didKey))
+            assertFalse(listB.isRevoked(deviceA.didKey))
         }
     }
 
@@ -716,10 +685,7 @@ val IdentityTest by testSuite {
             val user = UserIdentity.generate()
             val deviceKeys = DeviceKeyPair.generate()
 
-            val certificate = user.issueDeviceCertificate(
-                deviceSigningPublicKey = deviceKeys.signingKeyPair.publicKey,
-                deviceEncryptionPublicKey = deviceKeys.encryptionKeyPair.publicKey,
-            )
+            val certificate = user.issueDeviceCertificate(deviceKeys)
 
             val commitData = "valid commit".encodeToByteArray()
             val signature = deviceKeys.sign(commitData)
@@ -729,7 +695,7 @@ val IdentityTest by testSuite {
 
             assertTrue(
                 list.verifyCommitNotRevoked(commit, user),
-                "Commit from non-revoked device must be accepted"
+                "Commit from non-revoked device must be accepted",
             )
         }
 
@@ -737,21 +703,18 @@ val IdentityTest by testSuite {
             val user = UserIdentity.generate()
             val deviceKeys = DeviceKeyPair.generate()
 
-            val certificate = user.issueDeviceCertificate(
-                deviceSigningPublicKey = deviceKeys.signingKeyPair.publicKey,
-                deviceEncryptionPublicKey = deviceKeys.encryptionKeyPair.publicKey,
-            )
+            val certificate = user.issueDeviceCertificate(deviceKeys)
 
             val commitData = "revoked device commit".encodeToByteArray()
             val signature = deviceKeys.sign(commitData)
             val commit = SignedCommit(commitData, signature, certificate)
 
-            val revocation = user.revokeDevice(deviceKeys.signingKeyPair.publicKey)
+            val revocation = user.revokeDevice(deviceKeys.didKey)
             val list = RevocationList().add(revocation)
 
             assertFalse(
                 list.verifyCommitNotRevoked(commit, user),
-                "Commit from revoked device must be rejected immediately"
+                "Commit from revoked device must be rejected immediately",
             )
         }
 
@@ -760,37 +723,32 @@ val IdentityTest by testSuite {
             val revokedDevice = DeviceKeyPair.generate()
             val activeDevice = DeviceKeyPair.generate()
 
-            val revokedCert = user.issueDeviceCertificate(
-                deviceSigningPublicKey = revokedDevice.signingKeyPair.publicKey,
-                deviceEncryptionPublicKey = revokedDevice.encryptionKeyPair.publicKey,
-            )
+            val revokedCert = user.issueDeviceCertificate(revokedDevice)
+            val activeCert = user.issueDeviceCertificate(activeDevice)
 
-            val activeCert = user.issueDeviceCertificate(
-                deviceSigningPublicKey = activeDevice.signingKeyPair.publicKey,
-                deviceEncryptionPublicKey = activeDevice.encryptionKeyPair.publicKey,
-            )
-
-            val revocation = user.revokeDevice(revokedDevice.signingKeyPair.publicKey)
+            val revocation = user.revokeDevice(revokedDevice.didKey)
             val list = RevocationList().add(revocation)
 
             // Revoked device commit
-            val revokedCommit = SignedCommit(
-                data = "revoked".encodeToByteArray(),
-                signature = revokedDevice.sign("revoked".encodeToByteArray()),
-                certificate = revokedCert,
-            )
+            val revokedCommit =
+                SignedCommit(
+                    data = "revoked".encodeToByteArray(),
+                    signature = revokedDevice.sign("revoked".encodeToByteArray()),
+                    certificate = revokedCert,
+                )
 
             // Active device commit
-            val activeCommit = SignedCommit(
-                data = "active".encodeToByteArray(),
-                signature = activeDevice.sign("active".encodeToByteArray()),
-                certificate = activeCert,
-            )
+            val activeCommit =
+                SignedCommit(
+                    data = "active".encodeToByteArray(),
+                    signature = activeDevice.sign("active".encodeToByteArray()),
+                    certificate = activeCert,
+                )
 
             assertFalse(list.verifyCommitNotRevoked(revokedCommit, user))
             assertTrue(
                 list.verifyCommitNotRevoked(activeCommit, user),
-                "Active device commits must still be accepted after another device is revoked"
+                "Active device commits must still be accepted after another device is revoked",
             )
         }
     }
@@ -924,26 +882,22 @@ val IdentityTest by testSuite {
             val deviceB = DeviceKeyPair.generate()
 
             // Both devices are authorized
-            val certA = user.issueDeviceCertificate(
-                deviceSigningPublicKey = deviceA.signingKeyPair.publicKey,
-                deviceEncryptionPublicKey = deviceA.encryptionKeyPair.publicKey,
-            )
-            val certB = user.issueDeviceCertificate(
-                deviceSigningPublicKey = deviceB.signingKeyPair.publicKey,
-                deviceEncryptionPublicKey = deviceB.encryptionKeyPair.publicKey,
-            )
+            val certA = user.issueDeviceCertificate(deviceA)
+            val certB = user.issueDeviceCertificate(deviceB)
 
             // Both devices produce commits
-            val commitA = SignedCommit(
-                data = "device A edit".encodeToByteArray(),
-                signature = deviceA.sign("device A edit".encodeToByteArray()),
-                certificate = certA,
-            )
-            val commitB = SignedCommit(
-                data = "device B edit".encodeToByteArray(),
-                signature = deviceB.sign("device B edit".encodeToByteArray()),
-                certificate = certB,
-            )
+            val commitA =
+                SignedCommit(
+                    data = "device A edit".encodeToByteArray(),
+                    signature = deviceA.sign("device A edit".encodeToByteArray()),
+                    certificate = certA,
+                )
+            val commitB =
+                SignedCommit(
+                    data = "device B edit".encodeToByteArray(),
+                    signature = deviceB.sign("device B edit".encodeToByteArray()),
+                    certificate = certB,
+                )
 
             // Initially, both commits are accepted
             val emptyList = RevocationList()
@@ -951,26 +905,26 @@ val IdentityTest by testSuite {
             assertTrue(emptyList.verifyCommitNotRevoked(commitB, user))
 
             // User revokes device A
-            val revocation = user.revokeDevice(deviceA.signingKeyPair.publicKey)
+            val revocation = user.revokeDevice(deviceA.didKey)
             val revocationList = RevocationList().add(revocation)
 
             // Device A's commits are now rejected
             assertFalse(
                 revocationList.verifyCommitNotRevoked(commitA, user),
-                "Revoked device A must be immediately rejected"
+                "Revoked device A must be immediately rejected",
             )
 
             // Device B's commits are still accepted
             assertTrue(
                 revocationList.verifyCommitNotRevoked(commitB, user),
-                "Non-revoked device B must still be accepted"
+                "Non-revoked device B must still be accepted",
             )
 
             // Simulate peer B receiving the revocation and merging
             val peerBList = RevocationList().add(revocation)
             assertFalse(
                 peerBList.verifyCommitNotRevoked(commitA, user),
-                "Peer B must also reject revoked device A after receiving the revocation"
+                "Peer B must also reject revoked device A after receiving the revocation",
             )
         }
 
@@ -979,8 +933,8 @@ val IdentityTest by testSuite {
             val deviceA = DeviceKeyPair.generate()
             val deviceB = DeviceKeyPair.generate()
 
-            val revocationA = user.revokeDevice(deviceA.signingKeyPair.publicKey)
-            val revocationB = user.revokeDevice(deviceB.signingKeyPair.publicKey)
+            val revocationA = user.revokeDevice(deviceA.didKey)
+            val revocationB = user.revokeDevice(deviceB.didKey)
 
             // Peer 1 has revocation A, Peer 2 has revocation B
             val peer1List = RevocationList().add(revocationA)
@@ -991,10 +945,10 @@ val IdentityTest by testSuite {
             val merged2To1 = peer2List.merge(peer1List)
 
             // Both merged lists reject both devices
-            assertTrue(merged1To2.isRevoked(deviceA.signingPublicKeyBytes))
-            assertTrue(merged1To2.isRevoked(deviceB.signingPublicKeyBytes))
-            assertTrue(merged2To1.isRevoked(deviceA.signingPublicKeyBytes))
-            assertTrue(merged2To1.isRevoked(deviceB.signingPublicKeyBytes))
+            assertTrue(merged1To2.isRevoked(deviceA.didKey))
+            assertTrue(merged1To2.isRevoked(deviceB.didKey))
+            assertTrue(merged2To1.isRevoked(deviceA.didKey))
+            assertTrue(merged2To1.isRevoked(deviceB.didKey))
         }
     }
 }

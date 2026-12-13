@@ -72,7 +72,8 @@ public class LavaDevicePairingCoordinator(
     override suspend fun generatePairingPayload(ttlSeconds: Long): PairingPayloadState =
         withContext(dispatcher) {
             val identity = identityStore.getOrCreateIdentity()
-            val deviceKeyPair = identityStore.getLocalDeviceKeyPair()
+            val deviceIdentity = identityStore.getDeviceIdentity()
+            val sealPubKey = identityStore.getDeviceSealPublicKey()
             val qr =
                 PairingQRCode.generate(
                     rendezvousHint = identity.userId,
@@ -100,8 +101,8 @@ public class LavaDevicePairingCoordinator(
                 pairingUri = uri,
                 ephemeralPublicKeyHex = qr.parsed.ephemeralPublicKeyBase32,
                 deviceFingerprint = fingerprint,
-                deviceSigningPublicKeyHex = deviceKeyPair.signingPublicKeyBytes.toHexString(),
-                deviceEncryptionPublicKeyHex = deviceKeyPair.encryptionPublicKeyBytes.toHexString(),
+                deviceSigningPublicKeyHex = deviceIdentity.didKey.value,
+                deviceEncryptionPublicKeyHex = sealPubKey.encoded().toHexString(),
             )
         }
 
@@ -258,14 +259,14 @@ public class LavaDevicePairingCoordinator(
 
                 withContext(dispatcher) {
                     try {
-                        val localDevice = identityStore.getLocalDeviceKeyPair()
+                        val localIdentity = identityStore.getOrCreateIdentity()
+                        val deviceIdentity = identityStore.getDeviceIdentity()
+                        val sealPubKey = identityStore.getDeviceSealPublicKey()
                         val currentDeviceName = deviceRegistryStore.getCurrentDeviceName()
                         val hello =
                             PairingMessage.EnrollingHello(
-                                deviceSigningPublicKeyHex =
-                                    localDevice.signingPublicKeyBytes.toHexString(),
-                                deviceEncryptionPublicKeyHex =
-                                    localDevice.encryptionPublicKeyBytes.toHexString(),
+                                deviceSigningPublicKeyHex = deviceIdentity.didKey.value,
+                                deviceEncryptionPublicKeyHex = sealPubKey.encoded().toHexString(),
                                 ephemeralPublicKeyHex = payload.ephemeralPublicKeyHex,
                                 deviceFingerprint = payload.deviceFingerprint,
                                 sasCode = payload.sasCode,
@@ -334,16 +335,24 @@ public class LavaDevicePairingCoordinator(
                                             )
 
                                         if (imported) {
-                                            val localDev = identityStore.getLocalDeviceKeyPair()
+                                            val cert = identityStore.getDeviceCertificate()
+                                            val didKey =
+                                                cert?.deviceDidKey
+                                                    ?: identityStore
+                                                        .getDeviceIdentity()
+                                                        .didKey
+                                                        .value
+                                            val sealPubHex =
+                                                cert?.deviceSealPublicKeyBytes?.toHexString()
+                                                    ?: identityStore
+                                                        .getDeviceSealPublicKey()
+                                                        .encoded()
+                                                        .toHexString()
                                             if (msg.deviceName.isNotBlank()) {
                                                 deviceRegistryStore.enrollDevice(
                                                     deviceName = msg.deviceName,
-                                                    signingPubKeyHex =
-                                                        localDev.signingPublicKeyBytes
-                                                            .toHexString(),
-                                                    encryptionPubKeyHex =
-                                                        localDev.encryptionPublicKeyBytes
-                                                            .toHexString(),
+                                                    signingPubKeyHex = didKey,
+                                                    encryptionPubKeyHex = sealPubHex,
                                                 )
                                             }
                                             for (dev in msg.enrolledDevices) {

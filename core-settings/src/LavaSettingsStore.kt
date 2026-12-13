@@ -69,8 +69,11 @@ public class LavaSettingsStore(
         cachedLocalDeviceId?.let {
             return it
         }
-        val keyPair = identityStore.getLocalDeviceKeyPair()
-        val id = keyPair.signingPublicKeyBytes.toHexString().take(16)
+        val cert = identityStore.getDeviceCertificate()
+        val id =
+            cert?.deviceDidKey
+                ?: identityStore.getOrCreateIdentity().deviceDidKey
+                ?: identityStore.getDeviceIdentity().didKey.value
         cachedLocalDeviceId = id
         coalesceCurrentDeviceCache(id)
         return id

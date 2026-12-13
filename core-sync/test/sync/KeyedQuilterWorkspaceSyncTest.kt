@@ -112,17 +112,12 @@ val KeyedQuilterWorkspaceSyncTest by testSuite {
         val wsB = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-user-b", loom = loomB)
         try {
             val idA = wsA.identityStore.getOrCreateIdentity()
+            val idB = wsB.identityStore.getOrCreateIdentity()
             val kpB = wsB.identityStore.getLocalDeviceKeyPair()
             val certB =
                 wsA.identityStore.issueCertificateForDevice(
-                    signingPubKeyHex =
-                        kpB.signingPublicKeyBytes.joinToString("") {
-                            it.toUByte().toString(16).padStart(2, '0')
-                        },
-                    encryptionPubKeyHex =
-                        kpB.encryptionPublicKeyBytes.joinToString("") {
-                            it.toUByte().toString(16).padStart(2, '0')
-                        },
+                    signingPubKeyHex = kpB.didKey.value,
+                    encryptionPubKeyHex = idB.deviceEncryptionPublicKeyHex!!,
                 )
             wsB.identityStore.setPersonalSyncSecret(wsA.identityStore.getPersonalSyncSecret())
             wsB.identityStore.importDelegatedIdentity(
@@ -170,17 +165,12 @@ val KeyedQuilterWorkspaceSyncTest by testSuite {
         val wsB = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-md-b", loom = loomB)
         try {
             val idA = wsA.identityStore.getOrCreateIdentity()
+            val idB = wsB.identityStore.getOrCreateIdentity()
             val kpB = wsB.identityStore.getLocalDeviceKeyPair()
             val certB =
                 wsA.identityStore.issueCertificateForDevice(
-                    signingPubKeyHex =
-                        kpB.signingPublicKeyBytes.joinToString("") {
-                            it.toUByte().toString(16).padStart(2, '0')
-                        },
-                    encryptionPubKeyHex =
-                        kpB.encryptionPublicKeyBytes.joinToString("") {
-                            it.toUByte().toString(16).padStart(2, '0')
-                        },
+                    signingPubKeyHex = kpB.didKey.value,
+                    encryptionPubKeyHex = idB.deviceEncryptionPublicKeyHex!!,
                 )
             wsB.identityStore.setPersonalSyncSecret(wsA.identityStore.getPersonalSyncSecret())
             wsB.identityStore.importDelegatedIdentity(

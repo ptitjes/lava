@@ -38,8 +38,15 @@ private fun createStartedInMemoryCoreGraph(
     peerId: String = "peer-jvm-1",
     store: io.github.ptitjes.lava.core.foundation.storage.DurableStore = io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore(),
     loom: us.tractat.kuilt.core.Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
+    deviceKeyStore: us.tractat.kuilt.identity.DeviceKeyStore = us.tractat.kuilt.identity.InMemoryDeviceKeyStore(),
 ): CoreGraph {
-    val (coreGraph, appGraph) = JvmAppGraphs.createInMemory(peerId = peerId, store = store, loom = loom)
+    val (coreGraph, appGraph) =
+        JvmAppGraphs.createInMemory(
+            peerId = peerId,
+            store = store,
+            loom = loom,
+            deviceKeyStore = deviceKeyStore,
+        )
     appGraph.close()
     coreGraph.start()
     return coreGraph
@@ -595,10 +602,11 @@ val PlatformCompositeLoomTest by testSuite {
 
         try {
             val id1 = graph1.identityStore.getOrCreateIdentity()
+            val id2 = graph2.identityStore.getOrCreateIdentity()
             val kp2 = graph2.identityStore.getLocalDeviceKeyPair()
             val cert2 = graph1.identityStore.issueCertificateForDevice(
-                signingPubKeyHex = kp2.signingPublicKeyBytes.joinToString("") { it.toUByte().toString(16).padStart(2, '0') },
-                encryptionPubKeyHex = kp2.encryptionPublicKeyBytes.joinToString("") { it.toUByte().toString(16).padStart(2, '0') },
+                signingPubKeyHex = kp2.didKey.value,
+                encryptionPubKeyHex = id2.deviceEncryptionPublicKeyHex!!,
             )
             graph2.identityStore.setPersonalSyncSecret(graph1.identityStore.getPersonalSyncSecret())
             graph2.identityStore.importDelegatedIdentity(
@@ -710,10 +718,11 @@ val PlatformCompositeLoomTest by testSuite {
 
         try {
             val id1 = graph1.identityStore.getOrCreateIdentity()
+            val id2 = graph2!!.identityStore.getOrCreateIdentity()
             val kp2 = graph2!!.identityStore.getLocalDeviceKeyPair()
             val cert2 = graph1.identityStore.issueCertificateForDevice(
-                signingPubKeyHex = kp2.signingPublicKeyBytes.joinToString("") { it.toUByte().toString(16).padStart(2, '0') },
-                encryptionPubKeyHex = kp2.encryptionPublicKeyBytes.joinToString("") { it.toUByte().toString(16).padStart(2, '0') },
+                signingPubKeyHex = kp2.didKey.value,
+                encryptionPubKeyHex = id2.deviceEncryptionPublicKeyHex!!,
             )
             graph2!!.identityStore.setPersonalSyncSecret(graph1.identityStore.getPersonalSyncSecret())
             graph2!!.identityStore.importDelegatedIdentity(
@@ -852,20 +861,29 @@ val PlatformCompositeLoomTest by testSuite {
 
             val store1 = io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore()
             val store2 = io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore()
+            val deviceKeyStore2 = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
 
             val loom1 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(peer1), useLoopbackRegistry = false)
             var loom2 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(peer2), useLoopbackRegistry = false)
 
             val graph1 = createStartedInMemoryCoreGraph(peerId = peer1, store = store1, loom = loom1)
-            var graph2: CoreGraph? = createStartedInMemoryCoreGraph(peerId = peer2, store = store2, loom = loom2)
+            var graph2: CoreGraph? =
+                createStartedInMemoryCoreGraph(
+                    peerId = peer2,
+                    store = store2,
+                    loom = loom2,
+                    deviceKeyStore = deviceKeyStore2,
+                )
 
             try {
                 val id1 = graph1.identityStore.getOrCreateIdentity()
+                val id2 = graph2!!.identityStore.getOrCreateIdentity()
                 val kp2 = graph2!!.identityStore.getLocalDeviceKeyPair()
-                val cert2 = graph1.identityStore.issueCertificateForDevice(
-                    signingPubKeyHex = kp2.signingPublicKeyBytes.joinToString("") { it.toUByte().toString(16).padStart(2, '0') },
-                    encryptionPubKeyHex = kp2.encryptionPublicKeyBytes.joinToString("") { it.toUByte().toString(16).padStart(2, '0') },
-                )
+                val cert2 =
+                    graph1.identityStore.issueCertificateForDevice(
+                        signingPubKeyHex = kp2.didKey.value,
+                        encryptionPubKeyHex = id2.deviceEncryptionPublicKeyHex!!,
+                    )
                 graph2!!.identityStore.setPersonalSyncSecret(graph1.identityStore.getPersonalSyncSecret())
                 graph2!!.identityStore.importDelegatedIdentity(
                     masterPublicKeyHex = id1.masterPublicKeyHex,
@@ -908,9 +926,15 @@ val PlatformCompositeLoomTest by testSuite {
                 graph2!!.close()
                 graph2 = null
 
-                // Reopen device 2 with same store2 and peer2
+                // Reopen device 2 with same store2, peer2, and deviceKeyStore2
                 loom2 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(peer2), useLoopbackRegistry = false)
-                val reopenedGraph2 = createStartedInMemoryCoreGraph(peerId = peer2, store = store2, loom = loom2)
+                val reopenedGraph2 =
+                    createStartedInMemoryCoreGraph(
+                        peerId = peer2,
+                        store = store2,
+                        loom = loom2,
+                        deviceKeyStore = deviceKeyStore2,
+                    )
                 graph2 = reopenedGraph2
 
                 val reopenedLease2 = reopenedGraph2.documentStore.acquireLease(docId)
@@ -1103,25 +1127,31 @@ val PlatformCompositeLoomTest by testSuite {
 
             val store1 = io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore()
             val store2 = io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore()
+            val deviceKeyStore2 = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
 
-            val graph1 = createStartedInMemoryCoreGraph(
-                peerId = peer1,
-                store = store1,
-                loom = JvmAppGraphs.createDefaultLoom(peer1),
-            )
-            var graph2: CoreGraph? = createStartedInMemoryCoreGraph(
-                peerId = peer2,
-                store = store2,
-                loom = JvmAppGraphs.createDefaultLoom(peer2),
-            )
+            val graph1 =
+                createStartedInMemoryCoreGraph(
+                    peerId = peer1,
+                    store = store1,
+                    loom = JvmAppGraphs.createDefaultLoom(peer1),
+                )
+            var graph2: CoreGraph? =
+                createStartedInMemoryCoreGraph(
+                    peerId = peer2,
+                    store = store2,
+                    loom = JvmAppGraphs.createDefaultLoom(peer2),
+                    deviceKeyStore = deviceKeyStore2,
+                )
 
             try {
                 val id1 = graph1.identityStore.getOrCreateIdentity()
+                val id2 = graph2!!.identityStore.getOrCreateIdentity()
                 val kp2 = graph2!!.identityStore.getLocalDeviceKeyPair()
-                val cert2 = graph1.identityStore.issueCertificateForDevice(
-                    signingPubKeyHex = kp2.signingPublicKeyBytes.joinToString("") { it.toUByte().toString(16).padStart(2, '0') },
-                    encryptionPubKeyHex = kp2.encryptionPublicKeyBytes.joinToString("") { it.toUByte().toString(16).padStart(2, '0') },
-                )
+                val cert2 =
+                    graph1.identityStore.issueCertificateForDevice(
+                        signingPubKeyHex = kp2.didKey.value,
+                        encryptionPubKeyHex = id2.deviceEncryptionPublicKeyHex!!,
+                    )
                 graph2!!.identityStore.setPersonalSyncSecret(graph1.identityStore.getPersonalSyncSecret())
                 graph2!!.identityStore.importDelegatedIdentity(
                     masterPublicKeyHex = id1.masterPublicKeyHex,
@@ -1162,12 +1192,14 @@ val PlatformCompositeLoomTest by testSuite {
                 graph2!!.close()
                 graph2 = null
 
-                // Reopen device 2 with createDefaultLoom
-                val reopenedGraph2 = createStartedInMemoryCoreGraph(
-                    peerId = peer2,
-                    store = store2,
-                    loom = JvmAppGraphs.createDefaultLoom(peer2),
-                )
+                // Reopen device 2 with createDefaultLoom and same deviceKeyStore2
+                val reopenedGraph2 =
+                    createStartedInMemoryCoreGraph(
+                        peerId = peer2,
+                        store = store2,
+                        loom = JvmAppGraphs.createDefaultLoom(peer2),
+                        deviceKeyStore = deviceKeyStore2,
+                    )
                 graph2 = reopenedGraph2
 
                 val reopenedLease2 = reopenedGraph2.documentStore.acquireLease(docId)

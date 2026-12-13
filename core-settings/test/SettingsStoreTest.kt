@@ -179,7 +179,7 @@ val SettingsStoreTest by testSuite {
         test("CurrentDevice resolves to canonical localDeviceId and is readable by peers.") {
             val durableA = InMemoryDurableStore()
             val identityA = LavaIdentityStore(durableA)
-            val localDeviceId = identityA.getLocalDeviceKeyPair().signingPublicKeyBytes.toHexString().take(16)
+            val localDeviceId = identityA.getOrCreateIdentity().deviceDidKey ?: identityA.getLocalDeviceKeyPair().didKey.value
             val storeA = LavaSettingsStore(durableA, identityA)
 
             val currentSlice = storeA.slice(AppearanceDeviceKey)
