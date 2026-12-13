@@ -274,15 +274,18 @@ val DevicePairingTest by testSuite {
         val store1 = InMemoryDurableStore()
         val store2 = InMemoryDurableStore()
 
+        val devKeyStore1 = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
+        val devKeyStore2 = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
+
         val loom1 = InMemoryMeshLoom(PeerId("peer-dev-1"))
         val loom2 = InMemoryMeshLoom(PeerId("peer-dev-2"))
 
-        val ws1 = createTestCoreGraph(store = store1, peerId = "peer-dev-1", loom = loom1)
+        val ws1 = createTestCoreGraph(store = store1, peerId = "peer-dev-1", loom = loom1, deviceKeyStore = devKeyStore1)
         val identityStore1 = ws1.identityStore
         val treeStore1 = ws1.treeStore
         val syncCoordinator1 = ws1.syncCoordinator
 
-        val ws2 = createTestCoreGraph(store = store2, peerId = "peer-dev-2", loom = loom2)
+        val ws2 = createTestCoreGraph(store = store2, peerId = "peer-dev-2", loom = loom2, deviceKeyStore = devKeyStore2)
         val identityStore2 = ws2.identityStore
         val treeStore2 = ws2.treeStore
         val syncCoordinator2 = ws2.syncCoordinator
@@ -326,13 +329,13 @@ val DevicePairingTest by testSuite {
         val loomRestart1 = InMemoryMeshLoom(PeerId("peer-dev-1"))
         val loomRestart2 = InMemoryMeshLoom(PeerId("peer-dev-2"))
 
-        val wsRestart1 = createTestCoreGraph(store = store1, peerId = "peer-dev-1", loom = loomRestart1)
+        val wsRestart1 = createTestCoreGraph(store = store1, peerId = "peer-dev-1", loom = loomRestart1, deviceKeyStore = devKeyStore1)
         val identityStoreRestart1 = wsRestart1.identityStore
         val treeStoreRestart1 = wsRestart1.treeStore
         val syncCoordinatorRestart1 = wsRestart1.syncCoordinator
         val docStoreRestart1 = wsRestart1.documentStore
 
-        val wsRestart2 = createTestCoreGraph(store = store2, peerId = "peer-dev-2", loom = loomRestart2)
+        val wsRestart2 = createTestCoreGraph(store = store2, peerId = "peer-dev-2", loom = loomRestart2, deviceKeyStore = devKeyStore2)
         val identityStoreRestart2 = wsRestart2.identityStore
         val treeStoreRestart2 = wsRestart2.treeStore
         val syncCoordinatorRestart2 = wsRestart2.syncCoordinator

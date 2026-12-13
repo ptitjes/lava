@@ -124,6 +124,11 @@ val KeyedQuilterWorkspaceSyncTest by testSuite {
                 masterPublicKeyHex = idA.masterPublicKeyHex,
                 deviceCertificate = certB,
             )
+            wsA.deviceRegistryStore.enrollDevice(
+                deviceName = "Peer B",
+                signingPubKeyHex = kpB.didKey.value,
+                encryptionPubKeyHex = idB.deviceEncryptionPublicKeyHex ?: "",
+            )
 
             // Mutate catalog, devices, contacts, and personal tree on A
             val root = wsA.treeStore.createRoot("Personal Root", rootId = RootId("root-pers-1"))
@@ -176,6 +181,11 @@ val KeyedQuilterWorkspaceSyncTest by testSuite {
             wsB.identityStore.importDelegatedIdentity(
                 masterPublicKeyHex = idA.masterPublicKeyHex,
                 deviceCertificate = certB,
+            )
+            wsA.deviceRegistryStore.enrollDevice(
+                deviceName = "Peer B",
+                signingPubKeyHex = kpB.didKey.value,
+                encryptionPubKeyHex = idB.deviceEncryptionPublicKeyHex ?: "",
             )
 
             val root = wsA.treeStore.createRoot("Personal Root", rootId = RootId("root-md-1"))
