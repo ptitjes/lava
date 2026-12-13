@@ -74,14 +74,14 @@ public object DurableStoreKeys {
     public fun rootContentKey(rootId: RootId): KuiltStoreKey =
         KuiltStoreKey("keys/roots/${rootId.value}.bin")
 
-    public fun docContent(docId: DocId): StoreKey<ByteArray> =
-        StoreKey("docs/${docId.value}/content.crdt", ByteArraySerializer())
+    public fun docContent(docId: DocId): KuiltStoreKey =
+        KuiltStoreKey("docs/${docId.value}/content.crdt")
 
-    public fun docText(docId: DocId): StoreKey<String> =
-        StoreKey("docs/${docId.value}/content.txt", String.serializer())
+    public fun docText(docId: DocId): TypedStoreKey<String> =
+        TypedStoreKey("docs/${docId.value}/content.txt", String.serializer())
 
-    public fun docFrontier(docId: DocId): StoreKey<ByteArray> =
-        StoreKey("docs/${docId.value}/frontier.clock", ByteArraySerializer())
+    public fun docFrontier(docId: DocId): KuiltStoreKey =
+        KuiltStoreKey("docs/${docId.value}/frontier.clock")
 
     public fun identityDeviceKey(): StoreKey<ByteArray> = IdentityDeviceKey
 

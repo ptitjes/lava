@@ -3,10 +3,10 @@ package io.github.ptitjes.lava.core.document
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
-import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.sync.EntityBinding
 import io.github.ptitjes.lava.core.text.Document
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.store.DurableStore
 
 /**
  * Unified strategy interface defining all storage, text codec, CRDT patching, replication, and

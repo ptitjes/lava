@@ -5,7 +5,8 @@ import io.github.ptitjes.lava.core.format.mdld.insertMdLd
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.read
+import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.text.MdLdRichText
 import io.github.ptitjes.lava.core.text.Text
 import io.github.ptitjes.lava.core.text.TextCrdt
@@ -13,6 +14,7 @@ import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import us.tractat.kuilt.store.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -42,7 +44,6 @@ val DocumentStoreTest by testSuite {
 
             lease.release()
             docStore.close()
-            store.close()
         }
 
         test("multiple leases share canonical in-memory instance and increment reference count.") {
@@ -66,7 +67,6 @@ val DocumentStoreTest by testSuite {
             assertEquals(0, docStore.leaseCount(DocId("shared-doc")))
 
             docStore.close()
-            store.close()
         }
 
         test("re-acquiring lease within eviction grace period cancels eviction.") {
@@ -92,7 +92,6 @@ val DocumentStoreTest by testSuite {
             assertNull(docStore.peekDocument(DocId("grace-doc")))
 
             docStore.close()
-            store.close()
         }
     }
 
@@ -128,7 +127,6 @@ val DocumentStoreTest by testSuite {
             job.cancel()
             lease.release()
             docStore.close()
-            store.close()
         }
 
         test("remote state merge applies piece, persists to DurableStore, and emits remote DocumentChangeEvent.") {
@@ -162,7 +160,6 @@ val DocumentStoreTest by testSuite {
             job.cancel()
             lease.release()
             docStore.close()
-            store.close()
         }
     }
 
@@ -196,7 +193,6 @@ val DocumentStoreTest by testSuite {
 
             lease.release()
             docStore.close()
-            store.close()
         }
 
         test("rapid consecutive typing coalesces into single debounced persistence and event emission") {
@@ -236,7 +232,6 @@ val DocumentStoreTest by testSuite {
             job.cancel()
             lease.release()
             docStore.close()
-            store.close()
         }
 
         test("deterministic flush persists pending un-debounced edits") {
@@ -259,7 +254,6 @@ val DocumentStoreTest by testSuite {
 
             lease.release()
             docStore.close()
-            store.close()
         }
 
         test("deterministic flush on eviction persists pending edits") {
@@ -286,7 +280,6 @@ val DocumentStoreTest by testSuite {
             assertEquals("Flush On Eviction", persisted)
 
             docStore.close()
-            store.close()
         }
 
         test("single serialization pass produces identical formatted text for store and change event") {
@@ -317,7 +310,6 @@ val DocumentStoreTest by testSuite {
             job.cancel()
             lease.release()
             docStore.close()
-            store.close()
         }
 
         test("quad extraction converges on debounced snapshot and prevents phantom quads") {
@@ -359,7 +351,6 @@ val DocumentStoreTest by testSuite {
             job.cancel()
             lease.release()
             docStore.close()
-            store.close()
         }
 
         test("DocumentState constructs and retains text property") {
@@ -399,7 +390,6 @@ val DocumentStoreTest by testSuite {
 
             lease2.release()
             docStore2.close()
-            store.close()
         }
     }
 
@@ -416,7 +406,6 @@ val DocumentStoreTest by testSuite {
             assertEquals(DocTypeIds.Markdown, docStore.getDocTypeId(DocId("doc-meta-1")))
 
             docStore.close()
-            store.close()
         }
 
         test("falls back to legacy TextCrdt detection when meta.json is missing.") {
@@ -439,7 +428,6 @@ val DocumentStoreTest by testSuite {
 
             lease.release()
             docStore.close()
-            store.close()
         }
 
         test("reads offline document plain text directly from store when not in memory.") {
@@ -459,7 +447,6 @@ val DocumentStoreTest by testSuite {
             assertEquals("Decoded From Content", docStore.readDocumentText(DocId("offline-doc-2")))
 
             docStore.close()
-            store.close()
         }
     }
 
@@ -479,7 +466,6 @@ val DocumentStoreTest by testSuite {
 
             val persisted = store.read(DurableStoreKeys.docText(DocId("doc-idem-close")))
             assertEquals("Idempotent Close Content", persisted)
-            store.close()
         }
 
         test("closing DocumentStore under a cancelled coroutine context still flushes pending persistence via NonCancellable.") {
@@ -508,7 +494,6 @@ val DocumentStoreTest by testSuite {
 
             val persisted = store.read(DurableStoreKeys.docText(DocId("doc-cancel-test")))
             assertEquals("NonCancellable Flush Content", persisted)
-            store.close()
         }
     }
 }

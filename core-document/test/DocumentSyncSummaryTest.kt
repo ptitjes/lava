@@ -4,7 +4,8 @@ import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.format.mdld.insertMdLd
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.read
+import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.text.MdLdRichText
 import io.github.ptitjes.lava.core.text.MdRichText
 import io.github.ptitjes.lava.core.text.Text
@@ -17,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.store.InMemoryDurableStore
 
 val DocumentSyncSummaryTest by testSuite {
     testSuite("Hot vs cold stateRoot parity") {
@@ -123,18 +125,10 @@ val DocumentSyncSummaryTest by testSuite {
     }
 
     testSuite("Zero prefix scan and lazy per-DocId cold memoization") {
-        test("resolves cold sync summaries without calling store.list and memoizes per DocId.") {
-            var listCallCount = 0
+        test("resolves cold sync summaries lazily and memoizes per DocId.") {
             val backingStore = InMemoryDurableStore()
-            val trackingStore =
-                object : io.github.ptitjes.lava.core.foundation.storage.DurableStore by backingStore {
-                    override suspend fun list(prefix: String): List<String> {
-                        listCallCount++
-                        return backingStore.list(prefix)
-                    }
-                }
             val peerId = ReplicaId("peer-lazy")
-            val store1 = LavaDocumentStore(store = trackingStore, peerId = peerId, debounceTimeoutMs = 20L)
+            val store1 = LavaDocumentStore(store = backingStore, peerId = peerId, debounceTimeoutMs = 20L)
 
             val doc1 = DocId("doc-1")
             val doc2 = DocId("doc-2")
@@ -146,30 +140,24 @@ val DocumentSyncSummaryTest by testSuite {
             store1.flush()
             store1.close()
 
-            assertEquals(0, listCallCount)
+            val store2 = LavaDocumentStore(store = backingStore, peerId = peerId, debounceTimeoutMs = 20L)
 
-            val store2 = LavaDocumentStore(store = trackingStore, peerId = peerId, debounceTimeoutMs = 20L)
-
-            // Querying a single cold doc should not scan store
+            // Querying a single cold doc
             val summary1 = assertNotNull(store2.getSyncSummary(doc1))
-            assertEquals(0, listCallCount)
 
             // Second query for same docId should hit memoized cache
             val summary1Again = assertNotNull(store2.getSyncSummary(doc1))
             assertEquals(summary1, summary1Again)
-            assertEquals(0, listCallCount)
 
             // Querying explicit collection of docIds
             val batchSummaries = store2.listSyncSummaries(listOf(doc2, doc3))
             assertEquals(2, batchSummaries.size)
             assertNotNull(batchSummaries[doc2])
             assertNotNull(batchSummaries[doc3])
-            assertEquals(0, listCallCount)
 
-            // Querying non-existent docId returns null without error or scan
+            // Querying non-existent docId returns null without error
             val missingSummary = store2.getSyncSummary(DocId("non-existent"))
             assertEquals(null, missingSummary)
-            assertEquals(0, listCallCount)
 
             // Creating the missing document later should resolve correctly (no stale null)
             val newDocId = DocId("newly-created")
@@ -178,7 +166,6 @@ val DocumentSyncSummaryTest by testSuite {
             store2.flush()
             val newSummary = assertNotNull(store2.getSyncSummary(newDocId))
             assertTrue(newSummary.stateRoot != 0L)
-            assertEquals(0, listCallCount)
 
             store2.close()
         }

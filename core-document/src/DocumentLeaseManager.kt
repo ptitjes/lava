@@ -2,7 +2,6 @@ package io.github.ptitjes.lava.core.document
 
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
-import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.text.Document
 import kotlin.concurrent.atomics.AtomicBoolean
@@ -27,6 +26,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.store.DurableStore
 
 /**
  * Internal lifecycle manager encapsulating canonical in-memory [Document] caching,

@@ -9,6 +9,7 @@ import io.github.ptitjes.lava.core.foundation.DocTypeId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.read
 import io.kotest.assertions.nondeterministic.until
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId

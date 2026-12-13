@@ -2,12 +2,14 @@ package io.github.ptitjes.lava.core.document
 
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
-import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
+import io.github.ptitjes.lava.core.foundation.storage.read
+import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.text.Document
 import io.github.ptitjes.lava.core.text.TextCrdt
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.store.DurableStore
 
 /**
  * Internal helper encapsulating document type metadata resolution/persistence, legacy [TextCrdt]
