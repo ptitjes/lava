@@ -9,6 +9,7 @@ import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.storage.StoreKey
+import io.github.ptitjes.lava.core.foundation.storage.asKuiltDurableStore
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
@@ -29,6 +30,8 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.identity.DidKey
+import us.tractat.kuilt.identity.RevocationList
 
 /** Representation of an enrolled physical device in the [DeviceRegistryStore]. */
 @Serializable
@@ -94,8 +97,15 @@ public interface DeviceRegistryStore : AutoCloseable {
 public fun DeviceRegistryStore(
     store: DurableStore,
     identityStore: IdentityStore,
+    revocationList: RevocationList? = null,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
-): DeviceRegistryStore = LavaDeviceRegistryStore(store, identityStore, dispatcher)
+): DeviceRegistryStore = LavaDeviceRegistryStore(store, identityStore, revocationList, dispatcher)
+
+public fun DeviceRegistryStore(
+    store: DurableStore,
+    revocationList: RevocationList? = null,
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+): DeviceRegistryStore = LavaDeviceRegistryStore(store, revocationList, dispatcher)
 
 public fun DeviceRegistryStore(
     store: DurableStore,
@@ -108,6 +118,7 @@ public fun DeviceRegistryStore(
 public class LavaDeviceRegistryStore(
     private val store: DurableStore,
     private val identityStore: IdentityStore,
+    private val revocationList: RevocationList? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : DeviceRegistryStore, AutoCloseable {
 
@@ -117,6 +128,29 @@ public class LavaDeviceRegistryStore(
     ) : this(
         store = store,
         identityStore = LavaIdentityStore(store, dispatcher),
+        revocationList = null,
+        dispatcher = dispatcher,
+    )
+
+    public constructor(
+        store: DurableStore,
+        identityStore: IdentityStore,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    ) : this(
+        store = store,
+        identityStore = identityStore,
+        revocationList = null,
+        dispatcher = dispatcher,
+    )
+
+    public constructor(
+        store: DurableStore,
+        revocationList: RevocationList?,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    ) : this(
+        store = store,
+        identityStore = LavaIdentityStore(store, dispatcher),
+        revocationList = revocationList,
         dispatcher = dispatcher,
     )
 
@@ -134,6 +168,28 @@ public class LavaDeviceRegistryStore(
 
     private var devicesLoaded = false
     private var cachedLocalDeviceId: String? = null
+    private var localRevocationList: RevocationList? = revocationList
+
+    private suspend fun getOrOpenRevocationList(): RevocationList? {
+        if (localRevocationList == null) {
+            localRevocationList =
+                runCatching {
+                    RevocationList.open(store.asKuiltDurableStore())
+                }
+                    .getOrNull()
+        }
+        return localRevocationList
+    }
+
+    private suspend fun recordRevocation(device: EnrolledDevice) {
+        val revList = getOrOpenRevocationList() ?: return
+        val keyStr = device.deviceDidKey.ifBlank { device.deviceId }
+        val didKey = runCatching { DidKey.parse(keyStr) }.getOrNull()
+        if (didKey != null) {
+            val notBefore = maxOf(device.enrolledAt, Clock.System.now().toEpochMilliseconds()) + 1L
+            revList.revoke(didKey, notBefore)
+        }
+    }
 
     init {
         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
@@ -197,6 +253,7 @@ public class LavaDeviceRegistryStore(
                         EnrolledDevice(
                             deviceId = item.deviceId,
                             deviceName = item.deviceName,
+                            deviceDidKey = item.deviceDidKey,
                             deviceSigningPublicKeyHex = item.deviceSigningPublicKeyHex,
                             deviceEncryptionPublicKeyHex = item.deviceEncryptionPublicKeyHex,
                             enrolledAt = item.enrolledAt,
@@ -239,6 +296,11 @@ public class LavaDeviceRegistryStore(
 
         _devices.value = map
         devicesLoaded = true
+        for (dev in map.entries.values) {
+            if (dev.isRevoked) {
+                recordRevocation(dev)
+            }
+        }
         updateEnrolledDevicesState(localDeviceId, map)
         return map
     }
@@ -312,6 +374,9 @@ public class LavaDeviceRegistryStore(
                 _devices.value = updated
                 updateEnrolledDevicesState(localDeviceId, updated)
                 saveDevicesInternal(updated)
+                if (device.isRevoked) {
+                    recordRevocation(device)
+                }
                 device
             }
         }
@@ -337,6 +402,7 @@ public class LavaDeviceRegistryStore(
                 _devices.value = updated
                 updateEnrolledDevicesState(localDeviceId, updated)
                 saveDevicesInternal(updated)
+                recordRevocation(revoked)
                 true
             }
         }
@@ -387,6 +453,11 @@ public class LavaDeviceRegistryStore(
                 _devices.value = merged
                 updateEnrolledDevicesState(localDeviceId, merged)
                 saveDevicesInternal(merged)
+                for (dev in merged.entries.values) {
+                    if (dev.isRevoked) {
+                        recordRevocation(dev)
+                    }
+                }
             }
         }
 

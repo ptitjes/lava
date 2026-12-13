@@ -3,10 +3,14 @@ package io.github.ptitjes.lava.core.identity
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.foundation.storage.StoreKey
+import io.github.ptitjes.lava.core.foundation.storage.asKuiltDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import us.tractat.kuilt.identity.DidKey
+import us.tractat.kuilt.identity.RevocationList
 
 val DeviceRegistryStoreTest by testSuite {
 
@@ -149,6 +153,86 @@ val DeviceRegistryStoreTest by testSuite {
             val devices = reg2.enrolledDevices.value
             assertEquals(2, devices.size)
             assertTrue(devices.any { it.deviceName == "Device A" })
+
+            reg2.close()
+            idStore2.close()
+        }
+
+        test("revoking a device records revocation in RevocationList") {
+            val store = InMemoryDurableStore()
+            val idStore = LavaIdentityStore(store)
+            val revList = RevocationList.inMemory()
+            val reg = LavaDeviceRegistryStore(store, idStore, revList)
+            reg.loadDevices()
+
+            val secKeys = DeviceKeyPair.generate()
+            val secDid = secKeys.didKey
+            val sec =
+                reg.enrollDevice(
+                    deviceName = "Old Phone",
+                    signingPubKeyHex = secDid.value,
+                    encryptionPubKeyHex = secKeys.encryptionPublicKeyBytes.toHexString(),
+                )
+
+            assertNull(revList.notBefore(secDid))
+
+            val revoked = reg.revokeDevice(sec.deviceId)
+            assertTrue(revoked)
+
+            val notBefore = revList.notBefore(secDid)
+            assertNotNull(notBefore)
+            assertTrue(notBefore > 0)
+
+            reg.close()
+            idStore.close()
+        }
+
+        test("merging revoked device records revocation in RevocationList") {
+            val store1 = InMemoryDurableStore()
+            val idStore1 = LavaIdentityStore(store1)
+            val revList1 = RevocationList.inMemory()
+            val reg1 = LavaDeviceRegistryStore(store1, idStore1, revList1)
+            reg1.loadDevices()
+
+            val store2 = InMemoryDurableStore()
+            val idStore2 = LavaIdentityStore(store2)
+            val reg2 = LavaDeviceRegistryStore(store2, idStore2)
+            reg2.loadDevices()
+
+            val keyA = DeviceKeyPair.generate()
+            val devA = reg2.enrollDevice("Device A", keyA.didKey.value, keyA.encryptionPublicKeyBytes.toHexString())
+            reg2.revokeDevice(devA.deviceId)
+
+            assertNull(revList1.notBefore(keyA.didKey))
+
+            reg1.merge(reg2.devices.value)
+
+            assertNotNull(revList1.notBefore(keyA.didKey))
+
+            reg1.close()
+            reg2.close()
+            idStore1.close()
+            idStore2.close()
+        }
+
+        test("reopening store with revoked devices syncs RevocationList") {
+            val store = InMemoryDurableStore()
+            val idStore1 = LavaIdentityStore(store)
+            val reg1 = LavaDeviceRegistryStore(store, idStore1)
+            reg1.loadDevices()
+
+            val keyA = DeviceKeyPair.generate()
+            val devA = reg1.enrollDevice("Device A", keyA.didKey.value, keyA.encryptionPublicKeyBytes.toHexString())
+            reg1.revokeDevice(devA.deviceId)
+            reg1.close()
+            idStore1.close()
+
+            val revList2 = RevocationList.open(store.asKuiltDurableStore())
+            val idStore2 = LavaIdentityStore(store)
+            val reg2 = LavaDeviceRegistryStore(store, idStore2, revList2)
+            reg2.loadDevices()
+
+            assertNotNull(revList2.notBefore(keyA.didKey))
 
             reg2.close()
             idStore2.close()
