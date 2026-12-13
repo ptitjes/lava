@@ -6,6 +6,9 @@ import dev.whyoleg.cryptography.random.CryptographyRandom
 import io.github.ptitjes.lava.core.foundation.AccessRole
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.toRootId
+import io.github.ptitjes.lava.core.identity.DeviceCertificate
+import io.github.ptitjes.lava.core.identity.SignedDeviceRevocation
+import io.github.ptitjes.lava.core.identity.UserIdentity
 import kotlin.jvm.JvmName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -134,6 +137,8 @@ public data class RootAccessPolicy(
     public val ownerId: ByteArray,
     public var members: LWWMap<String, MemberPolicy> = LWWMap.empty(),
     public var activeEpoch: Long = 1L,
+    public var deviceCertificates: Map<String, DeviceCertificate> = emptyMap(),
+    public var deviceRevocations: List<SignedDeviceRevocation> = emptyList(),
     @get:JvmName("keyDistributionMap")
     public var keyDistribution: Map<String, EncryptedKeyBox> = emptyMap(),
     public var lamportClock: Long = 0L,
@@ -150,6 +155,25 @@ public data class RootAccessPolicy(
         val mergedMembers = members.piece(other.members)
         val mergedEpoch = maxOf(activeEpoch, other.activeEpoch)
         val mergedLamport = maxOf(lamportClock, other.lamportClock)
+
+        val combinedRevocations =
+            (deviceRevocations + other.deviceRevocations).distinctBy {
+                it.revocation.revokedDeviceDidKey
+            }
+        val revokedDidKeys = combinedRevocations.map { it.revocation.revokedDeviceDidKey }.toSet()
+
+        val combinedCerts = (deviceCertificates + other.deviceCertificates).toMutableMap()
+        combinedCerts.keys.removeAll(revokedDidKeys)
+
+        val certsByUser = combinedCerts.values.groupBy { it.payload.userId }
+        val cappedCerts = mutableMapOf<String, DeviceCertificate>()
+        for ((_, certs) in certsByUser) {
+            val sortedCerts =
+                certs.sortedByDescending { it.payload.issuedAt }.take(MAX_ACTIVE_DEVICES_PER_USER)
+            for (c in sortedCerts) {
+                cappedCerts[c.payload.deviceDidKey] = c
+            }
+        }
 
         val allKeys = keyDistribution.keys + other.keyDistribution.keys
         val mergedDistribution = mutableMapOf<String, EncryptedKeyBox>()
@@ -178,6 +202,8 @@ public data class RootAccessPolicy(
             ownerId = ownerId,
             members = mergedMembers,
             activeEpoch = mergedEpoch,
+            deviceCertificates = cappedCerts,
+            deviceRevocations = combinedRevocations,
             keyDistribution = mergedDistribution,
             lamportClock = mergedLamport,
             epochKeyStore = mergedEpochKeys,
@@ -191,6 +217,8 @@ public data class RootAccessPolicy(
         if (!ownerId.contentEquals(other.ownerId)) return false
         if (members != other.members) return false
         if (activeEpoch != other.activeEpoch) return false
+        if (deviceCertificates != other.deviceCertificates) return false
+        if (deviceRevocations != other.deviceRevocations) return false
         if (keyDistribution != other.keyDistribution) return false
         if (lamportClock != other.lamportClock) return false
         if (epochKeyStore != other.epochKeyStore) return false
@@ -202,6 +230,8 @@ public data class RootAccessPolicy(
         result = 31 * result + ownerId.contentHashCode()
         result = 31 * result + members.hashCode()
         result = 31 * result + activeEpoch.hashCode()
+        result = 31 * result + deviceCertificates.hashCode()
+        result = 31 * result + deviceRevocations.hashCode()
         result = 31 * result + keyDistribution.hashCode()
         result = 31 * result + lamportClock.hashCode()
         result = 31 * result + epochKeyStore.hashCode()
@@ -266,6 +296,126 @@ public data class RootAccessPolicy(
         rootContentKey: ByteArray,
     ): EncryptedKeyBox =
         addMember(ReplicaId(replicaId), memberEncryptionPublicKey, role, rootContentKey)
+
+    public suspend fun addMemberWithCertificates(
+        replicaId: ReplicaId,
+        memberMasterPublicKeyHex: String,
+        deviceCertificates: List<DeviceCertificate>,
+        role: AccessRole,
+        rootContentKey: ByteArray,
+        fallbackEncryptionPublicKey: ByteArray? = null,
+    ): List<EncryptedKeyBox> {
+        lamportClock++
+        val policy =
+            MemberPolicy(
+                role = role,
+                addedAt = lamportClock,
+                addedBy = ownerId,
+            )
+        val patch = members.set(replicaId, lamportClock, memberMasterPublicKeyHex, policy)
+        members = members.piece(patch.delta)
+
+        val createdBoxes = mutableListOf<EncryptedKeyBox>()
+        val newDist = keyDistribution.toMutableMap()
+        val newCerts = this.deviceCertificates.toMutableMap()
+
+        val masterPubKeyBytes = runCatching {
+            memberMasterPublicKeyHex.hexToByteArray()
+        }
+            .getOrNull()
+
+        var addedAnyCert = false
+        for (cert in deviceCertificates) {
+            if (masterPubKeyBytes != null) {
+                val valid = UserIdentity.verifyCertificateSignature(masterPubKeyBytes, cert)
+                if (!valid) continue
+            }
+            val didKey = cert.payload.deviceDidKey
+            newCerts[didKey] = cert
+            val keyBox =
+                encryptKeyBox(rootContentKey, activeEpoch, cert.payload.deviceSealPublicKey)
+            newDist[didKey] = keyBox
+            createdBoxes.add(keyBox)
+            addedAnyCert = true
+        }
+
+        if (!addedAnyCert && fallbackEncryptionPublicKey != null) {
+            val memberKeyHex = fallbackEncryptionPublicKey.toHexString()
+            val keyBox = encryptKeyBox(rootContentKey, activeEpoch, fallbackEncryptionPublicKey)
+            newDist[memberKeyHex] = keyBox
+            createdBoxes.add(keyBox)
+        }
+
+        this.deviceCertificates = newCerts
+        this.keyDistribution = newDist
+        return createdBoxes
+    }
+
+    /**
+     * Publish a collaborator's [DeviceCertificate] directly into the policy.
+     *
+     * Validates that the certificate signature is valid against the member's master public key and
+     * that the user does not exceed [MAX_ACTIVE_DEVICES_PER_USER].
+     */
+    public suspend fun publishDeviceCertificate(
+        certificate: DeviceCertificate,
+        masterPublicKeyBytes: ByteArray? = null,
+    ): Boolean {
+        val userId = certificate.payload.userId
+        val didKey = certificate.payload.deviceDidKey
+
+        if (deviceRevocations.any { it.revocation.revokedDeviceDidKey == didKey }) {
+            return false
+        }
+
+        val masterKey =
+            masterPublicKeyBytes
+                ?: members.entries.keys
+                    .firstOrNull { it == userId || it.equals(userId, ignoreCase = true) }
+                    ?.let { runCatching { it.hexToByteArray() }.getOrNull() }
+
+        if (masterKey != null) {
+            val valid = UserIdentity.verifyCertificateSignature(masterKey, certificate)
+            if (!valid) return false
+        }
+
+        val userActiveCerts = deviceCertificates.values.filter { it.payload.userId == userId }
+        if (
+            userActiveCerts.size >= MAX_ACTIVE_DEVICES_PER_USER &&
+                !deviceCertificates.containsKey(didKey)
+        ) {
+            return false
+        }
+
+        deviceCertificates = deviceCertificates + (didKey to certificate)
+        return true
+    }
+
+    /** Publish a signed device revocation into the policy. */
+    public suspend fun publishDeviceRevocation(
+        revocation: SignedDeviceRevocation,
+        masterPublicKeyBytes: ByteArray? = null,
+    ): Boolean {
+        val userId = revocation.revocation.userId
+        val didKey = revocation.revocation.revokedDeviceDidKey
+
+        val masterKey =
+            masterPublicKeyBytes
+                ?: members.entries.keys
+                    .firstOrNull { it == userId || it.equals(userId, ignoreCase = true) }
+                    ?.let { runCatching { it.hexToByteArray() }.getOrNull() }
+
+        if (masterKey != null) {
+            val valid = UserIdentity.verifyRevocationSignature(masterKey, revocation)
+            if (!valid) return false
+        }
+
+        deviceRevocations =
+            (deviceRevocations + revocation).distinctBy { it.revocation.revokedDeviceDidKey }
+        deviceCertificates = deviceCertificates - didKey
+        keyDistribution = keyDistribution - didKey
+        return true
+    }
 
     /**
      * Update an existing member's role.
@@ -347,6 +497,7 @@ public data class RootAccessPolicy(
      * @return a [KeyRatchetResult] containing the new epoch, new key, and key boxes for remaining
      *   members
      */
+    @Suppress("CyclomaticComplexMethod")
     public suspend fun revokeMemberWithRatchet(
         replicaId: ReplicaId,
         memberKeyHex: String,
@@ -354,7 +505,22 @@ public data class RootAccessPolicy(
     ): KeyRatchetResult {
         val current =
             members[memberKeyHex]
+                ?: members.entries.entries
+                    .firstOrNull {
+                        it.key.startsWith(memberKeyHex) ||
+                            it.key.equals(memberKeyHex, ignoreCase = true)
+                    }
+                    ?.value
                 ?: throw IllegalArgumentException("Member not found: $memberKeyHex")
+
+        val actualMemberKey =
+            members.entries.entries
+                .firstOrNull {
+                    it.key == memberKeyHex ||
+                        it.key.startsWith(memberKeyHex) ||
+                        it.key.equals(memberKeyHex, ignoreCase = true)
+                }
+                ?.key ?: memberKeyHex
 
         // Mark the member as revoked
         lamportClock++
@@ -365,28 +531,40 @@ public data class RootAccessPolicy(
                 addedBy = current.addedBy,
                 revokedAt = lamportClock,
             )
-        val patch = members.set(replicaId, lamportClock, memberKeyHex, revokedPolicy)
+        val patch = members.set(replicaId, lamportClock, actualMemberKey, revokedPolicy)
         members = members.piece(patch.delta)
-
-        // Remove the revoked member's key box
-        keyDistribution = keyDistribution - memberKeyHex
 
         // Advance the epoch
         val previousEpoch = activeEpoch
         activeEpoch++
 
-        // Generate new key boxes for all remaining active members
-        val newKeyBoxes = mutableMapOf<String, EncryptedKeyBox>()
-        for (entry in members.entries) {
-            val keyHex = entry.key
-            val policy = entry.value
-            if (policy.revokedAt != null) continue
-            if (keyHex == memberKeyHex) continue
+        // Clean up revoked device certs
+        val masterPubKeyBytes =
+            runCatching { actualMemberKey.hexToByteArray() }.getOrNull()
+                ?: runCatching { memberKeyHex.hexToByteArray() }.getOrNull()
 
-            val recipientPublicKey = keyHex.hexToByteArray()
-            val keyBox = encryptKeyBox(newRootContentKey, activeEpoch, recipientPublicKey)
-            newKeyBoxes[keyHex] = keyBox
-        }
+        val revokedUserDidKeys =
+            findRevokedUserDidKeys(actualMemberKey, memberKeyHex, masterPubKeyBytes)
+        deviceCertificates = deviceCertificates.filterKeys { it !in revokedUserDidKeys }
+
+        // Generate new key boxes for all remaining active members' devices and direct keys
+        val newKeyBoxes = mutableMapOf<String, EncryptedKeyBox>()
+        newKeyBoxes.putAll(
+            reencryptForActiveDevices(
+                newRootContentKey = newRootContentKey,
+                actualMemberKey = actualMemberKey,
+                memberKeyHex = memberKeyHex,
+                masterPubKeyBytes = masterPubKeyBytes,
+            ),
+        )
+        newKeyBoxes.putAll(
+            reencryptForDirectKeys(
+                newRootContentKey = newRootContentKey,
+                actualMemberKey = actualMemberKey,
+                memberKeyHex = memberKeyHex,
+            ),
+        )
+
         keyDistribution = newKeyBoxes
 
         return KeyRatchetResult(
@@ -394,8 +572,86 @@ public data class RootAccessPolicy(
             previousEpoch = previousEpoch,
             newRootContentKey = newRootContentKey,
             keyBoxes = newKeyBoxes,
-            revokedMember = memberKeyHex,
+            revokedMember = actualMemberKey,
         )
+    }
+
+    private suspend fun findRevokedUserDidKeys(
+        actualMemberKey: String,
+        memberKeyHex: String,
+        masterPubKeyBytes: ByteArray?,
+    ): Set<String> =
+        deviceCertificates
+            .filter { (_, cert) ->
+                cert.payload.userId == actualMemberKey ||
+                    cert.payload.userId == memberKeyHex ||
+                    (masterPubKeyBytes != null &&
+                        UserIdentity.verifyCertificateSignature(masterPubKeyBytes, cert))
+            }
+            .keys
+
+    private suspend fun reencryptForActiveDevices(
+        newRootContentKey: ByteArray,
+        actualMemberKey: String,
+        memberKeyHex: String,
+        masterPubKeyBytes: ByteArray?,
+    ): Map<String, EncryptedKeyBox> {
+        val result = mutableMapOf<String, EncryptedKeyBox>()
+        for ((didKey, cert) in deviceCertificates) {
+            val isMemberRevoked =
+                members.entries.any { (k, pol) ->
+                    pol.revokedAt != null &&
+                        (k == cert.payload.userId ||
+                            k == cert.payload.deviceDidKey ||
+                            (runCatching { k.hexToByteArray() }
+                                .getOrNull()
+                                ?.let {
+                                    UserIdentity.verifyCertificateSignature(it, cert)
+                                } == true))
+                }
+            if (
+                cert.payload.userId == actualMemberKey ||
+                    cert.payload.userId == memberKeyHex ||
+                    (masterPubKeyBytes != null &&
+                        UserIdentity.verifyCertificateSignature(masterPubKeyBytes, cert)) ||
+                    isMemberRevoked
+            ) {
+                continue
+            }
+
+            result[didKey] =
+                encryptKeyBox(newRootContentKey, activeEpoch, cert.payload.deviceSealPublicKey)
+        }
+        return result
+    }
+
+    private suspend fun reencryptForDirectKeys(
+        newRootContentKey: ByteArray,
+        actualMemberKey: String,
+        memberKeyHex: String,
+    ): Map<String, EncryptedKeyBox> {
+        val result = mutableMapOf<String, EncryptedKeyBox>()
+        for (entry in members.entries) {
+            val keyHex = entry.key
+            val policy = entry.value
+            if (policy.revokedAt != null) continue
+            if (keyHex == actualMemberKey || keyHex == memberKeyHex) continue
+
+            val hasDeviceCerts = deviceCertificates.values.any { it.payload.userId == keyHex }
+            if (hasDeviceCerts) continue
+
+            val recipientPublicKey = runCatching { keyHex.hexToByteArray() }.getOrNull()
+            if (recipientPublicKey != null) {
+                val box = runCatching {
+                    encryptKeyBox(newRootContentKey, activeEpoch, recipientPublicKey)
+                }
+                    .getOrNull()
+                if (box != null) {
+                    result[keyHex] = box
+                }
+            }
+        }
+        return result
     }
 
     public suspend fun revokeMemberWithRatchet(
@@ -493,6 +749,8 @@ public data class RootAccessPolicy(
      * @param remoteEpoch the remote peer's active key epoch
      * @param remoteKeyDistribution the remote peer's key distribution map
      * @param remoteEpochKeyStore the remote peer's epoch key store (optional)
+     * @param remoteDeviceCertificates the remote peer's device certificates (optional)
+     * @param remoteDeviceRevocations the remote peer's device revocations (optional)
      * @return true if any changes were applied during the merge
      */
     public fun merge(
@@ -500,11 +758,35 @@ public data class RootAccessPolicy(
         remoteEpoch: Long,
         remoteKeyDistribution: Map<String, EncryptedKeyBox>,
         remoteEpochKeyStore: List<EpochKeyRecord> = emptyList(),
+        remoteDeviceCertificates: Map<String, DeviceCertificate> = emptyMap(),
+        remoteDeviceRevocations: List<SignedDeviceRevocation> = emptyList(),
     ): Boolean {
         val mergedMembers = members.piece(remoteMembers)
         val membersChanged = mergedMembers !== members
 
         val epochChanged = remoteEpoch > activeEpoch
+
+        val combinedRevocations =
+            (deviceRevocations + remoteDeviceRevocations).distinctBy {
+                it.revocation.revokedDeviceDidKey
+            }
+        val revokedDidKeys = combinedRevocations.map { it.revocation.revokedDeviceDidKey }.toSet()
+
+        val combinedCerts = (deviceCertificates + remoteDeviceCertificates).toMutableMap()
+        combinedCerts.keys.removeAll(revokedDidKeys)
+
+        val certsByUser = combinedCerts.values.groupBy { it.payload.userId }
+        val cappedCerts = mutableMapOf<String, DeviceCertificate>()
+        for ((_, certs) in certsByUser) {
+            val sortedCerts =
+                certs.sortedByDescending { it.payload.issuedAt }.take(MAX_ACTIVE_DEVICES_PER_USER)
+            for (c in sortedCerts) {
+                cappedCerts[c.payload.deviceDidKey] = c
+            }
+        }
+
+        val certsChanged = cappedCerts != deviceCertificates
+        val revocationsChanged = combinedRevocations != deviceRevocations
 
         val distChanged =
             keyDistribution.entries.any { (k, v) ->
@@ -519,10 +801,17 @@ public data class RootAccessPolicy(
         if (epochChanged) {
             activeEpoch = remoteEpoch
         }
+        deviceCertificates = cappedCerts
+        deviceRevocations = combinedRevocations
         keyDistribution = keyDistribution + remoteKeyDistribution
         epochKeyStore = mergedEpochKeys
 
-        return membersChanged || epochChanged || distChanged || epochKeysChanged
+        return membersChanged ||
+            epochChanged ||
+            distChanged ||
+            epochKeysChanged ||
+            certsChanged ||
+            revocationsChanged
     }
 
     /**
@@ -544,6 +833,12 @@ public data class RootAccessPolicy(
         }
         for (memberKeyHex in toRemove) {
             keyDistribution = keyDistribution - memberKeyHex
+            val userDidKeys =
+                deviceCertificates.filter { it.value.payload.userId == memberKeyHex }.keys
+            deviceCertificates = deviceCertificates.filterKeys { it !in userDidKeys }
+            for (didKey in userDidKeys) {
+                keyDistribution = keyDistribution - didKey
+            }
             lamportClock++
             val patch = members.remove(ReplicaId("local"), lamportClock, memberKeyHex)
             members = members.piece(patch.delta)
@@ -570,6 +865,8 @@ public data class RootAccessPolicy(
     }
 
     public companion object {
+        public const val MAX_ACTIVE_DEVICES_PER_USER: Int = 32
+
         private val json = Json { ignoreUnknownKeys = true }
 
         /** Create a new [RootAccessPolicy] with the owner as the sole initial member. */
@@ -629,6 +926,16 @@ public data class RootAccessPolicy(
                             ListSerializer(EpochKeyRecord.serializer()),
                             policy.epochKeyStore,
                         ),
+                    deviceCertificatesJson =
+                        json.encodeToString(
+                            MapSerializer(String.serializer(), DeviceCertificate.serializer()),
+                            policy.deviceCertificates,
+                        ),
+                    deviceRevocationsJson =
+                        json.encodeToString(
+                            ListSerializer(SignedDeviceRevocation.serializer()),
+                            policy.deviceRevocations,
+                        ),
                 )
             return json.encodeToString(state).encodeToByteArray()
         }
@@ -651,11 +958,37 @@ public data class RootAccessPolicy(
                     ListSerializer(EpochKeyRecord.serializer()),
                     state.epochKeyStoreJson,
                 )
+            val deviceCertificates: Map<String, DeviceCertificate> =
+                if (state.deviceCertificatesJson.isNotBlank()) {
+                    runCatching {
+                            json.decodeFromString(
+                                MapSerializer(String.serializer(), DeviceCertificate.serializer()),
+                                state.deviceCertificatesJson,
+                            )
+                        }
+                        .getOrDefault(emptyMap())
+                } else {
+                    emptyMap()
+                }
+            val deviceRevocations: List<SignedDeviceRevocation> =
+                if (state.deviceRevocationsJson.isNotBlank()) {
+                    runCatching {
+                            json.decodeFromString(
+                                ListSerializer(SignedDeviceRevocation.serializer()),
+                                state.deviceRevocationsJson,
+                            )
+                        }
+                        .getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
             return RootAccessPolicy(
                 rootId = state.rootId.toRootId(),
                 ownerId = state.ownerId.hexToByteArray(),
                 members = members,
                 activeEpoch = state.activeEpoch,
+                deviceCertificates = deviceCertificates,
+                deviceRevocations = deviceRevocations,
                 keyDistribution = keyDistribution,
                 lamportClock = state.lamportClock,
                 epochKeyStore = epochKeyStore,
@@ -673,6 +1006,8 @@ private data class PolicySnapshot(
     val keyDistributionJson: String,
     val lamportClock: Long,
     val epochKeyStoreJson: String = "[]",
+    val deviceCertificatesJson: String = "{}",
+    val deviceRevocationsJson: String = "[]",
 )
 
 internal fun ByteArray.toHexString(): String =

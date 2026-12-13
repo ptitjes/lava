@@ -62,6 +62,7 @@ public class ContactsStateProducer(
                         encryptionPublicKeyHex = contact.encryptionPublicKeyHex,
                         rendezvousHint = contact.rendezvousHint,
                         formattedFingerprint = formatFingerprint(contact.masterPublicKeyHex),
+                        activeDeviceCertificates = contact.activeDeviceCertificates,
                         verifiedAt = contact.verifiedAt,
                         isVerifiedInPerson = contact.verifiedAt > 0L,
                     )

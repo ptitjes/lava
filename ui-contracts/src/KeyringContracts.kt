@@ -8,7 +8,10 @@ import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
 import io.github.ptitjes.lava.core.identity.ContactCardState
 import io.github.ptitjes.lava.core.identity.ContactStore
+import io.github.ptitjes.lava.core.identity.DeviceCertificate
+import io.github.ptitjes.lava.core.identity.DeviceCertificateState
 import io.github.ptitjes.lava.core.identity.UserIdentityState
+import io.github.ptitjes.lava.core.identity.toState
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -22,6 +25,7 @@ public data class ContactCardItemState(
     val encryptionPublicKeyHex: String = "",
     val rendezvousHint: String? = null,
     val formattedFingerprint: String,
+    val activeDeviceCertificates: List<DeviceCertificateState> = emptyList(),
     val verifiedAt: Long = 0L,
     val isVerifiedInPerson: Boolean = false,
 )
@@ -39,6 +43,7 @@ public fun generateContactCardUri(
     masterPublicKeyHex: String,
     encryptionPublicKeyHex: String = "",
     rendezvousHint: String? = null,
+    activeDeviceCertificates: List<DeviceCertificateState> = emptyList(),
 ): String {
     val encodedName = displayName.replace(" ", "%20")
     var uri = "lava:user?id=$userId&name=$encodedName&key=$masterPublicKeyHex"
@@ -48,46 +53,67 @@ public fun generateContactCardUri(
     if (!rendezvousHint.isNullOrBlank()) {
         uri += "&rendezvous=${rendezvousHint.replace(" ", "%20")}"
     }
+    if (activeDeviceCertificates.isNotEmpty()) {
+        val certsJsonStr = contactJson.encodeToString(activeDeviceCertificates).replace(" ", "%20")
+        uri += "&certs=$certsJsonStr"
+    }
     return uri
 }
 
 private val contactJson = Json { ignoreUnknownKeys = true }
 
+private fun parseDeviceCertificates(certsParam: String?): List<DeviceCertificateState> {
+    if (certsParam.isNullOrBlank()) return emptyList()
+    val unescaped = certsParam.replace("%20", " ")
+    return runCatching {
+        contactJson.decodeFromString<List<DeviceCertificateState>>(unescaped)
+    }
+        .getOrElse {
+            runCatching {
+                    contactJson.decodeFromString<List<DeviceCertificate>>(unescaped).map { c ->
+                        c.toState()
+                    }
+                }
+                .getOrDefault(emptyList())
+        }
+}
+
+private fun parseFromUri(trimmed: String): ContactCardState? {
+    if (!trimmed.startsWith("lava:user?")) return null
+    val query = trimmed.substringAfter("lava:user?")
+    val params =
+        query.split("&").associate { param ->
+            val parts = param.split("=", limit = 2)
+            if (parts.size == 2) parts[0] to parts[1] else parts[0] to ""
+        }
+    val id = params["id"] ?: params["u"] ?: return null
+    val name = (params["name"] ?: params["n"])?.replace("%20", " ") ?: id
+    val key = params["key"] ?: params["k"] ?: ""
+    val enc = params["enc"] ?: params["e"] ?: ""
+    val rendezvous = (params["rendezvous"] ?: params["r"])?.replace("%20", " ")
+    val certs = parseDeviceCertificates(params["certs"] ?: params["c"])
+    return ContactCardState(
+        userId = id,
+        displayName = name,
+        masterPublicKeyHex = key,
+        encryptionPublicKeyHex = enc,
+        rendezvousHint = rendezvous,
+        activeDeviceCertificates = certs,
+        verifiedAt = Clock.System.now().toEpochMilliseconds(),
+    )
+}
+
+private fun parseFromJson(trimmed: String): ContactCardState? {
+    if (!trimmed.contains("{") || !trimmed.contains("}")) return null
+    return runCatching {
+        contactJson.decodeFromString(ContactCardState.serializer(), trimmed)
+    }
+        .getOrNull()
+}
+
 public fun parseContactCardUri(rawUriOrText: String): ContactCardState? {
     val trimmed = rawUriOrText.trim()
-    if (trimmed.startsWith("lava:user?")) {
-        val query = trimmed.substringAfter("lava:user?")
-        val params =
-            query.split("&").associate { param ->
-                val parts = param.split("=", limit = 2)
-                if (parts.size == 2) parts[0] to parts[1] else parts[0] to ""
-            }
-        val id = params["id"]
-        return if (id != null) {
-            val name = params["name"]?.replace("%20", " ") ?: id
-            val key = params["key"] ?: ""
-            val enc = params["enc"] ?: ""
-            val rendezvous = params["rendezvous"]?.replace("%20", " ")
-            ContactCardState(
-                userId = id,
-                displayName = name,
-                masterPublicKeyHex = key,
-                encryptionPublicKeyHex = enc,
-                rendezvousHint = rendezvous,
-                verifiedAt = Clock.System.now().toEpochMilliseconds(),
-            )
-        } else {
-            null
-        }
-    }
-    return if (trimmed.contains("{") && trimmed.contains("}")) {
-        runCatching {
-            contactJson.decodeFromString(ContactCardState.serializer(), trimmed)
-        }
-            .getOrNull()
-    } else {
-        null
-    }
+    return parseFromUri(trimmed) ?: parseFromJson(trimmed)
 }
 
 public class ImportContactFormState(

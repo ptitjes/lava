@@ -16,7 +16,10 @@ import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.foundation.storage.StoreKey
+import io.github.ptitjes.lava.core.identity.ContactStore
+import io.github.ptitjes.lava.core.identity.DeviceCertificate
 import io.github.ptitjes.lava.core.identity.IdentityStore
+import io.github.ptitjes.lava.core.identity.SignedDeviceRevocation
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
@@ -89,6 +92,16 @@ public interface AccessPolicyStore : AutoCloseable {
         authorPublicKeyHex: String,
     ): CommitAuthorizationResult
 
+    public suspend fun selfPublishDeviceCertificate(
+        rootId: RootId,
+        certificate: DeviceCertificate,
+    ): Boolean
+
+    public suspend fun selfPublishDeviceRevocation(
+        rootId: RootId,
+        revocation: SignedDeviceRevocation,
+    ): Boolean
+
     public suspend fun getRootInviteUri(
         rootId: RootId,
         wsEndpoint: String = "ws://127.0.0.1:8080",
@@ -100,6 +113,7 @@ public fun AccessPolicyStore(
     keyManagementService: KeyManagementService,
     inviteService: InviteService,
     identityStore: IdentityStore,
+    contactStore: ContactStore? = null,
     peerId: ReplicaId = ReplicaId("peer-default"),
     userId: String = peerId.value,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -110,6 +124,7 @@ public fun AccessPolicyStore(
         keyManagementService = keyManagementService,
         inviteService = inviteService,
         identityStore = identityStore,
+        contactStore = contactStore,
         peerId = peerId,
         userId = userId,
         dispatcher = dispatcher,
@@ -124,6 +139,7 @@ public class LavaAccessPolicyStore(
     private val keyManagementService: KeyManagementService,
     private val inviteService: InviteService,
     private val identityStore: IdentityStore,
+    private val contactStore: ContactStore? = null,
     private val peerId: ReplicaId = ReplicaId("peer-default"),
     private val userId: String = peerId.value,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -140,6 +156,7 @@ public class LavaAccessPolicyStore(
         keyManagementService: KeyManagementService,
         inviteService: InviteService,
         identityStore: IdentityStore,
+        contactStore: ContactStore? = null,
         peerId: ReplicaId,
         config: CoreConfig,
         dispatcher: CoroutineDispatcher,
@@ -149,6 +166,7 @@ public class LavaAccessPolicyStore(
         keyManagementService = keyManagementService,
         inviteService = inviteService,
         identityStore = identityStore,
+        contactStore = contactStore,
         peerId = peerId,
         userId = peerId.value,
         dispatcher = dispatcher,
@@ -377,33 +395,60 @@ public class LavaAccessPolicyStore(
                             )
                         }
                     } else {
-                        val existingKeyHex = userIdToKey.load()[userId]
-                        if (
-                            existingKeyHex != null &&
-                                policy.members.entries.containsKey(existingKeyHex)
-                        ) {
-                            policy.updateMemberRole(
-                                replicaId = peerId,
-                                memberKeyHex = existingKeyHex,
-                                newRole = role,
-                            )
-                        } else {
-                            val sealKey = SealPrivateKey.generate()
-                            val dummyMemberKey = sealKey.publicKey.encoded()
-                            val memberHex = dummyMemberKey.toHexString()
-                            userKeyToId.update { it + (memberHex to userId) }
-                            userIdToKey.update { it + (userId to memberHex) }
+                        val contact = contactStore?.getContact(userId)
+                        if (contact != null) {
+                            val masterHex = contact.masterPublicKeyHex
+                            val certs = contact.activeDeviceCertificates
+                            val encKey =
+                                contact.encryptionPublicKeyHex
+                                    .takeIf { it.isNotBlank() }
+                                    ?.let {
+                                        runCatching { it.hexToByteArray() }.getOrNull()
+                                    }
+                            userKeyToId.update { it + (masterHex to userId) }
+                            userIdToKey.update { it + (userId to masterHex) }
                             val contentKey =
                                 keyManagementService.getOrCreateRootContentKey(
                                     rootId = rootId,
                                     epoch = policy.activeEpoch,
                                 )
-                            policy.addMember(
+                            policy.addMemberWithCertificates(
                                 replicaId = peerId,
-                                memberEncryptionPublicKey = dummyMemberKey,
+                                memberMasterPublicKeyHex = masterHex,
+                                deviceCertificates = certs,
                                 role = role,
                                 rootContentKey = contentKey,
+                                fallbackEncryptionPublicKey = encKey,
                             )
+                        } else {
+                            val existingKeyHex = userIdToKey.load()[userId]
+                            if (
+                                existingKeyHex != null &&
+                                    policy.members.entries.containsKey(existingKeyHex)
+                            ) {
+                                policy.updateMemberRole(
+                                    replicaId = peerId,
+                                    memberKeyHex = existingKeyHex,
+                                    newRole = role,
+                                )
+                            } else {
+                                val sealKey = SealPrivateKey.generate()
+                                val dummyMemberKey = sealKey.publicKey.encoded()
+                                val memberHex = dummyMemberKey.toHexString()
+                                userKeyToId.update { it + (memberHex to userId) }
+                                userIdToKey.update { it + (userId to memberHex) }
+                                val contentKey =
+                                    keyManagementService.getOrCreateRootContentKey(
+                                        rootId = rootId,
+                                        epoch = policy.activeEpoch,
+                                    )
+                                policy.addMember(
+                                    replicaId = peerId,
+                                    memberEncryptionPublicKey = dummyMemberKey,
+                                    role = role,
+                                    rootContentKey = contentKey,
+                                )
+                            }
                         }
                     }
 
@@ -411,6 +456,46 @@ public class LavaAccessPolicyStore(
                     val (flow, _) = getOrCreatePolicyFlow(rootId)
                     updatePolicyFlow(rootId, flow, policy)
                     _accessPolicyEvents.emit(AccessPolicyEvent.PolicyMutated(rootId, policy))
+                }
+            }
+            .await()
+
+    override suspend fun selfPublishDeviceCertificate(
+        rootId: RootId,
+        certificate: DeviceCertificate,
+    ): Boolean =
+        scope
+            .async {
+                mutationMutex.withLock {
+                    val policy = loadPolicy(rootId) ?: return@withLock false
+                    val published = policy.publishDeviceCertificate(certificate)
+                    if (published) {
+                        savePolicy(rootId, policy)
+                        val (flow, _) = getOrCreatePolicyFlow(rootId)
+                        updatePolicyFlow(rootId, flow, policy)
+                        _accessPolicyEvents.emit(AccessPolicyEvent.PolicyMutated(rootId, policy))
+                    }
+                    published
+                }
+            }
+            .await()
+
+    override suspend fun selfPublishDeviceRevocation(
+        rootId: RootId,
+        revocation: SignedDeviceRevocation,
+    ): Boolean =
+        scope
+            .async {
+                mutationMutex.withLock {
+                    val policy = loadPolicy(rootId) ?: return@withLock false
+                    val published = policy.publishDeviceRevocation(revocation)
+                    if (published) {
+                        savePolicy(rootId, policy)
+                        val (flow, _) = getOrCreatePolicyFlow(rootId)
+                        updatePolicyFlow(rootId, flow, policy)
+                        _accessPolicyEvents.emit(AccessPolicyEvent.PolicyMutated(rootId, policy))
+                    }
+                    published
                 }
             }
             .await()
@@ -487,6 +572,9 @@ public class LavaAccessPolicyStore(
                                 remoteMembers = remotePolicy.members,
                                 remoteEpoch = remotePolicy.activeEpoch,
                                 remoteKeyDistribution = remotePolicy.keyDistribution,
+                                remoteEpochKeyStore = remotePolicy.epochKeyStore,
+                                remoteDeviceCertificates = remotePolicy.deviceCertificates,
+                                remoteDeviceRevocations = remotePolicy.deviceRevocations,
                             )
                         } else {
                             savePolicy(rootId, remotePolicy)
