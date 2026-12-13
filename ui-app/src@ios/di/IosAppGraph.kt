@@ -19,6 +19,9 @@ import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.PlyId
 import us.tractat.kuilt.core.composite.CompositeLoom
+import us.tractat.kuilt.identity.DeviceKeyStore
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.platform
 
 public object IosAppGraphs {
     public fun createDefaultLoom(
@@ -36,6 +39,7 @@ public object IosAppGraphs {
         dataDir: String = "lava-ios",
         database: LavaDatabase? = null,
         loom: Loom? = null,
+        deviceKeyStore: DeviceKeyStore? = null,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): Pair<CoreGraph, AppGraph> {
         val dirPath = Path(dataDir)
@@ -48,12 +52,14 @@ public object IosAppGraphs {
             IdentityStore.getPersistedPeerId(store)
         } ?: "peer-${kotlin.random.Random.nextInt(100000, 999999)}"
         val activeLoom = loom ?: createDefaultLoom(peerId)
+        val activeDeviceKeyStore = deviceKeyStore ?: DeviceKeyStore.platform("io.github.ptitjes.lava")
 
         val coreGraph = createGraphFactory<CoreGraph.Factory>().create(
             store = store,
             database = activeDatabase,
             peerId = peerId,
             loom = activeLoom,
+            deviceKeyStore = activeDeviceKeyStore,
             dispatcher = dispatcher,
         )
         val appGraph =
@@ -67,6 +73,7 @@ public object IosAppGraphs {
         store: DurableStore = InMemoryDurableStore(),
         database: LavaDatabase? = null,
         loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
+        deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): Pair<CoreGraph, AppGraph> {
         val activeDatabase = database ?: runBlocking { LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH) }
@@ -75,6 +82,7 @@ public object IosAppGraphs {
             database = activeDatabase,
             peerId = peerId,
             loom = loom,
+            deviceKeyStore = deviceKeyStore,
             dispatcher = dispatcher,
         )
         val appGraph =

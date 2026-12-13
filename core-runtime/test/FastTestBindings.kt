@@ -14,6 +14,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.identity.DeviceKeyStore
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
 
 @BindingContainer
 internal class FastTestBindings(
@@ -36,6 +38,7 @@ internal suspend fun createTestCoreGraph(
     database: LavaDatabase? = null,
     peerId: String = "peer-default",
     loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
+    deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     userId: String = "local-user",
     documentEvictionTimeoutMs: Long = 0L,
@@ -56,6 +59,7 @@ internal suspend fun createTestCoreGraph(
                 database = resolvedDatabase,
                 peerId = peerId,
                 loom = loom,
+                deviceKeyStore = deviceKeyStore,
                 dispatcher = dispatcher,
                 config =
                     CoreConfig(

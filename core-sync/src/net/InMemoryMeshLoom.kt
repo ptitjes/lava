@@ -15,6 +15,7 @@ import us.tractat.kuilt.core.CloseReason
 import us.tractat.kuilt.core.DeliveryPolicy
 import us.tractat.kuilt.core.FabricAvailability
 import us.tractat.kuilt.core.Loom
+import us.tractat.kuilt.core.Overflow
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.PeerNotConnected
 import us.tractat.kuilt.core.Rendezvous
@@ -114,7 +115,18 @@ public class InMemoryMeshLoom(
         private val mutex = Mutex()
         var closed: Boolean = false
         private var seq: Long = 0L
-        val channel = Channel<Swatch>(Channel.UNLIMITED)
+        val channel =
+            Channel<Swatch>(
+                capacity = policy.capacity,
+                onBufferOverflow =
+                    when (policy.overflow) {
+                        Overflow.SUSPEND -> kotlinx.coroutines.channels.BufferOverflow.SUSPEND
+                        Overflow.DROP_OLDEST ->
+                            kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
+                        Overflow.DROP_LATEST,
+                        Overflow.FAIL -> kotlinx.coroutines.channels.BufferOverflow.DROP_LATEST
+                    },
+            )
         private val _peers = MutableStateFlow(setOf(selfId))
         override val peers: StateFlow<Set<PeerId>> = _peers.asStateFlow()
 

@@ -42,6 +42,7 @@ public class RoomChannelSeamProxy(
 
     public val messagesSent: StateFlow<Long> = _messagesSent.asStateFlow()
     public val messagesReceived: StateFlow<Long> = _messagesReceived.asStateFlow()
+    private var isClosed = false
 
     override val selfId: PeerId
         get() = rawSeam.selfId
@@ -60,6 +61,7 @@ public class RoomChannelSeamProxy(
         get() = rawSeam.capability
 
     public fun attachRoom(room: Room) {
+        if (isClosed) return
         forwardJob?.cancel()
         rosterJob?.cancel()
         currentRoom.value = room
@@ -87,18 +89,23 @@ public class RoomChannelSeamProxy(
     }
 
     override suspend fun broadcast(payload: ByteArray) {
+        if (isClosed) throw IllegalStateException("Seam is closed")
         val room = currentRoom.value ?: currentRoom.first { it != null }!!
+        if (isClosed) throw IllegalStateException("Seam is closed")
         runSuspendCatching { room.broadcast(payload) }
             .onSuccess { _messagesSent.update { it + 1L } }
     }
 
     override suspend fun sendTo(peer: PeerId, payload: ByteArray) {
+        if (isClosed) throw IllegalStateException("Seam is closed")
         val room = currentRoom.value ?: currentRoom.first { it != null }!!
+        if (isClosed) throw IllegalStateException("Seam is closed")
         runSuspendCatching { room.sendTo(peer, payload) }
             .onSuccess { _messagesSent.update { it + 1L } }
     }
 
     override suspend fun close(reason: CloseReason) {
+        isClosed = true
         detachRoom()
         incomingChannel.close()
     }

@@ -22,6 +22,9 @@ import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.PlyId
 import us.tractat.kuilt.core.composite.CompositeLoom
+import us.tractat.kuilt.identity.DeviceKeyStore
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.platform
 
 private class CloseableCompositeLoom(
     private val plies: List<Pair<PlyId, Loom>>,
@@ -63,6 +66,7 @@ public object JvmAppGraphs {
                 .resolve(profile = "default"),
         database: LavaDatabase? = null,
         loom: Loom? = null,
+        deviceKeyStore: DeviceKeyStore? = null,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): Pair<CoreGraph, AppGraph> {
         val dirPath = Path(dataDir)
@@ -80,6 +84,12 @@ public object JvmAppGraphs {
             } ?: "peer-${java.util.UUID.randomUUID().toString().take(8)}"
         val createdDefaultLoom = if (loom == null) createDefaultLoom(peerId) else null
         val activeLoom = loom ?: createdDefaultLoom!!
+        val activeDeviceKeyStore =
+            deviceKeyStore
+                ?: DeviceKeyStore.platform(
+                    appId = "io.github.ptitjes.lava",
+                    directory = java.nio.file.Path.of(dataDir),
+                )
 
         val coreGraph =
             createGraphFactory<CoreGraph.Factory>()
@@ -88,6 +98,7 @@ public object JvmAppGraphs {
                     database = activeDatabase,
                     peerId = peerId,
                     loom = activeLoom,
+                    deviceKeyStore = activeDeviceKeyStore,
                     dispatcher = dispatcher,
                 )
         val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
@@ -99,6 +110,7 @@ public object JvmAppGraphs {
         store: DurableStore = InMemoryDurableStore(),
         database: LavaDatabase? = null,
         loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
+        deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): Pair<CoreGraph, AppGraph> {
         val activeDatabase =
@@ -110,6 +122,7 @@ public object JvmAppGraphs {
                     database = activeDatabase,
                     peerId = peerId,
                     loom = loom,
+                    deviceKeyStore = deviceKeyStore,
                     dispatcher = dispatcher,
                 )
         val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
