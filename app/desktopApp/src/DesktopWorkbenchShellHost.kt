@@ -33,11 +33,11 @@ import dev.nucleusframework.window.jewel.JewelDecoratedDialog
 import dev.nucleusframework.window.jewel.JewelDialogTitleBar
 import dev.nucleusframework.window.jewel.rememberJewelTitleBarStyle
 import io.github.ptitjes.lava.ui.contracts.WindowBounds
+import io.github.ptitjes.lava.ui.contracts.WorkbenchOverlay
+import io.github.ptitjes.lava.ui.contracts.WorkbenchShellHost
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.settings.LocalOnSettingsTitleChanged
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import io.github.ptitjes.lava.ui.workbench.WorkbenchOverlay
-import io.github.ptitjes.lava.ui.workbench.WorkbenchShellHost
 import org.jetbrains.jewel.ui.component.Text
 
 public class DesktopWorkbenchShellHost(

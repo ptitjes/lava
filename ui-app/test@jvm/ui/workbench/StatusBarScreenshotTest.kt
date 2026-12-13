@@ -2,13 +2,13 @@ package io.github.ptitjes.lava.ui.workbench
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.ui.runDesktopScreenshotTest
-import io.github.ptitjes.lava.ui.workbench.BreadcrumbKind
-import io.github.ptitjes.lava.ui.workbench.BreadcrumbSegment
-import io.github.ptitjes.lava.ui.workbench.CursorPosition
+import io.github.ptitjes.lava.ui.contracts.BreadcrumbKind
+import io.github.ptitjes.lava.ui.contracts.BreadcrumbSegment
+import io.github.ptitjes.lava.ui.contracts.CursorPosition
 import io.github.ptitjes.lava.ui.workbench.StatusBar
-import io.github.ptitjes.lava.ui.workbench.SyncStatus
-import io.github.ptitjes.lava.ui.workbench.WorkbenchOverlay
-import io.github.ptitjes.lava.ui.workbench.WorkbenchScreen
+import io.github.ptitjes.lava.ui.contracts.SyncStatus
+import io.github.ptitjes.lava.ui.contracts.WorkbenchOverlay
+import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.theme.ThemeMode
 
 val StatusBarScreenshotTest by testSuite {

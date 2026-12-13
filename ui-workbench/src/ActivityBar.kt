@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.contracts.ActivityItem
+import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.screens.workbench.BacklinksIcon
 import io.github.ptitjes.lava.ui.screens.workbench.ExplorerIcon
 import io.github.ptitjes.lava.ui.screens.workbench.KeyringIcon

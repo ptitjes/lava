@@ -54,6 +54,7 @@ import io.github.ptitjes.lava.ui.contracts.DetachedEditorWindowScreen
 import io.github.ptitjes.lava.ui.contracts.DetachedWindow
 import io.github.ptitjes.lava.ui.contracts.WindowBounds
 import io.github.ptitjes.lava.ui.contracts.WorkbenchGeometry
+import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.contracts.WorkbenchWindowCoordinator
 import io.github.ptitjes.lava.ui.contracts.allTabs
 import io.github.ptitjes.lava.ui.di.AppGraph
@@ -65,7 +66,6 @@ import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LocalLavaDialogHost
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.theme.ThemeMode
-import io.github.ptitjes.lava.ui.workbench.WorkbenchScreen
 import io.github.ptitjes.lava.ui.workbench.WorkbenchTopBarLeading
 import io.github.ptitjes.lava.ui.workbench.WorkbenchTopBarOmnibar
 import io.github.ptitjes.lava.ui.workbench.WorkbenchTopBarTrailing
