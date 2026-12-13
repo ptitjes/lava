@@ -2,16 +2,11 @@
 
 package io.github.ptitjes.lava.core.access
 
-import dev.whyoleg.cryptography.CryptographyProvider
-import dev.whyoleg.cryptography.DelicateCryptographyApi
-import dev.whyoleg.cryptography.algorithms.AES
-import dev.whyoleg.cryptography.algorithms.XDH
+import dev.whyoleg.cryptography.random.CryptographyRandom
 import io.github.ptitjes.lava.core.foundation.AccessRole
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.toRootId
 import kotlin.jvm.JvmName
-import kotlin.random.Random
-import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
@@ -22,6 +17,9 @@ import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
+import us.tractat.kuilt.seal.SealPrivateKey
+import us.tractat.kuilt.seal.SealPublicKey
+import us.tractat.kuilt.seal.SealedBox
 
 /** Role assigned to a member in a [RootAccessPolicy]. */
 public typealias AccessRole = io.github.ptitjes.lava.core.foundation.AccessRole
@@ -43,24 +41,34 @@ public data class MemberPolicy(
 )
 
 /**
- * An X25519-encapsulated symmetric payload distributing the active Root Content Key to an
- * authorized collaborator's User Master Public Key.
+ * An encapsulated symmetric payload distributing the active Root Content Key to an authorized
+ * collaborator's public sealing key.
  *
- * The sender performs an X25519 ECDH with the recipient's public key to derive a shared secret,
- * then encrypts the Root Content Key with ChaCha20-Poly1305 using that shared secret.
+ * Backed by `kuilt-seal` SealedBox (ephemeral P-256 ECDH + HKDF-SHA-256 + AES-256-GCM) with
+ * associated data binding rootId and epoch ("lava:root-key:<rootId>:<epoch>").
  *
- * [epoch] is the monotonically increasing generation number for the Root Content Key.
- * [ephemeralSenderPubKey] is the sender's X25519 ephemeral public key used for this encapsulation.
- * [ciphertext] is the ChaCha20-Poly1305 encrypted Root Content Key (includes authentication tag).
- * [nonce] is the 12-byte IV used for the AEAD encryption.
+ * [epoch] is the monotonically increasing generation number for the Root Content Key. [sealedBytes]
+ * is the kuilt-seal SealedBox encoded bytes.
  */
 @Serializable
 public data class EncryptedKeyBox(
     val epoch: Long,
-    val ephemeralSenderPubKey: ByteArray,
-    val ciphertext: ByteArray,
-    val nonce: ByteArray,
-)
+    val sealedBytes: ByteArray,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is EncryptedKeyBox) return false
+        if (epoch != other.epoch) return false
+        if (!sealedBytes.contentEquals(other.sealedBytes)) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = epoch.hashCode()
+        result = 31 * result + sealedBytes.contentHashCode()
+        return result
+    }
+}
 
 /**
  * A recorded Root Content Key for a specific epoch, stored locally for historical decryption.
@@ -155,7 +163,7 @@ public data class RootAccessPolicy(
                     a.epoch > b.epoch -> a
                     b.epoch > a.epoch -> b
                     else -> {
-                        val cmp = compareByteArrays(a.ciphertext, b.ciphertext)
+                        val cmp = compareByteArrays(a.sealedBytes, b.sealedBytes)
                         if (cmp >= 0) a else b
                     }
                 }
@@ -219,11 +227,11 @@ public data class RootAccessPolicy(
     /**
      * Add a member to this root's access policy with the specified role.
      *
-     * This generates a new [EncryptedKeyBox] for the member by performing X25519 ECDH with their
-     * public key and encrypting the current Root Content Key.
+     * This generates a new [EncryptedKeyBox] for the member by sealing the current Root Content Key
+     * to their public sealing key using `kuilt-seal` SealedBox.
      *
      * @param replicaId the local replica identifier for CRDT ordering
-     * @param memberEncryptionPublicKey the member's X25519 public key (raw bytes)
+     * @param memberEncryptionPublicKey the member's public sealing key (SEC1 uncompressed bytes)
      * @param role the access role to assign
      * @param rootContentKey the symmetric Root Content Key to encrypt for the member
      * @return the newly created [EncryptedKeyBox] for this member
@@ -456,40 +464,20 @@ public data class RootAccessPolicy(
     public fun getKeyBox(memberKeyHex: String): EncryptedKeyBox? = keyDistribution[memberKeyHex]
 
     /**
-     * Decrypt an [EncryptedKeyBox] using the recipient's X25519 private key to recover the Root
+     * Decrypt an [EncryptedKeyBox] using the recipient's private sealing key to recover the Root
      * Content Key.
      *
      * @param keyBox the encrypted key box
-     * @param recipientPrivateKey the recipient's X25519 private key
+     * @param recipientPrivateKey the recipient's private sealing key
      * @return the decrypted Root Content Key bytes, or null if decryption fails
      */
-    @OptIn(DelicateCryptographyApi::class)
     public suspend fun decryptKeyBox(
         keyBox: EncryptedKeyBox,
-        recipientPrivateKey: XDH.PrivateKey,
+        recipientPrivateKey: SealPrivateKey,
     ): ByteArray? {
         return runCatching {
-            val xdh = CryptographyProvider.Default.get(XDH)
-            val aes = CryptographyProvider.Default.get(AES.GCM)
-            val senderPublicKey =
-                xdh.publicKeyDecoder(XDH.Curve.X25519)
-                    .decodeFromByteArray(
-                        XDH.PublicKey.Format.RAW,
-                        keyBox.ephemeralSenderPubKey,
-                    )
-
-            val sharedSecret =
-                recipientPrivateKey.sharedSecretGenerator().generateSharedSecret(senderPublicKey)
-
-            val contentKey = deriveContentKey(sharedSecret)
-            val cipher =
-                aes.keyDecoder()
-                    .decodeFromByteArray(
-                        AES.Key.Format.RAW,
-                        contentKey,
-                    )
-
-            cipher.cipher().decryptWithIv(keyBox.nonce, keyBox.ciphertext)
+            val associatedData = "lava:root-key:${rootId.value}:${keyBox.epoch}".encodeToByteArray()
+            SealedBox.open(recipientPrivateKey, keyBox.sealedBytes, associatedData)
         }
             .getOrNull()
     }
@@ -566,58 +554,19 @@ public data class RootAccessPolicy(
 
     // -- Internal crypto helpers --
 
-    /** Encrypt the Root Content Key for a recipient using X25519 ECDH + AES-256-GCM. */
-    @OptIn(DelicateCryptographyApi::class)
+    /** Encrypt the Root Content Key for a recipient using `kuilt-seal` SealedBox. */
     private suspend fun encryptKeyBox(
         rootContentKey: ByteArray,
         epoch: Long,
         recipientPublicKeyBytes: ByteArray,
     ): EncryptedKeyBox {
-        val xdh = CryptographyProvider.Default.get(XDH)
-        val aes = CryptographyProvider.Default.get(AES.GCM)
-        val ephemeralKeyPair = xdh.keyPairGenerator(XDH.Curve.X25519).generateKey()
-
-        val recipientPublicKey =
-            xdh.publicKeyDecoder(XDH.Curve.X25519)
-                .decodeFromByteArray(XDH.PublicKey.Format.RAW, recipientPublicKeyBytes)
-
-        val sharedSecret =
-            ephemeralKeyPair.privateKey
-                .sharedSecretGenerator()
-                .generateSharedSecret(recipientPublicKey)
-
-        val contentKey = deriveContentKey(sharedSecret)
-        val cipher =
-            aes.keyDecoder()
-                .decodeFromByteArray(
-                    AES.Key.Format.RAW,
-                    contentKey,
-                )
-
-        val nonceBytes = ByteArray(12).also { Random.nextBytes(it) }
-
-        val ciphertext = cipher.cipher().encryptWithIv(nonceBytes, rootContentKey)
-
+        val recipientPublicKey = SealPublicKey.decode(recipientPublicKeyBytes)
+        val associatedData = "lava:root-key:${rootId.value}:$epoch".encodeToByteArray()
+        val sealedBytes = SealedBox.seal(recipientPublicKey, rootContentKey, associatedData)
         return EncryptedKeyBox(
             epoch = epoch,
-            ephemeralSenderPubKey =
-                ephemeralKeyPair.publicKey.encodeToByteArray(
-                    XDH.PublicKey.Format.RAW,
-                ),
-            ciphertext = ciphertext,
-            nonce = nonceBytes,
+            sealedBytes = sealedBytes,
         )
-    }
-
-    /**
-     * Derive an AES-256-GCM content key (32 bytes) from an X25519 shared secret.
-     *
-     * Uses a simple truncation of the shared secret bytes, which is sufficient for key
-     * encapsulation where the shared secret is already 32 bytes for X25519. For production use,
-     * HKDF would be preferred.
-     */
-    private fun deriveContentKey(sharedSecret: ByteString): ByteArray {
-        return sharedSecret.toByteArray()
     }
 
     public companion object {
@@ -654,10 +603,7 @@ public data class RootAccessPolicy(
 
         /** Generate a fresh 32-byte symmetric Root Content Key. */
         public suspend fun generateRootContentKey(): ByteArray {
-            return CryptographyProvider.Default.get(AES.GCM)
-                .keyGenerator()
-                .generateKey()
-                .encodeToByteArray(AES.Key.Format.RAW)
+            return CryptographyRandom.nextBytes(32)
         }
 
         /** Serialize the policy state to JSON bytes for durable storage or replication. */

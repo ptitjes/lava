@@ -309,7 +309,7 @@ internal class PolicyEntityBinding(
 
         val myKeyBox = policy.keyDistribution[myPubKeyHex] ?: return
         if (keyManagementService.getRootContentKey(rootId, myKeyBox.epoch) == null) {
-            val unsealedKey = keyManagementService.unsealKeyBox(myKeyBox)
+            val unsealedKey = keyManagementService.unsealKeyBox(rootId, myKeyBox)
             if (unsealedKey != null) {
                 keyManagementService.storeRootContentKey(rootId, myKeyBox.epoch, unsealedKey)
             }

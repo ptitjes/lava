@@ -1,9 +1,5 @@
 package io.github.ptitjes.lava.core.access
 
-import dev.whyoleg.cryptography.CryptographyProvider
-import dev.whyoleg.cryptography.DelicateCryptographyApi
-import dev.whyoleg.cryptography.algorithms.AES
-import dev.whyoleg.cryptography.algorithms.XDH
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -15,13 +11,15 @@ import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.foundation.storage.StoreKey
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
-import kotlin.random.Random
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ByteArraySerializer
+import us.tractat.kuilt.seal.SealPrivateKey
+import us.tractat.kuilt.seal.SealPublicKey
+import us.tractat.kuilt.seal.SealedBox
 
 public interface KeyManagementService {
     public suspend fun generateAndStoreRootContentKey(rootId: RootId, epoch: Long = 1L): ByteArray
@@ -33,12 +31,14 @@ public interface KeyManagementService {
     public suspend fun storeRootContentKey(rootId: RootId, epoch: Long, key: ByteArray)
 
     public suspend fun sealKeyBox(
+        rootId: RootId,
         rootContentKey: ByteArray,
         epoch: Long,
         recipientEncryptionPublicKey: ByteArray,
     ): EncryptedKeyBox
 
     public suspend fun unsealKeyBox(
+        rootId: RootId,
         keyBox: EncryptedKeyBox,
         recipientPrivateKey: ByteArray? = null,
     ): ByteArray?
@@ -117,52 +117,24 @@ public class LavaKeyManagementService(
             }
         }
 
-    @OptIn(DelicateCryptographyApi::class)
     override suspend fun sealKeyBox(
+        rootId: RootId,
         rootContentKey: ByteArray,
         epoch: Long,
         recipientEncryptionPublicKey: ByteArray,
     ): EncryptedKeyBox =
         withContext(dispatcher) {
-            val xdh = CryptographyProvider.Default.get(XDH)
-            val aes = CryptographyProvider.Default.get(AES.GCM)
-            val ephemeralKeyPair = xdh.keyPairGenerator(XDH.Curve.X25519).generateKey()
-
-            val recipientPublicKey =
-                xdh.publicKeyDecoder(XDH.Curve.X25519)
-                    .decodeFromByteArray(
-                        XDH.PublicKey.Format.RAW,
-                        recipientEncryptionPublicKey,
-                    )
-
-            val sharedSecret =
-                ephemeralKeyPair.privateKey
-                    .sharedSecretGenerator()
-                    .generateSharedSecret(recipientPublicKey)
-
-            val cipher =
-                aes.keyDecoder()
-                    .decodeFromByteArray(
-                        AES.Key.Format.RAW,
-                        sharedSecret.toByteArray(),
-                    )
-
-            val nonceBytes = ByteArray(12).also { Random.nextBytes(it) }
-            val ciphertext = cipher.cipher().encryptWithIv(nonceBytes, rootContentKey)
-
+            val recipientPublicKey = SealPublicKey.decode(recipientEncryptionPublicKey)
+            val associatedData = "lava:root-key:${rootId.value}:$epoch".encodeToByteArray()
+            val sealedBytes = SealedBox.seal(recipientPublicKey, rootContentKey, associatedData)
             EncryptedKeyBox(
                 epoch = epoch,
-                ephemeralSenderPubKey =
-                    ephemeralKeyPair.publicKey.encodeToByteArray(
-                        XDH.PublicKey.Format.RAW,
-                    ),
-                ciphertext = ciphertext,
-                nonce = nonceBytes,
+                sealedBytes = sealedBytes,
             )
         }
 
-    @OptIn(DelicateCryptographyApi::class)
     override suspend fun unsealKeyBox(
+        rootId: RootId,
         keyBox: EncryptedKeyBox,
         recipientPrivateKey: ByteArray?,
     ): ByteArray? =
@@ -172,31 +144,10 @@ public class LavaKeyManagementService(
                     recipientPrivateKey
                         ?: identityStore.getLocalDeviceKeyPair().encryptionPrivateKeyBytes
 
-                val xdh = CryptographyProvider.Default.get(XDH)
-                val aes = CryptographyProvider.Default.get(AES.GCM)
-
-                val privateKey =
-                    xdh.privateKeyDecoder(XDH.Curve.X25519)
-                        .decodeFromByteArray(XDH.PrivateKey.Format.RAW, privateKeyBytes)
-
-                val senderPublicKey =
-                    xdh.publicKeyDecoder(XDH.Curve.X25519)
-                        .decodeFromByteArray(
-                            XDH.PublicKey.Format.RAW,
-                            keyBox.ephemeralSenderPubKey,
-                        )
-
-                val sharedSecret =
-                    privateKey.sharedSecretGenerator().generateSharedSecret(senderPublicKey)
-
-                val cipher =
-                    aes.keyDecoder()
-                        .decodeFromByteArray(
-                            AES.Key.Format.RAW,
-                            sharedSecret.toByteArray(),
-                        )
-
-                cipher.cipher().decryptWithIv(keyBox.nonce, keyBox.ciphertext)
+                val sealPrivateKey = SealPrivateKey.decodePkcs8(privateKeyBytes)
+                val associatedData =
+                    "lava:root-key:${rootId.value}:${keyBox.epoch}".encodeToByteArray()
+                SealedBox.open(sealPrivateKey, keyBox.sealedBytes, associatedData)
             }
                 .getOrNull()
         }

@@ -16,7 +16,6 @@ import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.foundation.storage.StoreKey
-import io.github.ptitjes.lava.core.identity.DeviceKeyPair
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -43,6 +42,7 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.seal.SealPrivateKey
 
 @Serializable
 private data class RootManifestSummary(
@@ -351,8 +351,8 @@ public class LavaAccessPolicyStore(
                             ?: this@LavaAccessPolicyStore.userId
                     var policy = loadPolicy(rootId)
                     if (policy == null) {
-                        val ownerKeyPair = DeviceKeyPair.generate()
-                        val ownerKey = ownerKeyPair.encryptionPublicKeyBytes
+                        val ownerKeyPair = SealPrivateKey.generate()
+                        val ownerKey = ownerKeyPair.publicKey.encoded()
                         val ownerKeyHex = ownerKey.toHexString()
                         userKeyToId.update { it + (ownerKeyHex to localUserId) }
                         userIdToKey.update { it + (localUserId to ownerKeyHex) }
@@ -388,8 +388,8 @@ public class LavaAccessPolicyStore(
                                 newRole = role,
                             )
                         } else {
-                            val deviceKeyPair = DeviceKeyPair.generate()
-                            val dummyMemberKey = deviceKeyPair.encryptionPublicKeyBytes
+                            val sealKey = SealPrivateKey.generate()
+                            val dummyMemberKey = sealKey.publicKey.encoded()
                             val memberHex = dummyMemberKey.toHexString()
                             userKeyToId.update { it + (memberHex to userId) }
                             userIdToKey.update { it + (userId to memberHex) }
