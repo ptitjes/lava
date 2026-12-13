@@ -1,9 +1,6 @@
 package io.github.ptitjes.lava.core.identity
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
-import io.github.ptitjes.lava.core.foundation.storage.StoreKey
-import io.github.ptitjes.lava.core.foundation.storage.asKuiltDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -11,6 +8,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import us.tractat.kuilt.identity.DidKey
 import us.tractat.kuilt.identity.RevocationList
+import us.tractat.kuilt.store.InMemoryDurableStore
+import us.tractat.kuilt.store.StoreKey
 
 val DeviceRegistryStoreTest by testSuite {
 
@@ -47,7 +46,7 @@ val DeviceRegistryStoreTest by testSuite {
             assertEquals("Secondary Laptop", secondary.deviceName)
             assertEquals(2, registryStore.enrolledDevices.value.size)
 
-            assertTrue(store.list().contains("identity/devices.json"))
+            assertNotNull(store.read(StoreKey("identity/devices.json")))
 
             registryStore.close()
             identityStore.close()
@@ -227,7 +226,7 @@ val DeviceRegistryStoreTest by testSuite {
             reg1.close()
             idStore1.close()
 
-            val revList2 = RevocationList.open(store.asKuiltDurableStore())
+            val revList2 = RevocationList.open(store)
             val idStore2 = LavaIdentityStore(store)
             val reg2 = LavaDeviceRegistryStore(store, idStore2, revList2)
             reg2.loadDevices()

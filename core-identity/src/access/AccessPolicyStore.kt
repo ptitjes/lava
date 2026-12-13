@@ -13,9 +13,10 @@ import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.di.CoreConfig
 import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
-import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
-import io.github.ptitjes.lava.core.foundation.storage.StoreKey
+import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
+import io.github.ptitjes.lava.core.foundation.storage.read
+import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.DeviceCertificate
 import io.github.ptitjes.lava.core.identity.IdentityStore
@@ -46,6 +47,7 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.seal.SealPrivateKey
+import us.tractat.kuilt.store.DurableStore
 
 @Serializable
 private data class RootManifestSummary(
@@ -253,8 +255,8 @@ public class LavaAccessPolicyStore(
         flow.update { nextState }
     }
 
-    private fun memberMappingsKey(rootId: RootId): StoreKey<Map<String, String>> =
-        StoreKey("roots/${rootId.value}/members.json", mapSerializer)
+    private fun memberMappingsKey(rootId: RootId): TypedStoreKey<Map<String, String>> =
+        TypedStoreKey("roots/${rootId.value}/members.json", mapSerializer)
 
     private suspend fun ensureMemberMappingsLoaded(rootId: RootId) {
         val mappings = store.read(memberMappingsKey(rootId)) ?: return
@@ -638,7 +640,7 @@ public class LavaAccessPolicyStore(
         withContext(dispatcher) {
             val manifest = runCatching {
                 store.read(
-                    StoreKey(
+                    TypedStoreKey(
                         "roots/${rootId.value}/manifest.json",
                         RootManifestSummary.serializer(),
                     ),

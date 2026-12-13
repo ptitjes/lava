@@ -1,13 +1,13 @@
 package io.github.ptitjes.lava.core.identity
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
-import io.github.ptitjes.lava.core.foundation.storage.StoreKey
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import us.tractat.kuilt.store.InMemoryDurableStore
+import us.tractat.kuilt.store.StoreKey
 
 val ContactStoreTest by testSuite {
 
@@ -67,7 +67,7 @@ val ContactStoreTest by testSuite {
 
             val alice = UserIdentity.generate()
             contactStore1.addContact(alice.toContactCard("Alice"))
-            assertTrue(store.list().contains("identity/contacts.json"))
+            assertNotNull(store.read(StoreKey("identity/contacts.json")))
 
             contactStore1.close()
             idStore1.close()

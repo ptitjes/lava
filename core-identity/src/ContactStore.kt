@@ -5,8 +5,9 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
-import io.github.ptitjes.lava.core.foundation.storage.DurableStore
-import io.github.ptitjes.lava.core.foundation.storage.StoreKey
+import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
+import io.github.ptitjes.lava.core.foundation.storage.read
+import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +26,7 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.store.DurableStore
 
 /**
  * Storage and reactive management of verified contacts ([ContactCard]s).
@@ -132,13 +134,13 @@ public class LavaContactStore(
     }
 
     private object ContactsKey :
-        StoreKey<LWWMap<String, ContactCard>>(
+        TypedStoreKey<LWWMap<String, ContactCard>>(
             "identity/contacts.json",
             LWWMap.serializer(String.serializer(), ContactCard.serializer()),
         )
 
     private object LegacyContactsKey :
-        StoreKey<List<ContactCardState>>(
+        TypedStoreKey<List<ContactCardState>>(
             "identity/contacts.json",
             ListSerializer(ContactCardState.serializer()),
         )

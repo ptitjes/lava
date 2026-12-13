@@ -2,7 +2,7 @@ package io.github.ptitjes.lava.core.access
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.foundation.RootId
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -11,6 +11,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.store.InMemoryDurableStore
 
 val AccessPolicyStoreTest by testSuite {
     testSuite("Access policy persistence, mutations, and events") {
@@ -54,6 +55,13 @@ val AccessPolicyStoreTest by testSuite {
             val postRevokePolicy = accessPolicyStore.getAccessPolicy(rootId)
             assertNotNull(postRevokePolicy)
             assertEquals(2L, postRevokePolicy.activeEpoch)
+
+            // Verify raw byte storage without CBOR double-encoding
+            val rawBytes = store.read(DurableStoreKeys.rootPolicy(rootId))
+            assertNotNull(rawBytes)
+            assertTrue(rawBytes.contentEquals(RootAccessPolicy.serialize(postRevokePolicy)))
+            val deserialized = RootAccessPolicy.deserialize(rawBytes)
+            assertEquals(2L, deserialized.activeEpoch)
 
             job.cancel()
             assertTrue(events.any { it is AccessPolicyEvent.PolicyMutated })

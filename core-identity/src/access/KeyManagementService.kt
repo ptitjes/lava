@@ -6,9 +6,7 @@ import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
-import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
-import io.github.ptitjes.lava.core.foundation.storage.StoreKey
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import kotlinx.coroutines.CoroutineDispatcher
@@ -16,10 +14,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.builtins.ByteArraySerializer
 import us.tractat.kuilt.seal.SealPrivateKey
 import us.tractat.kuilt.seal.SealPublicKey
 import us.tractat.kuilt.seal.SealedBox
+import us.tractat.kuilt.store.DurableStore
+import us.tractat.kuilt.store.StoreKey
 
 public interface KeyManagementService {
     public suspend fun generateAndStoreRootContentKey(rootId: RootId, epoch: Long = 1L): ByteArray
@@ -67,11 +66,11 @@ public class LavaKeyManagementService(
 
     private val mutex = Mutex()
 
-    private fun contentKeyStoreKey(rootId: RootId): StoreKey<ByteArray> =
+    private fun contentKeyStoreKey(rootId: RootId): StoreKey =
         DurableStoreKeys.rootContentKey(rootId)
 
-    private fun epochKeyStoreKey(rootId: RootId, epoch: Long): StoreKey<ByteArray> =
-        StoreKey("keys/roots/${rootId.value}/epoch-$epoch.key", ByteArraySerializer())
+    private fun epochKeyStoreKey(rootId: RootId, epoch: Long): StoreKey =
+        StoreKey("keys/roots/${rootId.value}/epoch-$epoch.key")
 
     override suspend fun generateAndStoreRootContentKey(rootId: RootId, epoch: Long): ByteArray =
         withContext(dispatcher) {
