@@ -11,7 +11,8 @@ import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.ktor.client.*
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import us.tractat.kuilt.core.Loom
@@ -44,7 +45,7 @@ public object AndroidAppGraphs {
         }
     }
 
-    public fun createForFilesDir(
+    public suspend fun createForFilesDir(
         filesDir: String,
         context: Context? = null,
         deviceKeyStore: DeviceKeyStore? = null,
@@ -55,7 +56,7 @@ public object AndroidAppGraphs {
             deviceKeyStore = deviceKeyStore,
         )
 
-    public fun create(
+    public suspend fun create(
         context: Context? = null,
         filesDir: String = context?.filesDir?.absolutePath ?: "lava-android",
         database: LavaDatabase? = null,
@@ -64,43 +65,54 @@ public object AndroidAppGraphs {
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): Pair<CoreGraph, AppGraph> {
         val dirPath = Path(filesDir)
-        SystemFileSystem.createDirectories(dirPath)
+        withContext(Dispatchers.IO) { SystemFileSystem.createDirectories(dirPath) }
         val dbPath = Path(dirPath, "lava.db")
-        val activeDatabase = database ?: runBlocking { LavaDatabase.open(dbPath.toString()) }
-
-        val store: DurableStore = SqliteDurableStore(activeDatabase)
-        val peerId =
-            runBlocking {
+        val createdDatabase = if (database == null) LavaDatabase.open(dbPath.toString()) else null
+        val activeDatabase = database ?: checkNotNull(createdDatabase)
+        var createdDefaultLoom: Loom? = null
+        var succeeded = false
+        try {
+            val store: DurableStore = SqliteDurableStore(activeDatabase)
+            val peerId =
                 IdentityStore.getPersistedPeerId(store)
-            } ?: "peer-${java.util.UUID.randomUUID().toString().take(8)}"
-        val activeLoom = loom ?: createDefaultLoom(peerId)
-        val activeDeviceKeyStore =
-            deviceKeyStore
-                ?: if (context != null) {
-                    DeviceKeyStore.platform("io.github.ptitjes.lava", context)
-                } else {
-                    InMemoryDeviceKeyStore()
-                }
+                    ?: "peer-${java.util.UUID.randomUUID().toString().take(8)}"
+            val activeLoom = loom ?: createDefaultLoom(peerId).also { createdDefaultLoom = it }
+            val activeDeviceKeyStore =
+                deviceKeyStore
+                    ?: if (context != null) {
+                        DeviceKeyStore.platform("io.github.ptitjes.lava", context)
+                    } else {
+                        InMemoryDeviceKeyStore()
+                    }
 
-        val revocationList = runBlocking { RevocationList.open(PrefixedDurableStore(store)) }
-        val coreGraph =
-            createGraphFactory<CoreGraph.Factory>()
-                .create(
-                    store = store,
-                    database = activeDatabase,
-                    peerId = peerId,
-                    loom = activeLoom,
-                    deviceKeyStore = activeDeviceKeyStore,
-                    revocationList = revocationList,
-                    dispatcher = dispatcher,
-                )
-        val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
-        return coreGraph to appGraph
+            val revocationList = RevocationList.open(PrefixedDurableStore(store))
+            val coreGraph =
+                createGraphFactory<CoreGraph.Factory>()
+                    .create(
+                        store = store,
+                        database = activeDatabase,
+                        peerId = peerId,
+                        loom = activeLoom,
+                        deviceKeyStore = activeDeviceKeyStore,
+                        revocationList = revocationList,
+                        dispatcher = dispatcher,
+                    )
+            val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
+            succeeded = true
+            return coreGraph to appGraph
+        } finally {
+            if (!succeeded) {
+                withContext(NonCancellable) {
+                    val _ = runCatching { (createdDefaultLoom as? AutoCloseable)?.close() }
+                    val _ = runCatching { createdDatabase?.close() }
+                }
+            }
+        }
     }
 
-    public fun createInMemoryDefault(): Pair<CoreGraph, AppGraph> = createInMemory()
+    public suspend fun createInMemoryDefault(): Pair<CoreGraph, AppGraph> = createInMemory()
 
-    public fun createInMemory(
+    public suspend fun createInMemory(
         peerId: String = "peer-android-1",
         store: DurableStore = InMemoryDurableStore(),
         database: LavaDatabase? = null,
@@ -108,19 +120,30 @@ public object AndroidAppGraphs {
         deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): Pair<CoreGraph, AppGraph> {
-        val activeDatabase =
-            database ?: runBlocking { LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH) }
-        val coreGraph =
-            createGraphFactory<CoreGraph.Factory>()
-                .create(
-                    store = store,
-                    database = activeDatabase,
-                    peerId = peerId,
-                    loom = loom,
-                    deviceKeyStore = deviceKeyStore,
-                    dispatcher = dispatcher,
-                )
-        val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
-        return coreGraph to appGraph
+        val createdDatabase =
+            if (database == null) LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH) else null
+        val activeDatabase = database ?: checkNotNull(createdDatabase)
+        var succeeded = false
+        try {
+            val coreGraph =
+                createGraphFactory<CoreGraph.Factory>()
+                    .create(
+                        store = store,
+                        database = activeDatabase,
+                        peerId = peerId,
+                        loom = loom,
+                        deviceKeyStore = deviceKeyStore,
+                        dispatcher = dispatcher,
+                    )
+            val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
+            succeeded = true
+            return coreGraph to appGraph
+        } finally {
+            if (!succeeded) {
+                withContext(NonCancellable) {
+                    val _ = runCatching { createdDatabase?.close() }
+                }
+            }
+        }
     }
 }

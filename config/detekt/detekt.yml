@@ -37,6 +37,8 @@ style:
     methods:
       - value: 'androidx.compose.ui.platform.testTag'
         reason: 'Accept Modifier from callers instead of applying testTag directly in production UI.'
+      - value: 'kotlinx.coroutines.runBlocking'
+        reason: 'Do not block threads with runBlocking in production code; keep initialization and teardown suspending.'
     excludes:
       - '**/test/**'
       - '**/test@*/**'
