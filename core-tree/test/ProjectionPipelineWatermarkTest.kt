@@ -7,7 +7,6 @@ import dev.mokkery.every
 import dev.mokkery.mock
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.foundation.RootId
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.foundation.storage.TestDatabaseFactory
 import io.github.ptitjes.lava.core.tree.ProjectionPipeline
@@ -17,6 +16,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.MutableSharedFlow
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.store.InMemoryDurableStore
 
 private data class WatermarkRow(
     val entityId: String,

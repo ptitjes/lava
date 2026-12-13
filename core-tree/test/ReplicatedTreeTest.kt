@@ -5,16 +5,23 @@ import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
-import io.github.ptitjes.lava.core.foundation.storage.StoreKey
+import io.github.ptitjes.lava.core.foundation.storage.StoreCbor
+import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
+import io.github.ptitjes.lava.core.foundation.storage.read
+import io.github.ptitjes.lava.core.foundation.storage.write
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
+import us.tractat.kuilt.crdt.LWWMap
+import us.tractat.kuilt.crdt.MovableTree
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
+import us.tractat.kuilt.store.InMemoryDurableStore
+import us.tractat.kuilt.store.StoreKey
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -254,9 +261,9 @@ val ReplicatedTreeTest by testSuite {
     testSuite("Deterministic store keys") {
         test("formats deterministic relative paths.") {
             assertEquals("roots/root-123/manifest.json", DurableStoreKeys.rootManifest(RootId("root-123")).path)
-            assertEquals("roots/root-123/tree.crdt", DurableStoreKeys.rootTree(RootId("root-123")).path)
-            assertEquals("roots/root-123/node-meta.crdt", DurableStoreKeys.rootNodeMeta(RootId("root-123")).path)
-            assertEquals("roots/root-123/kinds.json", DurableStoreKeys.rootKinds(RootId("root-123")).path)
+            assertEquals("roots/root-123/tree.crdt", DurableStoreKeys.rootTree(RootId("root-123")).name)
+            assertEquals("roots/root-123/node-meta.crdt", DurableStoreKeys.rootNodeMeta(RootId("root-123")).name)
+            assertEquals("roots/root-123/kinds.json", DurableStoreKeys.rootKinds(RootId("root-123")).name)
             assertEquals("roots/root-123/clock.meta", DurableStoreKeys.rootClock(RootId("root-123")).path)
             assertEquals("roots/root-123/policy.crdt", DurableStoreKeys.rootPolicy(RootId("root-123")).name)
             assertEquals("docs/doc-abc/content.crdt", DurableStoreKeys.docContent(DocId("doc-abc")).name)
@@ -264,18 +271,63 @@ val ReplicatedTreeTest by testSuite {
             assertEquals("docs/doc-abc/frontier.clock", DurableStoreKeys.docFrontier(DocId("doc-abc")).name)
             assertEquals("identity/device-key.enc", DurableStoreKeys.identityDeviceKey().path)
             assertEquals("keyring/contacts.crdt", DurableStoreKeys.keyringContacts().path)
+            assertEquals("roots/catalog.crdt", DurableStoreKeys.personalRootCatalog().name)
         }
     }
 
     testSuite("Atomic storage and crash simulation") {
         test("store writes and reads back safely.") {
             val store = InMemoryDurableStore()
-            val key = StoreKey("roots/test/manifest.json", String.serializer())
+            val key = TypedStoreKey("roots/test/manifest.json", String.serializer())
 
             store.write(key, "v1-manifest")
             val read = store.read(key)
             assertNotNull(read)
             assertEquals("v1-manifest", read)
+        }
+
+        test("persists tree.crdt, node-meta.crdt, kinds.json, and catalog.crdt as raw bytes without CBOR envelope.") {
+            val store = InMemoryDurableStore()
+            val rootId = RootId("root-raw-test")
+            val tree = ReplicatedTree<TestNodeKind, TestNodeMetadata>(
+                replicaId = ReplicaId("peer1"),
+                kindSerializer = TestNodeKind.serializer(),
+                metadataSerializer = TestNodeMetadata.serializer(),
+            )
+            tree.addNode(
+                parent = ReplicatedTree.ROOT_ID,
+                kind = TestNodeKind.FOLDER,
+                metadata = TestNodeMetadata("Folder1"),
+            )
+            tree.save(store, "roots/${rootId.value}")
+
+            val rawTree = store.read(DurableStoreKeys.rootTree(rootId))
+            assertNotNull(rawTree)
+            val decodedTree = StoreCbor.decodeFromByteArray(MovableTree.serializer(TestNodeKind.serializer()), rawTree)
+            assertEquals(tree.tree, decodedTree)
+
+            val rawMeta = store.read(DurableStoreKeys.rootNodeMeta(rootId))
+            assertNotNull(rawMeta)
+            val decodedMeta = StoreCbor.decodeFromByteArray(LWWMap.serializer(String.serializer(), TestNodeMetadata.serializer()), rawMeta)
+            assertEquals(tree.metadataMap, decodedMeta)
+
+            val rawKinds = store.read(DurableStoreKeys.rootKinds(rootId))
+            assertNotNull(rawKinds)
+            val json = Json { ignoreUnknownKeys = true }
+            val decodedKinds = json.decodeFromString(LWWMap.serializer(String.serializer(), TestNodeKind.serializer()), rawKinds.decodeToString())
+            assertEquals(tree.kindsMap, decodedKinds)
+
+            val catalog = LWWMap.empty<String, RootManifest>()
+            val manifest = RootManifest(rootId = rootId, name = "Raw Test")
+            val patch = catalog.set(ReplicaId("peer1"), 1L, rootId.value, manifest)
+            val updatedCatalog = catalog.piece(patch.delta)
+            val catalogBytes = StoreCbor.encodeToByteArray(LWWMap.serializer(String.serializer(), RootManifest.serializer()), updatedCatalog)
+            store.write(DurableStoreKeys.personalRootCatalog(), catalogBytes)
+
+            val rawCatalog = store.read(DurableStoreKeys.personalRootCatalog())
+            assertNotNull(rawCatalog)
+            val decodedCatalog = StoreCbor.decodeFromByteArray(LWWMap.serializer(String.serializer(), RootManifest.serializer()), rawCatalog)
+            assertEquals(updatedCatalog, decodedCatalog)
         }
     }
 

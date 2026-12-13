@@ -28,7 +28,6 @@ import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.di.CoreConfig
 import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
-import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.foundation.storage.read
@@ -62,6 +61,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.store.DurableStore
 
 /**
  * Reactive unified projection pipeline that processes [TreeChangeEvent] and [DocumentChangeEvent]
@@ -1351,7 +1351,7 @@ public class ProjectionPipeline(
         val manifests = mutableListOf<RootInfo>()
         for (rootId in allRootIds) {
             val manifest =
-                runCatching { store.read(DurableStoreKeys.rootManifest(rootId)) }.getOrNull()
+                runSuspendCatching { store.read(DurableStoreKeys.rootManifest(rootId)) }.getOrNull()
                     ?: catalogManifests[rootId]
             manifests.add(RootInfo(rootId, manifest?.name ?: rootId.value))
         }

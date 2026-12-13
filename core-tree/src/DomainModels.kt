@@ -5,32 +5,37 @@ import io.github.ptitjes.lava.core.foundation.AccessRole
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
 import io.github.ptitjes.lava.core.foundation.RootId
-import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
-import io.github.ptitjes.lava.core.foundation.storage.StoreKey
+import io.github.ptitjes.lava.core.foundation.storage.StoreCbor
+import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
+import io.github.ptitjes.lava.core.foundation.storage.read
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.SetSerializer
 import kotlinx.serialization.builtins.serializer
 import us.tractat.kuilt.crdt.LWWMap
+import us.tractat.kuilt.store.DurableStore
+import us.tractat.kuilt.store.StoreKey
 
-public fun DurableStoreKeys.rootManifest(rootId: RootId): StoreKey<RootManifest> =
-    StoreKey("roots/${rootId.value}/manifest.json", RootManifest.serializer())
+public fun DurableStoreKeys.rootManifest(rootId: RootId): TypedStoreKey<RootManifest> =
+    TypedStoreKey("roots/${rootId.value}/manifest.json", RootManifest.serializer())
 
-public fun DurableStoreKeys.localRootIndex(): StoreKey<Set<RootId>> =
-    StoreKey("roots/index.json", SetSerializer(RootId.serializer()))
+public fun DurableStoreKeys.localRootIndex(): TypedStoreKey<Set<RootId>> =
+    TypedStoreKey("roots/index.json", SetSerializer(RootId.serializer()))
 
 public suspend fun DurableStore.readLocalRootIndex(): Set<RootId> =
-    runCatching { read(DurableStoreKeys.localRootIndex()) }.getOrNull() ?: emptySet()
+    runSuspendCatching { read(DurableStoreKeys.localRootIndex()) }.getOrNull() ?: emptySet()
 
-public fun DurableStoreKeys.personalRootCatalog(): StoreKey<LWWMap<String, RootManifest>> =
-    StoreKey(
-        "catalog/personal_roots.json",
-        LWWMap.serializer(String.serializer(), RootManifest.serializer()),
-    )
+public fun DurableStoreKeys.personalRootCatalog(): StoreKey = StoreKey("roots/catalog.crdt")
 
 public suspend fun DurableStore.readPersonalRootCatalog(): LWWMap<String, RootManifest>? =
-    runCatching {
-        read(DurableStoreKeys.personalRootCatalog())
+    runSuspendCatching {
+        read(DurableStoreKeys.personalRootCatalog())?.let { bytes ->
+            StoreCbor.decodeFromByteArray(
+                LWWMap.serializer(String.serializer(), RootManifest.serializer()),
+                bytes,
+            )
+        }
     }
     .getOrNull()
 

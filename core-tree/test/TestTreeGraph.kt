@@ -4,8 +4,6 @@ import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
 import io.github.ptitjes.lava.core.document.LavaDocumentStore
 import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
-import io.github.ptitjes.lava.core.foundation.storage.DurableStore
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.foundation.storage.TestDatabaseFactory
 import io.github.ptitjes.lava.core.foundation.util.defaultSqliteDispatcher
@@ -15,6 +13,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.store.DurableStore
+import us.tractat.kuilt.store.InMemoryDurableStore
 
 public class TestTreeGraph(
     public val store: DurableStore,
@@ -30,7 +30,6 @@ public class TestTreeGraph(
         searchQueryService.close()
         projectionPipeline.close()
         treeStore.close()
-        store.close()
     }
 }
 

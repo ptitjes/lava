@@ -21,9 +21,9 @@ import io.github.ptitjes.lava.core.foundation.DocTypeId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
-import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
-import io.github.ptitjes.lava.core.foundation.storage.StoreKey
+import io.github.ptitjes.lava.core.foundation.storage.StoreCbor
+import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.foundation.toRootId
@@ -58,6 +58,7 @@ import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
+import us.tractat.kuilt.store.DurableStore
 
 public interface TreeStore : AutoCloseable {
     public val roots: StateFlow<List<RootItemState>>
@@ -228,8 +229,8 @@ public class LavaTreeStore(
     private val treeFlows =
         AtomicReference<Map<RootId, MutableStateFlow<List<TreeNodeItemState>>>>(emptyMap())
 
-    private fun pinnedStoreKey(rootId: RootId): StoreKey<List<String>> =
-        StoreKey("roots/${rootId.value}/pinned.json", ListSerializer(String.serializer()))
+    private fun pinnedStoreKey(rootId: RootId): TypedStoreKey<List<String>> =
+        TypedStoreKey("roots/${rootId.value}/pinned.json", ListSerializer(String.serializer()))
 
     override fun peekDocumentTitle(rootId: RootId, docId: DocId): String {
         return getInternalRootForTesting(rootId)?.findDocNode(docId)?.name ?: docId.value
@@ -342,7 +343,7 @@ public class LavaTreeStore(
         }
 
         val manifest =
-            runCatching { store.read(DurableStoreKeys.rootManifest(rootId)) }.getOrNull()
+            runSuspendCatching { store.read(DurableStoreKeys.rootManifest(rootId)) }.getOrNull()
                 ?: return null
 
         val tree =
@@ -370,7 +371,8 @@ public class LavaTreeStore(
             )
         openRootsRef.update { it + (rootId to root) }
         val existingIndex =
-            runCatching { store.read(DurableStoreKeys.localRootIndex()) }.getOrNull() ?: emptySet()
+            runSuspendCatching { store.read(DurableStoreKeys.localRootIndex()) }.getOrNull()
+                ?: emptySet()
         if (!existingIndex.contains(rootId)) {
             store.write(DurableStoreKeys.localRootIndex(), existingIndex + rootId)
         }
@@ -390,7 +392,8 @@ public class LavaTreeStore(
     private suspend fun recordLocalRootIds(newRootIds: Set<RootId>) = rootsMutex.withLock {
         if (newRootIds.isEmpty()) return@withLock
         val existing =
-            runCatching { store.read(DurableStoreKeys.localRootIndex()) }.getOrNull() ?: emptySet()
+            runSuspendCatching { store.read(DurableStoreKeys.localRootIndex()) }.getOrNull()
+                ?: emptySet()
         val merged = existing + newRootIds
         if (merged != existing) {
             store.write(DurableStoreKeys.localRootIndex(), merged)
@@ -398,7 +401,7 @@ public class LavaTreeStore(
     }
 
     private suspend fun loadPinnedNodesForRoot(rootId: RootId) {
-        val list = runCatching { store.read(pinnedStoreKey(rootId)) }.getOrNull() ?: return
+        val list = runSuspendCatching { store.read(pinnedStoreKey(rootId)) }.getOrNull() ?: return
         pinnedNodes.update { current ->
             current.filter { it.first != rootId }.toSet() + list.map { rootId to it }
         }
@@ -410,20 +413,24 @@ public class LavaTreeStore(
     }
 
     private suspend fun loadPersonalRootCatalog() {
-        val loaded =
-            runCatching { store.read(DurableStoreKeys.personalRootCatalog()) }.getOrNull() ?: return
+        val loaded = runSuspendCatching { store.readPersonalRootCatalog() }.getOrNull() ?: return
         _rootCatalog.update { it.piece(loaded) }
     }
 
     private suspend fun persistPersonalRootCatalog() {
-        store.write(DurableStoreKeys.personalRootCatalog(), _rootCatalog.value)
+        val bytes =
+            StoreCbor.encodeToByteArray(
+                LWWMap.serializer(String.serializer(), RootManifest.serializer()),
+                _rootCatalog.value,
+            )
+        store.write(DurableStoreKeys.personalRootCatalog(), bytes)
     }
 
     override suspend fun refreshRoots(): Unit =
         withContext(dispatcher) {
             loadPersonalRootCatalog()
             val localIndex =
-                runCatching { store.read(DurableStoreKeys.localRootIndex()) }.getOrNull()
+                runSuspendCatching { store.read(DurableStoreKeys.localRootIndex()) }.getOrNull()
                     ?: emptySet()
             val catalogRootIds = _rootCatalog.value.entries.values.map { it.rootId }.toSet()
             val openRootIds = openRootsRef.load().keys
@@ -432,8 +439,8 @@ public class LavaTreeStore(
             if (allKnownRootIds != localIndex) {
                 rootsMutex.withLock {
                     val current =
-                        runCatching { store.read(DurableStoreKeys.localRootIndex()) }.getOrNull()
-                            ?: emptySet()
+                        runSuspendCatching { store.read(DurableStoreKeys.localRootIndex()) }
+                            .getOrNull() ?: emptySet()
                     val merged = current + allKnownRootIds
                     if (merged != current) {
                         store.write(DurableStoreKeys.localRootIndex(), merged)
@@ -448,7 +455,7 @@ public class LavaTreeStore(
                     manifests.add(openRoot.manifest)
                 } else {
                     val manifest =
-                        runCatching {
+                        runSuspendCatching {
                             store.read(DurableStoreKeys.rootManifest(rootId))
                         }
                             .getOrNull() ?: _rootCatalog.value.entries[rootId.value]
@@ -564,7 +571,7 @@ public class LavaTreeStore(
         scope
             .async {
                 val effectiveRootId = rootId ?: generateRootId(name)
-                val existingManifest = runCatching {
+                val existingManifest = runSuspendCatching {
                     store.read(DurableStoreKeys.rootManifest(effectiveRootId))
                 }
                     .getOrNull()
@@ -685,8 +692,8 @@ public class LavaTreeStore(
                         manifestRootIds.add(manifest.rootId)
                     }
                     val existing =
-                        runCatching { store.read(DurableStoreKeys.localRootIndex()) }.getOrNull()
-                            ?: emptySet()
+                        runSuspendCatching { store.read(DurableStoreKeys.localRootIndex()) }
+                            .getOrNull() ?: emptySet()
                     val merged = existing + manifestRootIds
                     if (merged != existing) {
                         store.write(DurableStoreKeys.localRootIndex(), merged)
