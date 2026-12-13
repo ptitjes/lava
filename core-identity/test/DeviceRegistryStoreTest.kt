@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.core.identity
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.foundation.storage.PrefixedDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -226,7 +227,9 @@ val DeviceRegistryStoreTest by testSuite {
             reg1.close()
             idStore1.close()
 
-            val revList2 = RevocationList.open(store)
+            val revList2 = RevocationList.open(PrefixedDurableStore(store))
+            assertNotNull(revList2.notBefore(keyA.didKey))
+
             val idStore2 = LavaIdentityStore(store)
             val reg2 = LavaDeviceRegistryStore(store, idStore2, revList2)
             reg2.loadDevices()

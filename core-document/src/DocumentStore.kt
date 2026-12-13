@@ -13,6 +13,7 @@ import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.text.Document
 import io.github.ptitjes.lava.core.text.TextEditor
 import io.github.ptitjes.lava.core.text.TextRope
@@ -370,7 +371,7 @@ public class LavaDocumentStore(
         coldSummaryCache.load()[docId]?.let {
             return it
         }
-        val decoded = runCatching {
+        val decoded = runSuspendCatching {
             store.read(DurableStoreKeys.docSyncSummary(docId))
         }
             .getOrNull()

@@ -12,6 +12,7 @@ import io.github.ptitjes.lava.core.foundation.storage.StoreCbor
 import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -292,17 +293,15 @@ public class ReplicatedTree<K, M>(
                     LWWMap.serializer(String.serializer(), metadataSerializer),
                     loadedMetaBytes,
                 )
-            val loadedKinds =
-                try {
-                    store.read(StoreKey("$keyPrefix/kinds.json"))?.let { bytes ->
-                        json.decodeFromString(
-                            LWWMap.serializer(String.serializer(), kindSerializer),
-                            bytes.decodeToString(),
-                        )
-                    } ?: LWWMap.empty()
-                } catch (_: Exception) {
-                    LWWMap.empty()
-                }
+            val loadedKinds = runSuspendCatching {
+                store.read(StoreKey("$keyPrefix/kinds.json"))?.let { bytes ->
+                    json.decodeFromString(
+                        LWWMap.serializer(String.serializer(), kindSerializer),
+                        bytes.decodeToString(),
+                    )
+                } ?: LWWMap.empty()
+            }
+                .getOrDefault(LWWMap.empty())
             val loadedClock =
                 store.read(TypedStoreKey("$keyPrefix/clock.meta", Long.serializer())) ?: 0L
 
