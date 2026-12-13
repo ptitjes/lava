@@ -49,10 +49,7 @@ dependencies@android:
   - $compose.uiTooling
   - $libs.kuilt.nearby
 
-dependencies@iosArm64:
-  - $libs.kuilt.nw
-
-dependencies@iosSimulatorArm64:
+dependencies@ios: 
   - $libs.kuilt.nw
 
 test-dependencies:
