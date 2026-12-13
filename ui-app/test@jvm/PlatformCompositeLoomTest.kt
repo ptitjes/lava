@@ -603,6 +603,7 @@ val PlatformCompositeLoomTest by testSuite {
         try {
             val id1 = graph1.identityStore.getOrCreateIdentity()
             val id2 = graph2.identityStore.getOrCreateIdentity()
+            val kp1 = graph1.identityStore.getLocalDeviceKeyPair()
             val kp2 = graph2.identityStore.getLocalDeviceKeyPair()
             val cert2 = graph1.identityStore.issueCertificateForDevice(
                 signingPubKeyHex = kp2.didKey.value,
@@ -612,6 +613,16 @@ val PlatformCompositeLoomTest by testSuite {
             graph2.identityStore.importDelegatedIdentity(
                 masterPublicKeyHex = id1.masterPublicKeyHex,
                 deviceCertificate = cert2,
+            )
+            graph1.deviceRegistryStore.enrollDevice(
+                deviceName = "Device 2",
+                signingPubKeyHex = kp2.didKey.value,
+                encryptionPubKeyHex = id2.deviceEncryptionPublicKeyHex ?: "",
+            )
+            graph2.deviceRegistryStore.enrollDevice(
+                deviceName = "Device 1",
+                signingPubKeyHex = kp1.didKey.value,
+                encryptionPubKeyHex = id1.deviceEncryptionPublicKeyHex ?: "",
             )
 
             val root = graph1.treeStore.createRoot("Personal Vault", rootId = RootId("root-md-pers-1"))
@@ -719,6 +730,7 @@ val PlatformCompositeLoomTest by testSuite {
         try {
             val id1 = graph1.identityStore.getOrCreateIdentity()
             val id2 = graph2!!.identityStore.getOrCreateIdentity()
+            val kp1 = graph1.identityStore.getLocalDeviceKeyPair()
             val kp2 = graph2!!.identityStore.getLocalDeviceKeyPair()
             val cert2 = graph1.identityStore.issueCertificateForDevice(
                 signingPubKeyHex = kp2.didKey.value,
@@ -728,6 +740,16 @@ val PlatformCompositeLoomTest by testSuite {
             graph2!!.identityStore.importDelegatedIdentity(
                 masterPublicKeyHex = id1.masterPublicKeyHex,
                 deviceCertificate = cert2,
+            )
+            graph1.deviceRegistryStore.enrollDevice(
+                deviceName = "Device 2",
+                signingPubKeyHex = kp2.didKey.value,
+                encryptionPubKeyHex = id2.deviceEncryptionPublicKeyHex ?: "",
+            )
+            graph2!!.deviceRegistryStore.enrollDevice(
+                deviceName = "Device 1",
+                signingPubKeyHex = kp1.didKey.value,
+                encryptionPubKeyHex = id1.deviceEncryptionPublicKeyHex ?: "",
             )
 
             val root = graph1.treeStore.createRoot("Personal Vault", rootId = RootId("root-pres-reopen"))
@@ -878,6 +900,7 @@ val PlatformCompositeLoomTest by testSuite {
             try {
                 val id1 = graph1.identityStore.getOrCreateIdentity()
                 val id2 = graph2!!.identityStore.getOrCreateIdentity()
+                val kp1 = graph1.identityStore.getLocalDeviceKeyPair()
                 val kp2 = graph2!!.identityStore.getLocalDeviceKeyPair()
                 val cert2 =
                     graph1.identityStore.issueCertificateForDevice(
@@ -897,6 +920,16 @@ val PlatformCompositeLoomTest by testSuite {
                     docId = docId,
                     name = "Untitled.md",
                     docTypeId = DocTypeIds.Markdown,
+                )
+                graph1.deviceRegistryStore.enrollDevice(
+                    deviceName = "Device 2",
+                    signingPubKeyHex = kp2.didKey.value,
+                    encryptionPubKeyHex = id2.deviceEncryptionPublicKeyHex ?: "",
+                )
+                graph2!!.deviceRegistryStore.enrollDevice(
+                    deviceName = "Device 1",
+                    signingPubKeyHex = kp1.didKey.value,
+                    encryptionPubKeyHex = id1.deviceEncryptionPublicKeyHex ?: "",
                 )
 
                 withClue("p1Smaller=$p1Smaller: Device 2 receives root and docRef") {
@@ -1091,6 +1124,12 @@ val PlatformCompositeLoomTest by testSuite {
                         s2r = awaitItem()
                     }
 
+                    withClue("Reopened device 2 connects to peer") {
+                        until(15.seconds) {
+                            reopenedGraph2.syncCoordinator.syncState.value.connectedPeerCount >= 1
+                        }
+                    }
+
                     val md1 = s1.stageController as io.github.ptitjes.lava.ui.contracts.StageEditorController.MarkdownStage
                     md1.controller.pasteMarkdown("\nEdit from 1 after reopen").join()
 
@@ -1146,6 +1185,7 @@ val PlatformCompositeLoomTest by testSuite {
             try {
                 val id1 = graph1.identityStore.getOrCreateIdentity()
                 val id2 = graph2!!.identityStore.getOrCreateIdentity()
+                val kp1 = graph1.identityStore.getLocalDeviceKeyPair()
                 val kp2 = graph2!!.identityStore.getLocalDeviceKeyPair()
                 val cert2 =
                     graph1.identityStore.issueCertificateForDevice(
@@ -1165,6 +1205,16 @@ val PlatformCompositeLoomTest by testSuite {
                     docId = docId,
                     name = "Untitled.md",
                     docTypeId = DocTypeIds.Markdown,
+                )
+                graph1.deviceRegistryStore.enrollDevice(
+                    deviceName = "Device 2",
+                    signingPubKeyHex = kp2.didKey.value,
+                    encryptionPubKeyHex = id2.deviceEncryptionPublicKeyHex ?: "",
+                )
+                graph2!!.deviceRegistryStore.enrollDevice(
+                    deviceName = "Device 1",
+                    signingPubKeyHex = kp1.didKey.value,
+                    encryptionPubKeyHex = id1.deviceEncryptionPublicKeyHex ?: "",
                 )
 
                 withClue("p1Smaller=$p1Smaller: Device 2 receives root and docRef") {

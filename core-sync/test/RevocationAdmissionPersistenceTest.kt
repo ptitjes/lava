@@ -83,6 +83,11 @@ val RevocationAdmissionPersistenceTest by testSuite {
         val issuedAt = kotlin.time.Clock.System.now().toEpochMilliseconds()
 
         try {
+            hostGraph1.deviceRegistryStore.enrollDevice(
+                deviceName = "Joiner",
+                signingPubKeyHex = joinerDidKey.value,
+                encryptionPubKeyHex = "",
+            )
             val hostHandle1 = hostGraph1.networkRoomManager.openUserRoom("alice", roomKey)
             val joinerHandle = joinerGraph.networkRoomManager.openUserRoom("alice", roomKey)
 

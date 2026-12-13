@@ -360,6 +360,7 @@ public class LavaDevicePairingCoordinator(
                                                     EnrolledDevice(
                                                         deviceId = dev.deviceId,
                                                         deviceName = dev.deviceName,
+                                                        deviceDidKey = dev.deviceDidKey,
                                                         deviceSigningPublicKeyHex =
                                                             dev.deviceSigningPublicKeyHex,
                                                         deviceEncryptionPublicKeyHex =
