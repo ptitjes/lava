@@ -281,6 +281,7 @@ internal class PolicyEntityBinding(
         accessPolicyStore.mergeRemotePolicy(rootId, bytes)
         val incoming = RootAccessPolicy.deserialize(bytes)
         maybeUnsealNewEpoch(incoming)
+        maybeSelfPublishDeviceCertificate(incoming)
         val newHash =
             accessPolicyStore.getAccessPolicy(rootId)?.let {
                 RootAccessPolicy.serialize(it).contentHashCode().toLong()
@@ -296,23 +297,41 @@ internal class PolicyEntityBinding(
     }
 
     private suspend fun maybeUnsealNewEpoch(policy: RootAccessPolicy) {
+        val deviceKeyPair = runCatching { identityStore.getLocalDeviceKeyPair() }.getOrNull()
+        val myDidKey = deviceKeyPair?.didKey?.value
         val myPubKeyHex =
-            runCatching {
-                identityStore.getLocalDeviceKeyPair().encryptionPublicKeyBytes.joinToString("") {
-                    byte ->
-                    val hexChars = "0123456789abcdef"
-                    hexChars[(byte.toInt() ushr 4) and 0xF].toString() +
-                        hexChars[byte.toInt() and 0xF].toString()
-                }
+            deviceKeyPair?.encryptionPublicKeyBytes?.joinToString("") { byte ->
+                val hexChars = "0123456789abcdef"
+                hexChars[(byte.toInt() ushr 4) and 0xF].toString() +
+                    hexChars[byte.toInt() and 0xF].toString()
             }
-                .getOrNull() ?: return
 
-        val myKeyBox = policy.keyDistribution[myPubKeyHex] ?: return
+        val myKeyBox =
+            (if (myDidKey != null) policy.keyDistribution[myDidKey] else null)
+                ?: (if (myPubKeyHex != null) policy.keyDistribution[myPubKeyHex] else null)
+                ?: return
+
         if (keyManagementService.getRootContentKey(rootId, myKeyBox.epoch) == null) {
             val unsealedKey = keyManagementService.unsealKeyBox(rootId, myKeyBox)
             if (unsealedKey != null) {
                 keyManagementService.storeRootContentKey(rootId, myKeyBox.epoch, unsealedKey)
             }
+        }
+    }
+
+    private suspend fun maybeSelfPublishDeviceCertificate(policy: RootAccessPolicy) {
+        val identity = identityStore.identityState.value ?: return
+        val cert = runCatching { identityStore.issueDeviceCertificate() }.getOrNull() ?: return
+        val myDidKey = cert.payload.deviceDidKey
+        if (policy.deviceCertificates.containsKey(myDidKey)) return
+
+        val isMember =
+            policy.members.entries.any { (key, pol) ->
+                (key == identity.userId || key == identity.masterPublicKeyHex) &&
+                    pol.revokedAt == null
+            }
+        if (isMember) {
+            accessPolicyStore.selfPublishDeviceCertificate(rootId, cert)
         }
     }
 

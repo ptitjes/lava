@@ -263,6 +263,22 @@ public class UserIdentity(
             val didKey = DidKey.parse(certificate.payload.deviceDidKey)
             return didKey.verifyApp(context, data, signature)
         }
+
+        /** Verify that a [SignedDeviceRevocation] was signed by a user master public key. */
+        public suspend fun verifyRevocationSignature(
+            masterPublicKeyBytes: ByteArray,
+            revocation: SignedDeviceRevocation,
+        ): Boolean {
+            val eddsa = CryptographyProvider.Default.get(EdDSA)
+            val publicKey =
+                eddsa
+                    .publicKeyDecoder(EdDSA.Curve.Ed25519)
+                    .decodeFromByteArray(EdDSA.PublicKey.Format.RAW, masterPublicKeyBytes)
+            val payloadBytes = Json.encodeToString(revocation.revocation).encodeToByteArray()
+            return publicKey
+                .signatureVerifier()
+                .tryVerifySignature(payloadBytes, revocation.signature)
+        }
     }
 }
 
@@ -1059,6 +1075,34 @@ public suspend fun RevocationList.verifyCommitNotRevoked(
     )
 }
 
+public fun DeviceCertificate.toState(deviceName: String? = null): DeviceCertificateState =
+    DeviceCertificateState(
+        userId = payload.userId,
+        deviceDidKey = payload.deviceDidKey,
+        deviceSigningPublicKeyHex = payload.deviceSigningPublicKey.toHexString(),
+        deviceEncryptionPublicKeyHex = payload.deviceSealPublicKey.toHexString(),
+        signatureHex = signature.toHexString(),
+        issuedAt = payload.issuedAt,
+        deviceName = deviceName,
+    )
+
+public fun DeviceCertificateState.toCertificate(): DeviceCertificate? = runCatching {
+    val didKey = deviceDidKey ?: deviceSigningPublicKeyHex
+    val sealPubKey = deviceEncryptionPublicKeyHex.hexToByteArray()
+    val sig = signatureHex.hexToByteArray()
+    DeviceCertificate(
+        payload =
+            DeviceCertificatePayload(
+                userId = userId,
+                deviceDidKey = didKey,
+                deviceSealPublicKey = sealPubKey,
+                issuedAt = issuedAt,
+            ),
+        signature = sig,
+    )
+}
+    .getOrNull()
+
 // -----------------------------------------------------------------------
 // Contact Card & Peer Keyring
 // -----------------------------------------------------------------------
@@ -1076,6 +1120,7 @@ public data class ContactCard(
     val displayName: String,
     val rendezvousHint: String? = null,
     val encryptionPublicKey: ByteArray? = null,
+    val activeDeviceCertificates: List<DeviceCertificate> = emptyList(),
     val verifiedAt: Long = 0L,
 ) {
     public val masterPublicKeyHex: String
@@ -1095,6 +1140,7 @@ public data class ContactCard(
             else
                 other.encryptionPublicKey != null &&
                     encryptionPublicKey.contentEquals(other.encryptionPublicKey)) &&
+            activeDeviceCertificates == other.activeDeviceCertificates &&
             verifiedAt == other.verifiedAt
     }
 
@@ -1104,6 +1150,7 @@ public data class ContactCard(
         result = 31 * result + displayName.hashCode()
         result = 31 * result + (rendezvousHint?.hashCode() ?: 0)
         result = 31 * result + (encryptionPublicKey?.contentHashCode() ?: 0)
+        result = 31 * result + activeDeviceCertificates.hashCode()
         result = 31 * result + verifiedAt.hashCode()
         return result
     }
@@ -1116,6 +1163,7 @@ public fun ContactCard.toState(): ContactCardState =
         masterPublicKeyHex = masterPublicKeyHex,
         encryptionPublicKeyHex = encryptionPublicKeyHex,
         rendezvousHint = rendezvousHint,
+        activeDeviceCertificates = activeDeviceCertificates.map { it.toState() },
         verifiedAt = verifiedAt,
     )
 
@@ -1126,6 +1174,7 @@ public fun ContactCardState.toCard(): ContactCard =
         displayName = displayName,
         rendezvousHint = rendezvousHint,
         encryptionPublicKey = encryptionPublicKeyHex.takeIf { it.isNotBlank() }?.hexToByteArray(),
+        activeDeviceCertificates = activeDeviceCertificates.mapNotNull { it.toCertificate() },
         verifiedAt = verifiedAt,
     )
 
@@ -1171,12 +1220,16 @@ public data class ContactCardEntry(
 public fun UserIdentity.toContactCard(
     displayName: String,
     rendezvousHint: String? = null,
+    encryptionPublicKey: ByteArray? = null,
+    activeDeviceCertificates: List<DeviceCertificate> = emptyList(),
 ): ContactCard =
     ContactCard(
         userId = userId,
         masterPublicKey = publicKeyBytes,
         displayName = displayName,
         rendezvousHint = rendezvousHint,
+        encryptionPublicKey = encryptionPublicKey,
+        activeDeviceCertificates = activeDeviceCertificates,
     )
 
 /**
@@ -1192,26 +1245,57 @@ public fun parseContactCardUri(uri: String): ContactCard {
             val parts = it.split('=', limit = 2)
             parts[0] to (parts.getOrNull(1) ?: "")
         }
-    val u = params["u"]
-    val k = params["k"]
-    val n = params["n"]
+    val u = params["u"] ?: params["id"]
+    val k = params["k"] ?: params["key"]
+    val n = params["n"] ?: params["name"]
     require(u != null && k != null && n != null) {
         "Missing required parameter (userId, publicKey, or displayName) in contact card URI: $uri"
     }
-    val r = params["r"]
+    val decodedName = n.replace("%20", " ")
+    val pubKey = runCatching { k.fromBase32() }.getOrElse { _ -> k.hexToByteArray() }
+    val r = (params["r"] ?: params["rendezvous"])?.replace("%20", " ")
+    val enc =
+        (params["enc"] ?: params["e"])
+            ?.takeIf { it.isNotBlank() }
+            ?.let {
+                runCatching { it.hexToByteArray() }.getOrElse { _ -> it.fromBase32() }
+            }
+    val certsJson = params["certs"] ?: params["c"]
+    val certs =
+        certsJson
+            ?.takeIf { it.isNotBlank() }
+            ?.let {
+                runCatching {
+                    Json.decodeFromString<List<DeviceCertificate>>(it.replace("%20", " "))
+                }
+                    .getOrNull()
+            } ?: emptyList()
     return ContactCard(
         userId = u,
-        masterPublicKey = k.fromBase32(),
-        displayName = n,
+        masterPublicKey = pubKey,
+        displayName = decodedName,
         rendezvousHint = r,
+        encryptionPublicKey = enc,
+        activeDeviceCertificates = certs,
     )
 }
 
 /** Encode a [ContactCard] as a `lava:user?...` URI. */
 public fun ContactCard.toUri(): String {
     val k = masterPublicKey.toBase32()
-    val base = "lava:user?u=$userId&k=$k&n=${displayName}"
-    return if (rendezvousHint != null) "$base&r=$rendezvousHint" else base
+    val encodedName = displayName.replace(" ", "%20")
+    var base = "lava:user?u=$userId&k=$k&n=$encodedName"
+    if (rendezvousHint != null) {
+        base += "&r=${rendezvousHint.replace(" ", "%20")}"
+    }
+    if (encryptionPublicKey != null) {
+        base += "&enc=${encryptionPublicKey.toHexString()}"
+    }
+    if (activeDeviceCertificates.isNotEmpty()) {
+        val certsStr = Json.encodeToString(activeDeviceCertificates).replace(" ", "%20")
+        base += "&certs=$certsStr"
+    }
+    return base
 }
 
 // -----------------------------------------------------------------------

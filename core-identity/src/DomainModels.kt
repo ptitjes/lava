@@ -22,6 +22,7 @@ public data class ContactCardState(
     public val masterPublicKeyHex: String,
     public val encryptionPublicKeyHex: String = "",
     public val rendezvousHint: String? = null,
+    public val activeDeviceCertificates: List<DeviceCertificateState> = emptyList(),
     public val verifiedAt: Long = 0L,
 )
 
