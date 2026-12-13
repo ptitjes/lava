@@ -16,7 +16,7 @@ Every `suspend` function must be **main-safe**:
 
 - **Disk & Network I/O (`ioDispatcher`)**: Wrap blocking file system (`FileSystemDurableStore`) and socket operations in `withContext(ioDispatcher)` at the storage or transport boundary.
 - **Thread-Unsafe External Resources (Single-Thread Dispatcher)**: Confine non-thread-safe stateful resources such as SQLite `SqlDriver` connections (`TreeProjection`, `FTS5SearchProjection`, `QuadStoreProjection`) to a dedicated single-thread `CoroutineDispatcher` (`Dispatchers.IO.limitedParallelism(1)` or a single-thread executor dispatcher) rather than locking with `lavaSynchronized`.
-- **CPU-Bound CRDT & Crypto Work (`defaultDispatcher`)**: Run `Fugue` / `RichTextCrdt` merges, causal compaction, Markdown-LD parsing, and Ed25519/X25519 cryptography inside `withContext(defaultDispatcher)`.
+- **CPU-Bound CRDT & Crypto Work (`defaultDispatcher`)**: Run `Fugue` / `RichTextCrdt` merges, causal compaction, Markdown-LD parsing, and Ed25519/P-256 cryptography inside `withContext(defaultDispatcher)`.
 - **Asynchronous Graph Bootstrap**: Run startup key generation and `ProjectionPipeline.catchUp()` asynchronously on the application scope rather than blocking the UI thread with `runBlocking` during `AppGraph` creation.
 
 ---

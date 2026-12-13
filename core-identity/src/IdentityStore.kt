@@ -3,8 +3,9 @@
 package io.github.ptitjes.lava.core.identity
 
 import dev.whyoleg.cryptography.CryptographyProvider
+import dev.whyoleg.cryptography.algorithms.EC
+import dev.whyoleg.cryptography.algorithms.ECDH
 import dev.whyoleg.cryptography.algorithms.EdDSA
-import dev.whyoleg.cryptography.algorithms.XDH
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -183,11 +184,12 @@ public class LavaIdentityStore(
                     signingPubKeyHex.hexToByteArray(),
                 )
 
-        val xdh = CryptographyProvider.Default.get(XDH)
+        val ecdh = CryptographyProvider.Default.get(ECDH)
         val deviceEncryptionKey =
-            xdh.publicKeyDecoder(XDH.Curve.X25519)
+            ecdh
+                .publicKeyDecoder(EC.Curve.P256)
                 .decodeFromByteArray(
-                    XDH.PublicKey.Format.RAW,
+                    EC.PublicKey.Format.RAW,
                     encryptionPubKeyHex.hexToByteArray(),
                 )
 
