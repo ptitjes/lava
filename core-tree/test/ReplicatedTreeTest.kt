@@ -269,8 +269,8 @@ val ReplicatedTreeTest by testSuite {
             assertEquals("docs/doc-abc/content.crdt", DurableStoreKeys.docContent(DocId("doc-abc")).name)
             assertEquals("docs/doc-abc/content.txt", DurableStoreKeys.docText(DocId("doc-abc")).path)
             assertEquals("docs/doc-abc/frontier.clock", DurableStoreKeys.docFrontier(DocId("doc-abc")).name)
-            assertEquals("identity/device-key.enc", DurableStoreKeys.identityDeviceKey().path)
-            assertEquals("keyring/contacts.crdt", DurableStoreKeys.keyringContacts().path)
+            assertEquals("identity/device-key.enc", DurableStoreKeys.identityDeviceKey().name)
+            assertEquals("keyring/contacts.crdt", DurableStoreKeys.keyringContacts().name)
             assertEquals("roots/catalog.crdt", DurableStoreKeys.personalRootCatalog().name)
         }
     }

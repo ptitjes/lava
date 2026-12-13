@@ -7,11 +7,11 @@ import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.document.LavaDocumentStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.foundation.di.CoreConfig
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import kotlinx.coroutines.Dispatchers
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.store.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
 

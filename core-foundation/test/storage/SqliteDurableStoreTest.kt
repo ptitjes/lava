@@ -6,21 +6,21 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.builtins.ByteArraySerializer
-import us.tractat.kuilt.store.StoreKey as KuiltStoreKey
+import kotlinx.serialization.builtins.serializer
+import us.tractat.kuilt.store.StoreKey
 
-private object R1Key : StoreKey<ByteArray>("roots/r1/manifest.json", ByteArraySerializer())
-private object R2Key : StoreKey<ByteArray>("roots/r2/manifest.json", ByteArraySerializer())
-private object D1Key : StoreKey<ByteArray>("docs/d1/content.crdt", ByteArraySerializer())
-private object DeviceKey : StoreKey<ByteArray>("identity/device-key.enc", ByteArraySerializer())
+private val R1Key = TypedStoreKey("roots/r1/manifest.json", ByteArraySerializer())
+private val R2Key = TypedStoreKey("roots/r2/manifest.json", ByteArraySerializer())
+private val D1Key = TypedStoreKey("docs/d1/content.crdt", ByteArraySerializer())
+private val DeviceKey = TypedStoreKey("identity/device-key.enc", ByteArraySerializer())
 
 val SqliteDurableStoreTest by testSuite {
-    test("read, write upsert, delete, and deterministic sorted list in memory.") {
+    test("read, write upsert, and delete in memory.") {
         val database = TestDatabaseFactory.openInMemoryDatabase()
         try {
             val store = SqliteDurableStore(database)
 
             assertNull(store.read(R1Key))
-            assertEquals(emptyList(), store.list())
 
             val bytes1 = byteArrayOf(1, 2, 3)
             val bytes2 = byteArrayOf(4, 5, 6)
@@ -39,40 +39,20 @@ val SqliteDurableStoreTest by testSuite {
             store.write(R1Key, updatedBytes1)
             assertContentEquals(updatedBytes1, store.read(R1Key))
 
-            // Deterministic sorted list
-            assertEquals(
-                listOf(
-                    "docs/d1/content.crdt",
-                    "roots/r1/manifest.json",
-                    "roots/r2/manifest.json",
-                ),
-                store.list(),
-            )
-            assertEquals(
-                listOf(
-                    "roots/r1/manifest.json",
-                    "roots/r2/manifest.json",
-                ),
-                store.list("roots/"),
-            )
-
             // Delete removes key
             store.delete(R1Key)
             assertNull(store.read(R1Key))
-            assertEquals(
-                listOf("roots/r2/manifest.json"),
-                store.list("roots/"),
-            )
+            assertContentEquals(bytes2, store.read(R2Key))
         } finally {
             database.close()
         }
     }
 
-    test("implements Kuilt raw byte DurableStore contract.") {
+    test("implements Kuilt raw byte DurableStore contract and TypedStoreKey CBOR round-trips.") {
         val database = TestDatabaseFactory.openInMemoryDatabase()
         try {
             val store = SqliteDurableStore(database)
-            val rawKey = KuiltStoreKey("raw/bytes.bin")
+            val rawKey = StoreKey("raw/bytes.bin")
 
             // Read returns null when absent
             assertNull(store.read(rawKey))
@@ -93,6 +73,14 @@ val SqliteDurableStoreTest by testSuite {
             // Delete on absent key is a no-op
             store.delete(rawKey)
             assertNull(store.read(rawKey))
+
+            // TypedStoreKey CBOR round-trip
+            val typedKey = TypedStoreKey("meta/clock.meta", Long.serializer())
+            assertNull(store.read(typedKey))
+            store.write(typedKey, 42L)
+            assertEquals(42L, store.read(typedKey))
+            store.delete(typedKey)
+            assertNull(store.read(typedKey))
         } finally {
             database.close()
         }
@@ -124,15 +112,6 @@ val SqliteDurableStoreTest by testSuite {
             assertContentEquals(payload2, store.read(D1Key))
             assertContentEquals(payload3, store.read(DeviceKey))
 
-            assertEquals(
-                listOf(
-                    "docs/d1/content.crdt",
-                    "identity/device-key.enc",
-                    "roots/r1/manifest.json",
-                ),
-                store.list(),
-            )
-
             // Mutate after reopen
             store.delete(D1Key)
             val updatedPayload3 = byteArrayOf(110, 111, 112)
@@ -140,13 +119,7 @@ val SqliteDurableStoreTest by testSuite {
 
             assertNull(store.read(D1Key))
             assertContentEquals(updatedPayload3, store.read(DeviceKey))
-            assertEquals(
-                listOf(
-                    "identity/device-key.enc",
-                    "roots/r1/manifest.json",
-                ),
-                store.list(),
-            )
+            assertContentEquals(payload1, store.read(R1Key))
         } finally {
             tempDb.cleanup()
         }

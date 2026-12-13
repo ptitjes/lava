@@ -1,7 +1,6 @@
 package io.github.ptitjes.lava.core.settings
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore as LegacyInMemoryDurableStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import kotlin.jvm.JvmInline
 import kotlin.test.assertEquals
@@ -116,7 +115,7 @@ private fun newStore(
 ): LavaSettingsStore =
     LavaSettingsStore(
         store = durable,
-        identityStore = LavaIdentityStore(LegacyInMemoryDurableStore()),
+        identityStore = LavaIdentityStore(InMemoryDurableStore()),
         clock = clock,
     )
 

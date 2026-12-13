@@ -2,7 +2,8 @@ package io.github.ptitjes.lava.core.foundation.storage
 
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
-import us.tractat.kuilt.store.StoreKey as KuiltStoreKey
+import us.tractat.kuilt.store.DurableStore
+import us.tractat.kuilt.store.StoreKey
 
 /**
  * A persistent implementation of [DurableStore] backed by the `durable_store` table in SQLite over
@@ -28,7 +29,7 @@ public class SqliteDurableStore(
         }
     }
 
-    override suspend fun read(key: KuiltStoreKey): ByteArray? = database.withConnection { conn ->
+    override suspend fun read(key: StoreKey): ByteArray? = database.withConnection { conn ->
         ensureTable(conn)
         conn.prepare("SELECT value FROM durable_store WHERE key = ?").use { stmt ->
             stmt.bindText(1, key.name)
@@ -40,7 +41,7 @@ public class SqliteDurableStore(
         }
     }
 
-    override suspend fun write(key: KuiltStoreKey, bytes: ByteArray): Unit =
+    override suspend fun write(key: StoreKey, bytes: ByteArray): Unit =
         database.withConnection { conn ->
             ensureTable(conn)
             conn
@@ -58,42 +59,11 @@ public class SqliteDurableStore(
                 }
         }
 
-    override suspend fun delete(key: KuiltStoreKey): Unit = database.withConnection { conn ->
+    override suspend fun delete(key: StoreKey): Unit = database.withConnection { conn ->
         ensureTable(conn)
         conn.prepare("DELETE FROM durable_store WHERE key = ?").use { stmt ->
             stmt.bindText(1, key.name)
             stmt.step()
         }
-    }
-
-    override suspend fun list(prefix: String): List<String> = database.withConnection { conn ->
-        ensureTable(conn)
-        if (prefix.isEmpty()) {
-            conn.prepare("SELECT key FROM durable_store ORDER BY key ASC").use { stmt ->
-                val keys = mutableListOf<String>()
-                while (stmt.step()) {
-                    keys.add(stmt.getText(0))
-                }
-                keys
-            }
-        } else {
-            conn
-                .prepare(
-                    "SELECT key FROM durable_store WHERE substr(key, 1, ?) = ? ORDER BY key ASC",
-                )
-                .use { stmt ->
-                    stmt.bindLong(1, prefix.length.toLong())
-                    stmt.bindText(2, prefix)
-                    val keys = mutableListOf<String>()
-                    while (stmt.step()) {
-                        keys.add(stmt.getText(0))
-                    }
-                    keys
-                }
-        }
-    }
-
-    override fun close() {
-        // Shared LavaDatabase is closed by CoreGraph.close()
     }
 }

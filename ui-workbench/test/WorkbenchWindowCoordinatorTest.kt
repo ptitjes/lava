@@ -12,7 +12,6 @@ import io.github.ptitjes.lava.core.document.DocumentLease
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.foundation.storage.TestDatabaseFactory
 import io.github.ptitjes.lava.core.settings.ThemeMode
 import io.github.ptitjes.lava.core.tree.projection.ProjectionManager
@@ -28,6 +27,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
+import us.tractat.kuilt.store.InMemoryDurableStore
 
 val WorkbenchWindowCoordinatorTest by testSuite {
     testSuite("Geometry serialization") {

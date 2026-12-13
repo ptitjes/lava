@@ -1,7 +1,6 @@
 package io.github.ptitjes.lava.core.settings
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore as LegacyInMemoryDurableStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import kotlin.test.assertEquals
@@ -100,7 +99,7 @@ private class SealedAdvancingClock(private var nowMs: Long = 1000L) : Clock {
 
 private fun createStore(
     store: InMemoryDurableStore = InMemoryDurableStore(),
-    identityStore: IdentityStore = LavaIdentityStore(LegacyInMemoryDurableStore()),
+    identityStore: IdentityStore = LavaIdentityStore(InMemoryDurableStore()),
     clock: Clock = SealedAdvancingClock(),
 ): LavaSettingsStore = LavaSettingsStore(store = store, identityStore = identityStore, clock = clock)
 
@@ -278,7 +277,7 @@ val SealedSettingsTest by testSuite {
 
     test("falls back to defaultValue on unknown vN+1 subtype and preserves unknown data across edits and restart.") {
         val durableVn = InMemoryDurableStore()
-        val identityVn = LavaIdentityStore(LegacyInMemoryDurableStore())
+        val identityVn = LavaIdentityStore(InMemoryDurableStore())
         val peerVn = createStore(store = durableVn, identityStore = identityVn)
         val peerVnPlus1 = createStore()
 

@@ -10,13 +10,13 @@ import io.github.ptitjes.lava.core.settings.LocalOnly
 import io.github.ptitjes.lava.core.settings.SettingsKey
 import io.github.ptitjes.lava.core.settings.SettingsScope
 import io.github.ptitjes.lava.core.settings.SettingsScopePolicy
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.tree.LavaTreeStore
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
+import us.tractat.kuilt.store.InMemoryDurableStore
 
 @Serializable
 private data class SyncedEditorPrefs(

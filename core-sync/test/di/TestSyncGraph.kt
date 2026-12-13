@@ -14,8 +14,6 @@ import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
 import io.github.ptitjes.lava.core.foundation.di.CoreConfig
 import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
-import io.github.ptitjes.lava.core.foundation.storage.DurableStore
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.foundation.storage.PrefixedDurableStore
 import io.github.ptitjes.lava.core.identity.ContactStore
@@ -42,6 +40,8 @@ import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.identity.DeviceKeyStore
 import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
 import us.tractat.kuilt.identity.RevocationList
+import us.tractat.kuilt.store.DurableStore
+import us.tractat.kuilt.store.InMemoryDurableStore
 
 @SingleIn(CoreScope::class)
 @DependencyGraph(CoreScope::class)
@@ -88,7 +88,7 @@ public interface TestSyncGraph {
     public suspend fun close() {
         lifecycle.close {
             val _ = runCatching { (loom as? AutoCloseable)?.close() }
-            val _ = runCatching { store.close() }
+            val _ = runCatching { (store as? AutoCloseable)?.close() }
             val _ = runCatching { database.close() }
         }
     }

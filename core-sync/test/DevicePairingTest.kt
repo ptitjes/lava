@@ -7,9 +7,6 @@ import io.github.ptitjes.lava.core.di.createTestCoreGraph
 import io.github.ptitjes.lava.core.document.DocumentState
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
-import io.github.ptitjes.lava.core.foundation.storage.DurableStore
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
-import io.github.ptitjes.lava.core.foundation.storage.StoreKey
 import io.github.ptitjes.lava.core.identity.DevicePairingState
 import io.github.ptitjes.lava.core.identity.LavaDevicePairingCoordinator
 import io.github.ptitjes.lava.core.identity.LavaDeviceRegistryStore
@@ -24,6 +21,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.store.DurableStore
+import us.tractat.kuilt.store.InMemoryDurableStore
+import us.tractat.kuilt.store.StoreKey
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -414,9 +414,9 @@ val DevicePairingTest by testSuite {
     test("DevicePairingJoiner ignores duplicate EnrollingHello frames while delegating over a slow store.") {
         val backingJoinerStore = InMemoryDurableStore()
         val slowJoinerStore = object : DurableStore by backingJoinerStore {
-            override suspend fun <T : Any> write(key: StoreKey<T>, value: T) {
+            override suspend fun write(key: StoreKey, bytes: ByteArray) {
                 delay(200.milliseconds)
-                backingJoinerStore.write(key, value)
+                backingJoinerStore.write(key, bytes)
             }
         }
         val storeHost = InMemoryDurableStore()
@@ -471,7 +471,7 @@ val DevicePairingTest by testSuite {
     test("LavaDeviceRegistryStore enrollDevice does not deadlock when called before initial load completes.") {
         val backingStore = InMemoryDurableStore()
         val slowReadStore = object : DurableStore by backingStore {
-            override suspend fun <T : Any> read(key: StoreKey<T>): T? {
+            override suspend fun read(key: StoreKey): ByteArray? {
                 delay(50.milliseconds)
                 return backingStore.read(key)
             }

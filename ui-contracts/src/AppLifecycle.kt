@@ -3,10 +3,10 @@ package io.github.ptitjes.lava.ui.contracts
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import us.tractat.kuilt.store.DurableStore
 
 @SingleIn(AppScope::class)
 @Inject
