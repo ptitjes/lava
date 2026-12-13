@@ -22,10 +22,7 @@ public sealed interface SettingsScope {
      */
     public data object CurrentDevice : SettingsScope
 
-    /**
-     * Stored strictly in local [io.github.ptitjes.lava.core.foundation.storage.DurableStore], never
-     * replicated.
-     */
+    /** Stored strictly in local [us.tractat.kuilt.store.DurableStore], never replicated. */
     public data object LocalOnly : SettingsScope
 }
 

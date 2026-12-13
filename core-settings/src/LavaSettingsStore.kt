@@ -5,8 +5,9 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
-import io.github.ptitjes.lava.core.foundation.storage.DurableStore
-import io.github.ptitjes.lava.core.foundation.storage.StoreKey
+import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
+import io.github.ptitjes.lava.core.foundation.storage.read
+import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.foundation.sync.DefaultKeyedQuiltCbor
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
@@ -28,6 +29,7 @@ import kotlinx.coroutines.sync.withLock
 import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.piece
+import us.tractat.kuilt.store.DurableStore
 
 @Suppress("TooManyFunctions")
 @SingleIn(CoreScope::class)
@@ -487,7 +489,8 @@ public class LavaSettingsStore(
     }
 
     private companion object {
-        val TreeStorageKey = StoreKey("settings.tree", SettingsTree.serializer())
-        val LocalTreeStorageKey = StoreKey("settings.local_tree", LocalSettingsTree.serializer())
+        val TreeStorageKey = TypedStoreKey("settings.tree", SettingsTree.serializer())
+        val LocalTreeStorageKey =
+            TypedStoreKey("settings.local_tree", LocalSettingsTree.serializer())
     }
 }

@@ -9,7 +9,6 @@ package io.github.ptitjes.lava.core.sync
 
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.coalescing.framePaced
-import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.text.base.CaretAnchor
@@ -33,6 +32,7 @@ import us.tractat.kuilt.crdt.EphemeralMap
 import us.tractat.kuilt.crdt.EphemeralMapTracker
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.session.Room
+import us.tractat.kuilt.store.DurableStore
 
 /**
  * A cursor position in a document, represented as a Unicode caret index and an optional

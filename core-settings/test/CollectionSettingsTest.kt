@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.settings
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore as LegacyInMemoryDurableStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import kotlin.jvm.JvmInline
 import kotlin.test.assertEquals
@@ -12,6 +12,7 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
+import us.tractat.kuilt.store.InMemoryDurableStore
 
 private enum class Role {
     ADMIN,
@@ -115,7 +116,7 @@ private fun newStore(
 ): LavaSettingsStore =
     LavaSettingsStore(
         store = durable,
-        identityStore = LavaIdentityStore(InMemoryDurableStore()),
+        identityStore = LavaIdentityStore(LegacyInMemoryDurableStore()),
         clock = clock,
     )
 

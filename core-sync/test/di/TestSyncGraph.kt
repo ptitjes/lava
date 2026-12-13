@@ -17,7 +17,7 @@ import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
-import io.github.ptitjes.lava.core.foundation.storage.asKuiltDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.PrefixedDurableStore
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.DevicePairingCoordinator
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
@@ -138,7 +138,7 @@ internal suspend fun createTestCoreGraph(
     autoStart: Boolean = true,
 ): TestSyncGraph {
     val resolvedDatabase = database ?: LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH)
-    val resolvedRevocationList = revocationList ?: RevocationList.open(store.asKuiltDurableStore())
+    val resolvedRevocationList = revocationList ?: RevocationList.open(PrefixedDurableStore(store))
     val graph =
         createDynamicGraphFactory<TestSyncGraph.Factory>(
                 FastTestBindings(
