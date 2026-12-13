@@ -20,7 +20,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        val (core, app) = AndroidAppGraphs.createForFilesDir(filesDir = filesDir.absolutePath)
+        val (core, app) =
+            AndroidAppGraphs.create(context = this, filesDir = filesDir.absolutePath)
         coreGraph = core
         appGraph = app
         setContent {

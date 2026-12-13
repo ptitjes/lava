@@ -13,6 +13,9 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.identity.DeviceKeyStore
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.platform
 
 public object WasmJsAppGraphs {
     public fun createDefaultLoom(
@@ -30,6 +33,7 @@ public object WasmJsAppGraphs {
         database: LavaDatabase? = null,
         peerId: String? = null,
         loom: Loom? = null,
+        deviceKeyStore: DeviceKeyStore? = null,
         dispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
     ): Pair<CoreGraph, AppGraph> {
         val activeDatabase = database ?: LavaDatabase.open(dbName)
@@ -39,6 +43,8 @@ public object WasmJsAppGraphs {
                 ?: IdentityStore.getPersistedPeerId(activeStore)
                 ?: "peer-${kotlin.random.Random.nextInt(100000, 999999)}"
         val activeLoom = loom ?: createDefaultLoom(activePeerId)
+        val activeDeviceKeyStore =
+            deviceKeyStore ?: DeviceKeyStore.platform("io.github.ptitjes.lava")
         val coreGraph =
             createGraphFactory<CoreGraph.Factory>()
                 .create(
@@ -46,6 +52,7 @@ public object WasmJsAppGraphs {
                     database = activeDatabase,
                     peerId = activePeerId,
                     loom = activeLoom,
+                    deviceKeyStore = activeDeviceKeyStore,
                     dispatcher = dispatcher,
                 )
         val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
@@ -56,6 +63,7 @@ public object WasmJsAppGraphs {
         peerId: String = "peer-wasm-1",
         store: DurableStore = InMemoryDurableStore(),
         loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
+        deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
         dispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
     ): Pair<CoreGraph, AppGraph> {
         return create(
@@ -63,6 +71,7 @@ public object WasmJsAppGraphs {
             store = store,
             peerId = peerId,
             loom = loom,
+            deviceKeyStore = deviceKeyStore,
             dispatcher = dispatcher,
         )
     }

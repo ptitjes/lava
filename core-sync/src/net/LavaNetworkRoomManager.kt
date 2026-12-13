@@ -46,15 +46,12 @@ import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.identity.DeviceKeyStore
 import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
-import us.tractat.kuilt.identity.RevocationList
 import us.tractat.kuilt.session.AdoptRole
 import us.tractat.kuilt.session.LeaveReason
 import us.tractat.kuilt.session.MembershipEvent
 import us.tractat.kuilt.session.Room
 import us.tractat.kuilt.session.SeamRoomFactory
 import us.tractat.kuilt.session.SessionRole
-import us.tractat.kuilt.session.admit.AdmissionPolicy
-import us.tractat.kuilt.session.admit.HostAdmission
 
 /**
  * Concrete implementation of [NetworkRoomManager].
@@ -72,6 +69,7 @@ public class LavaNetworkRoomManager(
     public val loom: Loom,
     public val peerId: ReplicaId = ReplicaId("peer-default"),
     private val deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
+    private val roomAdmissionPolicy: RoomAdmissionPolicy = RoomAdmissionPolicy.Open,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     lifecycle: CoreLifecycle = CoreLifecycle(),
 ) : NetworkRoomManager, AutoCloseable {
@@ -247,10 +245,7 @@ public class LavaNetworkRoomManager(
                                 SessionRole.Host ->
                                     AdoptRole.Host(
                                         admission =
-                                            HostAdmission(
-                                                policy = AdmissionPolicy.open(),
-                                                revocations = RevocationList.inMemory(),
-                                            ),
+                                            roomAdmissionPolicy.createHostAdmission(channelId),
                                     )
                                 SessionRole.Joiner -> AdoptRole.Joiner
                             }

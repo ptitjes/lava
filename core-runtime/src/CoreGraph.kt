@@ -19,6 +19,7 @@ import io.github.ptitjes.lava.core.identity.DevicePairingCoordinator
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
+import io.github.ptitjes.lava.core.net.RoomAdmissionPolicy
 import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.settings.SettingsStore
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
@@ -31,6 +32,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.identity.DeviceKeyStore
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
 
 @SingleIn(CoreScope::class)
 @DependencyGraph(CoreScope::class)
@@ -41,6 +44,8 @@ public interface CoreGraph {
     public val replicaId: ReplicaId
     public val dispatcher: CoroutineDispatcher
     public val loom: Loom
+    public val deviceKeyStore: DeviceKeyStore
+    public val roomAdmissionPolicy: RoomAdmissionPolicy
     public val config: CoreConfig
 
     public val treeStore: TreeStore
@@ -86,6 +91,7 @@ public interface CoreGraph {
             @Provides database: LavaDatabase,
             @Provides peerId: String,
             @Provides loom: Loom,
+            @Provides deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
             @Provides dispatcher: CoroutineDispatcher,
             @Provides config: CoreConfig = CoreConfig(),
         ): CoreGraph
