@@ -82,7 +82,7 @@ private enum class DesktopLaunchState {
 
 @Composable
 public fun NucleusApplicationScope.LavaDesktopApp(
-    args: Array<String>,
+    deepLinks: List<String>,
     coreGraph: CoreGraph,
     appGraph: AppGraph,
     focusTrigger: Int,
@@ -102,7 +102,7 @@ public fun NucleusApplicationScope.LavaDesktopApp(
 
     LaunchedEffect(coordinator, coreGraph, appGraph) {
         coordinator.restoreGeometry()
-        args.filter { it.startsWith("lava:") }.forEach { uri -> coordinator.enqueueDeepLink(uri) }
+        deepLinks.forEach { uri -> coordinator.enqueueDeepLink(uri) }
         if (appGraph.bootstrap.isFirstLaunch()) {
             launchState = DesktopLaunchState.Onboarding
         } else {

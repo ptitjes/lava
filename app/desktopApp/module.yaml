@@ -3,6 +3,7 @@ product: jvm/app
 apply:
   - //config/common.module-template.yaml
   - //config/compose.module-template.yaml
+  - //config/testing.module-template.yaml
 
 
 dependencies:

@@ -46,16 +46,17 @@ private class DesktopGraphHandle(
 }
 
 fun main(args: Array<String>) {
+    val options = DesktopCliOptions.parse(args)
+    val dataDir = DesktopDataDir.resolve(explicitDataDir = options.dataDir)
     val lifecycleScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val multipleInstances = "--multiple-instances" in args
 
     nucleusApplication(
         args = args,
-        enableSingleInstance = !multipleInstances,
+        enableSingleInstance = !options.multipleInstances,
     ) {
         val handle by
             produceState<DesktopGraphHandle?>(initialValue = null) {
-                val (coreGraph, appGraph) = JvmAppGraphs.create(args = args)
+                val (coreGraph, appGraph) = JvmAppGraphs.create(dataDir = dataDir)
                 val created = DesktopGraphHandle(coreGraph = coreGraph, appGraph = appGraph)
                 value = created
                 awaitDispose {
@@ -68,7 +69,7 @@ fun main(args: Array<String>) {
         val activeHandle = handle
         if (activeHandle != null) {
             LavaDesktopApp(
-                args = args,
+                deepLinks = options.deepLinks,
                 coreGraph = activeHandle.coreGraph,
                 appGraph = activeHandle.appGraph,
                 focusTrigger = 0,

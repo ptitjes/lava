@@ -3,7 +3,6 @@ package io.github.ptitjes.lava.ui.di
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.foundation.storage.PrefixedDurableStore
-import io.github.ptitjes.lava.core.foundation.storage.ProfileDirectoryResolver
 import io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
@@ -61,12 +60,8 @@ public object JvmAppGraphs {
         return CloseableCompositeLoom(plies = plies, httpClient = httpClient)
     }
 
-    @Suppress("UnusedParameter")
     public suspend fun create(
-        args: Array<String> = emptyArray(),
-        dataDir: String =
-            ProfileDirectoryResolver(System.getProperty("user.home") + "/.lava")
-                .resolve(profile = "default"),
+        dataDir: String,
         database: LavaDatabase? = null,
         loom: Loom? = null,
         deviceKeyStore: DeviceKeyStore? = null,
