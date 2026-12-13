@@ -3,11 +3,12 @@ package io.github.ptitjes.lava.core.access
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
-import io.github.ptitjes.lava.core.identity.DeviceKeyPair
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import kotlinx.coroutines.Dispatchers
+import us.tractat.kuilt.seal.SealPrivateKey
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 val KeyManagementServiceTest by testSuite {
@@ -37,31 +38,41 @@ val KeyManagementServiceTest by testSuite {
             assertTrue(keyEpoch2.contentEquals(retrievedEpoch2))
         }
 
-        test("seals and unseals key box with X25519 and AEAD") {
+        test("seals and unseals key box with kuilt-seal and AAD") {
             val store = InMemoryDurableStore()
             val identityStore = IdentityStore(store, Dispatchers.Default)
             val kms = KeyManagementService(store, identityStore, Dispatchers.Default)
 
-            val recipientKeyPair = DeviceKeyPair.generate()
+            val rootId = RootId("root-test-kms")
+            val recipientPrivateKey = SealPrivateKey.generate()
             val contentKey = RootAccessPolicy.generateRootContentKey()
 
             val keyBox = kms.sealKeyBox(
+                rootId = rootId,
                 rootContentKey = contentKey,
                 epoch = 1L,
-                recipientEncryptionPublicKey = recipientKeyPair.encryptionPublicKeyBytes,
+                recipientEncryptionPublicKey = recipientPrivateKey.publicKey.encoded(),
             )
 
             assertEquals(1L, keyBox.epoch)
-            assertEquals(32, keyBox.ephemeralSenderPubKey.size)
-            assertEquals(12, keyBox.nonce.size)
+            assertTrue(keyBox.sealedBytes.isNotEmpty())
 
             val unsealed = kms.unsealKeyBox(
+                rootId = rootId,
                 keyBox = keyBox,
-                recipientPrivateKey = recipientKeyPair.encryptionPrivateKeyBytes,
+                recipientPrivateKey = recipientPrivateKey.encodePkcs8(),
             )
 
             assertNotNull(unsealed)
             assertTrue(contentKey.contentEquals(unsealed))
+
+            // Mismatched rootId must fail unsealing
+            val unsealedWrongRoot = kms.unsealKeyBox(
+                rootId = RootId("different-root"),
+                keyBox = keyBox,
+                recipientPrivateKey = recipientPrivateKey.encodePkcs8(),
+            )
+            assertNull(unsealedWrongRoot)
         }
     }
 }
