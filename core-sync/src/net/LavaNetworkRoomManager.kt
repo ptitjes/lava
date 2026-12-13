@@ -44,11 +44,17 @@ import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.Rendezvous
 import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.identity.DeviceKeyStore
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.RevocationList
+import us.tractat.kuilt.session.AdoptRole
 import us.tractat.kuilt.session.LeaveReason
 import us.tractat.kuilt.session.MembershipEvent
 import us.tractat.kuilt.session.Room
 import us.tractat.kuilt.session.SeamRoomFactory
 import us.tractat.kuilt.session.SessionRole
+import us.tractat.kuilt.session.admit.AdmissionPolicy
+import us.tractat.kuilt.session.admit.HostAdmission
 
 /**
  * Concrete implementation of [NetworkRoomManager].
@@ -65,6 +71,7 @@ import us.tractat.kuilt.session.SessionRole
 public class LavaNetworkRoomManager(
     public val loom: Loom,
     public val peerId: ReplicaId = ReplicaId("peer-default"),
+    private val deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     lifecycle: CoreLifecycle = CoreLifecycle(),
 ) : NetworkRoomManager, AutoCloseable {
@@ -220,7 +227,12 @@ public class LavaNetworkRoomManager(
             val readoptCounter = MutableStateFlow(0L)
             var lastReadoptCounter = -1L
 
-            val roomFactory = SeamRoomFactory.systemClock(loom = loom, scope = roomScope)
+            val roomFactory =
+                SeamRoomFactory.systemClock(
+                    loom = loom,
+                    scope = roomScope,
+                    deviceKeyStore = deviceKeyStore,
+                )
 
             try {
                 combine(rawSeam.peers, readoptCounter) { peerSet, counter -> peerSet to counter }
@@ -230,6 +242,18 @@ public class LavaNetworkRoomManager(
                         val targetRole =
                             if (electedHost == rawSeam.selfId) SessionRole.Host
                             else SessionRole.Joiner
+                        val adoptRole =
+                            when (targetRole) {
+                                SessionRole.Host ->
+                                    AdoptRole.Host(
+                                        admission =
+                                            HostAdmission(
+                                                policy = AdmissionPolicy.open(),
+                                                revocations = RevocationList.inMemory(),
+                                            ),
+                                    )
+                                SessionRole.Joiner -> AdoptRole.Joiner
+                            }
                         val hostChanged =
                             targetRole == SessionRole.Joiner && currentElectedHost != electedHost
                         val forcedReadopt = counter != lastReadoptCounter && currentRoom != null
@@ -254,7 +278,7 @@ public class LavaNetworkRoomManager(
                             val room =
                                 roomFactory.adopt(
                                     seam = seamView.nextGeneration(),
-                                    role = targetRole,
+                                    role = adoptRole,
                                     memberName = peerId.value,
                                     roomKey = rKey,
                                 )

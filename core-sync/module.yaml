@@ -16,6 +16,8 @@ dependencies:
   - //core-settings: exported
   - $libs.kuilt.core: exported
   - $libs.kuilt.crdt: exported
+  - $libs.kuilt.identity: exported
+  - $libs.kuilt.store: exported
   - $libs.kuilt.liveness: exported
   - $libs.kuilt.quilter: exported
   - $libs.kuilt.session: exported

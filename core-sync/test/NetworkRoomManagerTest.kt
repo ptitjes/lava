@@ -12,7 +12,6 @@ import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.MuxSeam
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.ReplicaId
-import us.tractat.kuilt.session.test.fakeRoomPair
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -41,24 +40,29 @@ val NetworkRoomManagerTest by testSuite {
 
     testSuite("MuxSeam tag separation") {
         test("multiplexes sub-channels over 1-byte tags without cross-talk") {
-            val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
-            val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
+            val loomA = InMemoryMeshLoom(PeerId("peer-a"))
+            val loomB = InMemoryMeshLoom(PeerId("peer-b"))
+            val mgrA = LavaNetworkRoomManager(loomA, ReplicaId("peer-a"))
+            val mgrB = LavaNetworkRoomManager(loomB, ReplicaId("peer-b"))
+            try {
+                val handleA = mgrA.openUserRoom("test-user")
+                val handleB = mgrB.openUserRoom("test-user")
+                val muxA = handleA.muxSeam
+                val muxB = handleB.muxSeam
 
-            val seamA = roomA.channel("test-channel")
-            val seamB = roomB.channel("test-channel")
+                val tag0A = muxA.channel(0x00)
+                val tag1A = muxA.channel(0x01)
+                val tag0B = muxB.channel(0x00)
+                val tag1B = muxB.channel(0x01)
 
-            val muxA = MuxSeam(seamA, scope)
-            val muxB = MuxSeam(seamB, scope)
-
-            val tag0A = muxA.channel(0x00)
-            val tag1A = muxA.channel(0x01)
-            val tag0B = muxB.channel(0x00)
-            val tag1B = muxB.channel(0x01)
-
-            assertNotNull(tag0A)
-            assertNotNull(tag1A)
-            assertNotNull(tag0B)
-            assertNotNull(tag1B)
+                assertNotNull(tag0A)
+                assertNotNull(tag1A)
+                assertNotNull(tag0B)
+                assertNotNull(tag1B)
+            } finally {
+                mgrA.close()
+                mgrB.close()
+            }
         }
     }
 
