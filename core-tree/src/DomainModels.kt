@@ -10,6 +10,8 @@ import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.foundation.storage.StoreKey
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.SetSerializer
+import kotlinx.serialization.builtins.serializer
+import us.tractat.kuilt.crdt.LWWMap
 
 public fun DurableStoreKeys.rootManifest(rootId: RootId): StoreKey<RootManifest> =
     StoreKey("roots/${rootId.value}/manifest.json", RootManifest.serializer())
@@ -19,6 +21,18 @@ public fun DurableStoreKeys.localRootIndex(): StoreKey<Set<RootId>> =
 
 public suspend fun DurableStore.readLocalRootIndex(): Set<RootId> =
     runCatching { read(DurableStoreKeys.localRootIndex()) }.getOrNull() ?: emptySet()
+
+public fun DurableStoreKeys.personalRootCatalog(): StoreKey<LWWMap<String, RootManifest>> =
+    StoreKey(
+        "catalog/personal_roots.json",
+        LWWMap.serializer(String.serializer(), RootManifest.serializer()),
+    )
+
+public suspend fun DurableStore.readPersonalRootCatalog(): LWWMap<String, RootManifest>? =
+    runCatching {
+        read(DurableStoreKeys.personalRootCatalog())
+    }
+    .getOrNull()
 
 public sealed class TreeChangeEvent {
     public abstract val rootId: RootId

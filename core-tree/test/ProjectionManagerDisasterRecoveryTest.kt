@@ -6,6 +6,7 @@ import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.storage.DurableStore
+import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore
@@ -351,6 +352,110 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                 ws.close()
             } finally {
                 tempDb.cleanup()
+            }
+        }
+    }
+
+    testSuite("Index-driven projection rebuild and orphan document exclusion") {
+        test("rebuildAll excludes orphan documents not referenced by tree nodes.") {
+            val database = TestDatabaseFactory.openInMemoryDatabase()
+            val store = InMemoryDurableStore()
+            val ws = createTestTreeGraph(store = store, peerId = "peer-a", userId = "user-a", database = database)
+            try {
+                ws.treeStore.createRoot("Active Root", rootId = RootId("root-active"))
+                ws.treeStore.createDocRef(RootId("root-active"), DocId("doc-active"), "Active Doc")
+                ws.documentStore.insertText(
+                    DocId("doc-active"),
+                    0,
+                    "Active document content about [ActiveEntity]{?schema:about <http://example.org/Active>}",
+                    RootId("root-active"),
+                )
+
+                // Create an orphan document directly in DocumentStore without any DocRef in TreeStore
+                ws.documentStore.insertText(
+                    DocId("doc-orphan"),
+                    0,
+                    "Orphan document content about [OrphanEntity]{?schema:about <http://example.org/Orphan>}",
+                    RootId("root-active"),
+                )
+                ws.projectionPipeline.flush()
+
+                // Clear and rebuild using ProjectionManager
+                val manager = ProjectionManager(
+                    store = store,
+                    database = database,
+                    peerId = ReplicaId("peer-a"),
+                )
+                manager.clearAllTables()
+                manager.rebuildAll()
+
+                // Verify SQLite tables: active document exists, orphan document does not
+                var activeInDb = 0
+                var orphanInDb = 0
+                database.withConnection { connection ->
+                    connection.prepare("SELECT COUNT(*) FROM documents WHERE doc_id = 'doc-active'").use { stmt ->
+                        if (stmt.step()) activeInDb = stmt.getLong(0).toInt()
+                    }
+                    connection.prepare("SELECT COUNT(*) FROM documents WHERE doc_id = 'doc-orphan'").use { stmt ->
+                        if (stmt.step()) orphanInDb = stmt.getLong(0).toInt()
+                    }
+                }
+                assertEquals(1, activeInDb)
+                assertEquals(0, orphanInDb)
+
+                // Also test ProjectionPipeline.rebuildAll()
+                ws.projectionPipeline.clearAllTables(database)
+                ws.projectionPipeline.rebuildAll()
+
+                val activeSearch = ws.searchQueryService.search("Active document")
+                assertEquals(1, activeSearch.size)
+                assertEquals(DocId("doc-active"), activeSearch[0].docId)
+
+                val activeBacklinks = ws.searchQueryService.getBacklinks("http://example.org/Active")
+                assertEquals(1, activeBacklinks.size)
+
+                val orphanSearch = ws.searchQueryService.search("Orphan document")
+                assertEquals(0, orphanSearch.size)
+
+                val orphanBacklinks = ws.searchQueryService.getBacklinks("http://example.org/Orphan")
+                assertEquals(0, orphanBacklinks.size)
+            } finally {
+                ws.close()
+            }
+        }
+
+        test("rebuildAll discovers roots from personal root catalog and local root index.") {
+            val database = TestDatabaseFactory.openInMemoryDatabase()
+            val store = InMemoryDurableStore()
+            val ws = createTestTreeGraph(store = store, peerId = "peer-a", userId = "user-a", database = database)
+            try {
+                val r1 = ws.treeStore.createRoot("Index Root", rootId = RootId("root-idx"))
+                ws.treeStore.createDocRef(r1.rootId, DocId("doc-1"), "Doc 1")
+                ws.documentStore.insertText(DocId("doc-1"), 0, "Document 1 in index root", r1.rootId)
+
+                val r2 = ws.treeStore.createRoot("Catalog Root", rootId = RootId("root-cat"))
+                ws.treeStore.createDocRef(r2.rootId, DocId("doc-2"), "Doc 2")
+                ws.documentStore.insertText(DocId("doc-2"), 0, "Document 2 in catalog root", r2.rootId)
+
+                ws.projectionPipeline.flush()
+
+                val manager = ProjectionManager(
+                    store = store,
+                    database = database,
+                    peerId = ReplicaId("peer-a"),
+                )
+                manager.clearAllTables()
+                manager.rebuildAll()
+
+                val search1 = ws.searchQueryService.search("Document 1")
+                assertEquals(1, search1.size)
+                assertEquals(DocId("doc-1"), search1[0].docId)
+
+                val search2 = ws.searchQueryService.search("Document 2")
+                assertEquals(1, search2.size)
+                assertEquals(DocId("doc-2"), search2[0].docId)
+            } finally {
+                ws.close()
             }
         }
     }
