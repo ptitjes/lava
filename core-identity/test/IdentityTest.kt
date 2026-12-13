@@ -128,11 +128,11 @@ val IdentityTest by testSuite {
     }
 
     testSuite("Device KeyPair") {
-        test("generates a DeviceKeyPair with Ed25519 signing and X25519 encryption keys.") {
+        test("generates a DeviceKeyPair with Ed25519 signing and P-256 encryption keys.") {
             val deviceKeys = DeviceKeyPair.generate()
 
             assertEquals(32, deviceKeys.signingPublicKeyBytes.size)
-            assertEquals(32, deviceKeys.encryptionPublicKeyBytes.size)
+            assertEquals(65, deviceKeys.encryptionPublicKeyBytes.size)
         }
 
         test("signs data and produces a valid Ed25519 signature.") {
@@ -326,11 +326,11 @@ val IdentityTest by testSuite {
                 qrCode.payload.contains("t="),
                 "QR payload must carry the expiration timestamp"
             )
-            // Ephemeral key is a fresh X25519 keypair
+            // Ephemeral key is a fresh P-256 keypair
             assertEquals(
-                32,
-                qrCode.encryptionKeyPair.publicKey.encodeToByteArray(dev.whyoleg.cryptography.algorithms.XDH.PublicKey.Format.RAW).size,
-                "Ephemeral public key must be 32 bytes (X25519)"
+                65,
+                qrCode.encryptionKeyPair.publicKey.encodeToByteArray(dev.whyoleg.cryptography.algorithms.EC.PublicKey.Format.RAW).size,
+                "Ephemeral public key must be 65 bytes (P-256)"
             )
         }
 
@@ -342,7 +342,7 @@ val IdentityTest by testSuite {
 
             val parsed = PairingQRCode.parsePayload(qrCode.payload)
             assertEquals("192.168.1.50:8888", parsed.rendezvous)
-            assertEquals(32, parsed.decodePublicKeyBytes().size)
+            assertEquals(65, parsed.decodePublicKeyBytes().size)
             assertTrue(parsed.isValid())
         }
 
@@ -422,12 +422,12 @@ val IdentityTest by testSuite {
                 ephemeralKeyPair = qrCode.encryptionKeyPair,
             )
             val initiatorEphemeralPubKey = initiator.ephemeralKeyPair.publicKey
-                .encodeToByteArray(dev.whyoleg.cryptography.algorithms.XDH.PublicKey.Format.RAW)
+                .encodeToByteArray(dev.whyoleg.cryptography.algorithms.EC.PublicKey.Format.RAW)
             val sharedSecretB = responder.deriveSharedSecret(initiatorEphemeralPubKey)
 
             assertTrue(
                 sharedSecretA.contentEquals(sharedSecretB),
-                "Both peers must derive identical shared secrets from the X25519 ECDH exchange"
+                "Both peers must derive identical shared secrets from the P-256 ECDH exchange"
             )
 
             // Both sides should produce matching SACs for visual verification
@@ -491,7 +491,7 @@ val IdentityTest by testSuite {
                 ephemeralKeyPair = qrCode.encryptionKeyPair,
             )
             val initiatorEphemeralPubKey = initiator.ephemeralKeyPair.publicKey
-                .encodeToByteArray(dev.whyoleg.cryptography.algorithms.XDH.PublicKey.Format.RAW)
+                .encodeToByteArray(dev.whyoleg.cryptography.algorithms.EC.PublicKey.Format.RAW)
             val sharedSecretResponder = responder.deriveSharedSecret(initiatorEphemeralPubKey)
 
             // Existing device prepares a symmetric Root Content Key
@@ -527,11 +527,11 @@ val IdentityTest by testSuite {
             // Enrolling device responds with its ephemeral keypair to complete ECDH
             val enrollingResponder = PairingProtocol.Responder(
                 deviceEncryptionPublicKeyBytes = enrollingDeviceQR.encryptionKeyPair.publicKey
-                    .encodeToByteArray(dev.whyoleg.cryptography.algorithms.XDH.PublicKey.Format.RAW),
+                    .encodeToByteArray(dev.whyoleg.cryptography.algorithms.EC.PublicKey.Format.RAW),
                 ephemeralKeyPair = enrollingDeviceQR.encryptionKeyPair,
             )
             val existingEphemeralPubKey = existingInitiator.ephemeralKeyPair.publicKey
-                .encodeToByteArray(dev.whyoleg.cryptography.algorithms.XDH.PublicKey.Format.RAW)
+                .encodeToByteArray(dev.whyoleg.cryptography.algorithms.EC.PublicKey.Format.RAW)
             val sharedSecretEnrolling = enrollingResponder.deriveSharedSecret(existingEphemeralPubKey)
 
             assertTrue(
