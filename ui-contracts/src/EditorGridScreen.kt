@@ -3,9 +3,10 @@ package io.github.ptitjes.lava.ui.contracts
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
-import kotlinx.serialization.Serializable
+import com.slack.circuit.serialization.CircuitSerializable
+import dev.zacsweers.metro.AppScope
 
-@Serializable
+@CircuitSerializable(AppScope::class)
 public data class EditorGridScreen(
     val initialRootId: String? = null,
     val initialDocId: String? = null,
@@ -78,7 +79,7 @@ public data class EditorGridScreen(
 /**
  * Circuit screen for an independent detached editor window backed by [WorkbenchWindowCoordinator].
  */
-@Serializable
+@CircuitSerializable(AppScope::class)
 public data class DetachedEditorWindowScreen(val windowId: String) : Screen {
     public sealed interface Event : CircuitUiEvent {
         public data class GridEvent(val event: EditorGridScreen.Event) : Event

@@ -6,6 +6,8 @@ import androidx.compose.runtime.setValue
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
+import com.slack.circuit.serialization.CircuitSerializable
+import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.core.identity.ContactCardState
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.DeviceCertificate
@@ -15,7 +17,6 @@ import io.github.ptitjes.lava.core.identity.toState
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 public data class ContactCardItemState(
@@ -166,7 +167,7 @@ public class ImportContactFormState(
     }
 }
 
-@Serializable
+@CircuitSerializable(AppScope::class)
 public data object PeerKeyringScreen : Screen {
 
     public sealed interface Event : CircuitUiEvent {

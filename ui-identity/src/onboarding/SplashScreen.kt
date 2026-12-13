@@ -3,9 +3,10 @@ package io.github.ptitjes.lava.ui.identity.onboarding
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
-import kotlinx.serialization.Serializable
+import com.slack.circuit.serialization.CircuitSerializable
+import dev.zacsweers.metro.AppScope
 
-@Serializable
+@CircuitSerializable(AppScope::class)
 public data object SplashScreen : Screen {
     public data class State(
         val isChecking: Boolean = true,

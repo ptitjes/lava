@@ -77,7 +77,6 @@ circuit-codegen-annotations = { module = "com.slack.circuit:circuit-codegen-anno
 circuit-overlay = { module = "com.slack.circuit:circuit-overlay", version.ref = "circuit" }
 circuit-serialization = { module = "com.slack.circuit:circuit-serialization", version.ref = "circuit" }
 circuit-test = { module = "com.slack.circuit:circuit-test", version.ref = "circuit" }
-circuit-serialization-reflect = { module = "com.slack.circuit:circuit-serialization-reflect", version.ref = "circuit" }
 jetbrains-markdown = { module = "org.jetbrains:markdown", version.ref = "markdown" }
 detekt-cli = { module = "dev.detekt:detekt-cli", version.ref = "detekt" }
 detekt-tooling = { module = "dev.detekt:detekt-tooling", version.ref = "detekt" }

@@ -3,12 +3,13 @@ package io.github.ptitjes.lava.ui.contracts
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
+import com.slack.circuit.serialization.CircuitSerializable
+import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.core.sync.NetworkSyncState
 import io.github.ptitjes.lava.core.sync.PeerMetricsState
-import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.ReplicaId
 
-@Serializable
+@CircuitSerializable(AppScope::class)
 public data class NetworkDiagnosticsScreen(val tag: String = "") : Screen {
 
     public sealed interface MaintenanceStatus {

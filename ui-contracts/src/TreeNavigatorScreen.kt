@@ -3,6 +3,8 @@ package io.github.ptitjes.lava.ui.contracts
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
+import com.slack.circuit.serialization.CircuitSerializable
+import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.tree.RootItemState
@@ -117,7 +119,7 @@ public data class TreeDropTarget(
     val isAliasCreation: Boolean = false,
 )
 
-@Serializable
+@CircuitSerializable(AppScope::class)
 public data class TreeNavigatorScreen(
     val initialRootId: String? = null,
 ) : Screen {

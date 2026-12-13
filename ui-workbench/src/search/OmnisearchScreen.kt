@@ -3,6 +3,8 @@ package io.github.ptitjes.lava.ui.workbench.search
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
+import com.slack.circuit.serialization.CircuitSerializable
+import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.core.tree.SearchResultItemState
 import kotlinx.serialization.Serializable
 
@@ -129,7 +131,7 @@ public sealed interface OmnisearchMode {
     }
 }
 
-@Serializable
+@CircuitSerializable(AppScope::class)
 public data class OmnisearchScreen(
     val initialQuery: String = "",
 ) : Screen {

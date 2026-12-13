@@ -3,12 +3,14 @@ package io.github.ptitjes.lava.ui.contracts
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
+import com.slack.circuit.serialization.CircuitSerializable
+import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.core.identity.EnrolledDeviceState
 import io.github.ptitjes.lava.core.identity.PairingPayloadState
 import io.github.ptitjes.lava.core.identity.UserIdentityState
 import kotlinx.serialization.Serializable
 
-@Serializable
+@CircuitSerializable(AppScope::class)
 public data class DevicePairingScreen(
     val initialMode: Mode = Mode.HOST_ENROLL,
     val enrollOnly: Boolean = false,
