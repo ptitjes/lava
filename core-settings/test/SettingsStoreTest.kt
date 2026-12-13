@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.settings
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore as LegacyInMemoryDurableStore
 import io.github.ptitjes.lava.core.foundation.sync.DefaultKeyedQuiltCbor
 import io.github.ptitjes.lava.core.identity.LavaDeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.store.InMemoryDurableStore
 
 @Serializable private enum class TestThemeMode { System, Dark, Light }
 
@@ -96,7 +97,7 @@ val SettingsStoreTest by testSuite {
     testSuite("Scopes and @LocalOnly") {
         test("separates User, Device, and LocalOnly scopes and routes @LocalOnly fields locally.") {
             val store = InMemoryDurableStore()
-            val settingsStore = LavaSettingsStore(store, LavaIdentityStore(InMemoryDurableStore()))
+            val settingsStore = LavaSettingsStore(store, LavaIdentityStore(LegacyInMemoryDurableStore()))
 
             val userSlice = settingsStore.slice(AppearanceUserKey)
             val dev1 = "dev-1"
@@ -113,7 +114,7 @@ val SettingsStoreTest by testSuite {
             assertEquals(TestThemeMode.Light, localSlice.state.value.theme)
 
             // Replicate state to a remote store: @LocalOnly field and LocalOnly scope must NOT replicate
-            val remoteStore = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
+            val remoteStore = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(LegacyInMemoryDurableStore()))
             remoteStore.applyRemoteState(settingsStore.encodeState())
 
             val remoteUser = remoteStore.slice(AppearanceUserKey)
@@ -132,7 +133,7 @@ val SettingsStoreTest by testSuite {
 
         test("LocalSettingsTree isolates path segments containing '/' and restores across restarts.") {
             val durable = InMemoryDurableStore()
-            val storeA = LavaSettingsStore(durable, LavaIdentityStore(InMemoryDurableStore()))
+            val storeA = LavaSettingsStore(durable, LavaIdentityStore(LegacyInMemoryDurableStore()))
 
             val keyWithSlash =
                 SettingsKey(
@@ -145,7 +146,7 @@ val SettingsStoreTest by testSuite {
             sliceA.set(TestEditorSettings(tabSize = 2, wordWrap = false))
             storeA.close()
 
-            val storeB = LavaSettingsStore(durable, LavaIdentityStore(InMemoryDurableStore()))
+            val storeB = LavaSettingsStore(durable, LavaIdentityStore(LegacyInMemoryDurableStore()))
             val sliceB = storeB.slice(keyWithSlash)
             sliceB.state.first { it.tabSize == 2 }
             assertEquals(false, sliceB.state.value.wordWrap)
@@ -155,7 +156,7 @@ val SettingsStoreTest by testSuite {
 
     testSuite("SettingsScopePolicy and CurrentDevice") {
         test("enforces scopePolicy and rejects mismatched scopes with IllegalArgumentException.") {
-            val store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
+            val store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(LegacyInMemoryDurableStore()))
 
             assertFailsWith<IllegalArgumentException> {
                 store.slice(AppearanceLocalKey, SettingsScope.User)
@@ -178,14 +179,14 @@ val SettingsStoreTest by testSuite {
 
         test("CurrentDevice resolves to canonical localDeviceId and is readable by peers.") {
             val durableA = InMemoryDurableStore()
-            val identityA = LavaIdentityStore(durableA)
+            val identityA = LavaIdentityStore(LegacyInMemoryDurableStore())
             val localDeviceId = identityA.getOrCreateIdentity().deviceDidKey ?: identityA.getLocalDeviceKeyPair().didKey.value
             val storeA = LavaSettingsStore(durableA, identityA)
 
             val currentSlice = storeA.slice(AppearanceDeviceKey)
             currentSlice.update { it.copy(fontSize = 20) }
 
-            val storeB = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
+            val storeB = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(LegacyInMemoryDurableStore()))
             storeB.applyRemoteState(storeA.encodeState())
 
             val remotePeerSlice = storeB.slice(AppearanceDeviceKey, SettingsScope.Device(localDeviceId))
@@ -198,7 +199,7 @@ val SettingsStoreTest by testSuite {
 
     testSuite("Slice caching and collision detection") {
         test("returns identical cached handle for same key and scope, and fails on colliding descriptor.") {
-            val store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
+            val store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(LegacyInMemoryDurableStore()))
 
             val s1 = store.slice(AppearanceUserKey)
             val s2 = store.slice(AppearanceUserKey)
@@ -221,7 +222,7 @@ val SettingsStoreTest by testSuite {
 
     testSuite("set and lens") {
         test("set and composable lens propagate updates and emit patches only for modified fields.") {
-            val store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
+            val store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(LegacyInMemoryDurableStore()))
             val patches = mutableListOf<Patch<SettingsTree>>()
             val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
                 store.patches.collect { patches.add(it) }
@@ -258,14 +259,14 @@ val SettingsStoreTest by testSuite {
 
     testSuite("Schema evolution") {
         test("preserves unknown vN+1 keys on vN across edits, restarts, and re-syncs, and falls back on unknown enum.") {
-            val v2Store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
+            val v2Store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(LegacyInMemoryDurableStore()))
             val v2Slice = v2Store.slice(AppearanceV2UserKey)
             v2Slice.update {
                 it.copy(theme = TestThemeModeV2.HighContrast, fontSize = 16, accentColor = "purple")
             }
 
             val v1Durable = InMemoryDurableStore()
-            val v1Store = LavaSettingsStore(v1Durable, LavaIdentityStore(InMemoryDurableStore()))
+            val v1Store = LavaSettingsStore(v1Durable, LavaIdentityStore(LegacyInMemoryDurableStore()))
             v1Store.applyRemoteState(v2Store.encodeState())
             val v1Slice = v1Store.slice(AppearanceUserKey)
             assertEquals(16, v1Slice.state.first { it.fontSize == 16 }.fontSize)
@@ -274,7 +275,7 @@ val SettingsStoreTest by testSuite {
             v1Slice.update { it.copy(fontSize = 20) }
             v1Store.close()
 
-            val v1Restarted = LavaSettingsStore(v1Durable, LavaIdentityStore(InMemoryDurableStore()))
+            val v1Restarted = LavaSettingsStore(v1Durable, LavaIdentityStore(LegacyInMemoryDurableStore()))
             val v1RestartedSlice = v1Restarted.slice(AppearanceUserKey)
             v1RestartedSlice.state.first { it.fontSize == 20 }
 
@@ -289,7 +290,7 @@ val SettingsStoreTest by testSuite {
 
         test("resolves @FallbackKeys in order on read without mutating SettingsTree.") {
             val durable = InMemoryDurableStore()
-            val identity = LavaIdentityStore(durable)
+            val identity = LavaIdentityStore(LegacyInMemoryDurableStore())
             val store = LavaSettingsStore(durable, identity)
 
             var tree = SettingsTree()
@@ -311,7 +312,7 @@ val SettingsStoreTest by testSuite {
         }
 
         test("migrate hook falls back to normal decoding when returning null and performs zero eager CRDT writes.") {
-            val store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
+            val store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(LegacyInMemoryDurableStore()))
             var tree = SettingsTree()
             val rep = ReplicaId("peer-legacy")
             tree = tree.piece(tree.setLeaf(rep, listOf("user", "appearance", "legacyScale"), SettingValue.IntVal(2), 10L).delta)
@@ -347,8 +348,9 @@ val SettingsStoreTest by testSuite {
     testSuite("Persistence and device revocation") {
         test("restores settings across restarts and prunes revoked device subtree.") {
             val durable = InMemoryDurableStore()
-            val identity = LavaIdentityStore(durable)
-            val registry = LavaDeviceRegistryStore(durable, identity)
+            val legacyStore = LegacyInMemoryDurableStore()
+            val identity = LavaIdentityStore(legacyStore)
+            val registry = LavaDeviceRegistryStore(legacyStore, identity)
             val store = LavaSettingsStore(durable, identity, registry)
 
             val enrolled =

@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.settings
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore as LegacyInMemoryDurableStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import kotlin.jvm.JvmInline
@@ -21,6 +21,7 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.contextual
+import us.tractat.kuilt.store.InMemoryDurableStore
 
 private enum class HierarchicalThemeMode {
     LIGHT,
@@ -108,7 +109,7 @@ private class HierarchicalAdvancingClock(private var nowMs: Long = 1000L) : Cloc
 
 private fun createStore(
     store: InMemoryDurableStore = InMemoryDurableStore(),
-    identityStore: IdentityStore = LavaIdentityStore(InMemoryDurableStore()),
+    identityStore: IdentityStore = LavaIdentityStore(LegacyInMemoryDurableStore()),
     clock: Clock = HierarchicalAdvancingClock(),
 ): LavaSettingsStore = LavaSettingsStore(store = store, identityStore = identityStore, clock = clock)
 
@@ -182,7 +183,7 @@ val HierarchicalSettingsTest by testSuite {
 
     test("never replicates localOnly nested subtree and preserves it across restart.") {
         val durableA = InMemoryDurableStore()
-        val identityA = LavaIdentityStore(InMemoryDurableStore())
+        val identityA = LavaIdentityStore(LegacyInMemoryDurableStore())
         val key =
             SettingsKey(
                 name = "local_nested",

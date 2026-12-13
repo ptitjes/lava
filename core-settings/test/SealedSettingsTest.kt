@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.settings
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore as LegacyInMemoryDurableStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import kotlin.test.assertEquals
@@ -12,6 +12,7 @@ import kotlin.time.Instant
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import us.tractat.kuilt.store.InMemoryDurableStore
 
 @Serializable
 private sealed interface Auth {
@@ -99,7 +100,7 @@ private class SealedAdvancingClock(private var nowMs: Long = 1000L) : Clock {
 
 private fun createStore(
     store: InMemoryDurableStore = InMemoryDurableStore(),
-    identityStore: IdentityStore = LavaIdentityStore(InMemoryDurableStore()),
+    identityStore: IdentityStore = LavaIdentityStore(LegacyInMemoryDurableStore()),
     clock: Clock = SealedAdvancingClock(),
 ): LavaSettingsStore = LavaSettingsStore(store = store, identityStore = identityStore, clock = clock)
 
@@ -277,7 +278,7 @@ val SealedSettingsTest by testSuite {
 
     test("falls back to defaultValue on unknown vN+1 subtype and preserves unknown data across edits and restart.") {
         val durableVn = InMemoryDurableStore()
-        val identityVn = LavaIdentityStore(InMemoryDurableStore())
+        val identityVn = LavaIdentityStore(LegacyInMemoryDurableStore())
         val peerVn = createStore(store = durableVn, identityStore = identityVn)
         val peerVnPlus1 = createStore()
 
