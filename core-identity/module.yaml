@@ -8,6 +8,8 @@ apply:
 
 dependencies:
   - //core-foundation: exported
+  - $libs.kuilt.identity: exported
+  - $libs.kuilt.seal: exported
   - $libs.cryptography.core
   - $libs.cryptography.provider.optimal
   - $libs.kotlinx.coroutines.core
@@ -25,4 +27,7 @@ settings:
     compilerPlugins:
       - id: dev.zacsweers.metro.compiler
         dependency: $libs.metro.compiler.plugin
+
+test-dependencies:
+  - $libs.kuilt.identity.test
 
