@@ -10,7 +10,6 @@ import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
 import io.github.ptitjes.lava.core.foundation.RootId
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.sync.CursorPosition
 import io.github.ptitjes.lava.core.sync.PeerPresence
 import io.github.ptitjes.lava.core.sync.PresenceChannel
@@ -29,12 +28,29 @@ import us.tractat.kuilt.crdt.EphemeralMap
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.session.test.FakeRoom
 import us.tractat.kuilt.session.test.fakeRoomPair
+import us.tractat.kuilt.store.DurableStore
+import us.tractat.kuilt.store.InMemoryDurableStore
+import us.tractat.kuilt.store.StoreKey
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+
+private class RecordingDurableStore(
+    private val delegate: DurableStore = InMemoryDurableStore(),
+) : DurableStore by delegate {
+    val writtenKeys = mutableListOf<StoreKey>()
+    var writeCount: Int = 0
+        private set
+
+    override suspend fun write(key: StoreKey, bytes: ByteArray) {
+        writtenKeys.add(key)
+        writeCount++
+        delegate.write(key, bytes)
+    }
+}
 
 val EphemeralPresenceChannelsTest by testSuite {
 
@@ -147,7 +163,7 @@ val EphemeralPresenceChannelsTest by testSuite {
 
     testSuite("Ephemeral presence — zero durable writes") {
         test("presence data is never written to DurableStore.") {
-            val store = InMemoryDurableStore()
+            val store = RecordingDurableStore()
             val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-a"))
             val documentStore = LavaDocumentStore(store = store, peerId = ReplicaId("peer-a"), evictionTimeoutMs = 0L)
 
@@ -155,9 +171,8 @@ val EphemeralPresenceChannelsTest by testSuite {
             treeStore.createDocRef(root.rootId, DocId("doc-1"), "Doc", DocTypeIds.MarkdownLd)
             val handle = documentStore.acquireLease(DocId("doc-1"))
 
-            val allKeys = store.list("")
-            val presenceKeys = allKeys.filter { path ->
-                path.contains("presence") || path.contains("cursor") || path.contains("selection")
+            val presenceKeys = store.writtenKeys.filter { key ->
+                key.name.contains("presence") || key.name.contains("cursor") || key.name.contains("selection")
             }
             assertEquals(0, presenceKeys.size, "No presence data should be written to disk")
 
@@ -167,7 +182,7 @@ val EphemeralPresenceChannelsTest by testSuite {
         }
 
         test("presence channel API does not trigger database writes.") {
-            val store = InMemoryDurableStore()
+            val store = RecordingDurableStore()
             val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-a"))
             val documentStore = LavaDocumentStore(store = store, peerId = ReplicaId("peer-a"), evictionTimeoutMs = 0L)
 
@@ -175,11 +190,20 @@ val EphemeralPresenceChannelsTest by testSuite {
             treeStore.createDocRef(root.rootId, DocId("doc-1"), "Doc", DocTypeIds.MarkdownLd)
             val handle = documentStore.acquireLease(DocId("doc-1"))
 
-            val keysBefore = store.list("").size
-            val keysAfter = store.list("").size
+            val writesBefore = store.writeCount
+            val channel = PresenceChannel(
+                docId = DocId("doc-1"),
+                localPeerId = ReplicaId("peer-a"),
+                room = FakeRoom(PeerId("peer-a")),
+                scope = CoroutineScope(Dispatchers.Default),
+            )
+            channel.setCursor(42)
+            channel.setSelection(10, 20)
+            val writesAfter = store.writeCount
 
-            assertEquals(keysBefore, keysAfter, "Presence operations must not write to disk")
+            assertEquals(writesBefore, writesAfter, "Presence operations must not write to disk")
 
+            channel.close()
             handle.release()
             documentStore.close()
             treeStore.close()

@@ -16,10 +16,10 @@ import io.github.ptitjes.lava.core.settings.DeviceProfileSettings
 import io.github.ptitjes.lava.core.settings.SecuritySettings
 import io.github.ptitjes.lava.core.settings.SettingsScope
 import io.github.ptitjes.lava.core.settings.UserProfileSettings
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import us.tractat.kuilt.store.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull

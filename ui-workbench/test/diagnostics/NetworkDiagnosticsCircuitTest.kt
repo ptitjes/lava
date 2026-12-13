@@ -24,7 +24,6 @@ import io.github.ptitjes.lava.core.sync.NetworkTransportMode
 import io.github.ptitjes.lava.core.sync.PeerMetricsState
 import io.github.ptitjes.lava.core.tree.ProjectionService
 import io.github.ptitjes.lava.core.foundation.RootId
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage
 import io.github.ptitjes.lava.ui.workbench.diagnostics.NetworkDiagnosticsPresenter
@@ -39,6 +38,7 @@ import kotlinx.coroutines.flow.StateFlow
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.session.Room
+import us.tractat.kuilt.store.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull

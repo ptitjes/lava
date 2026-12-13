@@ -27,6 +27,8 @@ import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.PlyId
 import us.tractat.kuilt.core.Rendezvous
 import us.tractat.kuilt.core.composite.CompositeLoom
+import us.tractat.kuilt.store.DurableStore
+import us.tractat.kuilt.store.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -36,7 +38,7 @@ import kotlin.time.Duration.Companion.seconds
 
 private fun createStartedInMemoryCoreGraph(
     peerId: String = "peer-jvm-1",
-    store: io.github.ptitjes.lava.core.foundation.storage.DurableStore = io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore(),
+    store: DurableStore = InMemoryDurableStore(),
     loom: us.tractat.kuilt.core.Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
     deviceKeyStore: us.tractat.kuilt.identity.DeviceKeyStore = us.tractat.kuilt.identity.InMemoryDeviceKeyStore(),
 ): CoreGraph {
@@ -226,8 +228,8 @@ val PlatformCompositeLoomTest by testSuite {
         val hostLoom = InMemoryMeshLoom(PeerId("enrolling-peer"))
         val joinerLoom = InMemoryMeshLoom(PeerId("authorizing-peer"))
 
-        val storeEnrolling = io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore()
-        val storeAuthorizing = io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore()
+        val storeEnrolling = InMemoryDurableStore()
+        val storeAuthorizing = InMemoryDurableStore()
 
         val graphEnrolling = createStartedInMemoryCoreGraph(peerId = "enrolling-peer", loom = hostLoom, store = storeEnrolling)
         val graphAuthorizing = createStartedInMemoryCoreGraph(peerId = "authorizing-peer", loom = joinerLoom, store = storeAuthorizing)
@@ -355,8 +357,8 @@ val PlatformCompositeLoomTest by testSuite {
         val loomEnrolling = MdnsWebSocketMeshLoom(selfPeerId = PeerId("mdns-enrolling-peer"))
         val loomAuthorizing = MdnsWebSocketMeshLoom(selfPeerId = PeerId("mdns-authorizing-peer"))
 
-        val storeEnrolling = io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore()
-        val storeAuthorizing = io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore()
+        val storeEnrolling = InMemoryDurableStore()
+        val storeAuthorizing = InMemoryDurableStore()
 
         val graphEnrolling = createStartedInMemoryCoreGraph(peerId = "mdns-enrolling-peer", loom = loomEnrolling, store = storeEnrolling)
         val graphAuthorizing = createStartedInMemoryCoreGraph(peerId = "mdns-authorizing-peer", loom = loomAuthorizing, store = storeAuthorizing)
@@ -881,8 +883,8 @@ val PlatformCompositeLoomTest by testSuite {
             val peer1 = if (p1Smaller) "peer-aaa-1" else "peer-zzz-1"
             val peer2 = if (p1Smaller) "peer-zzz-2" else "peer-aaa-2"
 
-            val store1 = io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore()
-            val store2 = io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore()
+            val store1 = InMemoryDurableStore()
+            val store2 = InMemoryDurableStore()
             val deviceKeyStore2 = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
 
             val loom1 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(peer1), useLoopbackRegistry = false)
@@ -1164,8 +1166,8 @@ val PlatformCompositeLoomTest by testSuite {
             val peer1 = if (p1Smaller) "peer-comp-aaa-1" else "peer-comp-zzz-1"
             val peer2 = if (p1Smaller) "peer-comp-zzz-2" else "peer-comp-aaa-2"
 
-            val store1 = io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore()
-            val store2 = io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore()
+            val store1 = InMemoryDurableStore()
+            val store2 = InMemoryDurableStore()
             val deviceKeyStore2 = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
 
             val graph1 =

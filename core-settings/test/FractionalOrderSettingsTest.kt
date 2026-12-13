@@ -1,7 +1,6 @@
 package io.github.ptitjes.lava.core.settings
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore as LegacyInMemoryDurableStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import kotlin.jvm.JvmInline
 import kotlin.test.assertEquals
@@ -76,7 +75,7 @@ private data class TaskBoardSettings(
 private fun newStore(durableStore: InMemoryDurableStore = InMemoryDurableStore()): LavaSettingsStore =
     LavaSettingsStore(
         store = durableStore,
-        identityStore = LavaIdentityStore(LegacyInMemoryDurableStore()),
+        identityStore = LavaIdentityStore(InMemoryDurableStore()),
         clock = Clock.System,
     )
 
