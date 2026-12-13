@@ -231,12 +231,6 @@ public class LavaTreeStore(
     private fun pinnedStoreKey(rootId: RootId): StoreKey<List<String>> =
         StoreKey("roots/${rootId.value}/pinned.json", ListSerializer(String.serializer()))
 
-    private object RootCatalogKey :
-        StoreKey<LWWMap<String, RootManifest>>(
-            "catalog/personal_roots.json",
-            LWWMap.serializer(String.serializer(), RootManifest.serializer()),
-        )
-
     override fun peekDocumentTitle(rootId: RootId, docId: DocId): String {
         return getInternalRootForTesting(rootId)?.findDocNode(docId)?.name ?: docId.value
     }
@@ -416,12 +410,13 @@ public class LavaTreeStore(
     }
 
     private suspend fun loadPersonalRootCatalog() {
-        val loaded = runCatching { store.read(RootCatalogKey) }.getOrNull() ?: return
+        val loaded =
+            runCatching { store.read(DurableStoreKeys.personalRootCatalog()) }.getOrNull() ?: return
         _rootCatalog.update { it.piece(loaded) }
     }
 
     private suspend fun persistPersonalRootCatalog() {
-        store.write(RootCatalogKey, _rootCatalog.value)
+        store.write(DurableStoreKeys.personalRootCatalog(), _rootCatalog.value)
     }
 
     override suspend fun refreshRoots(): Unit =

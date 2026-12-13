@@ -29,6 +29,8 @@ import io.github.ptitjes.lava.core.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.core.tree.LavaNodeKind
 import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
 import io.github.ptitjes.lava.core.tree.ReplicatedTree
+import io.github.ptitjes.lava.core.tree.readLocalRootIndex
+import io.github.ptitjes.lava.core.tree.readPersonalRootCatalog
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -112,17 +114,12 @@ public class ProjectionManager(
         val docMetaMap = mutableMapOf<DocId, ProjectedDocMeta>()
 
         // 3. Rebuild Tree Projections from roots
-        val rootKeys = store.list("roots/")
-        val rootIds = mutableSetOf<String>()
-        for (key in rootKeys) {
-            val parts = key.split("/")
-            if (parts.size >= 2) {
-                rootIds.add(parts[1])
-            }
-        }
+        val localIndex = store.readLocalRootIndex()
+        val catalog = store.readPersonalRootCatalog()?.entries?.values ?: emptyList()
+        val allRootIds = localIndex + catalog.map { it.rootId }
 
-        for (rootIdStr in rootIds) {
-            val rootId = RootId(rootIdStr)
+        for (rootId in allRootIds) {
+            val rootIdStr = rootId.value
             val tree =
                 ReplicatedTree.load(
                     store = store,
@@ -148,7 +145,7 @@ public class ProjectionManager(
                     )
                 treeProj.rebuildFromTree(tree)
 
-                // Collect metadata about all DocRefs for document projection pass
+                // Collect metadata about all DocRefs and DocAliases for document projection pass
                 val allNodeIds = mutableSetOf<String>()
                 fun collectChildren(parent: String) {
                     for (childId in tree.childrenOf(parent)) {
@@ -161,30 +158,36 @@ public class ProjectionManager(
                 for (nodeId in allNodeIds) {
                     val kind = tree.getKind(nodeId)
                     val meta = tree.getMetadata(nodeId)
-                    if (kind is LavaNodeKind.DocRef && meta != null) {
-                        docMetaMap[kind.docId] =
-                            ProjectedDocMeta(
-                                rootId = rootId,
-                                title = meta.name,
-                                docTypeId = kind.docTypeId,
-                            )
+                    if (meta != null) {
+                        when (kind) {
+                            is LavaNodeKind.DocRef -> {
+                                docMetaMap[kind.docId] =
+                                    ProjectedDocMeta(
+                                        rootId = rootId,
+                                        title = meta.name,
+                                        docTypeId = kind.docTypeId,
+                                    )
+                            }
+                            is LavaNodeKind.DocAlias -> {
+                                if (!docMetaMap.containsKey(kind.docId)) {
+                                    docMetaMap[kind.docId] =
+                                        ProjectedDocMeta(
+                                            rootId = rootId,
+                                            title = meta.name,
+                                            docTypeId = kind.docTypeId,
+                                        )
+                                }
+                            }
+                            is LavaNodeKind.Folder,
+                            null -> {}
+                        }
                     }
                 }
             }
         }
 
         // 4. Rebuild Document projections (documents table, FTS5 index, Quad Store)
-        val allDocIds = mutableSetOf<DocId>()
-        allDocIds.addAll(docMetaMap.keys)
-
-        val docKeys = store.list("documents/")
-        for (key in docKeys) {
-            val parts = key.split("/")
-            if (parts.size >= 2) {
-                val docIdStr = parts[1]
-                allDocIds.add(DocId(docIdStr))
-            }
-        }
+        val allDocIds = docMetaMap.keys
 
         val ftsDocuments = mutableListOf<DocumentContent>()
         val quadDocuments = mutableListOf<DocumentQuads>()

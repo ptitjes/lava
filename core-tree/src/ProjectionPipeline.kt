@@ -994,7 +994,7 @@ public class ProjectionPipeline(
             }
 
             // 2. Rebuild Document projections
-            val allDocIds = scanAllDocIds(docMetaMap.keys)
+            val allDocIds = docMetaMap.keys
             val ftsDocuments = mutableListOf<DocumentContent>()
             val quadDocuments = mutableListOf<DocumentQuads>()
             val docUpserts = mutableListOf<suspend () -> Unit>()
@@ -1127,7 +1127,7 @@ public class ProjectionPipeline(
     private suspend fun catchUpInternal() {
         TreeProjection.createTables(database, sqliteDispatcher)
         val docMetaMap = catchUpRootTrees()
-        for (docId in scanAllDocIds(docMetaMap.keys)) {
+        for (docId in docMetaMap.keys) {
             catchUpDocument(docId, docMetaMap[docId])
         }
     }
@@ -1341,22 +1341,19 @@ public class ProjectionPipeline(
     }
 
     private suspend fun listRootsFromStore(): List<RootInfo> {
-        val keys = store.list("roots/")
-        val rootIds = mutableSetOf<RootId>()
-        for (path in keys) {
-            val parts = path.split("/")
-            if (parts.size >= 2 && parts[0] == "roots" && parts[1].isNotBlank()) {
-                rootIds.add(parts[1].toRootId())
-            }
-        }
+        val localIndex = store.readLocalRootIndex()
+        val catalog = store.readPersonalRootCatalog()?.entries?.values ?: emptyList()
+        val catalogRootIds = catalog.map { it.rootId }.toSet()
+        val treeStoreRootIds = treeStore.roots.value.map { it.rootId }.toSet()
+        val allRootIds = localIndex + catalogRootIds + treeStoreRootIds
+
+        val catalogManifests = catalog.associateBy { it.rootId }
         val manifests = mutableListOf<RootInfo>()
-        for (rootId in rootIds) {
-            try {
-                val manifest = store.read(DurableStoreKeys.rootManifest(rootId))
-                manifests.add(RootInfo(rootId, manifest?.name ?: rootId.value))
-            } catch (_: Exception) {
-                manifests.add(RootInfo(rootId, rootId.value))
-            }
+        for (rootId in allRootIds) {
+            val manifest =
+                runCatching { store.read(DurableStoreKeys.rootManifest(rootId)) }.getOrNull()
+                    ?: catalogManifests[rootId]
+            manifests.add(RootInfo(rootId, manifest?.name ?: rootId.value))
         }
         return manifests.sortedBy { it.name }
     }
@@ -1393,25 +1390,6 @@ public class ProjectionPipeline(
                 is LavaNodeKind.Folder -> {}
             }
         }
-    }
-
-    private suspend fun scanAllDocIds(knownDocIds: Set<DocId>): Set<DocId> {
-        val docIds = knownDocIds.toMutableSet()
-        val docKeys = store.list("documents/")
-        for (path in docKeys) {
-            val parts = path.split("/")
-            if (parts.size >= 2 && parts[0] == "documents" && parts[1].isNotBlank()) {
-                docIds.add(parts[1].toDocId())
-            }
-        }
-        val docsKeys = store.list("docs/")
-        for (path in docsKeys) {
-            val parts = path.split("/")
-            if (parts.size >= 2 && parts[0] == "docs" && parts[1].isNotBlank()) {
-                docIds.add(parts[1].toDocId())
-            }
-        }
-        return docIds
     }
 
     public data class RootInfo(
