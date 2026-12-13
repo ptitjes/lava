@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.core.foundation.storage
 
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
+import us.tractat.kuilt.store.StoreKey as KuiltStoreKey
 
 /**
  * A persistent implementation of [DurableStore] backed by the `durable_store` table in SQLite over
@@ -27,24 +28,21 @@ public class SqliteDurableStore(
         }
     }
 
-    override suspend fun <T : Any> read(key: StoreKey<T>): T? = database.withConnection { conn ->
+    override suspend fun read(key: KuiltStoreKey): ByteArray? = database.withConnection { conn ->
         ensureTable(conn)
-        val bytes =
-            conn.prepare("SELECT value FROM durable_store WHERE key = ?").use { stmt ->
-                stmt.bindText(1, key.path)
-                if (stmt.step()) {
-                    stmt.getBlob(0)
-                } else {
-                    null
-                }
+        conn.prepare("SELECT value FROM durable_store WHERE key = ?").use { stmt ->
+            stmt.bindText(1, key.name)
+            if (stmt.step()) {
+                stmt.getBlob(0)
+            } else {
+                null
             }
-        bytes?.let { key.decode(it) }
+        }
     }
 
-    override suspend fun <T : Any> write(key: StoreKey<T>, value: T): Unit =
+    override suspend fun write(key: KuiltStoreKey, bytes: ByteArray): Unit =
         database.withConnection { conn ->
             ensureTable(conn)
-            val bytes = key.encode(value)
             conn
                 .prepare(
                     """
@@ -54,16 +52,16 @@ public class SqliteDurableStore(
                         .trimIndent(),
                 )
                 .use { stmt ->
-                    stmt.bindText(1, key.path)
+                    stmt.bindText(1, key.name)
                     stmt.bindBlob(2, bytes)
                     stmt.step()
                 }
         }
 
-    override suspend fun delete(key: StoreKey<*>): Unit = database.withConnection { conn ->
+    override suspend fun delete(key: KuiltStoreKey): Unit = database.withConnection { conn ->
         ensureTable(conn)
         conn.prepare("DELETE FROM durable_store WHERE key = ?").use { stmt ->
-            stmt.bindText(1, key.path)
+            stmt.bindText(1, key.name)
             stmt.step()
         }
     }
