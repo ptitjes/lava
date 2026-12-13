@@ -6,6 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.builtins.ByteArraySerializer
+import us.tractat.kuilt.store.StoreKey as KuiltStoreKey
 
 private object R1Key : StoreKey<ByteArray>("roots/r1/manifest.json", ByteArraySerializer())
 private object R2Key : StoreKey<ByteArray>("roots/r2/manifest.json", ByteArraySerializer())
@@ -13,7 +14,7 @@ private object D1Key : StoreKey<ByteArray>("docs/d1/content.crdt", ByteArraySeri
 private object DeviceKey : StoreKey<ByteArray>("identity/device-key.enc", ByteArraySerializer())
 
 val SqliteDurableStoreTest by testSuite {
-    test("read, write upsert, delete, and deterministic sorted list in memory") {
+    test("read, write upsert, delete, and deterministic sorted list in memory.") {
         val database = TestDatabaseFactory.openInMemoryDatabase()
         try {
             val store = SqliteDurableStore(database)
@@ -67,7 +68,37 @@ val SqliteDurableStoreTest by testSuite {
         }
     }
 
-    test("persists data across database close and reopen") {
+    test("implements Kuilt raw byte DurableStore contract.") {
+        val database = TestDatabaseFactory.openInMemoryDatabase()
+        try {
+            val store = SqliteDurableStore(database)
+            val rawKey = KuiltStoreKey("raw/bytes.bin")
+
+            // Read returns null when absent
+            assertNull(store.read(rawKey))
+
+            val rawData = byteArrayOf(1, 3, 3, 7)
+            store.write(rawKey, rawData)
+            assertContentEquals(rawData, store.read(rawKey))
+
+            // Atomic upsert
+            val updatedData = byteArrayOf(9, 9, 9, 9, 9)
+            store.write(rawKey, updatedData)
+            assertContentEquals(updatedData, store.read(rawKey))
+
+            // Delete removes key
+            store.delete(rawKey)
+            assertNull(store.read(rawKey))
+
+            // Delete on absent key is a no-op
+            store.delete(rawKey)
+            assertNull(store.read(rawKey))
+        } finally {
+            database.close()
+        }
+    }
+
+    test("persists data across database close and reopen.") {
         val tempDb = TestDatabaseFactory.openTempFileDatabase("lava_durable_store_test_")
         try {
             var store = SqliteDurableStore(tempDb.database)

@@ -8,6 +8,8 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ByteArraySerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.cbor.Cbor
+import us.tractat.kuilt.store.DurableStore as KuiltDurableStore
+import us.tractat.kuilt.store.StoreKey as KuiltStoreKey
 
 public open class StoreKey<T : Any>(
     public val path: String,
@@ -30,7 +32,7 @@ public open class StoreKey<T : Any>(
 }
 
 @OptIn(ExperimentalSerializationApi::class)
-private val StoreCbor: Cbor = Cbor { ignoreUnknownKeys = true }
+internal val StoreCbor: Cbor = Cbor { ignoreUnknownKeys = true }
 
 @OptIn(ExperimentalSerializationApi::class)
 public fun <T : Any> StoreKey<T>.encode(value: T): ByteArray =
@@ -86,12 +88,17 @@ public object DurableStoreKeys {
     public fun keyringContacts(): StoreKey<ByteArray> = KeyringContacts
 }
 
-public interface DurableStore : AutoCloseable {
-    public suspend fun <T : Any> read(key: StoreKey<T>): T?
+public interface DurableStore : KuiltDurableStore, AutoCloseable {
+    public suspend fun <T : Any> read(key: StoreKey<T>): T? =
+        read(KuiltStoreKey(key.path))?.let { key.decode(it) }
 
-    public suspend fun <T : Any> write(key: StoreKey<T>, value: T)
+    public suspend fun <T : Any> write(key: StoreKey<T>, value: T) {
+        write(KuiltStoreKey(key.path), key.encode(value))
+    }
 
-    public suspend fun delete(key: StoreKey<*>)
+    public suspend fun delete(key: StoreKey<*>) {
+        delete(KuiltStoreKey(key.path))
+    }
 
     public suspend fun list(prefix: String = ""): List<String>
 
@@ -102,16 +109,16 @@ public class InMemoryDurableStore : DurableStore {
     private val mutex = kotlinx.coroutines.sync.Mutex()
     private val data = mutableMapOf<String, ByteArray>()
 
-    override suspend fun <T : Any> read(key: StoreKey<T>): T? = mutex.withLock {
-        data[key.path]?.let { key.decode(it) }
+    override suspend fun read(key: KuiltStoreKey): ByteArray? = mutex.withLock {
+        data[key.name]?.copyOf()
     }
 
-    override suspend fun <T : Any> write(key: StoreKey<T>, value: T): Unit = mutex.withLock {
-        data[key.path] = key.encode(value)
+    override suspend fun write(key: KuiltStoreKey, bytes: ByteArray): Unit = mutex.withLock {
+        data[key.name] = bytes.copyOf()
     }
 
-    override suspend fun delete(key: StoreKey<*>): Unit = mutex.withLock {
-        data.remove(key.path)
+    override suspend fun delete(key: KuiltStoreKey): Unit = mutex.withLock {
+        data.remove(key.name)
     }
 
     override suspend fun list(prefix: String): List<String> = mutex.withLock {
@@ -120,60 +127,5 @@ public class InMemoryDurableStore : DurableStore {
 
     override fun close() {
         // Intentionally no-op to preserve persistent data across engine close/restart cycles
-    }
-}
-
-/**
- * A crash-simulating durable store wrapper for verifying recovery after sudden process kills and
- * partial write failures.
- */
-public class CrashSimulatedDurableStore(
-    private val delegate: DurableStore = InMemoryDurableStore(),
-) : DurableStore {
-    private var failNextWriteAtOffset: Int? = null
-    private var isKilled: Boolean = false
-
-    public fun failNextWrite(atByteOffset: Int = 0) {
-        failNextWriteAtOffset = atByteOffset
-    }
-
-    public fun simulateProcessKill() {
-        isKilled = true
-    }
-
-    public fun restart(): CrashSimulatedDurableStore {
-        isKilled = false
-        failNextWriteAtOffset = null
-        return this
-    }
-
-    override suspend fun <T : Any> read(key: StoreKey<T>): T? {
-        check(!isKilled) { "Process is dead from simulated crash" }
-        return delegate.read(key)
-    }
-
-    override suspend fun <T : Any> write(key: StoreKey<T>, value: T) {
-        check(!isKilled) { "Process is dead from simulated crash" }
-        val failOffset = failNextWriteAtOffset
-        if (failOffset != null) {
-            failNextWriteAtOffset = null
-            simulateProcessKill()
-            error("Simulated process crash during write to ${key.path} at byte offset $failOffset")
-        }
-        delegate.write(key, value)
-    }
-
-    override suspend fun delete(key: StoreKey<*>) {
-        check(!isKilled) { "Process is dead from simulated crash" }
-        delegate.delete(key)
-    }
-
-    override suspend fun list(prefix: String): List<String> {
-        check(!isKilled) { "Process is dead from simulated crash" }
-        return delegate.list(prefix).filter { !it.startsWith("staging/") }
-    }
-
-    override fun close() {
-        delegate.close()
     }
 }
