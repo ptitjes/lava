@@ -6,12 +6,12 @@ import io.github.ptitjes.lava.core.document.LavaDocumentStore
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
 import io.github.ptitjes.lava.core.foundation.RootId
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.text.Text
 import io.github.ptitjes.lava.core.tree.LavaNodeKind
 import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
 import us.tractat.kuilt.crdt.ReplicaId
 import io.github.ptitjes.lava.core.tree.ReplicatedTree
+import us.tractat.kuilt.store.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull

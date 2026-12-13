@@ -12,8 +12,8 @@ import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
 import io.github.ptitjes.lava.core.foundation.RootId
-import io.github.ptitjes.lava.core.foundation.storage.DurableStore
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
+import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.text.Text
 import io.github.ptitjes.lava.core.tree.projection.CanonicalUrlResolution
 import io.github.ptitjes.lava.core.tree.projection.PathAliasResolution
@@ -23,6 +23,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.VersionVector
+import us.tractat.kuilt.store.DurableStore
 
 /** Summary metadata for a Root discovered in the DurableStore. */
 public data class RootInfo(

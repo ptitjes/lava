@@ -32,7 +32,7 @@ public open class StoreKey<T : Any>(
 }
 
 @OptIn(ExperimentalSerializationApi::class)
-internal val StoreCbor: Cbor = Cbor { ignoreUnknownKeys = true }
+public val StoreCbor: Cbor = Cbor { ignoreUnknownKeys = true }
 
 @OptIn(ExperimentalSerializationApi::class)
 public fun <T : Any> StoreKey<T>.encode(value: T): ByteArray =
@@ -53,17 +53,17 @@ public object DurableStoreKeys {
     public object KeyringContacts :
         StoreKey<ByteArray>("keyring/contacts.crdt", ByteArraySerializer())
 
-    public fun rootTree(rootId: RootId): StoreKey<ByteArray> =
-        StoreKey("roots/${rootId.value}/tree.crdt", ByteArraySerializer())
+    public fun rootTree(rootId: RootId): KuiltStoreKey =
+        KuiltStoreKey("roots/${rootId.value}/tree.crdt")
 
-    public fun rootNodeMeta(rootId: RootId): StoreKey<ByteArray> =
-        StoreKey("roots/${rootId.value}/node-meta.crdt", ByteArraySerializer())
+    public fun rootNodeMeta(rootId: RootId): KuiltStoreKey =
+        KuiltStoreKey("roots/${rootId.value}/node-meta.crdt")
 
-    public fun rootKinds(rootId: RootId): StoreKey<ByteArray> =
-        StoreKey("roots/${rootId.value}/kinds.json", ByteArraySerializer())
+    public fun rootKinds(rootId: RootId): KuiltStoreKey =
+        KuiltStoreKey("roots/${rootId.value}/kinds.json")
 
-    public fun rootClock(rootId: RootId): StoreKey<Long> =
-        StoreKey("roots/${rootId.value}/clock.meta", Long.serializer())
+    public fun rootClock(rootId: RootId): TypedStoreKey<Long> =
+        TypedStoreKey("roots/${rootId.value}/clock.meta", Long.serializer())
 
     public fun rootPolicy(rootId: RootId): KuiltStoreKey =
         KuiltStoreKey("roots/${rootId.value}/policy.crdt")

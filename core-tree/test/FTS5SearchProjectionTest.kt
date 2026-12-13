@@ -3,7 +3,6 @@ package io.github.ptitjes.lava.core.tree
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
-import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.foundation.storage.TestDatabaseFactory
 import io.github.ptitjes.lava.core.tree.projection.DocumentContent
 import io.github.ptitjes.lava.core.tree.projection.FTS5SearchProjection
@@ -15,6 +14,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.store.InMemoryDurableStore
 
 val FTS5SearchProjectionTest by testSuite {
 
