@@ -65,43 +65,55 @@ An immutable URI of the form `lava:doc:<docId>` that resolves deterministically 
 _Avoid_: File path, permanent link, doc locator
 
 **Path Alias**:
-A human-friendly, hierarchical URI of the form `lava:<userId>/<root>/<path>` dynamically resolved against the active tree index.
+A human-friendly, hierarchical URI of the form `lava:<personaId>/<root>/<path>` dynamically resolved against the active tree index.
 _Avoid_: File URL, path link, slug
 
 **Fragment**:
 A sub-document target in `<docid>#<fragment>` resolved in deterministic priority order across Linked Data entity IRIs, heading slugs, or CRDT span anchor identifiers.
 _Avoid_: Hash tag, sub-anchor, section ref
 
-**User Master Identity**:
-The permanent, root cryptographic identity of a user represented by a long-lived Ed25519 public key.
-_Avoid_: Account name, username, user UUID
+**Persona**:
+A user's or agent's permanent cryptographic identity, identified by a `PersonaId` derived from its causal `PersonaGraph` of endorsed device keys rather than a single master private key.
+_Avoid_: User Master Identity, account name, username, user UUID
+
+**Agent Persona**:
+A distinct `Persona` representing an AI assistant or automated tool acting on behalf of a human Persona under an explicit `Agent Delegation`.
+_Avoid_: Bot user, service account, shadow key
+
+**Agent Delegation**:
+A one-hop, root-scoped cryptographic grant signed by a human Persona authorizing an `Agent Persona` to read or edit a specific Root within the delegating Persona's own `AccessRole` ceiling.
+_Avoid_: API key, bot token, agent pass
+
+**Ephemeral Room**:
+A `Sync Room` joined under an in-memory, throwaway `ActAs.Ephemeral` persona with no durable storage and an unlinkable derived `PeerId`, used for device pairing sessions and ad-hoc throwaway sessions.
+_Avoid_: Anonymous socket, temp channel, guest lobby
 
 **Recovery Phrase**:
-A 24-word mnemonic secret from which a User Master Identity's root cryptographic keypair is deterministically derived, enabling identity reconstruction without another online device.
+A 24-word mnemonic secret paired with a non-secret public `Inception` bundle (exportable offline or fetchable from a peer's `PersonaCache`) that derives a Persona's P-256 recovery key to endorse a replacement device.
 _Avoid_: Backup password, master password, seed string
 
 **Local Vault**:
-The device-scoped, optionally encrypted on-disk persistence container holding the local User Master Identity, Device Key, and replicated Roots and Documents—distinct from an individual Root.
+The device-scoped, optionally encrypted on-disk persistence container holding the local Persona, Device Key, and replicated Roots and Documents—distinct from an individual Root.
 _Avoid_: Root, workspace, account database
 
 **Device Key**:
-A physical device's local, non-exportable P-256 cryptographic identity managed by `kuilt-identity` (`DeviceKey` in `DeviceKeyStore.platform(...)`, identified by a W3C `DidKey` and signing application payloads via domain-separated `signApp`/`verifyApp`), paired with a local non-exportable P-256 `SealKeyPair` (`kuilt-seal`) for `Encrypted Key Box` decryption.
+A physical device's local, non-exportable P-256 Persona device key (identified by a W3C `DidKey` and signing application payloads via domain-separated `signApp`/`verifyApp`), paired with a local non-exportable P-256 sealing key for `Encrypted Key Box` decryption.
 _Avoid_: User key, session token, client secret
 
 **DidKey**:
 A W3C `did:key` (`did:key:zDn…`) identifier representing a physical device's P-256 `DeviceKey` in `kuilt-identity`, verified on every `Sync Room` `Member` and hashed (16-hex `SHA-256` prefix) to derive the device's compact CRDT `ReplicaId`.
 _Avoid_: Device UUID, raw pubkey hex, peer token
 
-**Device Certificate**:
-A cryptographic attestation signed by the User Master Identity delegating authoring and replication authority to a specific device's `DidKey` and per-device `SealPublicKey`.
-_Avoid_: API token, bearer token, auth header
+**Device Seal Announcement**:
+A device-signed attestation binding an active Persona device's `DidKey` to its per-device sealing public key and friendly display name.
+_Avoid_: Device Certificate, API token, bearer token, auth header
 
 **Device Registry**:
-A replicated `LWWMap` registry tracking all enrolled physical devices, display names, and revocation states associated with a User Master Identity.
+A replicated metadata projection over a Persona's active devices in its `PersonaGraph`, associating each valid device key with its friendly display name and `Device Seal Announcement`.
 _Avoid_: Device list, active sessions, client table
 
 **Peer Keyring**:
-A replicated `LWWMap` registry of trusted user master public keys and verified contact cards synchronized across a user's enrolled devices.
+A replicated registry of trusted collaborator Personas and verified contact cards synchronized across a user's enrolled devices.
 _Avoid_: User directory, contacts database, address book
 
 **Pairing QR**:
@@ -109,23 +121,23 @@ An ephemeral, high-utility QR code containing a short-lived rendezvous token and
 _Avoid_: Login barcode, auth code, sync link
 
 **Sync Room**:
-A Kuilt `SeamRoom` instance bound to either a user's paired personal devices (`lava:user:<userId>`) or a specific Shared Root (`lava:root:<rootId>`), authenticating members by proven `DidKey` under `HostAdmission` (`RoomAdmissionPolicy` + persisted `RevocationList`), converging symmetrically via deterministic host election (`min(PeerId)`) with `AdoptRole` over a long-lived `CompositeLoom` mesh `Seam`, and multiplexing entity-scoped `RoomChannel`s.
+A Kuilt `SeamRoom` instance bound to either a Persona's paired personal devices (`lava:user:<personaId>`) or a specific Shared Root (`lava:root:<rootId>`), authenticating members by proven `PersonaId` under `HostAdmission`, converging symmetrically via priority-weighted `electLobby` with automatic re-election on host loss, and multiplexing entity-scoped `RoomChannel`s.
 _Avoid_: Sync socket, collaboration session, network hub
 
 **RoomAdmissionPolicy**:
-The Persona-ready `HostAdmission` seam in `core-sync` controlling which newcomers a `Sync Room` host admits (strict `DeviceRegistryStore` `DidKey` allowlist + persisted `RevocationList` for `Personal Sync Room`s; epoch-bound `roomKey` capability + `RevocationList` for `Shared Root Sync Room`s on Kuilt `0.7.8`, upgrading to proven `PersonaId` admission when Kuilt Personas ships).
+The `HostAdmission` seam in `core-sync` controlling which newcomers a `Sync Room` host admits: matching the local `PersonaId` for `Personal Sync Room`s, and enforcing active `Root Access Policy` `PersonaId` membership plus persisted `RevocationList` checks for `Shared Root Sync Room`s.
 _Avoid_: Auth filter, socket gatekeeper, room ACL
 
 **Personal Sync Room**:
-The shared `Sync Room` (`lava:user:<userId>`) woven across all of a user's enrolled devices, multiplexing the User Channel (`lava:user:<userId>`), per-root channels (`lava:root:<rootId>`), and per-document channels (`lava:doc:<docId>`) across all personal Roots.
+The shared `Sync Room` (`lava:user:<personaId>`) woven across all of a Persona's enrolled devices, multiplexing the User Channel (`lava:user:<personaId>`), per-root channels (`lava:root:<rootId>`), and per-document channels (`lava:doc:<docId>`) across all personal Roots.
 _Avoid_: Account room, device hub, cloud sync socket
 
 **Shared Root Sync Room**:
-A dedicated `Sync Room` (`lava:root:<rootId>`) woven symmetrically by all collaborators holding the epoch-bound capability for a specific Shared Root, isolating admission, transport bearer secrets (`roomKey`), and multiplexed root and document channels to that Root.
+A dedicated `Sync Room` (`lava:root:<rootId>`) woven symmetrically by all collaborators whose `PersonaId` is authorized in the Root's `Root Access Policy` and holding the epoch-bound capability, isolating admission, transport bearer secrets (`roomKey`), and multiplexed root and document channels to that Root.
 _Avoid_: Workspace room, host server room, folder session
 
 **User Channel**:
-An entity-scoped channel (`lava:user:<userId>`) within a Personal Sync Room multiplexed via a `MuxSeam` into a personal root catalog sub-seam, a device registry sub-seam, and a peer keyring sub-seam.
+An entity-scoped channel (`lava:user:<personaId>`) within a Personal Sync Room multiplexed via a `MuxSeam` into a personal root catalog sub-seam, a Persona graph sub-seam, a device metadata sub-seam, and a peer keyring sub-seam.
 _Avoid_: Personal roots socket, account channel, device poll loop
 
 **Personal Root Catalog**:
@@ -157,7 +169,7 @@ A Root explicitly configured with multi-peer access permissions and encrypted wi
 _Avoid_: Shared folder, shared vault, collaborative workspace
 
 **Root Access Policy**:
-A root-level replicated access control declaration defining authorized User Master Identities, their assigned roles (`Owner`, `Editor`, `Viewer`), member-published verified `Device Certificate`s, and per-device `Encrypted Key Box`es.
+A root-level replicated access control declaration defining authorized Personas, their assigned roles (`Owner`, `Editor`, `Viewer`), member-published `Device Seal Announcement`s, and per-device `Encrypted Key Box`es.
 _Avoid_: Permission list, ACL table, role config
 
 **Root Content Key**:
@@ -233,7 +245,7 @@ The CRDT and projection module (`io.github.ptitjes.lava.core.tree` / `core.proje
 _Avoid_: Folder manager, tree service, hierarchy library
 
 **Core Identity Module (`core-identity`)**:
-The cryptographic identity and access module (`io.github.ptitjes.lava.core.identity` / `core.access`) providing `User Master Identity` (Ed25519 + deterministic `Recovery Phrase`), `kuilt-identity` P-256 `Device Key` / `DidKey` delegation certificates, P-256 pairing, `kuilt-seal` key boxes, and decentralized access control.
+The cryptographic identity and access module (`io.github.ptitjes.lava.core.identity` / `core.access`) providing Kuilt P-256 `Persona` / `PersonaStore` management, 24-word P-256 recovery, `Device Seal Announcement`s, `Agent Delegation` verification, `kuilt-seal` key boxes, and decentralized access control.
 _Avoid_: Auth module, crypto service, login manager
 
 **Core Access Package (`core-identity`, `core.access`)**:
@@ -353,11 +365,11 @@ An 8-character, grouped alphanumeric confirmation code derived from ephemeral pu
 _Avoid_: Verification pin, auth digits, pairing code
 
 **Device Pairing Screen**:
-The dedicated two-device interaction screen managing ephemeral rendezvous listeners, low-density Pairing QR display with real-time countdown timers, camera scanner reticles, and one-click certificate delegation.
+The dedicated two-device interaction screen managing an `Ephemeral Room` pairing session, low-density Pairing QR display with real-time countdown timers, camera scanner reticles, SAS confirmation, and one-click `PersonaGraph` device endorsement.
 _Avoid_: Enrollment wizard, pair view, device linker
 
 **Contact Card**:
-An exportable cryptographic identity credential containing a user's permanent `UserMasterPubKey`, default display alias, active `Device Certificate`s (binding each device's `DidKey` and per-device `SealPublicKey`), and network rendezvous hints, shared via QR code or `lava:user?...` URI.
+An exportable, self-contained cryptographic identity credential containing a Persona's `PersonaId`, compact `Inception` statement, default display alias, active `Device Seal Announcement`s, and network rendezvous hints, shared via QR code or `lava:user?...` URI.
 _Avoid_: Business card, profile link, user barcode
 
 **Sharing Dialog**:
@@ -377,7 +389,7 @@ The root Metro compile-time dependency injection graph interface in `ui-app` (`i
 _Avoid_: ServiceLocator, AppContainer, AppModule
 
 **CompositeLoom**:
-A symmetric Kuilt `Loom` bonding multiple constituent transport fabrics ("plies" such as `mdns`, `nw`, `nearby`, `in-memory`) into a single logical mesh `Seam` per room pattern (`sessionName` + `roomKey`), where `weave(Rendezvous.New(pattern))` simultaneously advertises and discovers peers across all active platform fabrics.
+A symmetric Kuilt `Loom` bonding multiple constituent transport fabrics ("plies" such as `mdns`, `nw`, `nearby`, optional TLS-pinned `hub`, and `in-memory`) into a single logical mesh `Seam` per room pattern (`sessionName` + `roomKey`), where `weave(Rendezvous.New(pattern))` simultaneously advertises and discovers peers across all active platform fabrics.
 _Avoid_: MultiTransport, TransportManager, MultipeerLoom
 
 **LavaDatabase**:
