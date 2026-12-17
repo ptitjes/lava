@@ -1,11 +1,17 @@
 package io.github.ptitjes.lava
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.settings.AppearanceSettings
+import io.github.ptitjes.lava.core.settings.ThemeMode
 import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import java.nio.file.Files
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 val DesktopCliOptionsTest by testSuite {
     testSuite("DesktopCliOptions.parse") {
@@ -150,6 +156,44 @@ val DesktopCliOptionsTest by testSuite {
                         "Expected lava.db to be created in --data-dir directory $dir",
                     )
                     assertTrue(appGraph.bootstrap.isFirstLaunch())
+                } finally {
+                    appGraph.close()
+                    coreGraph.close()
+                }
+            } finally {
+                dir.toFile().deleteRecursively()
+            }
+        }
+
+        test(
+            "preserves first-launch onboarding state after reading appearance settings and restoring geometry.",
+        ) {
+            val dir = Files.createTempDirectory("lava-cli-first-launch")
+            try {
+                val options =
+                    DesktopCliOptions.parse(
+                        arrayOf("--data-dir=${dir.toAbsolutePath()}", "--multiple-instances"),
+                    )
+                val (coreGraph, appGraph) =
+                    JvmAppGraphs.create(
+                        dataDir = DesktopDataDir.resolve(explicitDataDir = options.dataDir),
+                    )
+                try {
+                    val coordinator = appGraph.workbenchWindowCoordinator
+                    val appearanceSlice = coreGraph.settingsStore.slice(AppearanceSettings.Key)
+                    assertEquals(ThemeMode.SYSTEM, appearanceSlice.state.value.themeMode)
+
+                    coordinator.restoreGeometry()
+                    withContext(Dispatchers.Default) { delay(500) }
+
+                    assertTrue(
+                        appGraph.bootstrap.isFirstLaunch(),
+                        "Expected first launch to remain true before onboarding completes",
+                    )
+                    assertFalse(
+                        appGraph.bootstrap.hasPersistedIdentity(),
+                        "Expected no persisted identity before onboarding completes",
+                    )
                 } finally {
                     appGraph.close()
                     coreGraph.close()

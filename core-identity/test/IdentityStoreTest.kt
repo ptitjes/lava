@@ -13,6 +13,21 @@ import us.tractat.kuilt.store.InMemoryDurableStore
 val IdentityStoreTest by testSuite {
 
     testSuite("IdentityStore initialization and bootstrapping") {
+        test("reports no persisted identity on a fresh store without bootstrapping one.") {
+            val store = InMemoryDurableStore()
+            val identityStore = LavaIdentityStore(store)
+
+            assertFalse(identityStore.hasPersistedIdentity())
+            assertFalse(IdentityStore.hasPersistedIdentity(store))
+            assertEquals(null, identityStore.identityState.value)
+
+            identityStore.getOrCreateIdentity()
+            assertTrue(identityStore.hasPersistedIdentity())
+            assertTrue(IdentityStore.hasPersistedIdentity(store))
+
+            identityStore.close()
+        }
+
         test("generates and persists fresh identity and device keys on first access") {
             val store = InMemoryDurableStore()
             val identityStore = LavaIdentityStore(store)

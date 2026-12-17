@@ -44,6 +44,11 @@ public interface IdentityStore : AutoCloseable {
     /** Reactive stream of the active local user identity state. */
     public val identityState: StateFlow<UserIdentityState?>
 
+    /**
+     * Returns whether a local user identity is already persisted, without bootstrapping a new one.
+     */
+    public suspend fun hasPersistedIdentity(): Boolean = identityState.value != null
+
     /** Retrieve or bootstrap the local user identity state. */
     public suspend fun getOrCreateIdentity(): UserIdentityState
 
@@ -179,6 +184,11 @@ public class LavaIdentityStore(
                 }
             }
         }
+    }
+
+    override suspend fun hasPersistedIdentity(): Boolean = identityMutex.withLock {
+        localUserIdentity != null ||
+            runSuspendCatching { store.read(SelfIdentityKey) }.getOrNull() != null
     }
 
     override suspend fun getPeerId(): String {

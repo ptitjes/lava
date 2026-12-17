@@ -7,6 +7,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import us.tractat.kuilt.identity.DidKey
 import us.tractat.kuilt.identity.RevocationList
 import us.tractat.kuilt.store.InMemoryDurableStore
@@ -15,6 +19,29 @@ import us.tractat.kuilt.store.StoreKey
 val DeviceRegistryStoreTest by testSuite {
 
     testSuite("Device enrollment and local device initialization") {
+        test("does not bootstrap or persist an identity on initialization when none exists.") {
+            val store = InMemoryDurableStore()
+            val identityStore = LavaIdentityStore(store)
+            val registryStore = LavaDeviceRegistryStore(store, identityStore)
+
+            withContext(Dispatchers.Default) { delay(100) }
+
+            assertFalse(identityStore.hasPersistedIdentity())
+            assertFalse(IdentityStore.hasPersistedIdentity(store))
+            assertNull(store.read(StoreKey("identity/devices.json")))
+            assertTrue(registryStore.enrolledDevices.value.isEmpty())
+
+            // Once an identity is persisted (e.g., via onboarding), the local device loads cleanly.
+            val created = identityStore.getOrCreateIdentity()
+            val loadedDevices = registryStore.enrolledDevices.first { it.isNotEmpty() }
+            assertEquals(1, loadedDevices.size)
+            assertEquals(created.deviceDidKey, loadedDevices[0].deviceDidKey)
+            assertTrue(loadedDevices[0].isCurrentDevice)
+
+            registryStore.close()
+            identityStore.close()
+        }
+
         test("initializes primary workstation device from IdentityStore") {
             val store = InMemoryDurableStore()
             val identityStore = LavaIdentityStore(store)

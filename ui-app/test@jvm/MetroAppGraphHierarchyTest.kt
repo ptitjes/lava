@@ -16,6 +16,10 @@ import io.github.ptitjes.lava.ui.contracts.SettingsScreen
 import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.di.JvmAppGraphs
+import io.github.ptitjes.lava.ui.identity.onboarding.CreateLocalVaultScreen
+import io.github.ptitjes.lava.ui.identity.onboarding.OnboardingHubScreen
+import io.github.ptitjes.lava.ui.identity.onboarding.RestoreRecoveryPhraseScreen
+import io.github.ptitjes.lava.ui.identity.onboarding.SplashScreen
 import io.github.ptitjes.lava.ui.workbench.diagnostics.NetworkDiagnosticsScreen
 import io.github.ptitjes.lava.ui.workbench.search.OmnisearchScreen
 import java.nio.file.Files
@@ -208,6 +212,15 @@ val MetroAppGraphHierarchyTest by testSuite {
             assertNotNull(circuit.ui(RootAccessPolicyScreen("root-1")), "RootAccessPolicyUi")
             assertNotNull(circuit.ui(DevicePairingScreen()), "DevicePairingUi")
             assertNotNull(circuit.ui(SettingsScreen()), "SettingsUi")
+
+            assertNotNull(circuit.presenter(SplashScreen, navigator), "SplashPresenter")
+            assertNotNull(circuit.presenter(OnboardingHubScreen, navigator), "OnboardingHubPresenter")
+            assertNotNull(circuit.presenter(CreateLocalVaultScreen, navigator), "CreateLocalVaultPresenter")
+            assertNotNull(circuit.presenter(RestoreRecoveryPhraseScreen, navigator), "RestoreRecoveryPhrasePresenter")
+            assertNotNull(circuit.ui(SplashScreen), "SplashUi")
+            assertNotNull(circuit.ui(OnboardingHubScreen), "OnboardingHubUi")
+            assertNotNull(circuit.ui(CreateLocalVaultScreen), "CreateLocalVaultUi")
+            assertNotNull(circuit.ui(RestoreRecoveryPhraseScreen), "RestoreRecoveryPhraseUi")
         } finally {
             appGraph.close()
             coreGraph.close()

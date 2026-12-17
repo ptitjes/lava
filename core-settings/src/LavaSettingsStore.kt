@@ -11,6 +11,9 @@ import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.foundation.sync.DefaultKeyedQuiltCbor
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +34,7 @@ import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.piece
 import us.tractat.kuilt.store.DurableStore
 
+@OptIn(ExperimentalAtomicApi::class)
 @Suppress("TooManyFunctions")
 @SingleIn(CoreScope::class)
 @ContributesBinding(CoreScope::class, binding = binding<SettingsStore>())
@@ -55,20 +59,20 @@ public class LavaSettingsStore(
 
     private var tree: SettingsTree = SettingsTree()
     private var localTree: LocalSettingsTree = LocalSettingsTree()
-    private val refreshCallbacks = mutableListOf<() -> Unit>()
+    private val refreshCallbacks = AtomicReference<List<() -> Unit>>(emptyList())
     private var loaded = false
 
-    private var cachedLocalDeviceId: String? = null
+    private val cachedLocalDeviceId = AtomicReference<String?>(null)
     private var cachedReplicaId: ReplicaId? = null
 
     private data class SliceCacheKey(val scope: SettingsScope, val name: String)
 
     private data class CachedSlice(val key: SettingsKey<*>, val slice: SettingsSlice<*>)
 
-    private val sliceCache = LinkedHashMap<SliceCacheKey, CachedSlice>()
+    private val sliceCache = AtomicReference<Map<SliceCacheKey, CachedSlice>>(emptyMap())
 
     private suspend fun resolveLocalDeviceId(): String {
-        cachedLocalDeviceId?.let {
+        cachedLocalDeviceId.load()?.let {
             return it
         }
         val cert = identityStore.getDeviceCertificate()
@@ -76,22 +80,36 @@ public class LavaSettingsStore(
             cert?.deviceDidKey
                 ?: identityStore.getOrCreateIdentity().deviceDidKey
                 ?: identityStore.getDeviceIdentity().didKey.value
-        cachedLocalDeviceId = id
+        cachedLocalDeviceId.store(id)
         coalesceCurrentDeviceCache(id)
         return id
     }
 
+    private suspend fun resolvePersistedLocalDeviceIdOrNull(): String? {
+        cachedLocalDeviceId.load()?.let {
+            return it
+        }
+        if (!identityStore.hasPersistedIdentity()) {
+            return null
+        }
+        return resolveLocalDeviceId()
+    }
+
     private fun coalesceCurrentDeviceCache(localDeviceId: String) {
-        val toCoalesce =
-            sliceCache.entries
-                .filter { it.key.scope is SettingsScope.CurrentDevice }
-                .map { it.key to it.value }
-        for ((oldKey, cached) in toCoalesce) {
-            val newKey = SliceCacheKey(SettingsScope.Device(localDeviceId), oldKey.name)
-            val existing = sliceCache[newKey]
-            if (existing == null) {
-                sliceCache.remove(oldKey)
-                sliceCache[newKey] = cached
+        sliceCache.update { current ->
+            val toCoalesce = current.entries.filter { it.key.scope is SettingsScope.CurrentDevice }
+            if (toCoalesce.isEmpty()) {
+                current
+            } else {
+                val mutable = current.toMutableMap()
+                for ((oldKey, cached) in toCoalesce) {
+                    val newKey = SliceCacheKey(SettingsScope.Device(localDeviceId), oldKey.name)
+                    if (!mutable.containsKey(newKey)) {
+                        mutable.remove(oldKey)
+                        mutable[newKey] = cached
+                    }
+                }
+                mutable.toMap()
             }
         }
     }
@@ -109,8 +127,24 @@ public class LavaSettingsStore(
         scope.launch {
             mutex.withLock {
                 ensureLoadedLocked()
-                resolveLocalDeviceId()
+                resolvePersistedLocalDeviceIdOrNull()
                 notifyListeners()
+            }
+        }
+        scope.launch {
+            identityStore.identityState.collect { identity ->
+                val deviceDidKey = identity?.deviceDidKey
+                if (deviceDidKey != null) {
+                    mutex.withLock {
+                        ensureLoadedLocked()
+                        if (cachedLocalDeviceId.load() != deviceDidKey) {
+                            cachedLocalDeviceId.store(deviceDidKey)
+                            cachedReplicaId = ReplicaId(deviceDidKey)
+                            coalesceCurrentDeviceCache(deviceDidKey)
+                            notifyListeners()
+                        }
+                    }
+                }
             }
         }
         if (deviceRegistryStore != null) {
@@ -156,7 +190,7 @@ public class LavaSettingsStore(
     }
 
     private fun notifyListeners() {
-        for (cb in refreshCallbacks.toList()) {
+        for (cb in refreshCallbacks.load()) {
             cb()
         }
     }
@@ -200,6 +234,15 @@ public class LavaSettingsStore(
             is SettingsScope.LocalOnly -> listOf("local")
         }
 
+    private suspend fun resolveScopePathOrNull(scope: SettingsScope): List<String>? =
+        when (scope) {
+            is SettingsScope.User -> listOf("user")
+            is SettingsScope.Device -> listOf("device", scope.deviceId)
+            is SettingsScope.CurrentDevice ->
+                resolvePersistedLocalDeviceIdOrNull()?.let { listOf("device", it) }
+            is SettingsScope.LocalOnly -> listOf("local")
+        }
+
     private fun resolveEffectiveScope(
         key: SettingsKey<*>,
         requestedScope: SettingsScope?,
@@ -228,7 +271,7 @@ public class LavaSettingsStore(
                 }
         }
         if (effective is SettingsScope.CurrentDevice) {
-            val localId = cachedLocalDeviceId
+            val localId = cachedLocalDeviceId.load()
             if (localId != null) {
                 return SettingsScope.Device(localId)
             }
@@ -245,7 +288,7 @@ public class LavaSettingsStore(
             forceLocalOnly = resolvedScope is SettingsScope.LocalOnly,
         )
         val cacheKey = SliceCacheKey(resolvedScope, key.name)
-        val existing = sliceCache[cacheKey]
+        val existing = sliceCache.load()[cacheKey]
         if (existing != null) {
             require(existing.key == key) {
                 "Colliding SettingsKey descriptor for ($resolvedScope, '${key.name}')"
@@ -256,7 +299,8 @@ public class LavaSettingsStore(
         val stateFlow = MutableStateFlow(key.defaultValue)
 
         suspend fun readSliceLocked(): T {
-            val basePath = resolveScopePath(resolvedScope) + key.name
+            val scopePath = resolveScopePathOrNull(resolvedScope) ?: return key.defaultValue
+            val basePath = scopePath + key.name
             val forceLocalOnly = resolvedScope is SettingsScope.LocalOnly
             key.migrate?.invoke(rawReader)?.let {
                 return it
@@ -293,13 +337,6 @@ public class LavaSettingsStore(
                 }
             }
         }
-        refreshCallbacks.add(refresh)
-        this@LavaSettingsStore.scope.launch {
-            mutex.withLock {
-                ensureLoadedLocked()
-                stateFlow.value = readSliceLocked()
-            }
-        }
 
         val newSlice =
             object : SettingsSlice<T> {
@@ -333,7 +370,9 @@ public class LavaSettingsStore(
                                 previousEncoded = oldEncoded,
                             )
 
-                        val replicaId = resolveReplicaId()
+                        var resolvedReplicaId: ReplicaId? = null
+                        suspend fun requireReplicaId(): ReplicaId =
+                            resolvedReplicaId ?: resolveReplicaId().also { resolvedReplicaId = it }
                         var treeChanged = false
                         for ((path, value) in newEncoded.replicated) {
                             if (
@@ -345,7 +384,7 @@ public class LavaSettingsStore(
                                         tree.getLeaf(path) == null)
                             ) {
                                 val ts = tree.nextHlc(clock.now().toEpochMilliseconds())
-                                val patch = tree.setLeaf(replicaId, path, value, ts)
+                                val patch = tree.setLeaf(requireReplicaId(), path, value, ts)
                                 tree = tree.piece(patch.delta)
                                 emittedPatches.add(patch)
                                 treeChanged = true
@@ -353,7 +392,7 @@ public class LavaSettingsStore(
                         }
                         for (path in oldEncoded.replicated.keys) {
                             if (path !in newEncoded.replicated) {
-                                val patch = tree.removeKey(replicaId, path)
+                                val patch = tree.removeKey(requireReplicaId(), path)
                                 tree = tree.piece(patch.delta)
                                 emittedPatches.add(patch)
                                 treeChanged = true
@@ -364,7 +403,7 @@ public class LavaSettingsStore(
                             val currentTreeSet = tree.getSet(path).orEmpty()
                             for (elem in newSet) {
                                 if (elem !in oldSet || elem !in currentTreeSet) {
-                                    val patch = tree.addToSet(replicaId, path, elem)
+                                    val patch = tree.addToSet(requireReplicaId(), path, elem)
                                     tree = tree.piece(patch.delta)
                                     emittedPatches.add(patch)
                                     treeChanged = true
@@ -372,7 +411,7 @@ public class LavaSettingsStore(
                             }
                             for (elem in oldSet) {
                                 if (elem !in newSet) {
-                                    val patch = tree.removeFromSet(replicaId, path, elem)
+                                    val patch = tree.removeFromSet(requireReplicaId(), path, elem)
                                     tree = tree.piece(patch.delta)
                                     emittedPatches.add(patch)
                                     treeChanged = true
@@ -381,7 +420,7 @@ public class LavaSettingsStore(
                         }
                         for (path in oldEncoded.replicatedSets.keys) {
                             if (path !in newEncoded.replicatedSets) {
-                                val patch = tree.removeKey(replicaId, path)
+                                val patch = tree.removeKey(requireReplicaId(), path)
                                 tree = tree.piece(patch.delta)
                                 emittedPatches.add(patch)
                                 treeChanged = true
@@ -442,7 +481,27 @@ public class LavaSettingsStore(
                 }
             }
 
-        sliceCache[cacheKey] = CachedSlice(key, newSlice)
+        val candidate = CachedSlice(key, newSlice)
+        while (true) {
+            val current = sliceCache.load()
+            val winner = current[cacheKey]
+            if (winner != null) {
+                require(winner.key == key) {
+                    "Colliding SettingsKey descriptor for ($resolvedScope, '${key.name}')"
+                }
+                return winner.slice as SettingsSlice<T>
+            }
+            if (sliceCache.compareAndSet(current, current + (cacheKey to candidate))) {
+                break
+            }
+        }
+        refreshCallbacks.update { it + refresh }
+        this@LavaSettingsStore.scope.launch {
+            mutex.withLock {
+                ensureLoadedLocked()
+                stateFlow.value = readSliceLocked()
+            }
+        }
         return newSlice
     }
 
