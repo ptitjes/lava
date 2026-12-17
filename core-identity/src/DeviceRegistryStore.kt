@@ -15,6 +15,7 @@ import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -194,10 +195,23 @@ public class LavaDeviceRegistryStore(
     }
 
     init {
-        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             runSuspendCatching {
-                mutex.withLock {
-                    ensureDevicesLoadedLocked()
+                if (identityStore.hasPersistedIdentity()) {
+                    mutex.withLock {
+                        ensureDevicesLoadedLocked()
+                    }
+                }
+            }
+        }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            runSuspendCatching {
+                identityStore.identityState.collect { identity ->
+                    if (identity != null) {
+                        mutex.withLock {
+                            ensureDevicesLoadedLocked()
+                        }
+                    }
                 }
             }
         }

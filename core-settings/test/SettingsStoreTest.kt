@@ -2,14 +2,20 @@ package io.github.ptitjes.lava.core.settings
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.foundation.sync.DefaultKeyedQuiltCbor
+import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.identity.LavaDeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.ReplicaId
@@ -154,6 +160,41 @@ val SettingsStoreTest by testSuite {
     }
 
     testSuite("SettingsScopePolicy and CurrentDevice") {
+        test("does not bootstrap or persist identity when reading slices on a fresh profile.") {
+            val store = InMemoryDurableStore()
+            val identity = LavaIdentityStore(store)
+            val registry = LavaDeviceRegistryStore(store, identity)
+            val settingsStore = LavaSettingsStore(store, identity, registry)
+
+            val userSlice = settingsStore.slice(AppearanceUserKey)
+            val deviceSlice = settingsStore.slice(AppearanceDeviceKey, SettingsScope.CurrentDevice)
+            val localSlice = settingsStore.slice(AppearanceLocalKey)
+            localSlice.update { it.copy(fontSize = 18) }
+
+            withContext(Dispatchers.Default) { delay(100) }
+
+            assertFalse(identity.hasPersistedIdentity())
+            assertFalse(IdentityStore.hasPersistedIdentity(store))
+            assertEquals(TestThemeMode.System, userSlice.state.value.theme)
+            assertEquals(14, deviceSlice.state.value.fontSize)
+            assertEquals(18, localSlice.state.value.fontSize)
+
+            // Once onboarding persists an identity, CurrentDevice writes and reads resolve cleanly.
+            val created = identity.getOrCreateIdentity()
+            assertTrue(identity.hasPersistedIdentity())
+            deviceSlice.update { it.copy(fontSize = 22) }
+            val explicitDeviceSlice =
+                settingsStore.slice(
+                    AppearanceDeviceKey,
+                    SettingsScope.Device(created.deviceDidKey!!),
+                )
+            assertEquals(22, explicitDeviceSlice.state.first { it.fontSize == 22 }.fontSize)
+
+            settingsStore.close()
+            registry.close()
+            identity.close()
+        }
+
         test("enforces scopePolicy and rejects mismatched scopes with IllegalArgumentException.") {
             val store = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
 
