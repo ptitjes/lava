@@ -1,15 +1,26 @@
+@file:OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+
 package io.github.ptitjes.lava.net
 
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.webSocketSession
+import io.ktor.client.request.get
 import io.ktor.client.request.url
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.CacheControl
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.server.application.call
 import io.ktor.server.application.install
-import io.ktor.server.cio.CIO
-import io.ktor.server.cio.CIOApplicationEngine
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.netty.NettyApplicationEngine
+import io.ktor.server.response.header
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import io.ktor.server.websocket.DefaultWebSocketServerSession
 import io.ktor.server.websocket.WebSockets
@@ -19,12 +30,14 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.WebSocketSession
 import io.ktor.websocket.close
 import io.ktor.websocket.readBytes
-import java.util.*
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import javax.jmdns.JmDNS
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,28 +71,44 @@ import us.tractat.kuilt.core.SeamState
 import us.tractat.kuilt.core.Swatch
 import us.tractat.kuilt.core.TransportCapability
 import us.tractat.kuilt.core.TransportRole
+import us.tractat.kuilt.identity.DeviceKeyStore
+import us.tractat.kuilt.identity.DeviceProofGate
+import us.tractat.kuilt.identity.DeviceProofVerdict
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.PersonaCache
+import us.tractat.kuilt.identity.ProofNonces
+import us.tractat.kuilt.identity.RevocationList
 import us.tractat.kuilt.mdns.MDNSAdvertisement
 import us.tractat.kuilt.mdns.MDNSServiceAdvertiser
 import us.tractat.kuilt.mdns.MDNSServiceDiscoverer
 import us.tractat.kuilt.mdns.MDNSServiceType
+import us.tractat.kuilt.websocket.DeviceProofDialer
+import us.tractat.kuilt.websocket.KtorDeviceProof
+import us.tractat.kuilt.websocket.deviceProof
+import us.tractat.kuilt.websocket.tls.DevTlsIdentity
+import us.tractat.kuilt.websocket.tls.generateDevTlsIdentity
+import us.tractat.kuilt.websocket.tls.pinnedTlsHttpClient
+import us.tractat.kuilt.websocket.tls.tapTlsConnector
 
 /**
- * Symmetric mDNS + WebSocket mesh [Loom] ply on JVM.
+ * Symmetric mDNS + WebSocket mesh [Loom] ply on JVM with TLS and DeviceProof authentication.
  *
  * Implements [weave] for [Rendezvous.New] and [Rendezvous.Existing] by simultaneously hosting an
- * embedded WebSocket listener and browsing for matching advertisements (via loopback registry and
- * local mDNS discovery), deduplicating pairwise connections deterministically by [PeerId] into a
+ * embedded WSS listener and browsing for matching advertisements (via loopback registry and local
+ * mDNS discovery), authenticating peers via Kuilt 0.7.9 [DeviceProofDialer] and certificate
+ * fingerprint pinning, and deduplicating pairwise connections deterministically by [PeerId] into a
  * single multi-peer mesh [Seam].
  */
 public class MdnsWebSocketMeshLoom(
     public val selfPeerId: PeerId = PeerId("mdns-${UUID.randomUUID()}"),
-    private val httpClient: HttpClient = HttpClient {
-        install(io.ktor.client.plugins.websocket.WebSockets)
-    },
+    private val httpClient: HttpClient? = null,
     private val host: String = "0.0.0.0",
     port: Int = 0,
     public val wsPath: String = "/ws",
     private val useLoopbackRegistry: Boolean = true,
+    public val tlsIdentity: DevTlsIdentity =
+        generateDevTlsIdentity(subjectCommonName = "lava-mdns-mesh"),
+    private val deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
 ) : Loom, AutoCloseable {
 
     private val activeSeams = CopyOnWriteArrayList<MdnsWebSocketMeshSeam>()
@@ -87,18 +116,45 @@ public class MdnsWebSocketMeshLoom(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val initialPort = port
     private val jmdnsLazy: Lazy<JmDNS?> = lazy { createJmDns(selfPeerId) }
+    private val pinnedClients = ConcurrentHashMap<String, HttpClient>()
+
+    internal val activeSeamsList: List<MdnsWebSocketMeshSeam>
+        get() = activeSeams.toList()
+
+    private fun getPinnedClient(fingerprint: String): HttpClient =
+        pinnedClients.computeIfAbsent(fingerprint) {
+            pinnedTlsHttpClient(it)
+        }
 
     private val serverLazy:
-        Lazy<EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>> =
+        Lazy<EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>> =
         lazy {
-            embeddedServer(CIO, host = host, port = initialPort, watchPaths = emptyList()) {
-                    install(WebSockets)
-                    routing {
-                        webSocket(wsPath) {
-                            handleIncomingClient(this)
+            embeddedServer(
+                    factory = Netty,
+                    configure = {
+                        tapTlsConnector(identity = tlsIdentity, port = initialPort, host = host)
+                    },
+                    module = {
+                        install(WebSockets)
+                        routing {
+                            get(KtorDeviceProof.NONCE_PATH) {
+                                call.response.header(
+                                    HttpHeaders.CacheControl,
+                                    CacheControl.NoStore(null).toString(),
+                                )
+                                val gate = gateDeferred.await()
+                                val nonce = gate.issueNonce()
+                                call.respondText(
+                                    Base64.UrlSafe.encode(nonce),
+                                    ContentType.Text.Plain,
+                                )
+                            }
+                            webSocket(wsPath) {
+                                handleIncomingClient(this)
+                            }
                         }
-                    }
-                }
+                    },
+                )
                 .start(wait = false)
         }
 
@@ -112,6 +168,37 @@ public class MdnsWebSocketMeshLoom(
             val p = serverLazy.value.engine.resolvedConnectors().first().port
             resolvedBoundPort = p
             p
+        }
+
+    private val gateDeferred =
+        scope.async(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            val bp = boundPortDeferred.await()
+            val localIps =
+                java.net.NetworkInterface.getNetworkInterfaces()
+                    ?.toList()
+                    .orEmpty()
+                    .flatMap { it.inetAddresses.toList() }
+                    .map { it.hostAddress }
+            val hostNames = runCatching {
+                val lh = java.net.InetAddress.getLocalHost()
+                listOf(lh.hostName, lh.canonicalHostName, lh.hostAddress)
+            }
+                .getOrDefault(emptyList())
+            val allHosts =
+                (localIps +
+                        hostNames +
+                        listOf("127.0.0.1", "127.0.1.1", "localhost", "0.0.0.0", host))
+                    .distinct()
+            val audiences = allHosts.flatMap { listOf("https://$it:$bp", "https://$it") }.toSet()
+            val nonces = ProofNonces.create()
+            DeviceProofGate(
+                keyStore = deviceKeyStore,
+                revocations = RevocationList.inMemory(),
+                personas = PersonaCache.inMemory(bound = 1024, keys = deviceKeyStore),
+                audiences = audiences,
+                nonces = nonces,
+                roomId = "",
+            )
         }
 
     private suspend fun ensureBoundPort(): Int {
@@ -135,7 +222,8 @@ public class MdnsWebSocketMeshLoom(
                             .flatMap { it.inetAddresses.toList() }
                             .firstOrNull { it is java.net.Inet4Address }
 
-                val instanceName = "lava-${selfPeerId.value.take(8)}"
+                val instanceName =
+                    "lava-${selfPeerId.value.take(8)}-${UUID.randomUUID().toString().take(4)}"
                 if (preferredAddress != null) {
                     JmDNS.create(preferredAddress, instanceName)
                 } else {
@@ -172,7 +260,9 @@ public class MdnsWebSocketMeshLoom(
                 host = host,
                 boundPort = bp,
                 wsPath = wsPath,
-                httpClient = httpClient,
+                tlsIdentity = tlsIdentity,
+                deviceKeyStore = deviceKeyStore,
+                getPinnedClient = ::getPinnedClient,
                 jmdns = jmdnsLazy.value,
                 useLoopbackRegistry = useLoopbackRegistry,
                 onClosed = { activeSeams.remove(it) },
@@ -183,6 +273,20 @@ public class MdnsWebSocketMeshLoom(
     }
 
     private suspend fun handleIncomingClient(wsSession: DefaultWebSocketServerSession) {
+        val gate = gateDeferred.await()
+        val verdict = wsSession.call.deviceProof(gate)
+        if (verdict !is DeviceProofVerdict.Proven) {
+            runSuspendCatching {
+                wsSession.close(
+                    KtorCloseReason(
+                        KtorCloseReason.Codes.CANNOT_ACCEPT,
+                        "Device proof rejected: $verdict",
+                    ),
+                )
+            }
+            return
+        }
+
         val queryParams = wsSession.call.request.queryParameters
         val clientPeerId =
             queryParams["peer"]?.takeIf { it.isNotBlank() }?.let(::PeerId)
@@ -222,6 +326,10 @@ public class MdnsWebSocketMeshLoom(
             for (seam in toClose) {
                 seam.closeSync(CloseReason.Normal)
             }
+            pinnedClients.values.forEach {
+                val _ = runCatching { it.close() }
+            }
+            pinnedClients.clear()
             scope.cancel()
             if (jmdnsLazy.isInitialized()) {
                 val jmdnsInstance = jmdnsLazy.value
@@ -247,7 +355,9 @@ internal class MdnsWebSocketMeshSeam(
     private val host: String,
     private val boundPort: Int,
     private val wsPath: String,
-    private val httpClient: HttpClient,
+    private val tlsIdentity: DevTlsIdentity,
+    private val deviceKeyStore: DeviceKeyStore,
+    private val getPinnedClient: (String) -> HttpClient,
     private val jmdns: JmDNS?,
     private val useLoopbackRegistry: Boolean,
     private val onClosed: (MdnsWebSocketMeshSeam) -> Unit,
@@ -257,6 +367,14 @@ internal class MdnsWebSocketMeshSeam(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sequenceCounter = AtomicLong(0L)
     private val instanceId = UUID.randomUUID().toString().take(8)
+    private val tlsFingerprint = tlsIdentity.fingerprintSha256
+
+    private val txtExtensions = buildMap {
+        put("session", sessionName)
+        put("instance", instanceId)
+        put("tlsPin", tlsFingerprint)
+        put("pin", tlsFingerprint)
+    }
 
     private val advertiser: MDNSServiceAdvertiser? = jmdns?.let {
         MDNSServiceAdvertiser(
@@ -267,7 +385,7 @@ internal class MdnsWebSocketMeshSeam(
             selfId = selfId,
             wsPath = wsPath,
             roomKey = roomKey,
-            txtExtensions = mapOf("session" to sessionName, "instance" to instanceId),
+            txtExtensions = txtExtensions,
         )
     }
     private val discoverer: MDNSServiceDiscoverer? = jmdns?.let {
@@ -294,6 +412,9 @@ internal class MdnsWebSocketMeshSeam(
     )
 
     private val links = ConcurrentHashMap<PeerId, PeerLink>()
+    internal val linksCount: Int
+        get() = links.size
+
     private val latestAds = ConcurrentHashMap<PeerId, MDNSAdvertisement>()
     private val inFlightConnects = ConcurrentHashMap.newKeySet<PeerId>()
     private val linkMutex = Mutex()
@@ -306,7 +427,7 @@ internal class MdnsWebSocketMeshSeam(
             sessionName = sessionName,
             roomKey = roomKey,
             wsPath = wsPath,
-            txtExtensions = mapOf("session" to sessionName, "instance" to instanceId),
+            txtExtensions = txtExtensions,
         )
 
     @Volatile private var registerJob: kotlinx.coroutines.Job? = null
@@ -356,7 +477,7 @@ internal class MdnsWebSocketMeshSeam(
                         launch {
                             try {
                                 if (selfId.value > ad.serverPeerId.value) {
-                                    delay(1500)
+                                    delay(500)
                                 }
                                 val currentLink = links[ad.serverPeerId]
                                 val stillRestarted =
@@ -377,7 +498,7 @@ internal class MdnsWebSocketMeshSeam(
         }
     }
 
-    @Suppress("CyclomaticComplexMethod")
+    @Suppress("CyclomaticComplexMethod", "LongMethod")
     private suspend fun connectToPeer(ad: MDNSAdvertisement) {
         if (isClosed.get()) return
         val adInstance = ad.txtExtensions["instance"]
@@ -390,12 +511,29 @@ internal class MdnsWebSocketMeshSeam(
         ) {
             return
         }
+        val peerTlsPin = ad.txtExtensions["tlsPin"] ?: ad.txtExtensions["pin"]
+        if (peerTlsPin.isNullOrBlank()) {
+            return
+        }
         val targetHost = if (ad.host == "0.0.0.0" || ad.host.isBlank()) "127.0.0.1" else ad.host
-        val query =
-            "peer=${selfId.value}&session=${sessionName}&room=${roomKey.orEmpty()}&instance=$instanceId"
-        val url = "ws://$targetHost:${ad.port}${ad.wsPath}?$query"
+        val client = getPinnedClient(peerTlsPin)
+        val selfKey = deviceKeyStore.deviceKey()
+        val dialer =
+            DeviceProofDialer(
+                keyStore = deviceKeyStore,
+                issuer = selfKey.id,
+                roomId = roomKey ?: sessionName,
+                fetchNonce = { _ ->
+                    val nonceUrl = "https://$targetHost:${ad.port}${KtorDeviceProof.NONCE_PATH}"
+                    val nonceText = client.get(nonceUrl).bodyAsText().trim()
+                    Base64.UrlSafe.decode(nonceText)
+                },
+            )
+
+        val targetUrl = "wss://$targetHost:${ad.port}${ad.wsPath}"
         var attempts = 0
-        while (currentCoroutineContext().isActive && !isClosed.get() && attempts < 20) {
+        var backoffMs = 100L
+        while (currentCoroutineContext().isActive && !isClosed.get() && attempts < 100) {
             val activeLink = links[ad.serverPeerId]
             if (
                 activeLink != null &&
@@ -407,8 +545,26 @@ internal class MdnsWebSocketMeshSeam(
             }
             attempts++
             try {
-                val session = httpClient.webSocketSession {
-                    url(url)
+                val dialContext = dialer.dialContext(targetUrl)
+                val queryParams =
+                    mutableListOf(
+                        "peer=${selfId.value}",
+                        "session=${sessionName}",
+                        "room=${roomKey.orEmpty()}",
+                        "instance=$instanceId",
+                    )
+                dialContext.queryParams.forEach { (k, v) ->
+                    queryParams.add("$k=$v")
+                }
+                val fullUrl = "$targetUrl?${queryParams.joinToString("&")}"
+
+                val session = client.webSocketSession {
+                    url(fullUrl)
+                }
+                if (!session.isActive || session.incoming.isClosedForReceive) {
+                    delay(backoffMs)
+                    backoffMs = (backoffMs * 2).coerceAtMost(1000L)
+                    continue
                 }
                 pumpSessionFrames(
                     ad.serverPeerId,
@@ -420,7 +576,8 @@ internal class MdnsWebSocketMeshSeam(
             } catch (c: CancellationException) {
                 throw c
             } catch (_: Exception) {
-                delay(100)
+                delay(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(1000L)
             }
         }
     }
@@ -445,7 +602,7 @@ internal class MdnsWebSocketMeshSeam(
         isOutgoing: Boolean,
         remoteInstanceId: String? = null,
     ) {
-        if (isClosed.get()) {
+        if (isClosed.get() || !wsSession.isActive || wsSession.incoming.isClosedForReceive) {
             runSuspendCatching {
                 wsSession.close(KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Seam closed"))
             }
@@ -460,47 +617,67 @@ internal class MdnsWebSocketMeshSeam(
                 val isRestartedRemote =
                     remoteInstanceId != null &&
                         existing.remoteInstanceId != null &&
-                        remoteInstanceId != existing.remoteInstanceId
-                // If collision: prefer restarted remote, else prefer connection initiated by
-                // smaller PeerId
-                val preferNew =
-                    isRestartedRemote ||
-                        (if (selfId.value < peerId.value) isOutgoing else !isOutgoing)
-                if (preferNew) {
-                    replacedRestartedRemote = isRestartedRemote
-                    links.remove(peerId)
-                    runSuspendCatching {
-                        existing.wsSession.close(
-                            KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Replaced"),
-                        )
-                    }
+                        existing.remoteInstanceId != remoteInstanceId
+                if (isRestartedRemote) {
+                    replacedRestartedRemote = true
                     links[peerId] =
                         PeerLink(
-                            wsSession = wsSession,
+                            wsSession,
                             isOutgoing = isOutgoing,
                             remoteInstanceId = remoteInstanceId,
                         )
-                } else {
+                    _peers.update { (setOf(selfId) + links.keys) - peerId }
+                    runSuspendCatching {
+                        existing.wsSession.close(
+                            KtorCloseReason(
+                                KtorCloseReason.Codes.NORMAL,
+                                "Superseded by new instance session",
+                            ),
+                        )
+                    }
+                } else if (existing.isOutgoing == isOutgoing) {
                     shouldCloseSession = true
+                } else {
+                    val preferOutgoing = selfId.value > peerId.value
+                    if (isOutgoing == preferOutgoing) {
+                        links[peerId] =
+                            PeerLink(
+                                wsSession,
+                                isOutgoing = isOutgoing,
+                                remoteInstanceId = remoteInstanceId,
+                            )
+                        _peers.update { setOf(selfId) + links.keys }
+                        runSuspendCatching {
+                            existing.wsSession.close(
+                                KtorCloseReason(
+                                    KtorCloseReason.Codes.NORMAL,
+                                    "Superseded by tie-break preferred connection",
+                                ),
+                            )
+                        }
+                    } else {
+                        shouldCloseSession = true
+                    }
                 }
             } else {
                 links[peerId] =
                     PeerLink(
-                        wsSession = wsSession,
+                        wsSession,
                         isOutgoing = isOutgoing,
                         remoteInstanceId = remoteInstanceId,
                     )
-            }
-            if (replacedRestartedRemote) {
-                _peers.update { (setOf(selfId) + links.keys) - peerId }
-            } else {
                 _peers.update { setOf(selfId) + links.keys }
             }
         }
 
         if (shouldCloseSession) {
             runSuspendCatching {
-                wsSession.close(KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Duplicate link"))
+                wsSession.close(
+                    KtorCloseReason(
+                        KtorCloseReason.Codes.NORMAL,
+                        "Deduplicated connection in favor of existing link",
+                    ),
+                )
             }
             return
         }
@@ -515,50 +692,21 @@ internal class MdnsWebSocketMeshSeam(
         try {
             for (frame in wsSession.incoming) {
                 if (frame is Frame.Binary) {
-                    val bytes = frame.readBytes()
-                    val swatch =
-                        Swatch(
-                            payload = bytes,
-                            sender = peerId,
-                            sequence = sequenceCounter.incrementAndGet(),
-                        )
-                    incomingChannel.trySend(swatch)
+                    val payload = frame.readBytes()
+                    val seq = sequenceCounter.incrementAndGet()
+                    incomingChannel.send(Swatch(sender = peerId, payload = payload, sequence = seq))
                 }
             }
-        } catch (c: CancellationException) {
-            throw c
-        } catch (_: Exception) {} finally {
-            var reconnectAd: MDNSAdvertisement? = null
+        } catch (_: CancellationException) {
+            // Normal coroutine cancellation
+        } catch (_: Exception) {
+            // Link dropped
+        } finally {
             linkMutex.withLock {
                 val current = links[peerId]
                 if (current?.wsSession === wsSession) {
                     links.remove(peerId)
                     _peers.update { setOf(selfId) + links.keys }
-                    val candidateAd = latestAds[peerId]
-                    val adInstance = candidateAd?.txtExtensions?.get("instance")
-                    if (
-                        !isClosed.get() &&
-                            candidateAd != null &&
-                            adInstance != null &&
-                            adInstance != remoteInstanceId
-                    ) {
-                        reconnectAd = candidateAd
-                    }
-                }
-            }
-            val adToDial = reconnectAd
-            if (adToDial != null && inFlightConnects.add(peerId)) {
-                scope.launch {
-                    try {
-                        if (selfId.value > adToDial.serverPeerId.value) {
-                            delay(1500)
-                        }
-                        if (!links.containsKey(peerId) && !isClosed.get()) {
-                            connectToPeer(adToDial)
-                        }
-                    } finally {
-                        inFlightConnects.remove(peerId)
-                    }
                 }
             }
         }
@@ -632,7 +780,6 @@ internal class MdnsWebSocketMeshSeam(
                 }
             }
             incomingChannel.close()
-            scope.cancel()
             withContext(NonCancellable) {
                 linkMutex.withLock {
                     for (link in links.values) {
@@ -645,6 +792,7 @@ internal class MdnsWebSocketMeshSeam(
                     links.clear()
                 }
             }
+            scope.cancel()
             _peers.value = setOf(selfId)
             onClosed(this)
         }

@@ -78,6 +78,7 @@ public data class PairingPayloadState(
     public val deviceFingerprint: String = "",
     public val deviceSigningPublicKeyHex: String = "",
     public val deviceEncryptionPublicKeyHex: String = "",
+    public val tlsPin: String = "",
 )
 
 public sealed interface DevicePairingState {

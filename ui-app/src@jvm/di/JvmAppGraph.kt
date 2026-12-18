@@ -80,11 +80,17 @@ public object JvmAppGraphs {
         httpClient: HttpClient = HttpClient {
             install(WebSockets)
         },
+        deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
     ): Loom {
         val sessionSuffix = java.util.UUID.randomUUID().toString().take(8)
         val selfPeerId = PeerId("$peerId-$sessionSuffix")
         val lanPlies = mutableListOf<Pair<PlyId, Loom>>()
-        val mdnsLoom = MdnsWebSocketMeshLoom(selfPeerId = selfPeerId, httpClient = httpClient)
+        val mdnsLoom =
+            MdnsWebSocketMeshLoom(
+                selfPeerId = selfPeerId,
+                httpClient = httpClient,
+                deviceKeyStore = deviceKeyStore,
+            )
         lanPlies.add(PlyId("mdns") to mdnsLoom)
         if (NwPlatformLoom.isAvailable()) {
             lanPlies.add(PlyId("nw") to NwPlatformLoom(selfPeerId = selfPeerId))
@@ -162,17 +168,15 @@ public object JvmAppGraphs {
             val peerId =
                 IdentityStore.getPersistedPeerId(store)
                     ?: "peer-${java.util.UUID.randomUUID().toString().take(8)}"
+            val activeDeviceKeyStore = deviceKeyStore ?: defaultDeviceKeyStore(dataDir)
             val activeLoom =
                 loom
-                    ?: createDefaultLoom(peerId, settingsStore = settingsStore).also {
-                        createdDefaultLoom = it
-                    }
-            val activeDeviceKeyStore =
-                deviceKeyStore
-                    ?: DeviceKeyStore.platform(
-                        appId = "io.github.ptitjes.lava",
-                        directory = java.nio.file.Path.of(dataDir),
-                    )
+                    ?: createDefaultLoom(
+                            peerId,
+                            settingsStore = settingsStore,
+                            deviceKeyStore = activeDeviceKeyStore,
+                        )
+                        .also { createdDefaultLoom = it }
 
             val revocationList = RevocationList.open(PrefixedDurableStore(store))
             val personaStore = PersonaStore.open(PrefixedDurableStore(store), activeDeviceKeyStore)
@@ -207,6 +211,12 @@ public object JvmAppGraphs {
             }
         }
     }
+
+    private fun defaultDeviceKeyStore(dataDir: String): DeviceKeyStore =
+        DeviceKeyStore.platform(
+            appId = "io.github.ptitjes.lava",
+            directory = java.nio.file.Path.of(dataDir),
+        )
 
     public suspend fun createInMemory(
         peerId: String = "peer-jvm-1",
