@@ -33,7 +33,9 @@ import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.identity.DidKey
+import us.tractat.kuilt.identity.Inception
 import us.tractat.kuilt.identity.RevocationList
+import us.tractat.kuilt.identity.revoke
 import us.tractat.kuilt.store.DurableStore
 
 /** Representation of an enrolled physical device in the [DeviceRegistryStore]. */
@@ -138,6 +140,17 @@ public class LavaDeviceRegistryStore(
     public constructor(
         store: DurableStore,
         identityStore: IdentityStore,
+        revocationList: RevocationList?,
+    ) : this(
+        store = store,
+        identityStore = identityStore,
+        revocationList = revocationList,
+        dispatcher = Dispatchers.Default,
+    )
+
+    public constructor(
+        store: DurableStore,
+        identityStore: IdentityStore,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ) : this(
         store = store,
@@ -218,15 +231,11 @@ public class LavaDeviceRegistryStore(
     }
 
     private suspend fun resolveLocalDeviceId(): String {
-        cachedLocalDeviceId?.let {
-            return it
-        }
         val cert = identityStore.getDeviceCertificate()
         val id =
             cert?.deviceDidKey
                 ?: identityStore.getOrCreateIdentity().deviceDidKey
                 ?: identityStore.getDeviceIdentity().didKey.value
-        cachedLocalDeviceId = id
         return id
     }
 
@@ -321,13 +330,44 @@ public class LavaDeviceRegistryStore(
         return map
     }
 
-    private fun updateEnrolledDevicesState(
+    private suspend fun updateEnrolledDevicesState(
         localDeviceId: String,
         map: LWWMap<String, EnrolledDevice>,
     ) {
+        val persona = identityStore.getActivePersona()
+        val graph = persona?.let { identityStore.getPersonaStore().graph(it.id) }
+        val validDidKeys = graph?.validKeys
+
+        val graphKeys: Set<DidKey> =
+            graph
+                ?.statements
+                ?.mapNotNull { stmt ->
+                    when (stmt) {
+                        is Inception -> stmt.firstKey
+                        is us.tractat.kuilt.identity.Endorsement -> stmt.key
+                        is us.tractat.kuilt.identity.Revocation -> stmt.key
+                        else -> null
+                    }
+                }
+                ?.toSet() ?: emptySet()
+
         val list =
             map.entries.values
                 .map { dev ->
+                    val isRevoked =
+                        if (graph != null && graphKeys.isNotEmpty()) {
+                            val parsedKey = runCatching {
+                                DidKey.parse(dev.deviceDidKey.ifBlank { dev.deviceId })
+                            }
+                                .getOrNull()
+                            if (parsedKey != null && parsedKey in graphKeys) {
+                                !graph.isValid(parsedKey)
+                            } else {
+                                dev.isRevoked
+                            }
+                        } else {
+                            dev.isRevoked
+                        }
                     EnrolledDeviceState(
                         deviceId = dev.deviceId,
                         deviceName = dev.deviceName,
@@ -335,7 +375,7 @@ public class LavaDeviceRegistryStore(
                         deviceSigningPublicKeyHex = dev.deviceSigningPublicKeyHex,
                         deviceEncryptionPublicKeyHex = dev.deviceEncryptionPublicKeyHex,
                         enrolledAt = dev.enrolledAt,
-                        isRevoked = dev.isRevoked,
+                        isRevoked = isRevoked,
                         isCurrentDevice = dev.deviceId == localDeviceId,
                         signatureHex = dev.signatureHex,
                     )
@@ -390,9 +430,6 @@ public class LavaDeviceRegistryStore(
                 _devices.value = updated
                 updateEnrolledDevicesState(localDeviceId, updated)
                 saveDevicesInternal(updated)
-                if (device.isRevoked) {
-                    recordRevocation(device)
-                }
                 device
             }
         }

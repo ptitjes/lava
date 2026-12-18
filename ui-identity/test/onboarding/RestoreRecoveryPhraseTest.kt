@@ -138,6 +138,66 @@ val RestoreRecoveryPhraseTest by testSuite(testConfig = TestConfig.composeUiTest
         coreGraph.close()
     }
 
+    test("RestoreRecoveryPhrasePresenter restores Persona identity when Inception bundle is provided") {
+        val store1 = InMemoryDurableStore()
+        val coreGraph1 = createTestCoreGraph(store = store1, autoStart = false)
+        val phrase = io.github.ptitjes.lava.core.identity.RecoveryPhrase.generate()
+        val (originalPersona, inceptionBundle) = coreGraph1.identityStore.mintPersona(phrase, "Original Device")
+
+        val store2 = InMemoryDurableStore()
+        val coreGraph2 = createTestCoreGraph(store = store2, autoStart = false)
+        val navigator = FakeNavigator(RestoreRecoveryPhraseScreen)
+
+        val presenter =
+            RestoreRecoveryPhrasePresenter(
+                identityStore = coreGraph2.identityStore,
+                deviceRegistryStore = coreGraph2.deviceRegistryStore,
+                settingsStore = coreGraph2.settingsStore,
+                treeStore = coreGraph2.treeStore,
+                onStartCore = {},
+                defaultDeviceNameProvider = { "restored-device" },
+                navigator = navigator,
+            )
+
+        presenter.test {
+            var state = awaitItem()
+            state.eventSink(RestoreRecoveryPhraseScreen.Event.UpdatePhraseInput(phrase.phrase))
+            state = awaitItem()
+            state.eventSink(RestoreRecoveryPhraseScreen.Event.UpdateInceptionBundleInput(inceptionBundle.toText()))
+            state = awaitItem()
+
+            state.eventSink(RestoreRecoveryPhraseScreen.Event.NextFromPhrase)
+            do {
+                state = awaitItem()
+            } while (state.isValidatingPhrase)
+            assertEquals(RestoreRecoveryPhraseScreen.Step.NAMES, state.step)
+
+            state.eventSink(RestoreRecoveryPhraseScreen.Event.UpdateDisplayName("Bob"))
+            state = awaitItem()
+            state.eventSink(RestoreRecoveryPhraseScreen.Event.UpdateDeviceName("Bob Replacement"))
+            state = awaitItem()
+
+            state.eventSink(RestoreRecoveryPhraseScreen.Event.NextFromNames)
+            state = awaitItem()
+            assertEquals(RestoreRecoveryPhraseScreen.Step.BIOMETRIC_PREFERENCE, state.step)
+
+            state.eventSink(RestoreRecoveryPhraseScreen.Event.Complete)
+            val submittingState = awaitItem()
+            assertTrue(submittingState.isSubmitting)
+            val doneState = awaitItem()
+            assertFalse(doneState.isSubmitting)
+
+            val recoveredPersona = coreGraph2.identityStore.getActivePersona()
+            assertNotNull(recoveredPersona)
+            assertEquals(originalPersona.id, recoveredPersona.id)
+
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        coreGraph1.close()
+        coreGraph2.close()
+    }
+
     test("RestoreRecoveryPhrasePresenter shows clear validation errors on invalid word count, unknown words, and checksum failure") {
         val (_, validPhrase) = UserIdentity.generateWithRecoveryPhrase()
         val store = InMemoryDurableStore()
@@ -225,7 +285,7 @@ val RestoreRecoveryPhraseTest by testSuite(testConfig = TestConfig.composeUiTest
             onNodeWithText("Step 1 of 3").assertIsDisplayed()
             onNodeWithText("Invalid recovery phrase checksum").assertIsDisplayed()
 
-            onNode(hasSetTextAction()).performTextInput("abandon ability")
+            onAllNodes(hasSetTextAction())[0].performTextInput("abandon ability")
             waitForIdle()
             assertTrue(
                 events.contains(RestoreRecoveryPhraseScreen.Event.UpdatePhraseInput("abandon ability")),

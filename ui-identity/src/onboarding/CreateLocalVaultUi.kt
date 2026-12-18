@@ -175,6 +175,23 @@ private fun RecoveryPhraseStep(state: CreateLocalVaultScreen.State) {
         LavaText(if (state.isPhraseCopied) "Copied!" else "Copy recovery phrase")
     }
 
+    if (state.inceptionBundleText != null) {
+        LavaOutlinedButton(
+            onClick = {
+                coroutineScope.launch {
+                    val _ = runSuspendCatching {
+                        clipboard.setClipEntry(createClipEntry(state.inceptionBundleText))
+                    }
+                }
+                state.eventSink(CreateLocalVaultScreen.Event.CopyInceptionBundle)
+            },
+        ) {
+            LavaText(
+                if (state.isBundleCopied) "Copied Inception Bundle!" else "Copy Inception Bundle",
+            )
+        }
+    }
+
     SavedPhraseCheckbox(
         checked = state.hasSavedPhrase,
         onToggle = {

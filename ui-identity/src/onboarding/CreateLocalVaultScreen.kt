@@ -19,6 +19,8 @@ public data object CreateLocalVaultScreen : Screen {
         val recoveryWords: List<String> = emptyList(),
         val isPhraseCopied: Boolean = false,
         val hasSavedPhrase: Boolean = false,
+        val inceptionBundleText: String? = null,
+        val isBundleCopied: Boolean = false,
         val displayName: String = "",
         val deviceName: String = "",
         val deviceNameError: String? = null,
@@ -38,6 +40,8 @@ public data object CreateLocalVaultScreen : Screen {
         public data object Back : Event
 
         public data object CopyPhrase : Event
+
+        public data object CopyInceptionBundle : Event
 
         public data class ToggleSavedPhrase(public val checked: Boolean) : Event
 

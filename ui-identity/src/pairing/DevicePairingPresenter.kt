@@ -131,6 +131,7 @@ public class DevicePairingPresenter(
     }
 
     @Composable
+    @Suppress("CyclomaticComplexMethod")
     private fun rememberSyncedDeviceName(
         enrolledDevices: List<EnrolledDeviceState>,
     ): String {
@@ -144,7 +145,9 @@ public class DevicePairingPresenter(
             mutableStateOf(
                 if (screen.enrollOnly) {
                     deviceProfile?.deviceName?.takeIf { it.isNotBlank() }
-                        ?: registryDeviceName?.takeIf { it.isNotBlank() && it != "Lava Device" }
+                        ?: registryDeviceName?.takeIf {
+                            it.isNotBlank() && it != "Lava Device" && it != "Primary Workstation"
+                        }
                         ?: defaultDeviceName()
                 } else {
                     registryDeviceName ?: "Lava Device"
@@ -166,7 +169,8 @@ public class DevicePairingPresenter(
             if (
                 screen.enrollOnly &&
                     !registryDeviceName.isNullOrBlank() &&
-                    registryDeviceName != "Lava Device"
+                    registryDeviceName != "Lava Device" &&
+                    registryDeviceName != "Primary Workstation"
             ) {
                 localDeviceName = registryDeviceName
             }

@@ -113,6 +113,14 @@ private fun RestorePhraseStep(state: RestoreRecoveryPhraseScreen.State) {
         },
     )
 
+    InceptionBundleInputField(
+        bundleInput = state.inceptionBundleInput,
+        bundleError = state.bundleError,
+        onValueChange = {
+            state.eventSink(RestoreRecoveryPhraseScreen.Event.UpdateInceptionBundleInput(it))
+        },
+    )
+
     WizardNavigationRow(
         backLabel = "Back",
         onBack = { state.eventSink(RestoreRecoveryPhraseScreen.Event.Back) },
@@ -120,6 +128,48 @@ private fun RestorePhraseStep(state: RestoreRecoveryPhraseScreen.State) {
         nextEnabled = state.canAdvanceFromPhrase,
         onNext = { state.eventSink(RestoreRecoveryPhraseScreen.Event.NextFromPhrase) },
     )
+}
+
+@Composable
+private fun InceptionBundleInputField(
+    bundleInput: String,
+    bundleError: String?,
+    onValueChange: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        BasicText(
+            text = "Inception Bundle (optional for legacy profiles, required for Persona identity)",
+            style =
+                TextStyle(
+                    color = LavaTheme.colors.textPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+        )
+        val textFieldState = rememberSyncedTextFieldState(bundleInput, onValueChange)
+        LavaTextArea(
+            state = textFieldState,
+            modifier = Modifier.fillMaxWidth().height(100.dp),
+            placeholder = {
+                LavaText(
+                    text = "lava-inception-v1:... or {\"personaId\":...}",
+                    style =
+                        TextStyle(
+                            color = LavaTheme.colors.textSecondary,
+                            fontSize = 13.sp,
+                            fontFamily = FontFamily.Monospace,
+                        ),
+                )
+            },
+            outline = if (bundleError != null) LavaInputOutline.Error else LavaInputOutline.Normal,
+        )
+        if (bundleError != null) {
+            BasicText(
+                text = bundleError,
+                style = TextStyle(color = LavaTheme.colors.error, fontSize = 12.sp),
+            )
+        }
+    }
 }
 
 @Composable

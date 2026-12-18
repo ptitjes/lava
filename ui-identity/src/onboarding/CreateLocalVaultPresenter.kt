@@ -17,7 +17,7 @@ import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
-import io.github.ptitjes.lava.core.identity.UserIdentity
+import io.github.ptitjes.lava.core.identity.RecoveryPhrase
 import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.core.settings.DeviceProfileSettings
 import io.github.ptitjes.lava.core.settings.SecuritySettings
@@ -64,6 +64,8 @@ public class CreateLocalVaultPresenter(
         val recoveryWords: List<String> = emptyList(),
         val isPhraseCopied: Boolean = false,
         val hasSavedPhrase: Boolean = false,
+        val inceptionBundleText: String? = null,
+        val isBundleCopied: Boolean = false,
         val displayName: String = "",
         val deviceName: String = "",
         val deviceNameError: String? = null,
@@ -81,7 +83,7 @@ public class CreateLocalVaultPresenter(
 
         LaunchedEffect(Unit) {
             if (draft.recoveryWords.isEmpty()) {
-                val (_, phrase) = UserIdentity.generateWithRecoveryPhrase()
+                val phrase = RecoveryPhrase.generate()
                 draft = draft.copy(recoveryWords = phrase.words)
             }
         }
@@ -91,6 +93,8 @@ public class CreateLocalVaultPresenter(
             recoveryWords = draft.recoveryWords,
             isPhraseCopied = draft.isPhraseCopied,
             hasSavedPhrase = draft.hasSavedPhrase,
+            inceptionBundleText = draft.inceptionBundleText,
+            isBundleCopied = draft.isBundleCopied,
             displayName = draft.displayName,
             deviceName = draft.deviceName,
             deviceNameError = draft.deviceNameError,
@@ -143,6 +147,7 @@ public class CreateLocalVaultPresenter(
                 }
             }
             CreateLocalVaultScreen.Event.CopyPhrase -> draft.copy(isPhraseCopied = true)
+            CreateLocalVaultScreen.Event.CopyInceptionBundle -> draft.copy(isBundleCopied = true)
             is CreateLocalVaultScreen.Event.ToggleSavedPhrase ->
                 draft.copy(hasSavedPhrase = event.checked)
             CreateLocalVaultScreen.Event.NextFromPhrase ->
@@ -206,7 +211,8 @@ public class CreateLocalVaultPresenter(
         deviceName: String,
         biometricLockEnabled: Boolean,
     ): Result<Unit> = runSuspendCatching {
-        identityStore.restoreFromRecoveryPhrase(phrase)
+        val recoveryPhrase = RecoveryPhrase.parse(phrase)
+        identityStore.mintPersona(recoveryPhrase, deviceName)
 
         settingsStore
             .slice(UserProfileSettings.Key, SettingsScope.User)

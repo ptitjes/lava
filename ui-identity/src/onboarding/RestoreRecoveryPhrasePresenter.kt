@@ -16,6 +16,7 @@ import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
+import io.github.ptitjes.lava.core.identity.InceptionBundle
 import io.github.ptitjes.lava.core.identity.RecoveryPhrase
 import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.core.settings.DeviceProfileSettings
@@ -64,6 +65,9 @@ public class RestoreRecoveryPhrasePresenter(
         val phraseInput: String = "",
         val validatedPhrase: String? = null,
         val phraseError: String? = null,
+        val inceptionBundleInput: String = "",
+        val validatedBundle: String? = null,
+        val bundleError: String? = null,
         val isValidatingPhrase: Boolean = false,
         val displayName: String = "",
         val deviceName: String = "",
@@ -84,6 +88,8 @@ public class RestoreRecoveryPhrasePresenter(
             step = draft.step,
             phraseInput = draft.phraseInput,
             phraseError = draft.phraseError,
+            inceptionBundleInput = draft.inceptionBundleInput,
+            bundleError = draft.bundleError,
             isValidatingPhrase = draft.isValidatingPhrase,
             displayName = draft.displayName,
             deviceName = draft.deviceName,
@@ -96,13 +102,17 @@ public class RestoreRecoveryPhrasePresenter(
             val next = reduceEvent(draft = prev, event = event)
             draft = next
             if (!prev.isValidatingPhrase && next.isValidatingPhrase) {
-                scope.launch { validateAndAdvance(next.phraseInput) { draft = it(draft) } }
+                scope.launch {
+                    validateAndAdvance(next.phraseInput, next.inceptionBundleInput) {
+                        draft = it(draft)
+                    }
+                }
             }
             if (!prev.isSubmitting && next.isSubmitting) {
                 val phrase = next.validatedPhrase
                 if (phrase != null) {
                     scope.launch {
-                        submitRestoration(phrase, next) { draft = it(draft) }
+                        submitRestoration(phrase, next.validatedBundle, next) { draft = it(draft) }
                     }
                 }
             }
@@ -111,37 +121,51 @@ public class RestoreRecoveryPhrasePresenter(
 
     private suspend fun validateAndAdvance(
         input: String,
+        bundleInput: String,
         updateDraft: ((WizardDraft) -> WizardDraft) -> Unit,
     ) {
-        runSuspendCatching { RecoveryPhrase.parse(input) }
-            .onSuccess { parsed ->
-                updateDraft {
-                    it.copy(
-                        validatedPhrase = parsed.phrase,
-                        phraseError = null,
-                        isValidatingPhrase = false,
-                        step = RestoreRecoveryPhraseScreen.Step.NAMES,
-                    )
-                }
+        val phraseResult = runSuspendCatching { RecoveryPhrase.parse(input) }
+        val bundleResult =
+            if (bundleInput.isNotBlank()) {
+                runSuspendCatching { InceptionBundle.parse(bundleInput) }
+            } else {
+                Result.success(null)
             }
-            .onFailure { error ->
-                updateDraft {
-                    it.copy(
-                        validatedPhrase = null,
-                        phraseError = error.message ?: "Invalid recovery phrase",
-                        isValidatingPhrase = false,
-                    )
-                }
+
+        if (phraseResult.isSuccess && bundleResult.isSuccess) {
+            updateDraft {
+                it.copy(
+                    validatedPhrase = phraseResult.getOrThrow().phrase,
+                    phraseError = null,
+                    validatedBundle = bundleInput.takeIf { b -> b.isNotBlank() },
+                    bundleError = null,
+                    isValidatingPhrase = false,
+                    step = RestoreRecoveryPhraseScreen.Step.NAMES,
+                )
             }
+        } else {
+            updateDraft {
+                it.copy(
+                    validatedPhrase = null,
+                    phraseError = phraseResult.exceptionOrNull()?.message,
+                    validatedBundle = null,
+                    bundleError =
+                        bundleResult.exceptionOrNull()?.message ?: "Invalid Inception bundle",
+                    isValidatingPhrase = false,
+                )
+            }
+        }
     }
 
     private suspend fun submitRestoration(
         phrase: String,
+        bundleText: String?,
         submitted: WizardDraft,
         updateDraft: ((WizardDraft) -> WizardDraft) -> Unit,
     ) {
         completeVaultRestoration(
                 phrase = phrase,
+                bundleText = bundleText,
                 displayName = submitted.displayName.trim(),
                 deviceName = submitted.deviceName.trim(),
                 biometricLockEnabled = submitted.biometricLockEnabled,
@@ -179,9 +203,15 @@ public class RestoreRecoveryPhrasePresenter(
                     validatedPhrase = null,
                     phraseError = null,
                 )
+            is RestoreRecoveryPhraseScreen.Event.UpdateInceptionBundleInput ->
+                draft.copy(
+                    inceptionBundleInput = event.value,
+                    validatedBundle = null,
+                    bundleError = null,
+                )
             RestoreRecoveryPhraseScreen.Event.NextFromPhrase ->
                 if (!draft.isValidatingPhrase && draft.phraseInput.isNotBlank()) {
-                    draft.copy(isValidatingPhrase = true, phraseError = null)
+                    draft.copy(isValidatingPhrase = true, phraseError = null, bundleError = null)
                 } else {
                     draft
                 }
@@ -233,11 +263,12 @@ public class RestoreRecoveryPhrasePresenter(
 
     private suspend fun completeVaultRestoration(
         phrase: String,
+        bundleText: String?,
         displayName: String,
         deviceName: String,
         biometricLockEnabled: Boolean,
     ): Result<Unit> = runSuspendCatching {
-        identityStore.restoreFromRecoveryPhrase(phrase)
+        identityStore.restoreFromRecoveryPhrase(phrase, bundleText)
 
         settingsStore
             .slice(UserProfileSettings.Key, SettingsScope.User)

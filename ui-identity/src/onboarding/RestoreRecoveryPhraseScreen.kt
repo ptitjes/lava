@@ -18,6 +18,8 @@ public data object RestoreRecoveryPhraseScreen : Screen {
         val step: Step = Step.RECOVERY_PHRASE,
         val phraseInput: String = "",
         val phraseError: String? = null,
+        val inceptionBundleInput: String = "",
+        val bundleError: String? = null,
         val isValidatingPhrase: Boolean = false,
         val displayName: String = "",
         val deviceName: String = "",
@@ -38,6 +40,8 @@ public data object RestoreRecoveryPhraseScreen : Screen {
         public data object Back : Event
 
         public data class UpdatePhraseInput(public val value: String) : Event
+
+        public data class UpdateInceptionBundleInput(public val value: String) : Event
 
         public data object NextFromPhrase : Event
 
