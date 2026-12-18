@@ -39,6 +39,8 @@ import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.identity.DeviceKeyStore
 import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.PersonaCache
+import us.tractat.kuilt.identity.PersonaStore
 import us.tractat.kuilt.identity.RevocationList
 import us.tractat.kuilt.store.DurableStore
 import us.tractat.kuilt.store.InMemoryDurableStore
@@ -54,6 +56,8 @@ public interface TestSyncGraph {
     public val loom: Loom
     public val deviceKeyStore: DeviceKeyStore
     public val revocationList: RevocationList
+    public val personaStore: PersonaStore
+    public val personaCache: PersonaCache
     public val roomAdmissionPolicy: RoomAdmissionPolicy
     public val config: CoreConfig
 
@@ -102,6 +106,8 @@ public interface TestSyncGraph {
             @Provides loom: Loom,
             @Provides deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
             @Provides revocationList: RevocationList = RevocationList.inMemory(),
+            @Provides personaStore: PersonaStore,
+            @Provides personaCache: PersonaCache = PersonaCache.inMemory(bound = 1024),
             @Provides dispatcher: CoroutineDispatcher,
             @Provides config: CoreConfig = CoreConfig(),
         ): TestSyncGraph
@@ -131,6 +137,8 @@ internal suspend fun createTestCoreGraph(
     loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
     deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
     revocationList: RevocationList? = null,
+    personaStore: PersonaStore? = null,
+    personaCache: PersonaCache? = null,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     userId: String = "local-user",
     documentEvictionTimeoutMs: Long = 0L,
@@ -139,6 +147,10 @@ internal suspend fun createTestCoreGraph(
 ): TestSyncGraph {
     val resolvedDatabase = database ?: LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH)
     val resolvedRevocationList = revocationList ?: RevocationList.open(PrefixedDurableStore(store))
+    val resolvedPersonaStore =
+        personaStore ?: PersonaStore.open(PrefixedDurableStore(store), deviceKeyStore)
+    val resolvedPersonaCache =
+        personaCache ?: PersonaCache.inMemory(bound = 1024, keys = deviceKeyStore)
     val graph =
         createDynamicGraphFactory<TestSyncGraph.Factory>(
                 FastTestBindings(
@@ -154,6 +166,8 @@ internal suspend fun createTestCoreGraph(
                 loom = loom,
                 deviceKeyStore = deviceKeyStore,
                 revocationList = resolvedRevocationList,
+                personaStore = resolvedPersonaStore,
+                personaCache = resolvedPersonaCache,
                 dispatcher = dispatcher,
                 config =
                     CoreConfig(

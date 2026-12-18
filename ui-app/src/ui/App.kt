@@ -12,6 +12,7 @@ import com.slack.circuit.foundation.rememberCircuitNavigator
 import com.slack.circuit.overlay.ContentWithOverlays
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
+import io.github.ptitjes.lava.core.foundation.storage.PrefixedDurableStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.core.settings.ThemeMode
@@ -23,6 +24,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.reload.DevelopmentEntryPoint
 import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.PersonaCache
+import us.tractat.kuilt.identity.PersonaStore
 import us.tractat.kuilt.store.InMemoryDurableStore
 
 @Composable
@@ -55,13 +59,20 @@ public fun AppPreview(
         produceState<Pair<CoreGraph, AppGraph>?>(initialValue = null) {
             val peerId = "peer-preview-1"
             val database = LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH)
+            val store = InMemoryDurableStore()
+            val deviceKeyStore = InMemoryDeviceKeyStore()
+            val personaStore = PersonaStore.open(PrefixedDurableStore(store), deviceKeyStore)
+            val personaCache = PersonaCache.inMemory(bound = 1024, keys = deviceKeyStore)
             val coreGraph =
                 createGraphFactory<CoreGraph.Factory>()
                     .create(
-                        store = InMemoryDurableStore(),
+                        store = store,
                         database = database,
                         peerId = peerId,
                         loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
+                        deviceKeyStore = deviceKeyStore,
+                        personaStore = personaStore,
+                        personaCache = personaCache,
                         dispatcher = Dispatchers.Default,
                     )
             val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)

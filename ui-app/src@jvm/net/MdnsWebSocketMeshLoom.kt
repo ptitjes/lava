@@ -163,9 +163,10 @@ public class MdnsWebSocketMeshLoom(
                 is Rendezvous.Existing -> rendezvous.tag.sessionName to rendezvous.tag.roomKey
             }
 
+        val effectiveSelfId = rendezvous.selfId ?: selfPeerId
         val seam =
             MdnsWebSocketMeshSeam(
-                selfId = selfPeerId,
+                selfId = effectiveSelfId,
                 sessionName = sessionName,
                 roomKey = roomKey,
                 host = host,

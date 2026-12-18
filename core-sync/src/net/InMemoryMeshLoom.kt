@@ -54,7 +54,8 @@ public class InMemoryMeshLoom(
         val hub = globalMutex.withLock {
             hubs.getOrPut(hubKey) { VirtualMeshHub(hubKey) }
         }
-        return hub.register(selfPeerId, policy)
+        val effectiveSelfId = rendezvous.selfId ?: selfPeerId
+        return hub.register(effectiveSelfId, policy)
     }
 
     private data class HubKey(val sessionName: String, val roomKey: String?)

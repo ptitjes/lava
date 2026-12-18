@@ -8,6 +8,7 @@ import us.tractat.kuilt.core.Rendezvous
 import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.core.TransportCapability
 import us.tractat.kuilt.core.TransportRole
+import us.tractat.kuilt.nw.NwLoom
 import us.tractat.kuilt.nw.appleNwLoom
 
 /**
@@ -16,24 +17,54 @@ import us.tractat.kuilt.nw.appleNwLoom
 public class NwPlatformLoom(
     public val selfPeerId: PeerId = PeerId("nw-ios"),
     public val serviceType: String = LavaRendezvous.SERVICE_TYPE,
-) : Loom {
+) : Loom, AutoCloseable {
+
+    private val activeLooms = mutableMapOf<String, NwLoom>()
+    private var closed = false
+
     override suspend fun weave(rendezvous: Rendezvous): Seam {
-        val roomKey = when (rendezvous) {
-            is Rendezvous.New -> rendezvous.pattern.roomKey ?: ""
-            is Rendezvous.Existing -> rendezvous.tag.roomKey ?: ""
-        }
-        val nwLoom = appleNwLoom(
-            serviceType = serviceType,
-            roomKey = roomKey,
-            selfId = selfPeerId,
-        )
+        check(!closed) { "NwPlatformLoom is closed" }
+        val roomKey =
+            when (rendezvous) {
+                is Rendezvous.New ->
+                    requireNotNull(rendezvous.pattern.roomKey) {
+                        "Pattern.roomKey must not be null for Network.framework weave"
+                    }
+                is Rendezvous.Existing ->
+                    requireNotNull(rendezvous.tag.roomKey) {
+                        "Tag.roomKey must not be null for Network.framework weave"
+                    }
+            }
+        val effectiveSelfId = rendezvous.selfId ?: selfPeerId
+        val loomKey = "$roomKey:${effectiveSelfId.value}"
+        val nwLoom =
+            activeLooms.getOrPut(loomKey) {
+                appleNwLoom(
+                    serviceType = serviceType,
+                    roomKey = roomKey,
+                    selfId = effectiveSelfId,
+                )
+            }
         return nwLoom.weave(rendezvous)
     }
 
     override fun capability(): TransportCapability {
         return TransportCapability(
             roles = setOf(TransportRole.Discovery, TransportRole.Data, TransportRole.WifiDirect),
-            availability = FabricAvailability.Available,
+            availability =
+                if (closed) {
+                    FabricAvailability.Unavailable("NwPlatformLoom is closed")
+                } else {
+                    FabricAvailability.Available
+                },
         )
+    }
+
+    override fun close() {
+        closed = true
+        for (loom in activeLooms.values) {
+            val _ = runCatching { loom.close() }
+        }
+        activeLooms.clear()
     }
 }

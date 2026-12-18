@@ -14,6 +14,8 @@ import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.identity.DeviceKeyStore
 import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.PersonaCache
+import us.tractat.kuilt.identity.PersonaStore
 import us.tractat.kuilt.identity.RevocationList
 import us.tractat.kuilt.identity.platform
 import us.tractat.kuilt.store.DurableStore
@@ -48,6 +50,8 @@ public object WasmJsAppGraphs {
         val activeDeviceKeyStore =
             deviceKeyStore ?: DeviceKeyStore.platform("io.github.ptitjes.lava")
         val revocationList = RevocationList.open(PrefixedDurableStore(activeStore))
+        val personaStore = PersonaStore.open(PrefixedDurableStore(activeStore), activeDeviceKeyStore)
+        val personaCache = PersonaCache.inMemory(bound = 1024, keys = activeDeviceKeyStore)
         val coreGraph =
             createGraphFactory<CoreGraph.Factory>()
                 .create(
@@ -57,6 +61,8 @@ public object WasmJsAppGraphs {
                     loom = activeLoom,
                     deviceKeyStore = activeDeviceKeyStore,
                     revocationList = revocationList,
+                    personaStore = personaStore,
+                    personaCache = personaCache,
                     dispatcher = dispatcher,
                 )
         val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
