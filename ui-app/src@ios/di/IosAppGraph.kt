@@ -5,14 +5,26 @@ import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.foundation.storage.PrefixedDurableStore
 import io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
+import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.runtime.CoreGraph
+import io.github.ptitjes.lava.core.settings.HubSettings
+import io.github.ptitjes.lava.core.settings.LavaSettingsStore
+import io.github.ptitjes.lava.core.settings.SettingsStore
+import io.github.ptitjes.lava.net.LavaHubLinkLoom
 import io.github.ptitjes.lava.net.NwPlatformLoom
+import io.github.ptitjes.lava.net.createHubHttpClient
 import io.ktor.client.*
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
@@ -45,16 +57,79 @@ private class CloseableCompositeLoom(
     }
 }
 
+private class DynamicCompositeLoom(
+    private val pliesFlow: StateFlow<List<Pair<PlyId, Loom>>>,
+    private val closeableResources: List<AutoCloseable> = emptyList(),
+) : Loom by CompositeLoom(plies = pliesFlow), AutoCloseable {
+    override fun close() {
+        for ((_, ply) in pliesFlow.value) {
+            if (ply is AutoCloseable) {
+                val _ = runCatching { ply.close() }
+            }
+        }
+        for (resource in closeableResources) {
+            val _ = runCatching { resource.close() }
+        }
+    }
+}
+
 public object IosAppGraphs {
     public fun createDefaultLoom(
         peerId: String,
+        settingsStore: SettingsStore? = null,
+        coroutineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         httpClient: HttpClient = HttpClient(),
     ): Loom {
         val selfPeerId = PeerId(peerId)
-        val plies = listOf(
+        val lanPlies = listOf(
             PlyId("nw") to NwPlatformLoom(selfPeerId = selfPeerId),
         )
-        return CloseableCompositeLoom(plies = plies, httpClient = httpClient)
+
+        if (settingsStore == null) {
+            return CloseableCompositeLoom(plies = lanPlies, httpClient = httpClient)
+        }
+
+        val pliesState = MutableStateFlow<List<Pair<PlyId, Loom>>>(lanPlies)
+        var currentHubLoom: LavaHubLinkLoom? = null
+        var currentHubSettings: HubSettings? = null
+
+        coroutineScope.launch {
+            settingsStore.slice(HubSettings.Key).state.collect { hubSettings ->
+                if (hubSettings == currentHubSettings) return@collect
+                currentHubSettings = hubSettings
+
+                currentHubLoom?.let { old ->
+                    val _ = runCatching { old.close() }
+                }
+                currentHubLoom = null
+
+                val newPlies = lanPlies.toMutableList()
+                if (hubSettings.isConfigured) {
+                    val hubClient = createHubHttpClient(hubSettings.pinnedCaCertificate)
+                    val hubLoom =
+                        LavaHubLinkLoom(
+                            hubUrl = hubSettings.hubUrl!!,
+                            httpClient = hubClient,
+                            selfPeerId = selfPeerId,
+                        )
+                    currentHubLoom = hubLoom
+                    newPlies.add(PlyId("hub") to hubLoom)
+                }
+                pliesState.value = newPlies
+            }
+        }
+
+        return DynamicCompositeLoom(
+            pliesFlow = pliesState,
+            closeableResources =
+                listOf(
+                    AutoCloseable {
+                        currentHubLoom?.close()
+                        httpClient.close()
+                        coroutineScope.cancel()
+                    },
+                ),
+        )
     }
 
     public suspend fun create(
@@ -73,10 +148,16 @@ public object IosAppGraphs {
         var succeeded = false
         try {
             val store: DurableStore = SqliteDurableStore(activeDatabase)
+            val identityStore = LavaIdentityStore(store)
+            val settingsStore = LavaSettingsStore(store, identityStore)
             val peerId =
                 IdentityStore.getPersistedPeerId(store)
                     ?: "peer-${kotlin.random.Random.nextInt(100000, 999999)}"
-            val activeLoom = loom ?: createDefaultLoom(peerId).also { createdDefaultLoom = it }
+            val activeLoom =
+                loom
+                    ?: createDefaultLoom(peerId, settingsStore = settingsStore).also {
+                        createdDefaultLoom = it
+                    }
             val activeDeviceKeyStore =
                 deviceKeyStore ?: DeviceKeyStore.platform("io.github.ptitjes.lava")
 

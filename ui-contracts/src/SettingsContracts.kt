@@ -88,3 +88,21 @@ public data object AppearanceSettingsScreen : Screen {
         val eventSink: (Event) -> Unit,
     ) : CircuitUiState
 }
+
+@CircuitSerializable(AppScope::class)
+public data object HubSettingsScreen : Screen {
+    public sealed interface Event : CircuitUiEvent {
+        public data class UpdateHubUrl(val hubUrl: String?) : Event
+
+        public data class UpdatePinnedCaCertificate(val certificate: String?) : Event
+
+        public data object ClearHubSettings : Event
+    }
+
+    public data class State(
+        val hubUrl: String?,
+        val pinnedCaCertificate: String?,
+        val isConfigured: Boolean,
+        val eventSink: (Event) -> Unit,
+    ) : CircuitUiState
+}

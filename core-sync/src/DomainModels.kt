@@ -74,6 +74,8 @@ public data class NetworkSyncState(
     val connectedPeerCount: Int = 0,
     val activeRooms: List<String> = emptyList(),
     val transportMode: NetworkTransportMode = NetworkTransportMode.Offline,
+    val activePlies: List<String> = emptyList(),
+    val isHubConfigured: Boolean = false,
     val pendingSyncOperations: Int = 0,
     val avgRttMillis: Long = 0L,
     val avgPacketLossRate: Double = 0.0,
