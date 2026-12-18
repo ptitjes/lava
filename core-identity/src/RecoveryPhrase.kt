@@ -3,6 +3,8 @@ package io.github.ptitjes.lava.core.identity
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.SHA256
 import dev.whyoleg.cryptography.random.CryptographyRandom
+import us.tractat.kuilt.identity.DeviceKey
+import us.tractat.kuilt.identity.RecordedRecovery
 
 /** Exception thrown when a recovery phrase fails validation. */
 public class RecoveryPhraseException(message: String) : IllegalArgumentException(message)
@@ -42,11 +44,22 @@ private constructor(
     }
 
     /** Deterministically derive the 32-byte Ed25519 private key seed from this recovery phrase. */
+    @Deprecated(
+        "Legacy Ed25519 seed derivation. Replaced by P-256 derivation under Inception salt.",
+    )
     public suspend fun deriveEd25519Seed(): ByteArray {
         val domainSeparator = "lava-ed25519-master-v1".encodeToByteArray()
         val input = domainSeparator + toEntropy()
         return CryptographyProvider.Default.get(SHA256).hasher().hash(input)
     }
+
+    /** Deterministically derive a P-256 [DeviceKey] blinded under [salt] for Persona recovery. */
+    public suspend fun deriveP256DeviceKey(salt: ByteArray): DeviceKey =
+        P256RecoveryKeyDerivation.deriveDeviceKey(toEntropy(), salt)
+
+    /** Deterministically derive a [RecordedRecovery.P256] commitment blinded under [salt]. */
+    public suspend fun deriveRecordedRecovery(salt: ByteArray): RecordedRecovery.P256 =
+        P256RecoveryKeyDerivation.deriveRecordedRecovery(toEntropy(), salt)
 
     override fun equals(other: Any?): Boolean =
         this === other || (other is RecoveryPhrase && words == other.words)

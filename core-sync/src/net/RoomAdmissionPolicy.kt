@@ -66,6 +66,14 @@ public class DefaultRoomAdmissionPolicy(
             when {
                 channelId.startsWith("lava:user:") ->
                     AdmissionPolicy { request ->
+                        val personaIdStr = channelId.removePrefix("lava:user:")
+                        val pId = us.tractat.kuilt.identity.PersonaId.parse(personaIdStr)
+                        if (pId != null) {
+                            val graph = personas.graph(pId)
+                            if (graph != null && graph.isValid(request.key)) {
+                                return@AdmissionPolicy AdmissionDecision.Admit(GrantTerms(1.hours))
+                            }
+                        }
                         val devices = deviceRegistryStore.loadDevices()
                         val enrolled =
                             devices.entries.values.firstOrNull { dev ->

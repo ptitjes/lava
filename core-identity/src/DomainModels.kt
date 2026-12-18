@@ -36,8 +36,11 @@ public data class StoredProfileIdentity(
     public val deviceSigningPublicKeyHex: String? = deviceDidKey,
     public val deviceEncryptionPrivateKeyHex: String,
     public val deviceEncryptionPublicKeyHex: String,
-    public val deviceCertificate: DeviceCertificate,
+    public val deviceCertificate: DeviceCertificate? = null,
     public val personalSyncSecretHex: String? = null,
+    public val personaId: String? = null,
+    public val inceptionWireHex: String? = null,
+    public val deviceSealAnnouncementJson: String? = null,
 )
 
 @Serializable
