@@ -7,6 +7,7 @@ import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import kotlin.time.Duration.Companion.hours
+import us.tractat.kuilt.identity.PersonaCache
 import us.tractat.kuilt.identity.RevocationList
 import us.tractat.kuilt.session.admit.AdmissionDecision
 import us.tractat.kuilt.session.admit.AdmissionPolicy
@@ -23,20 +24,27 @@ public fun interface RoomAdmissionPolicy {
             HostAdmission(
                 policy = AdmissionPolicy.open(),
                 revocations = RevocationList.inMemory(),
+                personas = PersonaCache.inMemory(bound = 1024),
             )
         }
 
-        public fun open(revocations: RevocationList): RoomAdmissionPolicy = RoomAdmissionPolicy {
+        public fun open(
+            revocations: RevocationList = RevocationList.inMemory(),
+            personas: PersonaCache = PersonaCache.inMemory(bound = 1024),
+        ): RoomAdmissionPolicy = RoomAdmissionPolicy {
             HostAdmission(
                 policy = AdmissionPolicy.open(),
                 revocations = revocations,
+                personas = personas,
             )
         }
 
         public fun create(
             deviceRegistryStore: DeviceRegistryStore,
             revocations: RevocationList,
-        ): RoomAdmissionPolicy = DefaultRoomAdmissionPolicy(deviceRegistryStore, revocations)
+            personas: PersonaCache = PersonaCache.inMemory(bound = 1024),
+        ): RoomAdmissionPolicy =
+            DefaultRoomAdmissionPolicy(deviceRegistryStore, revocations, personas)
     }
 }
 
@@ -47,6 +55,7 @@ public fun interface RoomAdmissionPolicy {
 public class DefaultRoomAdmissionPolicy(
     public val deviceRegistryStore: DeviceRegistryStore,
     public val revocations: RevocationList,
+    public val personas: PersonaCache,
 ) : RoomAdmissionPolicy {
     override fun createHostAdmission(channelId: String): HostAdmission {
         val policy =
@@ -83,6 +92,7 @@ public class DefaultRoomAdmissionPolicy(
         return HostAdmission(
             policy = policy,
             revocations = revocations,
+            personas = personas,
         )
     }
 }

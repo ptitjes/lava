@@ -33,6 +33,8 @@ import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.identity.DeviceKeyStore
 import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.PersonaCache
+import us.tractat.kuilt.identity.PersonaStore
 import us.tractat.kuilt.identity.RevocationList
 import us.tractat.kuilt.store.DurableStore
 
@@ -47,6 +49,8 @@ public interface CoreGraph {
     public val loom: Loom
     public val deviceKeyStore: DeviceKeyStore
     public val revocationList: RevocationList
+    public val personaStore: PersonaStore
+    public val personaCache: PersonaCache
     public val roomAdmissionPolicy: RoomAdmissionPolicy
     public val config: CoreConfig
 
@@ -95,6 +99,8 @@ public interface CoreGraph {
             @Provides loom: Loom,
             @Provides deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
             @Provides revocationList: RevocationList = RevocationList.inMemory(),
+            @Provides personaStore: PersonaStore,
+            @Provides personaCache: PersonaCache = PersonaCache.inMemory(bound = 1024),
             @Provides dispatcher: CoroutineDispatcher,
             @Provides config: CoreConfig = CoreConfig(),
         ): CoreGraph

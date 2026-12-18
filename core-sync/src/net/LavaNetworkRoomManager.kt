@@ -46,6 +46,7 @@ import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.identity.DeviceKeyStore
 import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.session.ActAs
 import us.tractat.kuilt.session.AdoptRole
 import us.tractat.kuilt.session.LeaveReason
 import us.tractat.kuilt.session.MembershipEvent
@@ -230,6 +231,8 @@ public class LavaNetworkRoomManager(
                     loom = loom,
                     scope = roomScope,
                     deviceKeyStore = deviceKeyStore,
+                    actAs = { ActAs.Device },
+                    deviceId = { peerId.value },
                 )
 
             try {

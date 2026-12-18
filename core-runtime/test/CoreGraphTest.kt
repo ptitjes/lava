@@ -8,9 +8,13 @@ import io.github.ptitjes.lava.core.document.LavaDocumentStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.foundation.di.CoreConfig
 import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
+import io.github.ptitjes.lava.core.foundation.storage.PrefixedDurableStore
 import kotlinx.coroutines.Dispatchers
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.PersonaCache
+import us.tractat.kuilt.identity.PersonaStore
 import us.tractat.kuilt.store.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
@@ -20,6 +24,9 @@ public val CoreGraphTest by testSuite {
         val store = InMemoryDurableStore()
         val peerId = "peer-core-test"
         val loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId))
+        val deviceKeyStore = InMemoryDeviceKeyStore()
+        val personaStore = PersonaStore.open(PrefixedDurableStore(store), deviceKeyStore)
+        val personaCache = PersonaCache.inMemory(bound = 1024, keys = deviceKeyStore)
 
         val graph =
             createGraphFactory<CoreGraph.Factory>()
@@ -28,6 +35,9 @@ public val CoreGraphTest by testSuite {
                     database = LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH),
                     peerId = peerId,
                     loom = loom,
+                    deviceKeyStore = deviceKeyStore,
+                    personaStore = personaStore,
+                    personaCache = personaCache,
                     dispatcher = Dispatchers.Default,
                 )
 
@@ -64,6 +74,9 @@ public val CoreGraphTest by testSuite {
         val store = InMemoryDurableStore()
         val peerId = "peer-dynamic-test"
         val loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId))
+        val deviceKeyStore = InMemoryDeviceKeyStore()
+        val personaStore = PersonaStore.open(PrefixedDurableStore(store), deviceKeyStore)
+        val personaCache = PersonaCache.inMemory(bound = 1024, keys = deviceKeyStore)
 
         val graph =
             createGraphFactory<CoreGraph.Factory>()
@@ -72,6 +85,9 @@ public val CoreGraphTest by testSuite {
                     database = LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH),
                     peerId = peerId,
                     loom = loom,
+                    deviceKeyStore = deviceKeyStore,
+                    personaStore = personaStore,
+                    personaCache = personaCache,
                     dispatcher = Dispatchers.Default,
                     config = CoreConfig(
                         documentEvictionTimeoutMs = 0L,

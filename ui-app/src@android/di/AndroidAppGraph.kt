@@ -21,6 +21,8 @@ import us.tractat.kuilt.core.PlyId
 import us.tractat.kuilt.core.composite.CompositeLoom
 import us.tractat.kuilt.identity.DeviceKeyStore
 import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.PersonaCache
+import us.tractat.kuilt.identity.PersonaStore
 import us.tractat.kuilt.identity.RevocationList
 import us.tractat.kuilt.identity.platform
 import us.tractat.kuilt.nearby.NearbyLoom
@@ -86,6 +88,13 @@ public object AndroidAppGraphs {
                     }
 
             val revocationList = RevocationList.open(PrefixedDurableStore(store))
+            val personaStore = PersonaStore.open(PrefixedDurableStore(store), activeDeviceKeyStore)
+            val personaCache =
+                PersonaCache.open(
+                    PrefixedDurableStore(store),
+                    bound = 1024,
+                    keys = activeDeviceKeyStore,
+                )
             val coreGraph =
                 createGraphFactory<CoreGraph.Factory>()
                     .create(
@@ -95,6 +104,8 @@ public object AndroidAppGraphs {
                         loom = activeLoom,
                         deviceKeyStore = activeDeviceKeyStore,
                         revocationList = revocationList,
+                        personaStore = personaStore,
+                        personaCache = personaCache,
                         dispatcher = dispatcher,
                     )
             val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
@@ -125,6 +136,8 @@ public object AndroidAppGraphs {
         val activeDatabase = database ?: checkNotNull(createdDatabase)
         var succeeded = false
         try {
+            val personaStore = PersonaStore.open(PrefixedDurableStore(store), deviceKeyStore)
+            val personaCache = PersonaCache.inMemory(bound = 1024, keys = deviceKeyStore)
             val coreGraph =
                 createGraphFactory<CoreGraph.Factory>()
                     .create(
@@ -133,6 +146,8 @@ public object AndroidAppGraphs {
                         peerId = peerId,
                         loom = loom,
                         deviceKeyStore = deviceKeyStore,
+                        personaStore = personaStore,
+                        personaCache = personaCache,
                         dispatcher = dispatcher,
                     )
             val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)

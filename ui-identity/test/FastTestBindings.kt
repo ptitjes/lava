@@ -15,6 +15,7 @@ import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.foundation.di.CoreConfig
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
+import io.github.ptitjes.lava.core.foundation.storage.PrefixedDurableStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.ui.contracts.SettingsNode
@@ -23,6 +24,10 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.identity.DeviceKeyStore
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.PersonaCache
+import us.tractat.kuilt.identity.PersonaStore
 import us.tractat.kuilt.store.DurableStore
 import us.tractat.kuilt.store.InMemoryDurableStore
 
@@ -47,6 +52,9 @@ internal suspend fun createTestCoreGraph(
     database: LavaDatabase? = null,
     peerId: String = "peer-default",
     loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
+    deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
+    personaStore: PersonaStore? = null,
+    personaCache: PersonaCache? = null,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     userId: String = "local-user",
     documentEvictionTimeoutMs: Long = 0L,
@@ -54,6 +62,10 @@ internal suspend fun createTestCoreGraph(
     autoStart: Boolean = true,
 ): CoreGraph {
     val resolvedDatabase = database ?: LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH)
+    val resolvedPersonaStore =
+        personaStore ?: PersonaStore.open(PrefixedDurableStore(store), deviceKeyStore)
+    val resolvedPersonaCache =
+        personaCache ?: PersonaCache.inMemory(bound = 1024, keys = deviceKeyStore)
     val graph =
         createDynamicGraphFactory<CoreGraph.Factory>(
                 FastTestBindings(
@@ -67,6 +79,9 @@ internal suspend fun createTestCoreGraph(
                 database = resolvedDatabase,
                 peerId = peerId,
                 loom = loom,
+                deviceKeyStore = deviceKeyStore,
+                personaStore = resolvedPersonaStore,
+                personaCache = resolvedPersonaCache,
                 dispatcher = dispatcher,
                 config =
                     CoreConfig(
