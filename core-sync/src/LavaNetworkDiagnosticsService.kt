@@ -8,6 +8,8 @@ import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
+import io.github.ptitjes.lava.core.settings.HubSettings
+import io.github.ptitjes.lava.core.settings.SettingsStore
 import io.github.ptitjes.lava.core.tree.TreeStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -39,6 +41,7 @@ public class LavaNetworkDiagnosticsService(
     private val syncCoordinator: SyncCoordinator,
     private val networkRoomManager: NetworkRoomManager,
     private val treeStore: TreeStore,
+    private val settingsStore: SettingsStore,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     lifecycle: CoreLifecycle = CoreLifecycle(),
 ) : NetworkDiagnosticsService, AutoCloseable {
@@ -52,6 +55,8 @@ public class LavaNetworkDiagnosticsService(
                 connectedPeerCount = 0,
                 activeRooms = emptyList(),
                 transportMode = NetworkTransportMode.Offline,
+                activePlies = listOf("mdns"),
+                isHubConfigured = false,
                 pendingSyncOperations = 0,
                 channelMetrics = emptyList(),
             ),
@@ -84,17 +89,28 @@ public class LavaNetworkDiagnosticsService(
             val channelTrafficFlow =
                 networkRoomManager.channelTraffic ?: MutableStateFlow(emptyMap())
 
+            val hubSettingsFlow = settingsStore.slice(HubSettings.Key).state
+
             combine(
                     syncCoordinator.syncState,
                     roomsWithRosters,
                     channelTrafficFlow,
                     _manualPeerMetrics,
-                ) { scState, rooms, traffic, manualPeers ->
+                    hubSettingsFlow,
+                ) { scState, rooms, traffic, manualPeers, hubSettings ->
                     val activeRoomIds = (rooms.keys + scState.activeRooms).distinct()
                     val isConnected = scState.isConnected || rooms.isNotEmpty()
                     val mode =
                         if (isConnected) NetworkTransportMode.DirectP2P
                         else NetworkTransportMode.Offline
+
+                    val isHubConfigured = hubSettings.isConfigured
+                    val activePlies = buildList {
+                        add("mdns")
+                        if (isHubConfigured) {
+                            add("hub")
+                        }
+                    }
 
                     val peerEntriesByReplica =
                         rooms.entries
@@ -164,6 +180,8 @@ public class LavaNetworkDiagnosticsService(
                             activeRooms = activeRoomIds,
                             connectedPeerCount = connectedPeerCount,
                             transportMode = mode,
+                            activePlies = activePlies,
+                            isHubConfigured = isHubConfigured,
                             channelMetrics =
                                 if (rooms.isNotEmpty()) derivedChannelMetrics
                                 else current.channelMetrics,

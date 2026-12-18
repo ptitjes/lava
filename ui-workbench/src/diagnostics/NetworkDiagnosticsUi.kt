@@ -125,16 +125,26 @@ private fun DiagnosticsHeader(
         icon = "🌐",
         onCloseClick = { state.eventSink(NetworkDiagnosticsScreen.Event.CloseDrawer) },
         badge = {
-            StatusBadge(
-                text =
-                    when (mode) {
-                        NetworkTransportMode.DirectP2P -> "Direct P2P Mesh"
-                        NetworkTransportMode.Relay -> "Relay Fallback"
-                        NetworkTransportMode.Offline -> "Offline"
-                    },
-                textColor = badgeColor,
-                backgroundColor = badgeBg,
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                StatusBadge(
+                    text =
+                        when (mode) {
+                            NetworkTransportMode.DirectP2P -> "Direct P2P Mesh"
+                            NetworkTransportMode.Relay -> "Relay Fallback"
+                            NetworkTransportMode.Offline -> "Offline"
+                        },
+                    textColor = badgeColor,
+                    backgroundColor = badgeBg,
+                )
+                if (state.syncState.isHubConfigured) {
+                    StatusBadge(
+                        text =
+                            if (state.syncState.isConnected) "Hub: Active" else "Hub: Configured",
+                        textColor = colors.accentPrimary,
+                        backgroundColor = colors.accentPrimary.copy(alpha = 0.15f),
+                    )
+                }
+            }
         },
     )
 }

@@ -7,14 +7,16 @@ import dev.mokkery.answering.returns
 import dev.mokkery.every
 import dev.mokkery.mock
 import dev.mokkery.verifySuspend
-import io.github.ptitjes.lava.core.di.createTestCoreGraph
 import io.github.ptitjes.lava.core.access.AccessRole
-import io.github.ptitjes.lava.core.text.TextRope
-import io.github.ptitjes.lava.core.identity.DevicePairingState
-import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
-import io.github.ptitjes.lava.core.net.NetworkRoomManager
+import io.github.ptitjes.lava.core.di.createTestCoreGraph
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.identity.DevicePairingState
+import io.github.ptitjes.lava.core.identity.LavaIdentityStore
+import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
+import io.github.ptitjes.lava.core.net.NetworkRoomManager
+import io.github.ptitjes.lava.core.settings.LavaSettingsStore
+import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
@@ -223,11 +225,13 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                 every { activeRooms } returns activeRoomsFlow
             }
             val treeStore = mock<TreeStore>(MockMode.autofill)
+            val settingsStore = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
 
             val diagService = LavaNetworkDiagnosticsService(
                 syncCoordinator = syncCoordinator,
                 networkRoomManager = networkRoomManager,
                 treeStore = treeStore,
+                settingsStore = settingsStore,
             )
 
             try {
