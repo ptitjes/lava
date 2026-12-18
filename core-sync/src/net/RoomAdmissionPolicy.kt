@@ -7,6 +7,8 @@ import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import kotlin.time.Duration.Companion.hours
+import us.tractat.kuilt.identity.DeviceKeyStore
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
 import us.tractat.kuilt.identity.PersonaCache
 import us.tractat.kuilt.identity.RevocationList
 import us.tractat.kuilt.session.admit.AdmissionDecision
@@ -24,13 +26,14 @@ public fun interface RoomAdmissionPolicy {
             HostAdmission(
                 policy = AdmissionPolicy.open(),
                 revocations = RevocationList.inMemory(),
-                personas = PersonaCache.inMemory(bound = 1024),
+                personas = PersonaCache.inMemory(bound = 1024, keys = InMemoryDeviceKeyStore()),
             )
         }
 
         public fun open(
             revocations: RevocationList = RevocationList.inMemory(),
-            personas: PersonaCache = PersonaCache.inMemory(bound = 1024),
+            deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
+            personas: PersonaCache = PersonaCache.inMemory(bound = 1024, keys = deviceKeyStore),
         ): RoomAdmissionPolicy = RoomAdmissionPolicy {
             HostAdmission(
                 policy = AdmissionPolicy.open(),
@@ -42,7 +45,8 @@ public fun interface RoomAdmissionPolicy {
         public fun create(
             deviceRegistryStore: DeviceRegistryStore,
             revocations: RevocationList,
-            personas: PersonaCache = PersonaCache.inMemory(bound = 1024),
+            deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
+            personas: PersonaCache = PersonaCache.inMemory(bound = 1024, keys = deviceKeyStore),
         ): RoomAdmissionPolicy =
             DefaultRoomAdmissionPolicy(deviceRegistryStore, revocations, personas)
     }

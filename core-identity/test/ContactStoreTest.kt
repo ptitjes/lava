@@ -84,6 +84,46 @@ val ContactStoreTest by testSuite {
             contactStore2.close()
             idStore2.close()
         }
+
+        test("persists lamport clock and advances correctly across store restarts") {
+            val store = InMemoryDurableStore()
+            val idStore1 = LavaIdentityStore(store)
+            val contactStore1 = LavaContactStore(store, idStore1)
+
+            val alice = UserIdentity.generate()
+            contactStore1.addContact(alice.toContactCard("Alice Initial"))
+
+            contactStore1.close()
+            idStore1.close()
+
+            val idStore2 = LavaIdentityStore(store)
+            val contactStore2 = LavaContactStore(store, idStore2)
+            contactStore2.loadContacts()
+
+            // Update contact post-restart (advancing clock to 2L)
+            contactStore2.addContact(alice.toContactCard("Alice Updated"))
+
+            // A remote peer sends a concurrent update with timestamp 1L
+            var remoteMap = us.tractat.kuilt.crdt.LWWMap.empty<String, ContactCard>()
+            val staleCard = alice.toContactCard("Alice Stale Remote")
+            val patch =
+                remoteMap.set(
+                    us.tractat.kuilt.crdt.ReplicaId("peer-remote"),
+                    1L,
+                    alice.userId,
+                    staleCard,
+                )
+            remoteMap = remoteMap.piece(patch.delta)
+
+            // Merge: local edit at timestamp 2L must win over stale remote edit at timestamp 1L
+            contactStore2.merge(remoteMap)
+            val retrieved = contactStore2.getContact(alice.userId)
+            assertNotNull(retrieved)
+            assertEquals("Alice Updated", retrieved.displayName)
+
+            contactStore2.close()
+            idStore2.close()
+        }
     }
 
     testSuite("Contact removal") {

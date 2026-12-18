@@ -139,6 +139,12 @@ public class LavaContactStore(
             LWWMap.serializer(String.serializer(), ContactCard.serializer()),
         )
 
+    private object ContactsClockKey :
+        TypedStoreKey<Long>(
+            "identity/contacts_clock.json",
+            Long.serializer(),
+        )
+
     private object LegacyContactsKey :
         TypedStoreKey<List<ContactCardState>>(
             "identity/contacts.json",
@@ -167,6 +173,9 @@ public class LavaContactStore(
                 }
             }
 
+            val restoredClock = runCatching { store.read(ContactsClockKey) }.getOrNull() ?: 0L
+            lamportClock = maxOf(lamportClock, restoredClock)
+
             _contacts.value = map
             contactsLoaded = true
             updateTrustedContactsState(map)
@@ -180,6 +189,7 @@ public class LavaContactStore(
 
     private suspend fun saveContactsInternal(map: LWWMap<String, ContactCard>) {
         store.write(ContactsKey, map)
+        store.write(ContactsClockKey, lamportClock)
     }
 
     override suspend fun addContact(contact: ContactCard): Unit = mutex.withLock {

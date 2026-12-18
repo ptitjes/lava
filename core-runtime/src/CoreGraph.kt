@@ -100,7 +100,8 @@ public interface CoreGraph {
             @Provides deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
             @Provides revocationList: RevocationList = RevocationList.inMemory(),
             @Provides personaStore: PersonaStore,
-            @Provides personaCache: PersonaCache = PersonaCache.inMemory(bound = 1024),
+            @Provides
+            personaCache: PersonaCache = PersonaCache.inMemory(bound = 1024, keys = deviceKeyStore),
             @Provides dispatcher: CoroutineDispatcher,
             @Provides config: CoreConfig = CoreConfig(),
         ): CoreGraph

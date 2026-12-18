@@ -179,6 +179,17 @@ public class LavaSyncCoordinator(
             identityStore.identityState.collect { identity ->
                 if (identity != null) {
                     val userId = identity.userId
+                    val syncSecret = runSuspendCatching {
+                        identityStore.getPersonalSyncSecret()
+                    }
+                        .getOrNull()
+                    if (syncSecret != null) {
+                        val roomKey = LavaRendezvous.derivePersonalRoomKey(userId, syncSecret)
+                        networkRoomManager.setChannelRoomKey(
+                            NetworkRoomManager.userChannelId(userId),
+                            roomKey,
+                        )
+                    }
                     val staleUserIds = mutex.withLock {
                         val stale = userKeyedQuilters.keys.filter { it != userId }
                         for (oldUserId in stale) {
@@ -234,10 +245,18 @@ public class LavaSyncCoordinator(
     @OptIn(ExperimentalSerializationApi::class)
     private suspend fun createRootQuilterAndPresenceLocked(rootId: RootId) {
         val sharedRootId = rootId.value
-        val muxSeam =
-            networkRoomManager.getOrCreateMuxSeam(
-                NetworkRoomManager.rootChannelId(sharedRootId),
-            )
+        val channelId = NetworkRoomManager.rootChannelId(sharedRootId)
+        val policy = runSuspendCatching { accessPolicyStore.getAccessPolicy(rootId) }.getOrNull()
+        val currentEpoch = policy?.activeEpoch ?: 1L
+        val contentKey = runSuspendCatching {
+            keyManagementService.getRootContentKey(rootId, currentEpoch)
+        }
+            .getOrNull()
+        if (contentKey != null) {
+            val roomKey = LavaRendezvous.deriveSharedRootRoomKey(rootId, contentKey, currentEpoch)
+            networkRoomManager.setChannelRoomKey(channelId, roomKey)
+        }
+        val muxSeam = networkRoomManager.getOrCreateMuxSeam(channelId)
         val provider =
             RootSyncEntityProvider(
                 rootId = rootId,

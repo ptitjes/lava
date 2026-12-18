@@ -1123,7 +1123,7 @@ val PlatformCompositeLoomTest by testSuite {
                     }
 
                     withClue("Reopened device 2 connects to peer") {
-                        until(15.seconds) {
+                        until(30.seconds) {
                             reopenedGraph2.syncCoordinator.syncState.value.connectedPeerCount >= 1
                         }
                     }

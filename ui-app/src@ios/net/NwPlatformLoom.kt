@@ -1,6 +1,8 @@
 package io.github.ptitjes.lava.net
 
 import io.github.ptitjes.lava.core.net.LavaRendezvous
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import us.tractat.kuilt.core.FabricAvailability
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
@@ -14,16 +16,15 @@ import us.tractat.kuilt.nw.appleNwLoom
 /**
  * iOS [Loom] adapter over Apple's Network.framework (`kuilt-nw`).
  */
+@OptIn(ExperimentalAtomicApi::class)
 public class NwPlatformLoom(
     public val selfPeerId: PeerId = PeerId("nw-ios"),
     public val serviceType: String = LavaRendezvous.SERVICE_TYPE,
 ) : Loom, AutoCloseable {
 
-    private val activeLooms = mutableMapOf<String, NwLoom>()
-    private var closed = false
+    private val activeLoomsRef = AtomicReference<Map<String, NwLoom>?>(emptyMap())
 
     override suspend fun weave(rendezvous: Rendezvous): Seam {
-        check(!closed) { "NwPlatformLoom is closed" }
         val roomKey =
             when (rendezvous) {
                 is Rendezvous.New ->
@@ -37,22 +38,40 @@ public class NwPlatformLoom(
             }
         val effectiveSelfId = rendezvous.selfId ?: selfPeerId
         val loomKey = "$roomKey:${effectiveSelfId.value}"
-        val nwLoom =
-            activeLooms.getOrPut(loomKey) {
-                appleNwLoom(
-                    serviceType = serviceType,
-                    roomKey = roomKey,
-                    selfId = effectiveSelfId,
-                )
+
+        val map = activeLoomsRef.load() ?: error("NwPlatformLoom is closed")
+        map[loomKey]?.let { return it.weave(rendezvous) }
+
+        val candidate =
+            appleNwLoom(
+                serviceType = serviceType,
+                roomKey = roomKey,
+                selfId = effectiveSelfId,
+            )
+
+        while (true) {
+            val current = activeLoomsRef.load()
+            if (current == null) {
+                candidate.close()
+                error("NwPlatformLoom is closed")
             }
-        return nwLoom.weave(rendezvous)
+            val existing = current[loomKey]
+            if (existing != null) {
+                candidate.close()
+                return existing.weave(rendezvous)
+            }
+            if (activeLoomsRef.compareAndSet(current, current + (loomKey to candidate))) {
+                return candidate.weave(rendezvous)
+            }
+        }
     }
 
     override fun capability(): TransportCapability {
+        val isClosed = activeLoomsRef.load() == null
         return TransportCapability(
-            roles = setOf(TransportRole.Discovery, TransportRole.Data, TransportRole.WifiDirect),
+            roles = setOf(TransportRole.Discovery, TransportRole.Data),
             availability =
-                if (closed) {
+                if (isClosed) {
                     FabricAvailability.Unavailable("NwPlatformLoom is closed")
                 } else {
                     FabricAvailability.Available
@@ -61,10 +80,9 @@ public class NwPlatformLoom(
     }
 
     override fun close() {
-        closed = true
-        for (loom in activeLooms.values) {
+        val drained = activeLoomsRef.exchange(null) ?: return
+        for (loom in drained.values) {
             val _ = runCatching { loom.close() }
         }
-        activeLooms.clear()
     }
 }
