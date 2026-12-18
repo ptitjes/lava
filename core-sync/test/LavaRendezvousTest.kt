@@ -30,6 +30,23 @@ val LavaRendezvousTest by testSuite {
             assertEquals("Team Engineering Vault", parsed.rootName)
             assertEquals("deadbeef0123456789", parsed.roomKey)
 
+            val pinUri = LavaRendezvous.formatRootInviteUri(
+                rootId = RootId("root-tls-1"),
+                rootName = "Secure Vault",
+                roomKey = "tlsroomkey123",
+                wsEndpoint = "wss://127.0.0.1:443/ws",
+                tlsPin = "AA:BB:CC:DD",
+            )
+            assertEquals("lava:root?id=root-tls-1&name=Secure%20Vault&key=tlsroomkey123&addr=wss://127.0.0.1:443/ws&pin=AA:BB:CC:DD", pinUri)
+
+            val parsedPin = LavaRendezvous.parseRootInviteUri(pinUri)
+            assertNotNull(parsedPin)
+            assertEquals(RootId("root-tls-1"), parsedPin.rootId)
+            assertEquals("Secure Vault", parsedPin.name)
+            assertEquals("wss://127.0.0.1:443/ws", parsedPin.wsEndpoint)
+            assertEquals("tlsroomkey123", parsedPin.roomKey)
+            assertEquals("AA:BB:CC:DD", parsedPin.tlsPin)
+
             // Backward-compatible fallback when addr and peer are present in legacy URIs
             val legacyUri = "lava:root?id=root-legacy&name=Legacy%20Vault&addr=ws://127.0.0.1:8080/ws&key=legacykey123&peer=peer-legacy-1"
             val parsedLegacy = LavaRendezvous.parseRootInviteUri(legacyUri)
@@ -69,6 +86,31 @@ val LavaRendezvousTest by testSuite {
             assertEquals(PeerId("peer-host-abc"), ad.serverPeerId)
             assertEquals("lava:root:root-legacy-ws", ad.sessionName)
             assertEquals("room-secret-xyz", ad.roomKey)
+        }
+
+        test("formatPairingUri and parsePairingUri support tlsPin parameters") {
+            val pairingUri = LavaRendezvous.formatPairingUri(
+                rendezvousToken = "token-pair-123",
+                publicKeyHex = "0102030405060708090a0b0c0d0e0f10",
+                expiresAt = 1234567890L,
+                deviceFingerprint = "0102-0304-0506-0708",
+                sasCode = "0102-0304",
+                wsEndpoint = "wss://127.0.0.1:443/ws",
+                tlsPin = "11:22:33:44:55:66",
+            )
+            assertEquals(
+                "lava:pair?r=token-pair-123&k=0102030405060708090a0b0c0d0e0f10&exp=1234567890&fp=0102-0304-0506-0708&sas=0102-0304&addr=wss://127.0.0.1:443/ws&pin=11:22:33:44:55:66",
+                pairingUri,
+            )
+
+            val parsedPairing = LavaRendezvous.parsePairingUri(pairingUri)
+            assertNotNull(parsedPairing)
+            assertEquals("token-pair-123", parsedPairing.rendezvousToken)
+            assertEquals("0102030405060708090a0b0c0d0e0f10", parsedPairing.masterPublicKeyHex)
+            assertEquals(1234567890L, parsedPairing.expiresAt)
+            assertEquals("0102-0304-0506-0708", parsedPairing.deviceFingerprint)
+            assertEquals("0102-0304", parsedPairing.sasCode)
+            assertEquals("11:22:33:44:55:66", parsedPairing.tlsPin)
         }
     }
 }

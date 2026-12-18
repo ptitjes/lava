@@ -132,12 +132,16 @@ public object LavaRendezvous {
         deviceFingerprint: String = "",
         sasCode: String = "",
         wsEndpoint: String? = null,
+        tlsPin: String? = null,
     ): String {
         val base = "lava:pair?r=$rendezvousToken&k=$publicKeyHex&exp=$expiresAt"
         val withFp = if (deviceFingerprint.isNotBlank()) "$base&fp=$deviceFingerprint" else base
         val withSas = if (sasCode.isNotBlank()) "$withFp&sas=$sasCode" else withFp
-        return if (!wsEndpoint.isNullOrBlank()) "$withSas&addr=${wsEndpoint.replace(" ", "%20")}"
-        else withSas
+        val withAddr =
+            if (!wsEndpoint.isNullOrBlank()) "$withSas&addr=${wsEndpoint.replace(" ", "%20")}"
+            else withSas
+        return if (!tlsPin.isNullOrBlank()) "$withAddr&pin=${tlsPin.replace(" ", "%20")}"
+        else withAddr
     }
 
     public fun parsePairingUri(
@@ -162,6 +166,7 @@ public object LavaRendezvous {
             params["sas"]
                 ?: (if (key.length >= 8) key.take(8).chunked(4).joinToString("-").uppercase()
                 else "")
+        val pin = params["pin"] ?: params["tlsPin"] ?: ""
         return PairingPayloadState(
             rendezvousToken = token,
             masterPublicKeyHex = key,
@@ -169,6 +174,7 @@ public object LavaRendezvous {
             sasCode = sas,
             deviceFingerprint = fp,
             pairingUri = trimmed,
+            tlsPin = pin,
         )
     }
 
@@ -176,11 +182,13 @@ public object LavaRendezvous {
         rootId: RootId,
         name: String,
         roomKey: String,
+        tlsPin: String? = null,
     ): String =
         formatRootInviteUri(
             rootId = rootId,
             rootName = name,
             roomKey = roomKey,
+            tlsPin = tlsPin,
         )
 
     public fun formatRootInviteUri(
@@ -188,11 +196,15 @@ public object LavaRendezvous {
         rootName: String,
         roomKey: String,
         wsEndpoint: String? = null,
+        tlsPin: String? = null,
     ): String {
         val encodedName = rootName.replace(" ", "%20")
         val base = "lava:root?id=${rootId.value}&name=$encodedName&key=$roomKey"
-        return if (!wsEndpoint.isNullOrBlank()) "$base&addr=${wsEndpoint.replace(" ", "%20")}"
-        else base
+        val withAddr =
+            if (!wsEndpoint.isNullOrBlank()) "$base&addr=${wsEndpoint.replace(" ", "%20")}"
+            else base
+        return if (!tlsPin.isNullOrBlank()) "$withAddr&pin=${tlsPin.replace(" ", "%20")}"
+        else withAddr
     }
 
     public fun parseRootInviteUri(uriOrText: String): RootInviteState? {
@@ -209,12 +221,14 @@ public object LavaRendezvous {
         val key = params["key"] ?: ""
         val addr = params["addr"]?.replace("%20", " ")
         val peer = params["peer"]?.replace("%20", " ")
+        val pin = params["pin"] ?: params["tlsPin"]
         return RootInviteState(
             rootId = id.toRootId(),
             name = name,
             roomKey = key,
             wsEndpoint = addr,
             hostPeerId = peer?.let { ReplicaId(it) },
+            tlsPin = pin,
         )
     }
 
@@ -229,19 +243,30 @@ public object LavaRendezvous {
         wsEndpoint: String?,
         roomKey: String,
         hostPeerId: ReplicaId? = null,
+        tlsPin: String? = null,
     ): Rendezvous.Existing {
         val sessionName =
             if (rootId.value.startsWith("lava:")) rootId.value else "lava:root:${rootId.value}"
         val resolvedPeerId =
             hostPeerId?.value?.takeIf { it.isNotBlank() }
                 ?: "host-${rootId.value.removePrefix("lava:root:")}"
+        val resolvedPin = tlsPin
+        val resolvedEndpoint =
+            if (
+                !wsEndpoint.isNullOrBlank() && !resolvedPin.isNullOrBlank() && "pin=" !in wsEndpoint
+            ) {
+                val sep = if ('?' in wsEndpoint) "&" else "?"
+                "$wsEndpoint${sep}pin=${resolvedPin.replace(" ", "%20")}"
+            } else {
+                wsEndpoint
+            }
         return if (
-            !wsEndpoint.isNullOrBlank() &&
-                (wsEndpoint.startsWith("ws://") || wsEndpoint.startsWith("wss://"))
+            !resolvedEndpoint.isNullOrBlank() &&
+                (resolvedEndpoint.startsWith("ws://") || resolvedEndpoint.startsWith("wss://"))
         ) {
             Rendezvous.Existing(
                 WebSocketAdvertisement(
-                    url = wsEndpoint,
+                    url = resolvedEndpoint,
                     serverPeerId = PeerId(resolvedPeerId),
                     sessionName = sessionName,
                     roomKey = roomKey,
@@ -253,6 +278,7 @@ public object LavaRendezvous {
                     sessionName = sessionName,
                     peerKey = resolvedPeerId,
                     roomKey = roomKey,
+                    tlsPin = resolvedPin,
                 ),
             )
         }
@@ -265,13 +291,18 @@ public object LavaRendezvous {
             wsEndpoint = invite.wsEndpoint,
             roomKey = invite.roomKey,
             hostPeerId = invite.hostPeerId,
+            tlsPin = invite.tlsPin,
         )
 
-    /** Append query parameters `room` and `session` to a WebSocket URL if not already present. */
+    /**
+     * Append query parameters `room`, `session`, and `pin` to a WebSocket URL if not already
+     * present.
+     */
     public fun enrichWebSocketUrl(
         url: String,
         roomKey: String?,
         sessionName: String?,
+        tlsPin: String? = null,
     ): String {
         var result = url
         if (!roomKey.isNullOrBlank() && "room=" !in result) {
@@ -281,6 +312,10 @@ public object LavaRendezvous {
         if (!sessionName.isNullOrBlank() && "session=" !in result) {
             val sep = if ('?' in result) "&" else "?"
             result = "$result${sep}session=${sessionName.replace(" ", "%20")}"
+        }
+        if (!tlsPin.isNullOrBlank() && "pin=" !in result) {
+            val sep = if ('?' in result) "&" else "?"
+            result = "$result${sep}pin=${tlsPin.replace(" ", "%20")}"
         }
         return result
     }
@@ -296,6 +331,7 @@ public data class LavaTag(
     override val sessionName: String,
     override val peerKey: String,
     override val roomKey: String,
+    public val tlsPin: String? = null,
 ) : Tag
 
 @Serializable
@@ -305,6 +341,7 @@ public data class RootInviteState(
     public val roomKey: String,
     public val wsEndpoint: String? = null,
     public val hostPeerId: ReplicaId? = null,
+    public val tlsPin: String? = null,
 ) {
     public val rootName: String
         get() = name
@@ -315,5 +352,7 @@ public data class RootInviteState(
                 rootId = rootId,
                 rootName = name,
                 roomKey = roomKey,
+                wsEndpoint = wsEndpoint,
+                tlsPin = tlsPin,
             )
 }

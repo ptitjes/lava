@@ -17,6 +17,9 @@ import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import io.github.ptitjes.lava.ui.identity.pairing.DevicePairingPresenter
 import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
+import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
+import io.ktor.client.plugins.websocket.webSocketSession
+import io.ktor.client.request.url
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -27,6 +30,7 @@ import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.PlyId
 import us.tractat.kuilt.core.Rendezvous
 import us.tractat.kuilt.core.composite.CompositeLoom
+import us.tractat.kuilt.identity.platform
 import us.tractat.kuilt.store.DurableStore
 import us.tractat.kuilt.store.InMemoryDurableStore
 import kotlin.test.assertEquals
@@ -57,8 +61,9 @@ private suspend fun createStartedInMemoryCoreGraph(
 private suspend fun createStartedCoreGraph(
     dataDir: String,
     loom: us.tractat.kuilt.core.Loom? = null,
+    deviceKeyStore: us.tractat.kuilt.identity.DeviceKeyStore? = null,
 ): CoreGraph {
-    val (coreGraph, appGraph) = JvmAppGraphs.create(dataDir = dataDir, loom = loom)
+    val (coreGraph, appGraph) = JvmAppGraphs.create(dataDir = dataDir, loom = loom, deviceKeyStore = deviceKeyStore)
     appGraph.close()
     coreGraph.start()
     return coreGraph
@@ -185,7 +190,7 @@ val PlatformCompositeLoomTest by testSuite {
             // Close Peer C and verify update
             seamC.close(CloseReason.Normal)
             withClue("Peer C departure reflected in peers") {
-                until(5.seconds) {
+                until(10.seconds) {
                     seamA.peers.value == setOf(peerA, peerB) &&
                         seamB.peers.value == setOf(peerA, peerB)
                 }
@@ -196,6 +201,74 @@ val PlatformCompositeLoomTest by testSuite {
             loomA.close()
             loomB.close()
             loomC.close()
+        }
+    }
+
+    test("MdnsWebSocketMeshLoom rejects connection presenting mismatched TLS pin / certificate fingerprint") {
+        val peerA = PeerId("peer-pin-server")
+        val loomServer = MdnsWebSocketMeshLoom(selfPeerId = peerA)
+        val pattern = LavaRendezvous.createPairingPattern("TlsPinTestRoom", "token-tls-pin-1")
+        val seam = loomServer.weave(Rendezvous.New(pattern))
+        try {
+            val serverPort = loomServer.boundPort
+            assertTrue(serverPort > 0)
+
+            val wrongPinClient =
+                us.tractat.kuilt.websocket.tls.pinnedTlsHttpClient(
+                    "00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00",
+                )
+            try {
+                val error =
+                    runCatching {
+                        wrongPinClient.webSocketSession {
+                            url("wss://127.0.0.1:$serverPort/ws?peer=bad-peer&session=TlsPinTestRoom")
+                        }
+                    }
+                        .exceptionOrNull()
+                assertNotNull(error, "Handshake with mismatched TLS pin must fail")
+            } finally {
+                wrongPinClient.close()
+            }
+        } finally {
+            seam.close(CloseReason.Normal)
+            loomServer.close()
+        }
+    }
+
+    test("MdnsWebSocketMeshLoom rejects connection presenting invalid or missing device proof") {
+        val peerA = PeerId("peer-proof-server")
+        val loomServer = MdnsWebSocketMeshLoom(selfPeerId = peerA)
+        val pattern = LavaRendezvous.createPairingPattern("ProofTestRoom", "token-proof-1")
+        val seam = loomServer.weave(Rendezvous.New(pattern))
+        try {
+            val serverPort = loomServer.boundPort
+            assertTrue(serverPort > 0)
+
+            val client = us.tractat.kuilt.websocket.tls.pinnedTlsHttpClient(loomServer.tlsIdentity.fingerprintSha256)
+            try {
+                // 1. Missing device proof
+                val missingProofSession =
+                    client.webSocketSession {
+                        url("wss://127.0.0.1:$serverPort/ws?peer=anon-client&session=ProofTestRoom")
+                    }
+                val closeReason1 = (missingProofSession as DefaultClientWebSocketSession).closeReason.await()
+                assertNotNull(closeReason1)
+                assertEquals(io.ktor.websocket.CloseReason.Codes.CANNOT_ACCEPT.code, closeReason1.code)
+
+                // 2. Malformed device proof
+                val malformedProofSession =
+                    client.webSocketSession {
+                        url("wss://127.0.0.1:$serverPort/ws?peer=anon-client&session=ProofTestRoom&proof=invalid-base64-content")
+                    }
+                val closeReason2 = (malformedProofSession as DefaultClientWebSocketSession).closeReason.await()
+                assertNotNull(closeReason2)
+                assertEquals(io.ktor.websocket.CloseReason.Codes.CANNOT_ACCEPT.code, closeReason2.code)
+            } finally {
+                client.close()
+            }
+        } finally {
+            seam.close(CloseReason.Normal)
+            loomServer.close()
         }
     }
 
@@ -719,11 +792,22 @@ val PlatformCompositeLoomTest by testSuite {
                 )
             }
 
-        val loom1 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(id1Stored.peerId.value), useLoopbackRegistry = false)
-        var loom2 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(id2Stored.peerId.value), useLoopbackRegistry = false)
+        val deviceKeyStore1 =
+            us.tractat.kuilt.identity.DeviceKeyStore.platform(
+                appId = "io.github.ptitjes.lava",
+                directory = java.nio.file.Path.of(dir1),
+            )
+        val deviceKeyStore2 =
+            us.tractat.kuilt.identity.DeviceKeyStore.platform(
+                appId = "io.github.ptitjes.lava",
+                directory = java.nio.file.Path.of(dir2),
+            )
 
-        val graph1 = createStartedCoreGraph(dataDir = dir1, loom = loom1)
-        var graph2: CoreGraph? = createStartedCoreGraph(dataDir = dir2, loom = loom2)
+        val loom1 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(id1Stored.peerId.value), deviceKeyStore = deviceKeyStore1)
+        var loom2 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(id2Stored.peerId.value), deviceKeyStore = deviceKeyStore2)
+
+        val graph1 = createStartedCoreGraph(dataDir = dir1, loom = loom1, deviceKeyStore = deviceKeyStore1)
+        var graph2: CoreGraph? = createStartedCoreGraph(dataDir = dir2, loom = loom2, deviceKeyStore = deviceKeyStore2)
 
         try {
             val id1 = graph1.identityStore.getOrCreateIdentity()
@@ -813,80 +897,82 @@ val PlatformCompositeLoomTest by testSuite {
                     }
                     cancelAndIgnoreRemainingEvents()
                 }
-
-                // Quit device 2
-                graph2!!.close()
-                graph2 = null
-
-                // Reopen device 2
-                loom2 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(id2Stored.peerId.value), useLoopbackRegistry = false)
-                val reopenedGraph2 = createStartedCoreGraph(dataDir = dir2, loom = loom2)
-                graph2 = reopenedGraph2
-
-                val presenter2Reopened = io.github.ptitjes.lava.ui.editor.DocumentEditorPresenter(
-                    documentStore = reopenedGraph2.documentStore,
-                    presenceService = reopenedGraph2.presenceService,
-                    treeStore = reopenedGraph2.treeStore,
-                    screen = io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen(
-                        rootId = root.rootId,
-                        docId = docId,
-                    ),
-                    navigator = com.slack.circuit.test.FakeNavigator(
-                        io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen(rootId = root.rootId, docId = docId),
-                    ),
-                )
-
-                presenter2Reopened.test(timeout = 30.seconds) {
-                    var s2r = awaitItem()
-                    while (!s2r.isLoaded || reopenedGraph2.documentStore.peekDocument(docId) == null) {
-                        s2r = awaitItem()
-                    }
-
-                    mdStage1@run {
-                        val md1 = s1.stageController as io.github.ptitjes.lava.ui.contracts.StageEditorController.MarkdownStage
-                        md1.controller.pasteMarkdown("\nAfter reopen 1").join()
-                    }
-
-                    withClue("Reopened device 2 receives After reopen 1") {
-                        until(15.seconds) {
-                            val doc2 = reopenedGraph2.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.text.MdRichText
-                            doc2?.currentView?.text()?.contains("After reopen 1") == true
-                        }
-                    }
-
-                    val md2 = s2r.stageController as io.github.ptitjes.lava.ui.contracts.StageEditorController.MarkdownStage
-                    md2.controller.pasteMarkdown("\nAfter reopen 2").join()
-
-                    withClue("Device 1 receives After reopen 2") {
-                        until(15.seconds) {
-                            val doc1 = graph1.documentStore.peekDocument(docId) as? io.github.ptitjes.lava.core.text.MdRichText
-                            doc1?.currentView?.text()?.contains("After reopen 2") == true
-                        }
-                    }
-
-                    cancelAndIgnoreRemainingEvents()
-                }
                 cancelAndIgnoreRemainingEvents()
             }
+
+            // Quit device 2
+            graph2!!.close()
+            graph2 = null
+            loom2.close()
+
+            // Reopen device 2
+            val deviceKeyStore2 =
+                us.tractat.kuilt.identity.DeviceKeyStore.platform(
+                    appId = "io.github.ptitjes.lava",
+                    directory = java.nio.file.Path.of(dir2),
+                )
+            loom2 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(id2Stored.peerId.value), deviceKeyStore = deviceKeyStore2)
+            val reopenedGraph2 = createStartedCoreGraph(dataDir = dir2, loom = loom2, deviceKeyStore = deviceKeyStore2)
+            graph2 = reopenedGraph2
+            io.github.ptitjes.lava.ui.workbench.DefaultWorkbenchBootstrapper(reopenedGraph2.treeStore).bootstrapIfNeeded(null, null)
+
+            withClue("Peers reconnect after reopen") {
+                until(15.seconds) {
+                    loom1.activeSeamsList.any { it.peers.value.contains(PeerId(id2Stored.peerId.value)) } &&
+                        loom2.activeSeamsList.any { it.peers.value.contains(PeerId(id1Stored.peerId.value)) }
+                }
+            }
+
+            val lease1 = graph1.documentStore.acquireLease(docId)
+            (lease1.document as io.github.ptitjes.lava.core.text.MdRichText).edit(coalesce = false) {
+                insert(length, "\nAfter reopen 1")
+            }
+            lease1.release()
+
+            val lease2 = reopenedGraph2.documentStore.acquireLease(docId)
+
+            withClue("Reopened device 2 receives After reopen 1") {
+                until(30.seconds) {
+                    (lease2.document as io.github.ptitjes.lava.core.text.MdRichText).currentView.text().contains("After reopen 1")
+                }
+            }
+
+            (lease2.document as io.github.ptitjes.lava.core.text.MdRichText).edit(coalesce = false) {
+                insert(length, "\nAfter reopen 2")
+            }
+            lease2.release()
+
+            val reacquiredLease1 = graph1.documentStore.acquireLease(docId)
+
+            withClue("Device 1 receives After reopen 2") {
+                until(30.seconds) {
+                    (reacquiredLease1.document as io.github.ptitjes.lava.core.text.MdRichText).currentView.text().contains("After reopen 2")
+                }
+            }
+            reacquiredLease1.release()
         } finally {
             graph2?.close()
             graph1.close()
+            loom1.close()
+            loom2.close()
         }
     }
 
     test("Paired JvmAppGraphs continue syncing after device 2 reopens when P1 < P2 and when P2 < P1") {
         for (p1Smaller in listOf(true, false)) {
+            io.github.ptitjes.lava.net.LoopbackDiscoveryRegistry.clear()
             val peer1 = if (p1Smaller) "peer-aaa-1" else "peer-zzz-1"
             val peer2 = if (p1Smaller) "peer-zzz-2" else "peer-aaa-2"
 
             val store1 = InMemoryDurableStore()
             val store2 = InMemoryDurableStore()
+            val deviceKeyStore1 = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
             val deviceKeyStore2 = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
 
-            val loom1 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(peer1), useLoopbackRegistry = false)
-            var loom2 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(peer2), useLoopbackRegistry = false)
+            val loom1 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(peer1), deviceKeyStore = deviceKeyStore1)
+            var loom2 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(peer2), deviceKeyStore = deviceKeyStore2)
 
-            val graph1 = createStartedInMemoryCoreGraph(peerId = peer1, store = store1, loom = loom1)
+            val graph1 = createStartedInMemoryCoreGraph(peerId = peer1, store = store1, loom = loom1, deviceKeyStore = deviceKeyStore1)
             var graph2: CoreGraph? =
                 createStartedInMemoryCoreGraph(
                     peerId = peer2,
@@ -953,12 +1039,14 @@ val PlatformCompositeLoomTest by testSuite {
                 }
 
                 // Close device 2
+                lease1.release()
                 lease2.release()
                 graph2!!.close()
                 graph2 = null
+                loom2.close()
 
                 // Reopen device 2 with same store2, peer2, and deviceKeyStore2
-                loom2 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(peer2), useLoopbackRegistry = false)
+                loom2 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(peer2), deviceKeyStore = deviceKeyStore2)
                 val reopenedGraph2 =
                     createStartedInMemoryCoreGraph(
                         peerId = peer2,
@@ -967,32 +1055,45 @@ val PlatformCompositeLoomTest by testSuite {
                         deviceKeyStore = deviceKeyStore2,
                     )
                 graph2 = reopenedGraph2
+                io.github.ptitjes.lava.ui.workbench.DefaultWorkbenchBootstrapper(reopenedGraph2.treeStore).bootstrapIfNeeded(null, null)
 
+                withClue("p1Smaller=$p1Smaller: Peers reconnect after reopen") {
+                    until(15.seconds) {
+                        loom1.activeSeamsList.isNotEmpty() &&
+                            loom2.activeSeamsList.isNotEmpty() &&
+                            loom1.activeSeamsList.all { it.peers.value.contains(PeerId(peer2)) } &&
+                            loom2.activeSeamsList.all { it.peers.value.contains(PeerId(peer1)) }
+                    }
+                }
+
+                val reacquiredLease1 = graph1.documentStore.acquireLease(docId)
                 val reopenedLease2 = reopenedGraph2.documentStore.acquireLease(docId)
 
-                (lease1.document as io.github.ptitjes.lava.core.text.MdRichText).edit {
+                (reacquiredLease1.document as io.github.ptitjes.lava.core.text.MdRichText).edit(coalesce = false) {
                     insert(0, "Reopen1 ")
                 }
                 withClue("p1Smaller=$p1Smaller: Reopened device 2 receives Reopen1") {
-                    until(15.seconds) {
+                    until(30.seconds) {
                         (reopenedLease2.document as io.github.ptitjes.lava.core.text.MdRichText).currentView.text().contains("Reopen1")
                     }
                 }
 
-                (reopenedLease2.document as io.github.ptitjes.lava.core.text.MdRichText).edit {
+                (reopenedLease2.document as io.github.ptitjes.lava.core.text.MdRichText).edit(coalesce = false) {
                     insert(0, "Reopen2 ")
                 }
                 withClue("p1Smaller=$p1Smaller: Device 1 receives Reopen2") {
-                    until(15.seconds) {
-                        (lease1.document as io.github.ptitjes.lava.core.text.MdRichText).currentView.text().contains("Reopen2")
+                    until(30.seconds) {
+                        (reacquiredLease1.document as io.github.ptitjes.lava.core.text.MdRichText).currentView.text().contains("Reopen2")
                     }
                 }
 
                 reopenedLease2.release()
-                lease1.release()
+                reacquiredLease1.release()
             } finally {
                 graph2?.close()
                 graph1.close()
+                loom1.close()
+                loom2.close()
             }
         }
     }

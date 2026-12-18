@@ -44,6 +44,7 @@ dependencies@jvm:
   - $libs.kuilt.nw
   - $libs.ktor.server.core
   - $libs.ktor.server.cio
+  - $libs.ktor.server.netty
   - $libs.ktor.server.websockets
 
 dependencies@android:
