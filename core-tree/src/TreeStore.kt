@@ -218,6 +218,12 @@ public class LavaTreeStore(
     private val _rootCatalog = MutableStateFlow<LWWMap<String, RootManifest>>(LWWMap.empty())
     private var rootCatalogLamportClock: Long = 0L
 
+    private object RootCatalogClockKey :
+        TypedStoreKey<Long>(
+            "tree/personal_root_catalog_clock.json",
+            Long.serializer(),
+        )
+
     private val _treeEvents =
         MutableSharedFlow<TreeChangeEvent>(
             replay = 16,
@@ -413,8 +419,12 @@ public class LavaTreeStore(
     }
 
     private suspend fun loadPersonalRootCatalog() {
-        val loaded = runSuspendCatching { store.readPersonalRootCatalog() }.getOrNull() ?: return
-        _rootCatalog.update { it.piece(loaded) }
+        val loaded = runSuspendCatching { store.readPersonalRootCatalog() }.getOrNull()
+        if (loaded != null) {
+            _rootCatalog.update { it.piece(loaded) }
+        }
+        val restoredClock = runSuspendCatching { store.read(RootCatalogClockKey) }.getOrNull() ?: 0L
+        rootCatalogLamportClock = maxOf(rootCatalogLamportClock, restoredClock)
     }
 
     private suspend fun persistPersonalRootCatalog() {
@@ -424,6 +434,7 @@ public class LavaTreeStore(
                 _rootCatalog.value,
             )
         store.write(DurableStoreKeys.personalRootCatalog(), bytes)
+        store.write(RootCatalogClockKey, rootCatalogLamportClock)
     }
 
     override suspend fun refreshRoots(): Unit =

@@ -29,6 +29,22 @@ import us.tractat.kuilt.identity.platform
 import us.tractat.kuilt.store.DurableStore
 import us.tractat.kuilt.store.InMemoryDurableStore
 
+private class CloseableCompositeLoom(
+    private val plies: List<Pair<PlyId, Loom>>,
+    private val httpClient: HttpClient? = null,
+) : Loom by CompositeLoom(plies = plies), AutoCloseable {
+    override fun close() {
+        for ((_, ply) in plies) {
+            if (ply is AutoCloseable) {
+                val _ = runCatching { ply.close() }
+            }
+        }
+        if (httpClient != null) {
+            val _ = runCatching { httpClient.close() }
+        }
+    }
+}
+
 public object IosAppGraphs {
     public fun createDefaultLoom(
         peerId: String,
@@ -38,7 +54,7 @@ public object IosAppGraphs {
         val plies = listOf(
             PlyId("nw") to NwPlatformLoom(selfPeerId = selfPeerId),
         )
-        return CompositeLoom(plies)
+        return CloseableCompositeLoom(plies = plies, httpClient = httpClient)
     }
 
     public suspend fun create(

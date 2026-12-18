@@ -130,6 +130,36 @@ val LocalRootIndexTest by testSuite {
         treeStore2.close()
     }
 
+    test("post-restart writes to TreeStore advance the root catalog Lamport clock and preserve updates") {
+        val store = InMemoryDurableStore()
+
+        // Session 1: Create a root
+        val treeStore1 = LavaTreeStore(store = store, peerId = ReplicaId("peer-1"))
+        val r1 = treeStore1.createRoot("Initial Name", rootId = RootId("root-persist-clock"))
+        treeStore1.close()
+
+        // Session 2: Reopen TreeStore and perform a modification
+        val treeStore2 = LavaTreeStore(store = store, peerId = ReplicaId("peer-1"))
+        treeStore2.refreshRoots()
+        treeStore2.renameRoot(r1.rootId, "Updated Name")
+
+        val catalog2 = treeStore2.getRootCatalog()
+        assertEquals("Updated Name", catalog2.entries["root-persist-clock"]?.name)
+
+        // Remote peer has a concurrent edit at timestamp 1L
+        var remoteCatalog = LWWMap.empty<String, RootManifest>()
+        val staleRemoteManifest = RootManifest(rootId = r1.rootId, name = "Stale Remote Name")
+        val patch =
+            remoteCatalog.set(ReplicaId("peer-2"), 1L, r1.rootId.value, staleRemoteManifest)
+        remoteCatalog = remoteCatalog.piece(patch.delta)
+
+        // Merge stale remote: local rename at timestamp 2L MUST win over timestamp 1L
+        treeStore2.mergeRootCatalog(remoteCatalog)
+        assertEquals("Updated Name", treeStore2.getRootCatalog().entries["root-persist-clock"]?.name)
+
+        treeStore2.close()
+    }
+
     test("concurrent root creations and joins safely record all roots into the local Root index.") {
         val store = InMemoryDurableStore()
         val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-concurrent"))
