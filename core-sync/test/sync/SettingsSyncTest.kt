@@ -164,11 +164,24 @@ val SettingsSyncTest by testSuite {
                 settingsStore = settingsB,
             )
 
+        val personaA = assertNotNull(identityA.getActivePersona())
+        val secondaryKeyStore = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
+        val secondaryPersonaKey = secondaryKeyStore.newPersonaKey()
+        val secondarySealingBytes = secondaryKeyStore.deviceKey().id.compressedPoint()
+        identityA.getPersonaStore().endorse(
+            persona = personaA.id,
+            by = personaA.key,
+            key = secondaryPersonaKey.id,
+            sealingKey = us.tractat.kuilt.identity.PersonaSealingKey(secondarySealingBytes),
+            rank = us.tractat.kuilt.identity.DeviceRank.Trusted,
+        )
+        identityA.refreshPersonaGraph()
+
         val enrolled =
             registryA.enrollDevice(
                 deviceName = "Old Phone",
-                signingPubKeyHex = "01".repeat(32),
-                encryptionPubKeyHex = "02".repeat(32),
+                signingPubKeyHex = secondaryPersonaKey.id.value,
+                encryptionPubKeyHex = secondarySealingBytes.toHexString(),
             )
         val revokedId = enrolled.deviceId
 

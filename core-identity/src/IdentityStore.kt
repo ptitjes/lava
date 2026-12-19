@@ -39,7 +39,6 @@ import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.identity.DeviceKeyStore
 import us.tractat.kuilt.identity.DeviceRank
-import us.tractat.kuilt.identity.DidKey
 import us.tractat.kuilt.identity.GrantAuthority
 import us.tractat.kuilt.identity.IdentityInternalApi
 import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
@@ -767,6 +766,7 @@ public class LavaIdentityStore(
     override suspend fun revokeDevice(deviceDidKey: String): Boolean =
         revokeDeviceWithOutcome(deviceDidKey) is DeviceRevocationResult.Revoked
 
+    @OptIn(IdentityInternalApi::class)
     override suspend fun revokeDeviceWithOutcome(deviceDidKey: String): DeviceRevocationResult =
         scope
             .async {
@@ -779,6 +779,7 @@ public class LavaIdentityStore(
                             store = store,
                             persona = persona,
                             personaStore = pStore,
+                            keyScheme = deviceKeyStore.keyScheme,
                             localDeviceDidKey = localDeviceKeyPair?.deviceIdentity?.didKey?.value,
                             deviceDidKey = deviceDidKey,
                         )
@@ -1327,16 +1328,18 @@ private suspend fun adoptStatementsInStore(
 }
     .getOrNull()
 
+@OptIn(IdentityInternalApi::class)
 private suspend fun revokePersonaKeyInStore(
     store: DurableStore,
     persona: StoredPersona?,
     personaStore: PersonaStore,
+    keyScheme: KeyScheme,
     localDeviceDidKey: String?,
     deviceDidKey: String,
 ): DeviceRevocationResult {
     if (persona == null) return DeviceRevocationResult.Refused("No active Persona")
     val targetKey =
-        runCatching { DidKey.parse(deviceDidKey) }.getOrNull()
+        runSuspendCatching { keyScheme.parse(deviceDidKey) }.getOrNull()
             ?: return DeviceRevocationResult.Refused("Invalid device key: $deviceDidKey")
     val currentDeviceDidKey = localDeviceDidKey ?: readStoredIdentityOrNull(store)?.deviceDidKey
     if (deviceDidKey == currentDeviceDidKey || deviceDidKey == persona.key.id.value) {

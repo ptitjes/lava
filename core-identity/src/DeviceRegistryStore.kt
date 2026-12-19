@@ -220,18 +220,22 @@ public class LavaDeviceRegistryStore(
         }
 
         if (map.entries.isEmpty() || !map.entries.containsKey(localDeviceId)) {
-            val sealPubKeyHex =
-                identityStore.getOrCreateIdentity().deviceEncryptionPublicKeyHex ?: ""
+            val storedIdentity = identityStore.getOrCreateIdentity()
+            val sealPubKeyHex = storedIdentity.deviceEncryptionPublicKeyHex ?: ""
             val localAnnouncement = runSuspendCatching {
                 identityStore.getDeviceSealAnnouncement()
             }
                 .getOrNull()
+            val personaKeyId =
+                runSuspendCatching { identityStore.getActivePersonaOrNull()?.key?.id?.value }
+                    .getOrNull() ?: localAnnouncement?.payload?.deviceDidKey
+            val signingKeyId = personaKeyId ?: localDeviceId
             val initialDevice =
                 EnrolledDevice(
                     deviceId = localDeviceId,
                     deviceName = localAnnouncement?.friendlyName ?: "Lava Device",
-                    deviceDidKey = localDeviceId,
-                    deviceSigningPublicKeyHex = localDeviceId,
+                    deviceDidKey = signingKeyId,
+                    deviceSigningPublicKeyHex = signingKeyId,
                     deviceEncryptionPublicKeyHex = sealPubKeyHex,
                     enrolledAt = Clock.System.now().toEpochMilliseconds(),
                     isRevoked = false,
@@ -260,8 +264,13 @@ public class LavaDeviceRegistryStore(
         val graph =
             persona?.let { identityStore.getPersonaStore().graph(it.id) }
                 ?: identityStore.personaGraph.value
-        val validDidKeys = graph?.validKeys?.keys?.mapTo(mutableSetOf()) { it.value }
-        val personaTrackedKeys = collectTrackedKeys(graph)
+        if (graph == null) {
+            _enrolledDevices.value = emptyList()
+            return
+        }
+
+        val validDidKeys = graph.validKeys.keys.mapTo(mutableSetOf()) { it.value }
+        val trackedRevokedKeys = collectTrackedKeys(graph) - validDidKeys
         val storedAnnouncements = runSuspendCatching {
             identityStore.getDeviceSealAnnouncements()
         }
@@ -269,24 +278,87 @@ public class LavaDeviceRegistryStore(
             .orEmpty()
         val personaKeyId = persona?.key?.id?.value
 
-        val list =
-            map.entries.values
-                .map { dev ->
-                    projectEnrolledDeviceState(
-                        dev = dev,
+        val byDid = map.entries.values.associateBy { it.deviceDidKey.ifBlank { it.deviceId } }
+        val localEntry = map.entries[localDeviceId]
+
+        val projected =
+            graph.validKeys.keys.map { validKey ->
+                buildProjectedDeviceState(
+                    didStr = validKey.value,
+                    isRevoked = false,
+                    localDeviceId = localDeviceId,
+                    personaKeyId = personaKeyId,
+                    byDid = byDid,
+                    localEntry = localEntry,
+                    storedAnnouncements = storedAnnouncements,
+                )
+            } +
+                trackedRevokedKeys.map { revokedDidStr ->
+                    buildProjectedDeviceState(
+                        didStr = revokedDidStr,
+                        isRevoked = true,
                         localDeviceId = localDeviceId,
                         personaKeyId = personaKeyId,
-                        validDidKeys = validDidKeys,
-                        personaTrackedKeys = personaTrackedKeys,
+                        byDid = byDid,
+                        localEntry = localEntry,
                         storedAnnouncements = storedAnnouncements,
                     )
                 }
-                .sortedWith(
-                    compareByDescending<EnrolledDeviceState> { it.isCurrentDevice }
-                        .thenBy { it.enrolledAt },
-                )
-        _enrolledDevices.value = list
+
+        _enrolledDevices.value =
+            projected.sortedWith(
+                compareByDescending<EnrolledDeviceState> { it.isCurrentDevice }
+                    .thenBy { it.isRevoked }
+                    .thenBy { it.enrolledAt }
+                    .thenBy { it.deviceName },
+            )
     }
+
+    private fun buildProjectedDeviceState(
+        didStr: String,
+        isRevoked: Boolean,
+        localDeviceId: String,
+        personaKeyId: String?,
+        byDid: Map<String, EnrolledDevice>,
+        localEntry: EnrolledDevice?,
+        storedAnnouncements: Map<String, DeviceSealAnnouncement>,
+    ): EnrolledDeviceState {
+        val isCurrent =
+            if (personaKeyId != null) didStr == personaKeyId
+            else byDid[didStr]?.deviceId == localDeviceId
+        val reg = byDid[didStr] ?: if (isCurrent) localEntry else null
+        val announcement = storedAnnouncements[didStr] ?: reg?.sealAnnouncement
+        val friendlyName =
+            resolveFriendlyName(
+                reg = reg,
+                announcement = announcement,
+                isCurrent = isCurrent,
+                didStr = didStr,
+            )
+        return EnrolledDeviceState(
+            deviceId = reg?.deviceId ?: didStr,
+            deviceName = friendlyName,
+            deviceDidKey = didStr,
+            deviceSigningPublicKeyHex = reg?.deviceSigningPublicKeyHex ?: didStr,
+            deviceEncryptionPublicKeyHex =
+                announcement?.payload?.sealPublicKeyHex ?: reg?.deviceEncryptionPublicKeyHex ?: "",
+            enrolledAt = reg?.enrolledAt ?: announcement?.issuedAtMillis ?: 0L,
+            isRevoked = isRevoked,
+            isCurrentDevice = isCurrent,
+            sealAnnouncement = announcement,
+        )
+    }
+
+    private fun resolveFriendlyName(
+        reg: EnrolledDevice?,
+        announcement: DeviceSealAnnouncement?,
+        isCurrent: Boolean,
+        didStr: String,
+    ): String =
+        reg?.deviceName?.takeIf { it.isNotBlank() && it != "Lava Device" }
+            ?: announcement?.friendlyName?.takeIf { it.isNotBlank() }
+            ?: reg?.deviceName?.takeIf { it.isNotBlank() }
+            ?: if (isCurrent) "Lava Device" else "Device ${didStr.takeLast(6)}"
 
     private fun collectTrackedKeys(graph: us.tractat.kuilt.identity.PersonaGraph?): Set<String> =
         graph
@@ -301,48 +373,6 @@ public class LavaDeviceRegistryStore(
             }
             ?.toSet()
             .orEmpty()
-
-    private fun projectEnrolledDeviceState(
-        dev: EnrolledDevice,
-        localDeviceId: String,
-        personaKeyId: String?,
-        validDidKeys: Set<String>?,
-        personaTrackedKeys: Set<String>,
-        storedAnnouncements: Map<String, DeviceSealAnnouncement>,
-    ): EnrolledDeviceState {
-        val isCurrent =
-            dev.deviceId == localDeviceId ||
-                (personaKeyId != null && dev.deviceDidKey == personaKeyId)
-        val isRevoked = resolveRevocationStatus(dev, isCurrent, validDidKeys, personaTrackedKeys)
-        val announcement = dev.sealAnnouncement ?: storedAnnouncements[dev.deviceDidKey]
-        return EnrolledDeviceState(
-            deviceId = dev.deviceId,
-            deviceName = dev.deviceName,
-            deviceDidKey = dev.deviceDidKey,
-            deviceSigningPublicKeyHex = dev.deviceSigningPublicKeyHex,
-            deviceEncryptionPublicKeyHex = dev.deviceEncryptionPublicKeyHex,
-            enrolledAt = dev.enrolledAt,
-            isRevoked = isRevoked,
-            isCurrentDevice = isCurrent,
-            sealAnnouncement = announcement,
-        )
-    }
-
-    private fun resolveRevocationStatus(
-        dev: EnrolledDevice,
-        isCurrent: Boolean,
-        validDidKeys: Set<String>?,
-        personaTrackedKeys: Set<String>,
-    ): Boolean {
-        if (isCurrent) return false
-        if (validDidKeys == null) return dev.isRevoked
-        val keyValue = dev.deviceDidKey.ifBlank { dev.deviceId }
-        return if (keyValue in personaTrackedKeys) {
-            keyValue !in validDidKeys
-        } else {
-            dev.isRevoked
-        }
-    }
 
     private suspend fun saveDevicesInternal(map: LWWMap<String, EnrolledDevice>) {
         store.write(DevicesKey, map)
@@ -414,31 +444,36 @@ public class LavaDeviceRegistryStore(
                         ?: _devices.value.entries.values.firstOrNull {
                             it.deviceDidKey == deviceId
                         }
-                        ?: return@withLock false
-                val targetKey = existing.deviceId
+                val targetKey = existing?.deviceId ?: deviceId
+                val targetDidKey = existing?.deviceDidKey?.ifBlank { targetKey } ?: deviceId
                 if (
                     targetKey == localDeviceId ||
-                        (localPersonaKey != null && existing.deviceDidKey == localPersonaKey)
+                        (localPersonaKey != null && targetDidKey == localPersonaKey)
                 ) {
                     return@withLock false
                 }
 
-                val updatedDevice = existing.copy(isRevoked = true)
-                lamportClock++
-                val patch =
-                    _devices.value.set(
-                        ReplicaId(localDeviceId),
-                        lamportClock,
-                        targetKey,
-                        updatedDevice,
-                    )
-                val updated = _devices.value.piece(patch.delta)
-                _devices.value = updated
-                saveDevicesInternal(updated)
-                val revokedInPersona =
-                    identityStore.revokeDevice(existing.deviceDidKey.ifBlank { targetKey })
-                updateEnrolledDevicesState(localDeviceId, updated)
-                revokedInPersona || updatedDevice.isRevoked
+                val revokedInPersona = identityStore.revokeDevice(targetDidKey)
+                if (!revokedInPersona) {
+                    return@withLock false
+                }
+
+                if (existing != null) {
+                    val updatedDevice = existing.copy(isRevoked = true)
+                    lamportClock++
+                    val patch =
+                        _devices.value.set(
+                            ReplicaId(localDeviceId),
+                            lamportClock,
+                            targetKey,
+                            updatedDevice,
+                        )
+                    val updated = _devices.value.piece(patch.delta)
+                    _devices.value = updated
+                    saveDevicesInternal(updated)
+                }
+                updateEnrolledDevicesState(localDeviceId, _devices.value)
+                true
             }
         }
 

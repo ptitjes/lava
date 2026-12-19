@@ -722,7 +722,9 @@ val DevicePairingTest by testSuite {
                 }
             }
             assertEquals("Immediate Device", enrolled.deviceName)
-            assertTrue(registryStore.enrolledDevices.value.any { it.deviceName == "Immediate Device" })
+            assertTrue(registryStore.devices.value.entries.values.any { it.deviceName == "Immediate Device" })
+            assertTrue(registryStore.enrolledDevices.value.any { it.isCurrentDevice })
+            assertFalse(registryStore.enrolledDevices.value.any { it.deviceName == "Immediate Device" })
         } finally {
             registryStore.close()
             identityStore.close()
