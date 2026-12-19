@@ -8,104 +8,61 @@ import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
 import com.slack.circuit.serialization.CircuitSerializable
 import dev.zacsweers.metro.AppScope
+import io.github.ptitjes.lava.core.identity.ContactCard
 import io.github.ptitjes.lava.core.identity.ContactCardState
 import io.github.ptitjes.lava.core.identity.ContactStore
-import io.github.ptitjes.lava.core.identity.DeviceCertificateState
+import io.github.ptitjes.lava.core.identity.DeviceSealAnnouncement
 import io.github.ptitjes.lava.core.identity.UserIdentityState
-import kotlin.time.Clock
+import io.github.ptitjes.lava.core.identity.toCard
+import io.github.ptitjes.lava.core.identity.toState
+import io.github.ptitjes.lava.core.identity.toUri
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.Json
+import us.tractat.kuilt.identity.Inception
+import us.tractat.kuilt.identity.PersonaId
 
 public data class ContactCardItemState(
-    val userId: String,
+    val personaId: String,
     val displayName: String,
-    val masterPublicKeyHex: String,
-    val encryptionPublicKeyHex: String = "",
+    val compactInceptionHex: String = "",
+    val activeDeviceSealAnnouncements: List<DeviceSealAnnouncement> = emptyList(),
     val rendezvousHint: String? = null,
     val formattedFingerprint: String,
-    val activeDeviceCertificates: List<DeviceCertificateState> = emptyList(),
     val verifiedAt: Long = 0L,
     val isVerifiedInPerson: Boolean = false,
-)
+) {
+    public val userId: String
+        get() = personaId
+}
 
-public fun formatFingerprint(publicKeyHex: String): String {
-    val clean = publicKeyHex.filter { it.isLetterOrDigit() }.uppercase()
+public fun formatFingerprint(personaIdOrHex: String): String {
+    val body = personaIdOrHex.removePrefix("persona:")
+    val clean = body.filter { it.isLetterOrDigit() }.uppercase()
     if (clean.isBlank()) return "0000-0000-0000-0000"
     val take = clean.take(16).padEnd(16, '0')
     return take.chunked(4).joinToString("-")
 }
 
 public fun generateContactCardUri(
-    userId: String,
+    personaId: PersonaId,
+    inception: Inception,
     displayName: String,
-    masterPublicKeyHex: String,
-    encryptionPublicKeyHex: String = "",
+    activeDeviceSealAnnouncements: List<DeviceSealAnnouncement> = emptyList(),
     rendezvousHint: String? = null,
-    activeDeviceCertificates: List<DeviceCertificateState> = emptyList(),
-): String {
-    val encodedName = displayName.replace(" ", "%20")
-    var uri = "lava:user?id=$userId&name=$encodedName&key=$masterPublicKeyHex"
-    if (encryptionPublicKeyHex.isNotBlank()) {
-        uri += "&enc=$encryptionPublicKeyHex"
-    }
-    if (!rendezvousHint.isNullOrBlank()) {
-        uri += "&rendezvous=${rendezvousHint.replace(" ", "%20")}"
-    }
-    if (activeDeviceCertificates.isNotEmpty()) {
-        val certsJsonStr = contactJson.encodeToString(activeDeviceCertificates).replace(" ", "%20")
-        uri += "&certs=$certsJsonStr"
-    }
-    return uri
-}
-
-private val contactJson = Json { ignoreUnknownKeys = true }
-
-private fun parseDeviceCertificates(certsParam: String?): List<DeviceCertificateState> {
-    if (certsParam.isNullOrBlank()) return emptyList()
-    val unescaped = certsParam.replace("%20", " ")
-    return runCatching {
-            contactJson.decodeFromString<List<DeviceCertificateState>>(unescaped)
-        }
-        .getOrDefault(emptyList())
-}
-
-private fun parseFromUri(trimmed: String): ContactCardState? {
-    if (!trimmed.startsWith("lava:user?")) return null
-    val query = trimmed.substringAfter("lava:user?")
-    val params =
-        query.split("&").associate { param ->
-            val parts = param.split("=", limit = 2)
-            if (parts.size == 2) parts[0] to parts[1] else parts[0] to ""
-        }
-    val id = params["id"] ?: params["u"] ?: return null
-    val name = (params["name"] ?: params["n"])?.replace("%20", " ") ?: id
-    val key = params["key"] ?: params["k"] ?: ""
-    val enc = params["enc"] ?: params["e"] ?: ""
-    val rendezvous = (params["rendezvous"] ?: params["r"])?.replace("%20", " ")
-    val certs = parseDeviceCertificates(params["certs"] ?: params["c"])
-    return ContactCardState(
-        userId = id,
-        displayName = name,
-        masterPublicKeyHex = key,
-        encryptionPublicKeyHex = enc,
-        rendezvousHint = rendezvous,
-        activeDeviceCertificates = certs,
-        verifiedAt = Clock.System.now().toEpochMilliseconds(),
-    )
-}
-
-private fun parseFromJson(trimmed: String): ContactCardState? {
-    if (!trimmed.contains("{") || !trimmed.contains("}")) return null
-    return runCatching {
-        contactJson.decodeFromString(ContactCardState.serializer(), trimmed)
-    }
-        .getOrNull()
-}
+): String =
+    ContactCard.of(
+            personaId = personaId,
+            inception = inception,
+            displayName = displayName,
+            activeDeviceSealAnnouncements = activeDeviceSealAnnouncements,
+            rendezvousHint = rendezvousHint,
+        )
+        .toUri()
 
 public fun parseContactCardUri(rawUriOrText: String): ContactCardState? {
     val trimmed = rawUriOrText.trim()
-    return parseFromUri(trimmed) ?: parseFromJson(trimmed)
+    if (trimmed.isEmpty()) return null
+    return runCatching { ContactCard.parse(trimmed).toState() }.getOrNull()
 }
 
 public class ImportContactFormState(
@@ -140,10 +97,17 @@ public class ImportContactFormState(
             errorMessage = null
             if (contactStore != null && coroutineScope != null) {
                 coroutineScope.launch {
-                    contactStore.addContact(parsed)
-                    reset()
-                    onDismiss?.invoke()
-                    onSuccess?.invoke(parsed)
+                    val result = contactStore.importContactCard(parsed.toCard())
+                    result.fold(
+                        onSuccess = { imported ->
+                            reset()
+                            onDismiss?.invoke()
+                            onSuccess?.invoke(imported.toState())
+                        },
+                        onFailure = { error ->
+                            errorMessage = error.message ?: "Invalid or tampered Contact Card."
+                        },
+                    )
                 }
             } else {
                 reset()
@@ -164,7 +128,7 @@ public data object PeerKeyringScreen : Screen {
     public sealed interface Event : CircuitUiEvent {
         public data class AddContact(val contact: ContactCardState) : Event
 
-        public data class RemoveContact(val userId: String) : Event
+        public data class RemoveContact(val personaId: String) : Event
 
         public data class UpdateSearchQuery(val query: String) : Event
 
@@ -178,6 +142,10 @@ public data object PeerKeyringScreen : Screen {
 
         public data object DismissImportDialog : Event
 
+        public data class ExportContactPublicPersona(val personaId: String) : Event
+
+        public data object DismissExportPublicPersonaDialog : Event
+
         public data object DismissDialog : Event
 
         public data class UpdateImportInput(val input: String) : Event
@@ -189,12 +157,21 @@ public data object PeerKeyringScreen : Screen {
         public data class ShareCard(
             val uri: String,
             val fingerprint: String,
+            val personaId: String = "",
         ) : Dialog
 
         public data class ImportCard(
             val form: ImportContactFormState,
             val inputText: String = form.inputText,
             val errorMessage: String? = form.errorMessage,
+        ) : Dialog
+
+        public data class ExportPublicPersona(
+            val personaId: String,
+            val displayName: String,
+            val qrPayload: String,
+            val bundleText: String,
+            val errorMessage: String? = null,
         ) : Dialog
     }
 

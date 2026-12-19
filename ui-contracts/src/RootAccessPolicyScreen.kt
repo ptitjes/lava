@@ -134,4 +134,8 @@ public data class MemberPolicyItemState(
     val addedAt: Long = 0L,
     val isRevoked: Boolean = false,
     val isCurrentMember: Boolean = false,
-)
+    val verifiedDeviceCount: Int = 0,
+) {
+    public val personaId: String
+        get() = userId
+}
