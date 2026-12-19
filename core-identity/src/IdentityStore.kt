@@ -1,4 +1,4 @@
-@file:Suppress("TooManyFunctions", "LongMethod")
+@file:Suppress("TooManyFunctions", "LongMethod", "LargeClass")
 
 package io.github.ptitjes.lava.core.identity
 
@@ -32,6 +32,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -48,6 +49,8 @@ import us.tractat.kuilt.identity.PersonaCache
 import us.tractat.kuilt.identity.PersonaDeviceKey
 import us.tractat.kuilt.identity.PersonaGraph
 import us.tractat.kuilt.identity.PersonaId
+import us.tractat.kuilt.identity.PersonaMerge
+import us.tractat.kuilt.identity.PersonaScopedStatement
 import us.tractat.kuilt.identity.PersonaStatement
 import us.tractat.kuilt.identity.PersonaStore
 import us.tractat.kuilt.identity.PersonaWrite
@@ -56,6 +59,7 @@ import us.tractat.kuilt.identity.RevocationOutcome
 import us.tractat.kuilt.identity.StoredPersona
 import us.tractat.kuilt.identity.asStatementSigner
 import us.tractat.kuilt.identity.endorseAsRecovery
+import us.tractat.kuilt.identity.endorsementsNotBy
 import us.tractat.kuilt.identity.merge
 import us.tractat.kuilt.seal.SealPrivateKey
 import us.tractat.kuilt.seal.SealPublicKey
@@ -73,6 +77,14 @@ public interface IdentityStore : AutoCloseable {
 
     /** Reactive stream of the active local user identity state. */
     public val identityState: StateFlow<UserIdentityState?>
+
+    /** Reactive stream of active (unacknowledged) Persona security anomalies. */
+    public val personaAnomalies: StateFlow<List<PersonaAnomalyRecord>>
+        get() = EmptyPersonaAnomaliesFlow
+
+    /** Reactive stream of the active [PersonaGraph], updated on local writes and remote merges. */
+    public val personaGraph: StateFlow<PersonaGraph?>
+        get() = EmptyPersonaGraphFlow
 
     /**
      * Returns whether a local user identity is already persisted, without bootstrapping a new one.
@@ -221,6 +233,22 @@ public interface IdentityStore : AutoCloseable {
     /** Adopt a Persona from serialized [PersonaStatement] wire hex strings. */
     public suspend fun adoptPersonaStatements(statementsWireHex: List<String>): Boolean
 
+    /** Export all judged [PersonaStatement.wire] blobs for the active Persona. */
+    public suspend fun exportLocalPersonaStatements(): List<ByteArray> = emptyList()
+
+    /**
+     * Decode and merge incoming [PersonaStatement] wire blobs into the active [PersonaGraph],
+     * persisting any newly detected forks or unexpected endorsements.
+     */
+    public suspend fun mergePersonaStatements(incomingWireBlobs: List<ByteArray>): PersonaMerge? =
+        null
+
+    /** Acknowledge a detected [PersonaAnomalyRecord] so it no longer triggers active alerts. */
+    public suspend fun acknowledgePersonaAnomaly(anomalyId: String) {}
+
+    /** Refresh [personaGraph] from the underlying [PersonaStore] for the active Persona. */
+    public suspend fun refreshPersonaGraph(): PersonaGraph? = null
+
     /**
      * Atomically verify, adopt via [PersonaStore.adopt], and persist a paired Persona along with
      * its [personalSyncSecret], [sealPrivateKey], local [DeviceSealAnnouncement], and peer
@@ -316,6 +344,13 @@ public class LavaIdentityStore(
     private val _identityState = MutableStateFlow<UserIdentityState?>(null)
     override val identityState: StateFlow<UserIdentityState?> = _identityState.asStateFlow()
 
+    private val _personaAnomalies = MutableStateFlow<List<PersonaAnomalyRecord>>(emptyList())
+    override val personaAnomalies: StateFlow<List<PersonaAnomalyRecord>> =
+        _personaAnomalies.asStateFlow()
+
+    private val _personaGraph = MutableStateFlow<PersonaGraph?>(null)
+    override val personaGraph: StateFlow<PersonaGraph?> = _personaGraph.asStateFlow()
+
     private var localDeviceKeyPair: DeviceKeyPair? = null
     private var localPeerId: String? = null
     private var activePersona: StoredPersona? = null
@@ -403,6 +438,7 @@ public class LavaIdentityStore(
                 val graph = persona?.let { pStore.graph(it.id) }
                 val pCache = getPersonaCacheLocked()
                 if (graph != null) {
+                    _personaGraph.value = graph
                     pCache.merge(
                         persona = persona.id,
                         statements = graph.statements,
@@ -498,16 +534,17 @@ public class LavaIdentityStore(
     ): Pair<StoredPersona, InceptionBundle> =
         withContext(dispatcher) {
             identityMutex.withLock {
+                val pStore = getPersonaStoreLocked()
                 val result =
                     mintPersonaInStore(
                         store = store,
                         deviceKeyStore = deviceKeyStore,
-                        personaStore = getPersonaStoreLocked(),
+                        personaStore = pStore,
                         recoveryPhrase = recoveryPhrase,
                         deviceName = deviceName,
                         existingAnnouncements = readDeviceSealAnnouncementsLocked(),
                     )
-                applyAdoptedResultLocked(result)
+                applyAdoptedResultLocked(result, pStore)
                 result.persona to result.bundle
             }
         }
@@ -533,18 +570,19 @@ public class LavaIdentityStore(
     ): StoredPersona =
         withContext(dispatcher) {
             identityMutex.withLock {
+                val pStore = getPersonaStoreLocked()
                 val result =
                     restorePersonaInStore(
                         store = store,
                         deviceKeyStore = deviceKeyStore,
-                        personaStore = getPersonaStoreLocked(),
+                        personaStore = pStore,
                         recoveryPhrase = recoveryPhrase,
                         inceptionBundle = inceptionBundle,
                         deviceName = deviceName,
                         accompanyingStatementWiresHex = accompanyingStatementWiresHex,
                         existingAnnouncements = readDeviceSealAnnouncementsLocked(),
                     )
-                applyAdoptedResultLocked(result)
+                applyAdoptedResultLocked(result, pStore)
                 result.persona
             }
         }
@@ -587,11 +625,12 @@ public class LavaIdentityStore(
     ): Boolean =
         withContext(dispatcher) {
             identityMutex.withLock {
+                val pStore = getPersonaStoreLocked()
                 val result =
                     adoptPairedPersonaInStore(
                         store = store,
                         deviceKeyStore = deviceKeyStore,
-                        personaStore = getPersonaStoreLocked(),
+                        personaStore = pStore,
                         personaCache = getPersonaCacheLocked(),
                         json = json,
                         personaKey = personaKey,
@@ -602,7 +641,7 @@ public class LavaIdentityStore(
                         peerAnnouncements = peerAnnouncements,
                         existingAnnouncements = readDeviceSealAnnouncementsLocked(),
                     ) ?: return@withLock false
-                applyAdoptedResultLocked(result)
+                applyAdoptedResultLocked(result, pStore)
                 pendingPairingDeviceKey = null
                 true
             }
@@ -615,19 +654,117 @@ public class LavaIdentityStore(
                 val deviceKey =
                     pendingPairingDeviceKey
                         ?: deviceKeyStore.newPersonaKey().also { pendingPairingDeviceKey = it }
+                val pStore = getPersonaStoreLocked()
                 val result =
                     adoptStatementsInStore(
                         store = store,
                         deviceKeyStore = deviceKeyStore,
-                        personaStore = getPersonaStoreLocked(),
+                        personaStore = pStore,
                         deviceKey = deviceKey,
                         statementsWireHex = statementsWireHex,
                         existingLocalKeyPair = localDeviceKeyPair,
                         existingAnnouncements = readDeviceSealAnnouncementsLocked(),
                     ) ?: return@withLock false
-                applyAdoptedResultLocked(result)
+                applyAdoptedResultLocked(result, pStore)
                 pendingPairingDeviceKey = null
                 true
+            }
+        }
+
+    override suspend fun exportLocalPersonaStatements(): List<ByteArray> =
+        withContext(dispatcher) {
+            identityMutex.withLock {
+                ensureActivePersonaLoadedLocked()
+                val persona = activePersona ?: return@withLock emptyList()
+                val graph = getPersonaStoreLocked().graph(persona.id) ?: return@withLock emptyList()
+                _personaGraph.value = graph
+                graph.statements.map { it.wire }
+            }
+        }
+
+    override suspend fun mergePersonaStatements(incomingWireBlobs: List<ByteArray>): PersonaMerge? =
+        withContext(dispatcher) {
+            identityMutex.withLock {
+                if (incomingWireBlobs.isEmpty()) return@withLock null
+                ensureActivePersonaLoadedLocked()
+                val persona = activePersona ?: return@withLock null
+                val pStore = getPersonaStoreLocked()
+                val outcome =
+                    mergePersonaStatementsInStore(
+                        store = store,
+                        persona = persona,
+                        personaStore = pStore,
+                        incomingWireBlobs = incomingWireBlobs,
+                        existingAnomalies = readPersistedAnomaliesLocked(),
+                    ) ?: return@withLock null
+                _personaGraph.value = outcome.merge.graph
+                if (outcome.anomaliesChanged) {
+                    _personaAnomalies.value =
+                        outcome.anomalies.filter {
+                            !it.acknowledged && it.personaId == persona.id.value
+                        }
+                }
+                if (outcome.merge.added.isNotEmpty()) {
+                    refreshIdentityAfterMergeLocked(persona, pStore)
+                }
+                outcome.merge
+            }
+        }
+
+    private suspend fun refreshIdentityAfterMergeLocked(
+        persona: StoredPersona,
+        pStore: PersonaStore,
+    ) {
+        activePersona = pStore.personas().firstOrNull { it.id == persona.id } ?: persona
+        val stored = runSuspendCatching { store.read(SelfIdentityKey) }.getOrNull() ?: return
+        val refreshedAnnouncement =
+            stored.deviceSealAnnouncementJson?.let { rawJson ->
+                runCatching { json.decodeFromString(DeviceSealAnnouncement.serializer(), rawJson) }
+                    .getOrNull()
+            }
+        if (refreshedAnnouncement != null) {
+            activeAnnouncement = refreshedAnnouncement
+        }
+        val keyPair = localDeviceKeyPair ?: return
+        _identityState.value =
+            UserIdentityState(
+                userId = persona.id.value,
+                masterPublicKeyHex = persona.id.value,
+                deviceDidKey = keyPair.deviceIdentity.didKey.value,
+                deviceSigningPublicKeyHex = keyPair.deviceIdentity.didKey.value,
+                deviceEncryptionPublicKeyHex = keyPair.sealPublicKey.encoded().toHexString(),
+            )
+    }
+
+    override suspend fun acknowledgePersonaAnomaly(anomalyId: String) {
+        scope
+            .async {
+                identityMutex.withLock {
+                    val updated =
+                        acknowledgeAnomalyInStore(
+                            store = store,
+                            existing = readPersistedAnomaliesLocked(),
+                            anomalyId = anomalyId,
+                        )
+                    if (updated != null) {
+                        val activeId = activePersona?.id?.value
+                        _personaAnomalies.value = updated.filter {
+                            !it.acknowledged && (activeId == null || it.personaId == activeId)
+                        }
+                    }
+                }
+            }
+            .await()
+    }
+
+    override suspend fun refreshPersonaGraph(): PersonaGraph? =
+        withContext(dispatcher) {
+            identityMutex.withLock {
+                ensureActivePersonaLoadedLocked()
+                val persona = activePersona ?: return@withLock null
+                val graph = getPersonaStoreLocked().graph(persona.id)
+                _personaGraph.value = graph
+                graph
             }
         }
 
@@ -638,23 +775,68 @@ public class LavaIdentityStore(
         scope
             .async {
                 identityMutex.withLock {
-                    revokePersonaKeyInStore(
-                        store = store,
-                        persona = activePersona,
-                        personaStore = getPersonaStoreLocked(),
-                        localDeviceDidKey = localDeviceKeyPair?.deviceIdentity?.didKey?.value,
-                        deviceDidKey = deviceDidKey,
-                    )
+                    ensureActivePersonaLoadedLocked()
+                    val persona = activePersona
+                    val pStore = getPersonaStoreLocked()
+                    val result =
+                        revokePersonaKeyInStore(
+                            store = store,
+                            persona = persona,
+                            personaStore = pStore,
+                            localDeviceDidKey = localDeviceKeyPair?.deviceIdentity?.didKey?.value,
+                            deviceDidKey = deviceDidKey,
+                        )
+                    if (result is DeviceRevocationResult.Revoked && persona != null) {
+                        _personaGraph.value = pStore.graph(persona.id)
+                        val updated =
+                            resolveAnomaliesForDeviceInStore(
+                                store = store,
+                                existing = readPersistedAnomaliesLocked(),
+                                personaId = persona.id.value,
+                                revokedDidKey = result.deviceDidKey,
+                            )
+                        if (updated != null) {
+                            _personaAnomalies.value = updated.filter {
+                                !it.acknowledged && it.personaId == persona.id.value
+                            }
+                        }
+                    }
+                    result
                 }
             }
             .await()
 
-    private fun applyAdoptedResultLocked(result: AdoptedPersonaResult) {
+    private suspend fun ensureActivePersonaLoadedLocked() {
+        if (activePersona != null) return
+        val existing = runSuspendCatching { store.read(SelfIdentityKey) }.getOrNull() ?: return
+        applyStoredIdentityLocked(existing, getPersonaStoreLocked())
+    }
+
+    private suspend fun readPersistedAnomaliesLocked(): List<PersonaAnomalyRecord> =
+        runSuspendCatching {
+            store.read(PersonaAnomaliesKey)
+        }
+        .getOrNull()
+        .orEmpty()
+
+    private suspend fun refreshAnomaliesLocked(activePersonaId: String?) {
+        val anomalies = readPersistedAnomaliesLocked()
+        _personaAnomalies.value = anomalies.filter {
+            !it.acknowledged && (activePersonaId == null || it.personaId == activePersonaId)
+        }
+    }
+
+    private suspend fun applyAdoptedResultLocked(
+        result: AdoptedPersonaResult,
+        pStore: PersonaStore,
+    ) {
         localDeviceKeyPair = result.deviceKeyPair
         localPeerId = result.peerId
         activePersona = result.persona
         activeInceptionBundle = result.bundle
         activeAnnouncement = result.announcement
+        _personaGraph.value = pStore.graph(result.persona.id)
+        refreshAnomaliesLocked(result.persona.id.value)
         _identityState.value =
             UserIdentityState(
                 userId = result.persona.id.value,
@@ -733,11 +915,14 @@ public class LavaIdentityStore(
                     }
                         .getOrNull()
                 }
+            _personaGraph.value = pStore.graph(pId)
         } else {
             activePersona = null
             activeInceptionBundle = null
             activeAnnouncement = null
+            _personaGraph.value = null
         }
+        refreshAnomaliesLocked(pId?.value)
 
         val deviceIdentity = DeviceIdentity(deviceKeyStore.deviceKey())
         val sealPriv =
@@ -820,6 +1005,12 @@ public class LavaIdentityStore(
             TypedStoreKey<Map<String, DeviceSealAnnouncement>>(
                 "identity/device_seal_announcements.json",
                 MapSerializer(String.serializer(), DeviceSealAnnouncement.serializer()),
+            )
+
+        public object PersonaAnomaliesKey :
+            TypedStoreKey<List<PersonaAnomalyRecord>>(
+                "identity/persona_anomalies.json",
+                ListSerializer(PersonaAnomalyRecord.serializer()),
             )
 
         public val PersonalSyncSecretKey: StoreKey = StoreKey("identity/personal_sync_secret")
@@ -1166,14 +1357,32 @@ private suspend fun revokePersonaKeyInStore(
     if (deviceDidKey == currentDeviceDidKey || deviceDidKey == persona.key.id.value) {
         return DeviceRevocationResult.Refused("Cannot revoke the current device")
     }
-    return when (
-        val outcome =
+    val outcome =
+        try {
             personaStore.revoke(
                 persona = persona.id,
                 by = persona.key,
                 key = targetKey,
             )
-    ) {
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: IllegalArgumentException) {
+            return DeviceRevocationResult.Refused(
+                e.message ?: "Failed to revoke device $deviceDidKey",
+            )
+        } catch (e: IllegalStateException) {
+            return DeviceRevocationResult.Refused(
+                e.message ?: "Failed to revoke device $deviceDidKey",
+            )
+        }
+    return mapRevocationOutcome(deviceDidKey, outcome)
+}
+
+private fun mapRevocationOutcome(
+    deviceDidKey: String,
+    outcome: RevocationOutcome,
+): DeviceRevocationResult =
+    when (outcome) {
         is RevocationOutcome.Revoked -> {
             val hosts =
                 outcome.hostsToTell.map { authority ->
@@ -1187,7 +1396,6 @@ private suspend fun revokePersonaKeyInStore(
         }
         is RevocationOutcome.Refused -> DeviceRevocationResult.Refused(outcome.reason)
     }
-}
 
 @OptIn(IdentityInternalApi::class)
 private suspend fun bootstrapIdentityInStore(
@@ -1252,3 +1460,135 @@ private suspend fun bootstrapIdentityInStore(
         )
         stored
     }
+
+private data class PersonaMergeOutcome(
+    val merge: PersonaMerge,
+    val anomalies: List<PersonaAnomalyRecord>,
+    val anomaliesChanged: Boolean,
+)
+
+private suspend fun mergePersonaStatementsInStore(
+    store: DurableStore,
+    persona: StoredPersona,
+    personaStore: PersonaStore,
+    incomingWireBlobs: List<ByteArray>,
+    existingAnomalies: List<PersonaAnomalyRecord>,
+): PersonaMergeOutcome? {
+    val statements = incomingWireBlobs.mapNotNull { wire ->
+        runCatching { PersonaStatement.decode(wire) }
+            .getOrNull()
+            ?.takeIf { stmt -> stmt is PersonaScopedStatement && stmt.persona == persona.id }
+    }
+    if (statements.isEmpty()) return null
+
+    val mergeResult = personaStore.merge(persona.id, statements)
+    val now = Clock.System.now().toEpochMilliseconds()
+    val updated = existingAnomalies.toMutableList()
+    val seenIds = updated.map { it.id }.toMutableSet()
+    val newRecords = buildAnomalyRecords(persona, mergeResult, now, seenIds)
+    if (newRecords.isNotEmpty()) {
+        updated.addAll(newRecords)
+        store.write(LavaIdentityStore.Companion.PersonaAnomaliesKey, updated)
+    }
+    return PersonaMergeOutcome(
+        merge = mergeResult,
+        anomalies = updated,
+        anomaliesChanged = newRecords.isNotEmpty(),
+    )
+}
+
+private fun buildAnomalyRecords(
+    persona: StoredPersona,
+    mergeResult: PersonaMerge,
+    detectedAtMillis: Long,
+    seenIds: MutableSet<String>,
+): List<PersonaAnomalyRecord> {
+    val added = mutableListOf<PersonaAnomalyRecord>()
+    for (fork in mergeResult.newForks) {
+        val firstHex = fork.first.hash.bytes.toHexString()
+        val secondHex = fork.second.hash.bytes.toHexString()
+        val id = "fork:${persona.id.value}:${fork.key.value}:$firstHex:$secondHex"
+        if (seenIds.add(id)) {
+            added.add(
+                PersonaAnomalyRecord(
+                    id = id,
+                    personaId = persona.id.value,
+                    kind = PersonaAnomalyKind.FORK,
+                    deviceDidKey = fork.key.value,
+                    proposerDidKey = fork.key.value,
+                    statementHashHex = firstHex,
+                    secondStatementHashHex = secondHex,
+                    detectedAtMillis = detectedAtMillis,
+                    acknowledged = false,
+                ),
+            )
+        }
+    }
+    for (endorsement in mergeResult.endorsementsNotBy(setOf(persona.key.id))) {
+        val hashHex = endorsement.hash.bytes.toHexString()
+        val id = "endorsement:${persona.id.value}:$hashHex"
+        if (seenIds.add(id)) {
+            added.add(
+                PersonaAnomalyRecord(
+                    id = id,
+                    personaId = persona.id.value,
+                    kind = PersonaAnomalyKind.UNEXPECTED_ENDORSEMENT,
+                    deviceDidKey = endorsement.key.value,
+                    proposerDidKey = endorsement.proposer.value,
+                    statementHashHex = hashHex,
+                    secondStatementHashHex = null,
+                    detectedAtMillis = detectedAtMillis,
+                    acknowledged = false,
+                ),
+            )
+        }
+    }
+    return added
+}
+
+private suspend fun acknowledgeAnomalyInStore(
+    store: DurableStore,
+    existing: List<PersonaAnomalyRecord>,
+    anomalyId: String,
+): List<PersonaAnomalyRecord>? {
+    var changed = false
+    val updated = existing.map { record ->
+        if (record.id == anomalyId && !record.acknowledged) {
+            changed = true
+            record.copy(acknowledged = true)
+        } else {
+            record
+        }
+    }
+    if (!changed) return null
+    store.write(LavaIdentityStore.Companion.PersonaAnomaliesKey, updated)
+    return updated
+}
+
+private suspend fun resolveAnomaliesForDeviceInStore(
+    store: DurableStore,
+    existing: List<PersonaAnomalyRecord>,
+    personaId: String,
+    revokedDidKey: String,
+): List<PersonaAnomalyRecord>? {
+    var changed = false
+    val updated = existing.map { record ->
+        val matchesDevice =
+            record.deviceDidKey == revokedDidKey || record.proposerDidKey == revokedDidKey
+        if (!record.acknowledged && record.personaId == personaId && matchesDevice) {
+            changed = true
+            record.copy(acknowledged = true)
+        } else {
+            record
+        }
+    }
+    if (!changed) return null
+    store.write(LavaIdentityStore.Companion.PersonaAnomaliesKey, updated)
+    return updated
+}
+
+private val EmptyPersonaAnomaliesFlow: StateFlow<List<PersonaAnomalyRecord>> =
+    MutableStateFlow<List<PersonaAnomalyRecord>>(emptyList()).asStateFlow()
+
+private val EmptyPersonaGraphFlow: StateFlow<PersonaGraph?> =
+    MutableStateFlow<PersonaGraph?>(null).asStateFlow()

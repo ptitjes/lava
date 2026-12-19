@@ -5,9 +5,23 @@ import io.github.ptitjes.lava.core.foundation.storage.read
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.first
+import us.tractat.kuilt.identity.DeviceRank
+import us.tractat.kuilt.identity.IdentityInternalApi
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.PersonaDeviceKey
+import us.tractat.kuilt.identity.PersonaSealingKey
+import us.tractat.kuilt.identity.PersonaWrite
+import us.tractat.kuilt.identity.SignatureKind
+import us.tractat.kuilt.identity.SignedNext
+import us.tractat.kuilt.identity.StatementHash
+import us.tractat.kuilt.identity.StatementSignature
+import us.tractat.kuilt.identity.endorse
+import us.tractat.kuilt.identity.revoke
 import us.tractat.kuilt.store.InMemoryDurableStore
 
 val IdentityStoreTest by testSuite {
@@ -133,6 +147,187 @@ val IdentityStoreTest by testSuite {
             assertEquals(originalState, currentState)
             identityStore.close()
         }
+    }
+
+    testSuite("PersonaGraph merge and anomaly persistence") {
+        test("detects unexpected endorsement, persists across restart, and supports acknowledgement.") {
+            val store1 = InMemoryDurableStore()
+            val keyStore1 = InMemoryDeviceKeyStore()
+            val idStore1 = LavaIdentityStore(store1, keyStore1)
+            val recoveryPhrase = RecoveryPhrase.fromEntropy(ByteArray(32) { (it + 11).toByte() })
+            val (persona1, _) = idStore1.mintPersona(recoveryPhrase, "Device One")
+
+            // Endorse Device 2 from Device 1
+            val store2 = InMemoryDurableStore()
+            val keyStore2 = InMemoryDeviceKeyStore()
+            val idStore2 = LavaIdentityStore(store2, keyStore2)
+            val dev2Key = idStore2.getOrCreatePairingDeviceKey()
+            val dev2Seal = us.tractat.kuilt.seal.SealPrivateKey.generate()
+            val endorse2 =
+                idStore1.getPersonaStore().endorse(
+                    persona = persona1.id,
+                    by = persona1.key,
+                    key = dev2Key.id,
+                    sealingKey = dev2Key.sealingKey,
+                    rank = DeviceRank.Trusted,
+                )
+            assertIs<PersonaWrite.Written<*>>(endorse2)
+
+            val wiresHex = idStore1.exportLocalPersonaStatements().map { it.toHexString() }
+            assertTrue(
+                idStore2.adoptPairedPersona(
+                    personaKey = dev2Key,
+                    statementsWireHex = wiresHex,
+                    sealPrivateKey = dev2Seal,
+                    friendlyName = "Device Two",
+                    personalSyncSecret = ByteArray(32) { 1 },
+                ),
+            )
+            // Adopting paired persona should not create an unexpected-endorsement alert on Device 2
+            assertTrue(idStore2.personaAnomalies.value.isEmpty())
+
+            // Device 2 endorses Device 3
+            val keyStore3 = InMemoryDeviceKeyStore()
+            val dev3Key = keyStore3.newPersonaKey()
+            val endorse3 =
+                idStore2.getPersonaStore().endorse(
+                    persona = persona1.id,
+                    by = dev2Key,
+                    key = dev3Key.id,
+                    sealingKey = dev3Key.sealingKey,
+                    rank = DeviceRank.Trusted,
+                )
+            assertIs<PersonaWrite.Written<*>>(endorse3)
+
+            // Device 1 merges statements exported by Device 2 -> detects UNEXPECTED_ENDORSEMENT
+            val fromDevice2 = idStore2.exportLocalPersonaStatements()
+            val mergeResult = idStore1.mergePersonaStatements(fromDevice2)
+            assertNotNull(mergeResult)
+            assertTrue(mergeResult.graph.isValid(dev3Key.id))
+
+            val anomalies = idStore1.personaAnomalies.value
+            assertEquals(1, anomalies.size)
+            val anomaly = anomalies.first()
+            assertEquals(PersonaAnomalyKind.UNEXPECTED_ENDORSEMENT, anomaly.kind)
+            assertEquals(dev3Key.id.value, anomaly.deviceDidKey)
+            assertEquals(dev2Key.id.value, anomaly.proposerDidKey)
+            assertFalse(anomaly.acknowledged)
+
+            // Re-merging same statements does not duplicate anomaly
+            idStore1.mergePersonaStatements(fromDevice2)
+            assertEquals(1, idStore1.personaAnomalies.value.size)
+
+            idStore1.close()
+
+            // Reopen store1 and confirm anomaly persisted across restart
+            val idStore1Reopened = LavaIdentityStore(store1, keyStore1)
+            val reloadedAnomalies = idStore1Reopened.personaAnomalies.first { it.isNotEmpty() }
+            assertEquals(1, reloadedAnomalies.size)
+            assertEquals(anomaly.id, reloadedAnomalies.first().id)
+
+            // Acknowledge anomaly and verify it disappears from active anomalies across restart
+            idStore1Reopened.acknowledgePersonaAnomaly(anomaly.id)
+            assertTrue(idStore1Reopened.personaAnomalies.value.isEmpty())
+            idStore1Reopened.close()
+
+            val idStore1AfterAck = LavaIdentityStore(store1, keyStore1)
+            idStore1AfterAck.getOrCreateIdentity()
+            assertTrue(idStore1AfterAck.personaAnomalies.value.isEmpty())
+
+            idStore1AfterAck.close()
+            idStore2.close()
+        }
+
+        @OptIn(IdentityInternalApi::class)
+        test("detects concurrent chain fork, persists across restart, and auto-resolves on revocation.") {
+            val store1 = InMemoryDurableStore()
+            val keyStore1 = InMemoryDeviceKeyStore()
+            val idStore1 = LavaIdentityStore(store1, keyStore1)
+            val recoveryPhrase = RecoveryPhrase.fromEntropy(ByteArray(32) { (it + 21).toByte() })
+            val (persona1, _) = idStore1.mintPersona(recoveryPhrase, "Primary")
+
+            val keyStore2 = InMemoryDeviceKeyStore()
+            val dev2Key = keyStore2.newPersonaKey()
+            val endorse2 =
+                idStore1.getPersonaStore().endorse(
+                    persona = persona1.id,
+                    by = persona1.key,
+                    key = dev2Key.id,
+                    sealingKey = dev2Key.sealingKey,
+                    rank = DeviceRank.Trusted,
+                )
+            assertIs<PersonaWrite.Written<*>>(endorse2)
+            val baseGraph = checkNotNull(idStore1.getPersonaStore().graph(persona1.id))
+
+            // Sign two conflicting statements with dev2Key at the same dot (seq = 1, prev = null):
+            // one endorses a new device, while the conflicting branch attempts to revoke primary.
+            val rogueKeyA = InMemoryDeviceKeyStore().newPersonaKey()
+
+            val forkKeyA = ForkingTestPersonaKey(dev2Key)
+            val forkKeyB = ForkingTestPersonaKey(dev2Key)
+
+            val writeA =
+                baseGraph.endorse(
+                    by = forkKeyA,
+                    key = rogueKeyA.id,
+                    sealingKey = PersonaSealingKey(rogueKeyA.sealingKey.compressedPoint()),
+                    rank = DeviceRank.Trusted,
+                    recoveryIndex = emptyList(),
+                )
+            val writeB =
+                baseGraph.revoke(
+                    by = forkKeyB,
+                    key = persona1.key.id,
+                )
+            assertIs<PersonaWrite.Written<*>>(writeA)
+            assertIs<PersonaWrite.Written<*>>(writeB)
+
+            val merge = idStore1.mergePersonaStatements(listOf(writeA.statement.wire, writeB.statement.wire))
+            assertNotNull(merge)
+            assertEquals(1, merge.newForks.size)
+
+            val activeAnomalies = idStore1.personaAnomalies.value
+            assertTrue(activeAnomalies.any { it.kind == PersonaAnomalyKind.FORK && it.deviceDidKey == dev2Key.id.value })
+
+            idStore1.close()
+
+            // Reopen and verify fork alert survives restart
+            val idStore1Reopened = LavaIdentityStore(store1, keyStore1)
+            val reloaded = idStore1Reopened.personaAnomalies.first { it.isNotEmpty() }
+            assertTrue(reloaded.any { it.kind == PersonaAnomalyKind.FORK && it.deviceDidKey == dev2Key.id.value })
+
+            // Revoking the forked device key auto-resolves the anomalies associated with it
+            val revokeResult = idStore1Reopened.revokeDeviceWithOutcome(dev2Key.id.value)
+            assertIs<DeviceRevocationResult.Revoked>(revokeResult)
+            assertTrue(
+                idStore1Reopened.personaAnomalies.value.none {
+                    it.deviceDidKey == dev2Key.id.value || it.proposerDidKey == dev2Key.id.value
+                },
+            )
+            val graphAfterRevoke = checkNotNull(idStore1Reopened.personaGraph.value)
+            assertFalse(graphAfterRevoke.isValid(dev2Key.id))
+
+            idStore1Reopened.close()
+        }
+    }
+}
+
+@OptIn(IdentityInternalApi::class)
+private class ForkingTestPersonaKey(
+    private val delegate: PersonaDeviceKey,
+) : PersonaDeviceKey by delegate {
+    private var lastSignedWire: ByteArray? = null
+
+    override suspend fun lastSigned(): ByteArray? = lastSignedWire
+
+    override suspend fun signNext(
+        compose: suspend (seq: Long, prev: StatementHash?) -> ByteArray,
+        wire: (layout: ByteArray, signature: StatementSignature) -> ByteArray,
+    ): SignedNext {
+        val layout = compose(1L, null)
+        val signature = StatementSignature(delegate.id, SignatureKind.P256, delegate.sign(layout))
+        lastSignedWire = wire(layout, signature)
+        return SignedNext(layout, signature)
     }
 }
 

@@ -236,6 +236,45 @@ val DeviceRegistryStoreTest by testSuite {
             reg.close()
             idStore.close()
         }
+
+        test("refreshes enrolledDevices automatically when personaGraph updates") {
+            val store = InMemoryDurableStore()
+            val idStore = LavaIdentityStore(store)
+            val reg = LavaDeviceRegistryStore(store, idStore)
+            reg.loadDevices()
+
+            val persona = checkNotNull(idStore.getActivePersona())
+            val secKeyStore = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
+            val secKey = secKeyStore.newPersonaKey()
+            val secSealingBytes = secKeyStore.deviceKey().id.compressedPoint()
+            val secSealingKey = us.tractat.kuilt.identity.PersonaSealingKey(secSealingBytes)
+            idStore.getPersonaStore().endorse(
+                persona = persona.id,
+                by = persona.key,
+                key = secKey.id,
+                sealingKey = secSealingKey,
+                rank = us.tractat.kuilt.identity.DeviceRank.Trusted,
+            )
+            idStore.refreshPersonaGraph()
+            val sec = reg.enrollDevice(
+                EnrolledDevice(
+                    deviceId = secKey.id.value,
+                    deviceName = "Tablet",
+                    deviceDidKey = secKey.id.value,
+                    deviceSigningPublicKeyHex = secKey.id.value,
+                    deviceEncryptionPublicKeyHex = secSealingBytes.toHexString(),
+                    isRevoked = false,
+                )
+            )
+            assertFalse(reg.enrolledDevices.value.first { it.deviceId == sec.deviceId }.isRevoked)
+
+            // Revoking via IdentityStore updates personaGraph, triggering automatic enrolledDevices refresh
+            assertTrue(idStore.revokeDevice(secKey.id.value))
+            reg.enrolledDevices.first { list -> list.first { it.deviceId == sec.deviceId }.isRevoked }
+
+            reg.close()
+            idStore.close()
+        }
     }
 }
 
