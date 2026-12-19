@@ -176,7 +176,6 @@ public object LavaRendezvous {
         val pin = (params["pin"] ?: params["tlsPin"])?.let(::percentDecodeQueryValue) ?: ""
         return PairingPayloadState(
             rendezvousToken = token,
-            masterPublicKeyHex = key,
             expiresAt = exp,
             sasCode = sas,
             deviceFingerprint = fp,

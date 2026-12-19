@@ -88,7 +88,6 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
             val (localPersona, localInception, localAnnouncement) = createSamplePersona()
             val localIdentity = UserIdentityState(
                 userId = localPersona.id.value,
-                masterPublicKeyHex = localPersona.id.value,
                 deviceEncryptionPublicKeyHex = localAnnouncement.payload.sealPublicKeyHex,
             )
             val contactsFlow = MutableStateFlow<List<ContactCardState>>(emptyList())
@@ -150,7 +149,6 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
             val (localPersona, localInception, localAnnouncement) = createSamplePersona()
             val localIdentity = UserIdentityState(
                 userId = localPersona.id.value,
-                masterPublicKeyHex = localPersona.id.value,
                 deviceEncryptionPublicKeyHex = localAnnouncement.payload.sealPublicKeyHex,
             )
             val contactsFlow = MutableStateFlow<List<ContactCardState>>(emptyList())

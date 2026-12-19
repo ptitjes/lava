@@ -49,7 +49,6 @@ val IdentityStoreTest by testSuite {
             val identityState = identityStore.getOrCreateIdentity()
             assertNotNull(identityState.userId)
             assertTrue(identityState.userId.startsWith("persona:"))
-            assertNotNull(identityState.masterPublicKeyHex)
             assertNotNull(identityState.deviceSigningPublicKeyHex)
             assertNotNull(identityState.deviceEncryptionPublicKeyHex)
 
@@ -79,7 +78,6 @@ val IdentityStoreTest by testSuite {
             val secret2 = identityStore2.getPersonalSyncSecret()
 
             assertEquals(state1.userId, state2.userId)
-            assertEquals(state1.masterPublicKeyHex, state2.masterPublicKeyHex)
             assertEquals(state1.deviceSigningPublicKeyHex, state2.deviceSigningPublicKeyHex)
             assertEquals(peerId1, peerId2)
             assertTrue(secret1.contentEquals(secret2))
@@ -128,7 +126,6 @@ val IdentityStoreTest by testSuite {
             val identityStore2 = LavaIdentityStore(store, deviceKeyStore)
             val persistedState = identityStore2.getOrCreateIdentity()
             assertEquals(restoredState.userId, persistedState.userId)
-            assertEquals(restoredState.masterPublicKeyHex, persistedState.masterPublicKeyHex)
             assertEquals(restoredState.deviceSigningPublicKeyHex, persistedState.deviceSigningPublicKeyHex)
             assertEquals(restoredState.deviceEncryptionPublicKeyHex, persistedState.deviceEncryptionPublicKeyHex)
             identityStore2.close()

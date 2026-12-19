@@ -59,10 +59,9 @@ val OnboardingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
             LavaIdentityStore.Companion.SelfIdentityKey,
             StoredProfileIdentity(
                 peerId = ReplicaId("peer-1"),
-                masterPrivateKeyHex = "00",
-                masterPublicKeyHex = "01",
-                deviceSigningPrivateKeyHex = "02",
-                deviceSigningPublicKeyHex = "03",
+                personaId = "persona:test-1",
+                inceptionWireHex = "00",
+                deviceDidKey = "did:key:zDnTest1",
                 deviceEncryptionPrivateKeyHex = "04",
                 deviceEncryptionPublicKeyHex = "05",
             ),

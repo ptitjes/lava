@@ -9,7 +9,6 @@ import us.tractat.kuilt.crdt.ReplicaId
 @Serializable
 public data class UserIdentityState(
     public val userId: String,
-    public val masterPublicKeyHex: String,
     public val deviceDidKey: String? = null,
     public val deviceSigningPublicKeyHex: String? = deviceDidKey,
     public val deviceEncryptionPublicKeyHex: String? = null,
@@ -31,16 +30,12 @@ public data class ContactCardState(
 @Serializable
 public data class StoredProfileIdentity(
     public val peerId: ReplicaId,
-    public val masterPrivateKeyHex: String? = null,
-    public val masterPublicKeyHex: String,
-    public val deviceDidKey: String? = null,
-    public val deviceSigningPrivateKeyHex: String? = null,
-    public val deviceSigningPublicKeyHex: String? = deviceDidKey,
+    public val personaId: String,
+    public val inceptionWireHex: String,
+    public val deviceDidKey: String,
     public val deviceEncryptionPrivateKeyHex: String,
     public val deviceEncryptionPublicKeyHex: String,
     public val personalSyncSecretHex: String? = null,
-    public val personaId: String? = null,
-    public val inceptionWireHex: String? = null,
     public val deviceSealAnnouncementJson: String? = null,
 )
 
@@ -91,7 +86,6 @@ public data class PersonaAnomalyRecord(
 @Serializable
 public data class PairingPayloadState(
     public val rendezvousToken: String,
-    public val masterPublicKeyHex: String,
     public val sasCode: String,
     public val expiresAt: Long,
     public val pairingUri: String = "",

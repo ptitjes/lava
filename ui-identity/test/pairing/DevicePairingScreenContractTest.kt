@@ -17,7 +17,6 @@ val DevicePairingScreenContractTest by testSuite {
             val payload =
                 PairingPayloadState(
                     rendezvousToken = "rendezvous-123456",
-                    masterPublicKeyHex = "0102030405060708",
                     sasCode = "9A2F-4B8C",
                     expiresAt = 180000L,
                     pairingUri = "lava:pair?k=ephemeralKey&r=rendezvous-123456&t=180000",
@@ -27,7 +26,7 @@ val DevicePairingScreenContractTest by testSuite {
 
             val state =
                 DevicePairingScreen.State(
-                    localUser = UserIdentityState("user-1", "01020304"),
+                    localUser = UserIdentityState(userId = "user-1"),
                     mode = DevicePairingScreen.Mode.HOST_ENROLL,
                     selectedTab = DevicePairingScreen.Tab.QR_CODE,
                     pairingPayload = payload,

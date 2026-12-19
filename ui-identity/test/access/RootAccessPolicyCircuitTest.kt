@@ -68,7 +68,6 @@ val RootAccessPolicyCircuitTest by testSuite(testConfig = TestConfig.composeUiTe
             val screen = RootAccessPolicyScreen(rootId)
             val localIdentity = UserIdentityState(
                 userId = "persona:alice",
-                masterPublicKeyHex = "persona:alice",
                 deviceEncryptionPublicKeyHex = "ffeeddccbbaa00998877665544332211",
             )
             val bobContact = ContactCardState(
@@ -261,7 +260,6 @@ val RootAccessPolicyCircuitTest by testSuite(testConfig = TestConfig.composeUiTe
             val screen = RootAccessPolicyScreen(rootId)
             val localIdentity = UserIdentityState(
                 userId = "persona:viewer-bob",
-                masterPublicKeyHex = "persona:viewer-bob",
                 deviceEncryptionPublicKeyHex = "00112233445566778899aabbccddeeff",
             )
             val agentContact = ContactCardState(
