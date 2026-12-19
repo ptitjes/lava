@@ -12,6 +12,7 @@ public data object CreateLocalVaultScreen : Screen {
         RECOVERY_PHRASE,
         NAMES,
         BIOMETRIC_PREFERENCE,
+        INCEPTION_BUNDLE,
     }
 
     public data class State(
@@ -19,8 +20,12 @@ public data object CreateLocalVaultScreen : Screen {
         val recoveryWords: List<String> = emptyList(),
         val isPhraseCopied: Boolean = false,
         val hasSavedPhrase: Boolean = false,
+        val personaId: String? = null,
         val inceptionBundleText: String? = null,
+        val inceptionBundleQrPayload: String? = null,
         val isBundleCopied: Boolean = false,
+        val isBundleQrCopied: Boolean = false,
+        val savedBundleFilePath: String? = null,
         val displayName: String = "",
         val deviceName: String = "",
         val deviceNameError: String? = null,
@@ -43,6 +48,10 @@ public data object CreateLocalVaultScreen : Screen {
 
         public data object CopyInceptionBundle : Event
 
+        public data object CopyInceptionBundleQr : Event
+
+        public data class SavedInceptionBundleFile(public val path: String?) : Event
+
         public data class ToggleSavedPhrase(public val checked: Boolean) : Event
 
         public data object NextFromPhrase : Event
@@ -56,5 +65,7 @@ public data object CreateLocalVaultScreen : Screen {
         public data class ToggleBiometricLock(public val enabled: Boolean) : Event
 
         public data object Complete : Event
+
+        public data object FinishOnboarding : Event
     }
 }

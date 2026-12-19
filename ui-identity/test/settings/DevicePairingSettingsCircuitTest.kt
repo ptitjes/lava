@@ -56,12 +56,22 @@ val DevicePairingSettingsCircuitTest by testSuite {
 
                 val ui = circuit.ui(screen)
                 assertNotNull(ui, "DevicePairingUi should be registered in Circuit")
+
+                val backupScreen = PersonaBackupSettingsScreen
+                val backupPresenter = circuit.presenter(backupScreen, FakeNavigator(backupScreen))
+                assertNotNull(
+                    backupPresenter,
+                    "PersonaBackupSettingsPresenter should be registered in Circuit",
+                )
+
+                val backupUi = circuit.ui(backupScreen)
+                assertNotNull(backupUi, "PersonaBackupSettingsUi should be registered in Circuit")
             } finally {
                 coreGraph.close()
             }
         }
 
-        test("SettingsGraphModule multi-binding contains Device Pairing SettingsNode and SettingsPanel") {
+        test("SettingsGraphModule multi-binding contains Device Pairing and Persona Backup SettingsNodes and SettingsPanels") {
             val node = DevicePairingSettingsModule.provideDevicePairingSettingsNode()
             assertEquals(SettingsNodeId("devices"), node.id)
             assertEquals("Devices", node.titleKey)
@@ -70,6 +80,11 @@ val DevicePairingSettingsCircuitTest by testSuite {
             assertEquals(SettingsPanelId("devices.pairing"), panel.id)
             assertEquals(SettingsNodeId("devices"), panel.nodeId)
             assertTrue(panel.screen is DevicePairingScreen)
+
+            val backupPanel = DevicePairingSettingsModule.providePersonaBackupSettingsPanel()
+            assertEquals(SettingsPanelId("devices.backup"), backupPanel.id)
+            assertEquals(SettingsNodeId("devices"), backupPanel.nodeId)
+            assertEquals(PersonaBackupSettingsScreen, backupPanel.screen)
         }
     }
 }

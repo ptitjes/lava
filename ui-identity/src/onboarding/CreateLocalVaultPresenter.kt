@@ -17,6 +17,7 @@ import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
+import io.github.ptitjes.lava.core.identity.InceptionBundle
 import io.github.ptitjes.lava.core.identity.RecoveryPhrase
 import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.core.settings.DeviceProfileSettings
@@ -64,8 +65,12 @@ public class CreateLocalVaultPresenter(
         val recoveryWords: List<String> = emptyList(),
         val isPhraseCopied: Boolean = false,
         val hasSavedPhrase: Boolean = false,
+        val personaId: String? = null,
         val inceptionBundleText: String? = null,
+        val inceptionBundleQrPayload: String? = null,
         val isBundleCopied: Boolean = false,
+        val isBundleQrCopied: Boolean = false,
+        val savedBundleFilePath: String? = null,
         val displayName: String = "",
         val deviceName: String = "",
         val deviceNameError: String? = null,
@@ -88,49 +93,70 @@ public class CreateLocalVaultPresenter(
             }
         }
 
-        return CreateLocalVaultScreen.State(
-            step = draft.step,
-            recoveryWords = draft.recoveryWords,
-            isPhraseCopied = draft.isPhraseCopied,
-            hasSavedPhrase = draft.hasSavedPhrase,
-            inceptionBundleText = draft.inceptionBundleText,
-            isBundleCopied = draft.isBundleCopied,
-            displayName = draft.displayName,
-            deviceName = draft.deviceName,
-            deviceNameError = draft.deviceNameError,
-            biometricLockEnabled = draft.biometricLockEnabled,
-            isSubmitting = draft.isSubmitting,
-            errorMessage = draft.errorMessage,
-        ) { event ->
+        return draft.toScreenState { event ->
             draft =
                 reduceEvent(
                     draft = draft,
                     event = event,
                     onSubmit = { submitted ->
                         scope.launch {
-                            completeVaultCreation(
-                                    phrase = submitted.recoveryWords.joinToString(" "),
-                                    displayName = submitted.displayName.trim(),
-                                    deviceName = submitted.deviceName.trim(),
-                                    biometricLockEnabled = submitted.biometricLockEnabled,
-                                )
-                                .onSuccess {
-                                    draft = draft.copy(isSubmitting = false)
-                                    navigator.resetRoot(WorkbenchScreen(showUsageTourPrompt = true))
-                                }
-                                .onFailure { error ->
-                                    draft =
-                                        draft.copy(
-                                            isSubmitting = false,
-                                            errorMessage =
-                                                error.message ?: "Failed to create local vault",
-                                        )
-                                }
+                            draft = submitVaultCreation(submitted, draft)
                         }
                     },
                 )
         }
     }
+
+    private fun WizardDraft.toScreenState(
+        eventSink: (CreateLocalVaultScreen.Event) -> Unit,
+    ): CreateLocalVaultScreen.State =
+        CreateLocalVaultScreen.State(
+            step = step,
+            recoveryWords = recoveryWords,
+            isPhraseCopied = isPhraseCopied,
+            hasSavedPhrase = hasSavedPhrase,
+            personaId = personaId,
+            inceptionBundleText = inceptionBundleText,
+            inceptionBundleQrPayload = inceptionBundleQrPayload,
+            isBundleCopied = isBundleCopied,
+            isBundleQrCopied = isBundleQrCopied,
+            savedBundleFilePath = savedBundleFilePath,
+            displayName = displayName,
+            deviceName = deviceName,
+            deviceNameError = deviceNameError,
+            biometricLockEnabled = biometricLockEnabled,
+            isSubmitting = isSubmitting,
+            errorMessage = errorMessage,
+            eventSink = eventSink,
+        )
+
+    private suspend fun submitVaultCreation(
+        submitted: WizardDraft,
+        current: WizardDraft,
+    ): WizardDraft =
+        completeVaultCreation(
+                phrase = submitted.recoveryWords.joinToString(" "),
+                displayName = submitted.displayName.trim(),
+                deviceName = submitted.deviceName.trim(),
+                biometricLockEnabled = submitted.biometricLockEnabled,
+            )
+            .fold(
+                onSuccess = { bundle ->
+                    current.copy(
+                        isSubmitting = false,
+                        step = CreateLocalVaultScreen.Step.INCEPTION_BUNDLE,
+                        personaId = bundle.personaId,
+                        inceptionBundleText = bundle.toJson(),
+                        inceptionBundleQrPayload = bundle.toQrString(),
+                    )
+                },
+                onFailure = { error ->
+                    current.copy(
+                        isSubmitting = false,
+                        errorMessage = error.message ?: "Failed to create local vault",
+                    )
+                },
+            )
 
     private fun reduceEvent(
         draft: WizardDraft,
@@ -138,24 +164,16 @@ public class CreateLocalVaultPresenter(
         onSubmit: (WizardDraft) -> Unit,
     ): WizardDraft =
         when (event) {
-            CreateLocalVaultScreen.Event.Back -> {
-                val prev = previousStep(draft.step)
-                if (prev != null) draft.copy(step = prev)
-                else {
-                    navigator.pop()
-                    draft
-                }
-            }
+            CreateLocalVaultScreen.Event.Back -> handleBack(draft)
             CreateLocalVaultScreen.Event.CopyPhrase -> draft.copy(isPhraseCopied = true)
             CreateLocalVaultScreen.Event.CopyInceptionBundle -> draft.copy(isBundleCopied = true)
+            CreateLocalVaultScreen.Event.CopyInceptionBundleQr ->
+                draft.copy(isBundleQrCopied = true)
+            is CreateLocalVaultScreen.Event.SavedInceptionBundleFile ->
+                draft.copy(savedBundleFilePath = event.path)
             is CreateLocalVaultScreen.Event.ToggleSavedPhrase ->
                 draft.copy(hasSavedPhrase = event.checked)
-            CreateLocalVaultScreen.Event.NextFromPhrase ->
-                if (draft.recoveryWords.size == 24 && draft.hasSavedPhrase) {
-                    draft.copy(step = CreateLocalVaultScreen.Step.NAMES)
-                } else {
-                    draft
-                }
+            CreateLocalVaultScreen.Event.NextFromPhrase -> nextFromPhrase(draft)
             is CreateLocalVaultScreen.Event.UpdateDisplayName ->
                 draft.copy(displayName = event.value)
             is CreateLocalVaultScreen.Event.UpdateDeviceName ->
@@ -167,6 +185,29 @@ public class CreateLocalVaultPresenter(
             is CreateLocalVaultScreen.Event.ToggleBiometricLock ->
                 draft.copy(biometricLockEnabled = event.enabled)
             CreateLocalVaultScreen.Event.Complete -> completeIfReady(draft, onSubmit)
+            CreateLocalVaultScreen.Event.FinishOnboarding -> {
+                navigator.resetRoot(WorkbenchScreen(showUsageTourPrompt = true))
+                draft
+            }
+        }
+
+    private fun handleBack(draft: WizardDraft): WizardDraft {
+        val prev = previousStep(draft.step)
+        return when {
+            draft.step == CreateLocalVaultScreen.Step.INCEPTION_BUNDLE -> draft
+            prev != null -> draft.copy(step = prev)
+            else -> {
+                navigator.pop()
+                draft
+            }
+        }
+    }
+
+    private fun nextFromPhrase(draft: WizardDraft): WizardDraft =
+        if (draft.recoveryWords.size == 24 && draft.hasSavedPhrase) {
+            draft.copy(step = CreateLocalVaultScreen.Step.NAMES)
+        } else {
+            draft
         }
 
     private fun nextFromNames(draft: WizardDraft): WizardDraft {
@@ -200,6 +241,7 @@ public class CreateLocalVaultPresenter(
             CreateLocalVaultScreen.Step.RECOVERY_PHRASE -> null
             CreateLocalVaultScreen.Step.NAMES -> CreateLocalVaultScreen.Step.RECOVERY_PHRASE
             CreateLocalVaultScreen.Step.BIOMETRIC_PREFERENCE -> CreateLocalVaultScreen.Step.NAMES
+            CreateLocalVaultScreen.Step.INCEPTION_BUNDLE -> null
         }
 
     private fun validateDeviceName(value: String): String? =
@@ -210,9 +252,9 @@ public class CreateLocalVaultPresenter(
         displayName: String,
         deviceName: String,
         biometricLockEnabled: Boolean,
-    ): Result<Unit> = runSuspendCatching {
+    ): Result<InceptionBundle> = runSuspendCatching {
         val recoveryPhrase = RecoveryPhrase.parse(phrase)
-        identityStore.mintPersona(recoveryPhrase, deviceName)
+        val (_, bundle) = identityStore.mintPersona(recoveryPhrase, deviceName)
 
         settingsStore
             .slice(UserProfileSettings.Key, SettingsScope.User)
@@ -231,5 +273,6 @@ public class CreateLocalVaultPresenter(
         if (treeStore.roots.value.isEmpty()) {
             treeStore.createRoot("Personal")
         }
+        bundle
     }
 }

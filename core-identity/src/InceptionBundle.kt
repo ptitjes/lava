@@ -53,6 +53,9 @@ public data class InceptionBundle(
     /** Formats the bundle as a human-readable / exportable JSON string. */
     public fun toText(): String = Json.encodeToString(serializer(), this)
 
+    /** Formats the bundle as an exportable JSON string. */
+    public fun toJson(): String = toText()
+
     /** Formats the bundle as a compact string suitable for QR codes and deep links. */
     public fun toQrString(): String =
         if (statementsWireHex.size <= 1) {

@@ -63,7 +63,11 @@ internal fun ExportPublicPersonaDialog(
             LavaText(text = errorMessage, style = typography.bodySmall.copy(color = colors.error))
         } else {
             Spacer(modifier = Modifier.height(spacing.md))
-            ExportPersonaBundleBody(dialog.qrPayload, bundleState, savedFilePath)
+            ExportPersonaBundleBody(
+                qrPayload = dialog.qrPayload,
+                bundleState = bundleState,
+                savedFilePath = savedFilePath,
+            )
         }
 
         Spacer(modifier = Modifier.height(spacing.lg))
@@ -89,7 +93,7 @@ internal fun ExportPublicPersonaDialog(
     }
 }
 
-private fun exportBundleFileName(personaId: String): String {
+internal fun exportBundleFileName(personaId: String): String {
     val safeId =
         personaId
             .removePrefix("persona:")
@@ -100,10 +104,11 @@ private fun exportBundleFileName(personaId: String): String {
 }
 
 @Composable
-private fun ExportPersonaBundleBody(
+internal fun ExportPersonaBundleBody(
     qrPayload: String,
     bundleState: TextFieldState,
     savedFilePath: String?,
+    label: String = "Public Persona Bundle (JSON)",
 ) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
@@ -116,7 +121,7 @@ private fun ExportPersonaBundleBody(
         }
 
         LavaText(
-            text = "Public Persona Bundle (JSON)",
+            text = label,
             style =
                 typography.bodySmall.copy(
                     fontWeight = FontWeight.SemiBold,
