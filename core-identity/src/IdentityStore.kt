@@ -29,16 +29,20 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.identity.DeviceKeyStore
 import us.tractat.kuilt.identity.DeviceRank
 import us.tractat.kuilt.identity.DidKey
+import us.tractat.kuilt.identity.GrantAuthority
 import us.tractat.kuilt.identity.IdentityInternalApi
 import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
 import us.tractat.kuilt.identity.Inception
 import us.tractat.kuilt.identity.KeyScheme
 import us.tractat.kuilt.identity.PersonaCache
+import us.tractat.kuilt.identity.PersonaDeviceKey
 import us.tractat.kuilt.identity.PersonaGraph
 import us.tractat.kuilt.identity.PersonaId
 import us.tractat.kuilt.identity.PersonaSealingKey
@@ -46,6 +50,7 @@ import us.tractat.kuilt.identity.PersonaStatement
 import us.tractat.kuilt.identity.PersonaStore
 import us.tractat.kuilt.identity.PersonaWrite
 import us.tractat.kuilt.identity.RecoveryKeySource
+import us.tractat.kuilt.identity.RevocationOutcome
 import us.tractat.kuilt.identity.StoredPersona
 import us.tractat.kuilt.identity.asStatementSigner
 import us.tractat.kuilt.identity.endorseAsRecovery
@@ -77,6 +82,9 @@ public interface IdentityStore : AutoCloseable {
 
     /** Retrieve the local [DeviceIdentity]. */
     public suspend fun getDeviceIdentity(): DeviceIdentity
+
+    /** Retrieve the transport device DidKey without bootstrapping an identity. */
+    public suspend fun getTransportDeviceDidKey(): String = getDeviceIdentity().didKey.value
 
     /** Retrieve the local device's Seal private key. */
     public suspend fun getDeviceSealPrivateKey(): SealPrivateKey
@@ -129,14 +137,32 @@ public interface IdentityStore : AutoCloseable {
     /** Retrieve the underlying Kuilt [PersonaCache]. */
     public suspend fun getPersonaCache(): PersonaCache
 
-    /** Retrieve the active [StoredPersona] if initialized. */
+    /** Retrieve the active [StoredPersona] if initialized (bootstrapping if absent). */
     public suspend fun getActivePersona(): StoredPersona?
+
+    /**
+     * Retrieve the active [StoredPersona] if already persisted, without bootstrapping a new
+     * identity when absent.
+     */
+    public suspend fun getActivePersonaOrNull(): StoredPersona? =
+        if (hasPersistedIdentity()) getActivePersona() else null
 
     /** Retrieve the non-secret public [InceptionBundle] for the active Persona. */
     public suspend fun getInceptionBundle(): InceptionBundle?
 
     /** Retrieve the local [DeviceSealAnnouncement] for this device. */
     public suspend fun getDeviceSealAnnouncement(): DeviceSealAnnouncement?
+
+    /** Retrieve all known [DeviceSealAnnouncement]s for the active Persona keyed by DidKey. */
+    public suspend fun getDeviceSealAnnouncements(): Map<String, DeviceSealAnnouncement> =
+        emptyMap()
+
+    /** Verify and persist a [DeviceSealAnnouncement] for the active Persona. */
+    public suspend fun recordDeviceSealAnnouncement(announcement: DeviceSealAnnouncement): Boolean =
+        false
+
+    /** Re-sign and persist the local device's [DeviceSealAnnouncement] with [friendlyName]. */
+    public suspend fun updateDeviceSealAnnouncement(friendlyName: String) {}
 
     /** Mint a new Kuilt Persona with a commitment derived from [recoveryPhrase]. */
     public suspend fun mintPersona(
@@ -149,6 +175,19 @@ public interface IdentityStore : AutoCloseable {
      * is no active persona, [deviceDidKey] is invalid, or [deviceDidKey] is the current device.
      */
     public suspend fun revokeDevice(deviceDidKey: String): Boolean
+
+    /**
+     * Revoke a device key in the active [PersonaGraph] via [PersonaStore], returning the full
+     * outcome including `hostsToTell`.
+     */
+    public suspend fun revokeDeviceWithOutcome(deviceDidKey: String): DeviceRevocationResult {
+        val revoked = revokeDevice(deviceDidKey)
+        return if (revoked) {
+            DeviceRevocationResult.Revoked(deviceDidKey = deviceDidKey, hostsToTell = emptyList())
+        } else {
+            DeviceRevocationResult.Refused("Device revocation failed or was refused")
+        }
+    }
 
     /**
      * Restore an existing Kuilt Persona on this replacement device using [recoveryPhrase] and
@@ -172,10 +211,27 @@ public interface IdentityStore : AutoCloseable {
     ): StoredPersona = restorePersona(recoveryPhrase, inceptionBundle, deviceName)
 
     /** Get or create a [PersonaDeviceKey] for an in-progress device pairing session. */
-    public suspend fun getOrCreatePairingDeviceKey(): us.tractat.kuilt.identity.PersonaDeviceKey
+    public suspend fun getOrCreatePairingDeviceKey(): PersonaDeviceKey
+
+    /** Discard an uncommitted pairing [PersonaDeviceKey] when pairing is aborted. */
+    public suspend fun discardPendingPairingDeviceKey(personaKey: PersonaDeviceKey) {}
 
     /** Adopt a Persona from serialized [PersonaStatement] wire hex strings. */
     public suspend fun adoptPersonaStatements(statementsWireHex: List<String>): Boolean
+
+    /**
+     * Atomically verify, adopt via [PersonaStore.adopt], and persist a paired Persona along with
+     * its [personalSyncSecret], [sealPrivateKey], local [DeviceSealAnnouncement], and peer
+     * announcements.
+     */
+    public suspend fun adoptPairedPersona(
+        personaKey: PersonaDeviceKey,
+        statementsWireHex: List<String>,
+        sealPrivateKey: SealPrivateKey,
+        friendlyName: String,
+        personalSyncSecret: ByteArray,
+        peerAnnouncements: List<DeviceSealAnnouncement> = emptyList(),
+    ): Boolean = adoptPersonaStatements(statementsWireHex)
 
     public companion object {
         public object SelfIdentityKey :
@@ -301,6 +357,19 @@ public class LavaIdentityStore(
         return activePersona
     }
 
+    override suspend fun getActivePersonaOrNull(): StoredPersona? =
+        withContext(dispatcher) {
+            identityMutex.withLock {
+                if (activePersona != null) return@withLock activePersona
+                val existing =
+                    runSuspendCatching { store.read(SelfIdentityKey) }.getOrNull()
+                        ?: return@withLock null
+                val pStore = getPersonaStoreLocked()
+                applyStoredIdentityLocked(existing, pStore)
+                activePersona
+            }
+        }
+
     override suspend fun getInceptionBundle(): InceptionBundle? {
         getOrCreateIdentity()
         return activeInceptionBundle
@@ -309,6 +378,83 @@ public class LavaIdentityStore(
     override suspend fun getDeviceSealAnnouncement(): DeviceSealAnnouncement? {
         getOrCreateIdentity()
         return activeAnnouncement
+    }
+
+    override suspend fun getDeviceSealAnnouncements(): Map<String, DeviceSealAnnouncement> =
+        withContext(dispatcher) {
+            identityMutex.withLock {
+                readDeviceSealAnnouncementsLocked()
+            }
+        }
+
+    override suspend fun recordDeviceSealAnnouncement(
+        announcement: DeviceSealAnnouncement,
+    ): Boolean =
+        withContext(dispatcher) {
+            identityMutex.withLock {
+                val persona = activePersona
+                val pStore = getPersonaStoreLocked()
+                val graph = persona?.let { pStore.graph(it.id) }
+                val pCache = getPersonaCacheLocked()
+                if (graph != null && !announcement.verify(graph = graph, cache = pCache)) {
+                    return@withLock false
+                }
+                val current = readDeviceSealAnnouncementsLocked()
+                val updated = current + (announcement.payload.deviceDidKey to announcement)
+                store.write(DeviceSealAnnouncementsKey, updated)
+                true
+            }
+        }
+
+    override suspend fun updateDeviceSealAnnouncement(friendlyName: String): Unit =
+        withContext(dispatcher) {
+            identityMutex.withLock {
+                val persona = activePersona ?: return@withLock
+                val existing = store.read(SelfIdentityKey) ?: return@withLock
+                val sealPub =
+                    localDeviceKeyPair?.sealPublicKey
+                        ?: SealPublicKey.decode(
+                            existing.deviceEncryptionPublicKeyHex.hexToByteArray(),
+                        )
+                val effectiveName = friendlyName.ifBlank { "Lava Device" }
+                val updatedAnnouncement =
+                    DeviceSealAnnouncement.create(
+                        deviceKey = persona.key,
+                        personaId = persona.id,
+                        sealPublicKey = sealPub,
+                        friendlyName = effectiveName,
+                    )
+                activeAnnouncement = updatedAnnouncement
+                store.write(
+                    SelfIdentityKey,
+                    existing.copy(
+                        deviceSealAnnouncementJson =
+                            json.encodeToString(
+                                DeviceSealAnnouncement.serializer(),
+                                updatedAnnouncement,
+                            ),
+                    ),
+                )
+                val current = readDeviceSealAnnouncementsLocked()
+                store.write(
+                    DeviceSealAnnouncementsKey,
+                    current + (persona.key.id.value to updatedAnnouncement),
+                )
+            }
+        }
+
+    private suspend fun readDeviceSealAnnouncementsLocked(): Map<String, DeviceSealAnnouncement> {
+        val stored = runSuspendCatching {
+            store.read(DeviceSealAnnouncementsKey)
+        }
+            .getOrNull()
+            .orEmpty()
+        val own = activeAnnouncement
+        return if (own != null && own.payload.deviceDidKey !in stored) {
+            stored + (own.payload.deviceDidKey to own)
+        } else {
+            stored
+        }
     }
 
     override suspend fun hasPersistedIdentity(): Boolean = identityMutex.withLock {
@@ -323,6 +469,8 @@ public class LavaIdentityStore(
 
     override suspend fun getLocalDeviceKeyPair(): DeviceKeyPair = ensureLoaded()
 
+    override suspend fun getTransportDeviceDidKey(): String = deviceKeyStore.deviceKey().id.value
+
     override suspend fun getDeviceIdentity(): DeviceIdentity = ensureLoaded().deviceIdentity
 
     override suspend fun getDeviceSealPrivateKey(): SealPrivateKey = ensureLoaded().sealPrivateKey
@@ -336,67 +484,17 @@ public class LavaIdentityStore(
     ): Pair<StoredPersona, InceptionBundle> =
         withContext(dispatcher) {
             identityMutex.withLock {
-                val recoverySource = RecoveryKeySource { salt ->
-                    recoveryPhrase.deriveRecordedRecovery(salt)
-                }
-                val personaStore = getPersonaStoreLocked()
-                val persona =
-                    personaStore.mint(
-                        random = kotlin.random.Random.Default,
-                        recovery = listOf(recoverySource),
+                val result =
+                    mintPersonaInStore(
+                        store = store,
+                        deviceKeyStore = deviceKeyStore,
+                        personaStore = getPersonaStoreLocked(),
+                        recoveryPhrase = recoveryPhrase,
+                        deviceName = deviceName,
+                        existingAnnouncements = readDeviceSealAnnouncementsLocked(),
                     )
-                val graph = checkNotNull(personaStore.graph(persona.id))
-                val inceptionStatement = graph.statements.filterIsInstance<Inception>().first()
-                val bundle = InceptionBundle.of(inceptionStatement)
-
-                val deviceIdentity = DeviceIdentity(deviceKeyStore.deviceKey())
-                val sealPriv = SealPrivateKey.generate()
-                val sealPub = sealPriv.publicKey
-                val deviceKeyPair = DeviceKeyPair(deviceIdentity, sealPriv, sealPub)
-
-                val friendlyName = deviceName ?: "Lava Device"
-                val announcement =
-                    DeviceSealAnnouncement.create(
-                        deviceKey = persona.key,
-                        personaId = persona.id,
-                        sealPublicKey = sealPub,
-                        friendlyName = friendlyName,
-                    )
-
-                val peerId =
-                    "peer-${persona.id.value.take(8)}-${deviceIdentity.didKey.value.takeLast(4)}"
-
-                val stored =
-                    StoredProfileIdentity(
-                        peerId = ReplicaId(peerId),
-                        masterPrivateKeyHex = null,
-                        masterPublicKeyHex = persona.id.value,
-                        deviceDidKey = deviceIdentity.didKey.value,
-                        deviceEncryptionPrivateKeyHex = sealPriv.encodePkcs8().toHexString(),
-                        deviceEncryptionPublicKeyHex = sealPub.encoded().toHexString(),
-                        personaId = persona.id.value,
-                        inceptionWireHex = bundle.wireHex,
-                        deviceSealAnnouncementJson =
-                            Json.encodeToString(DeviceSealAnnouncement.serializer(), announcement),
-                    )
-                store.write(SelfIdentityKey, stored)
-
-                localDeviceKeyPair = deviceKeyPair
-                localPeerId = peerId
-                activePersona = persona
-                activeInceptionBundle = bundle
-                activeAnnouncement = announcement
-
-                _identityState.value =
-                    UserIdentityState(
-                        userId = persona.id.value,
-                        masterPublicKeyHex = persona.id.value,
-                        deviceDidKey = deviceIdentity.didKey.value,
-                        deviceSigningPublicKeyHex = deviceIdentity.didKey.value,
-                        deviceEncryptionPublicKeyHex = sealPub.encoded().toHexString(),
-                    )
-
-                persona to bundle
+                applyAdoptedResultLocked(result)
+                result.persona to result.bundle
             }
         }
 
@@ -421,125 +519,23 @@ public class LavaIdentityStore(
     ): StoredPersona =
         withContext(dispatcher) {
             identityMutex.withLock {
-                val inception = inceptionBundle.toInception()
-                val personaId = inception.persona
-                if (personaId.value != inceptionBundle.personaId) {
-                    throw RecoveryKeyMismatchException(
-                        "Inception bundle personaId (${inceptionBundle.personaId}) does not " +
-                            "match Inception (${personaId.value})",
+                val result =
+                    restorePersonaInStore(
+                        store = store,
+                        deviceKeyStore = deviceKeyStore,
+                        personaStore = getPersonaStoreLocked(),
+                        recoveryPhrase = recoveryPhrase,
+                        inceptionBundle = inceptionBundle,
+                        deviceName = deviceName,
+                        accompanyingStatementWiresHex = accompanyingStatementWiresHex,
+                        existingAnnouncements = readDeviceSealAnnouncementsLocked(),
                     )
-                }
-                val baseGraph =
-                    PersonaGraph.of(inception, KeyScheme.P256)
-                        ?: throw IllegalArgumentException(
-                            "Inception statement has an invalid signature",
-                        )
-                if (!HubInceptionVerifier.verifyRecoveryCommitment(recoveryPhrase, inception)) {
-                    throw RecoveryKeyMismatchException(
-                        "Recovery phrase does not match the Persona Inception commitment",
-                    )
-                }
-
-                val bundleStatements = inceptionBundle.toStatements().filter { it != inception }
-                val hubStatements = accompanyingStatementWiresHex.mapNotNull { hex ->
-                    runCatching { PersonaStatement.decode(hex.hexToByteArray()) }
-                        .getOrNull()
-                        ?.takeIf { it != inception }
-                }
-                val extraStatements = (bundleStatements + hubStatements).distinct()
-                val currentGraph =
-                    if (extraStatements.isEmpty()) baseGraph
-                    else baseGraph.merge(extraStatements, KeyScheme.P256).graph
-                check(!currentGraph.isRetired) {
-                    "Persona ${personaId.value} has been retired and cannot be recovered"
-                }
-
-                val recoveryKey = recoveryPhrase.deriveP256DeviceKey(inceptionBundle.salt)
-                val recoverySigner = recoveryKey.asStatementSigner()
-
-                val replacementDeviceKey = deviceKeyStore.newPersonaKey()
-                val replacementSealingKey =
-                    PersonaSealingKey(deviceKeyStore.deviceKey().id.compressedPoint())
-
-                val endorsementWrite =
-                    currentGraph.endorseAsRecovery(
-                        by = recoverySigner,
-                        key = replacementDeviceKey.id,
-                        sealingKey = replacementSealingKey,
-                        rank = DeviceRank.Trusted,
-                        recoveryIndex = emptyList(),
-                    )
-                if (endorsementWrite !is PersonaWrite.Written<*>) {
-                    val reason =
-                        (endorsementWrite as? PersonaWrite.Refused)?.reason ?: "Endorsement refused"
-                    error("Failed to endorse recovery device: $reason")
-                }
-                val endorsedGraph =
-                    currentGraph
-                        .merge(
-                            listOf(endorsementWrite.statement),
-                            KeyScheme.P256,
-                        )
-                        .graph
-                check(endorsedGraph.isValid(replacementDeviceKey.id)) {
-                    "Recovery endorsement did not grant valid device key authority"
-                }
-                val personaStore = getPersonaStoreLocked()
-                val storedPersona =
-                    checkNotNull(personaStore.adopt(replacementDeviceKey, endorsedGraph))
-
-                val deviceIdentity = DeviceIdentity(deviceKeyStore.deviceKey())
-                val sealPriv = SealPrivateKey.generate()
-                val sealPub = sealPriv.publicKey
-                val deviceKeyPair = DeviceKeyPair(deviceIdentity, sealPriv, sealPub)
-
-                val friendlyName = deviceName ?: "Replacement Device"
-                val announcement =
-                    DeviceSealAnnouncement.create(
-                        deviceKey = storedPersona.key,
-                        personaId = personaId,
-                        sealPublicKey = sealPub,
-                        friendlyName = friendlyName,
-                    )
-
-                val peerId =
-                    "peer-${personaId.value.take(8)}-${deviceIdentity.didKey.value.takeLast(4)}"
-
-                val stored =
-                    StoredProfileIdentity(
-                        peerId = ReplicaId(peerId),
-                        masterPrivateKeyHex = null,
-                        masterPublicKeyHex = personaId.value,
-                        deviceDidKey = deviceIdentity.didKey.value,
-                        deviceEncryptionPrivateKeyHex = sealPriv.encodePkcs8().toHexString(),
-                        deviceEncryptionPublicKeyHex = sealPub.encoded().toHexString(),
-                        personaId = personaId.value,
-                        inceptionWireHex = inceptionBundle.wireHex,
-                        deviceSealAnnouncementJson =
-                            Json.encodeToString(DeviceSealAnnouncement.serializer(), announcement),
-                    )
-                store.write(SelfIdentityKey, stored)
-
-                localDeviceKeyPair = deviceKeyPair
-                localPeerId = peerId
-                activePersona = storedPersona
-                activeInceptionBundle = inceptionBundle
-                activeAnnouncement = announcement
-
-                _identityState.value =
-                    UserIdentityState(
-                        userId = personaId.value,
-                        masterPublicKeyHex = personaId.value,
-                        deviceDidKey = deviceIdentity.didKey.value,
-                        deviceSigningPublicKeyHex = deviceIdentity.didKey.value,
-                        deviceEncryptionPublicKeyHex = sealPub.encoded().toHexString(),
-                    )
-
-                storedPersona
+                applyAdoptedResultLocked(result)
+                result.persona
             }
         }
 
-    override suspend fun getOrCreatePairingDeviceKey(): us.tractat.kuilt.identity.PersonaDeviceKey =
+    override suspend fun getOrCreatePairingDeviceKey(): PersonaDeviceKey =
         withContext(dispatcher) {
             identityMutex.withLock {
                 pendingPairingDeviceKey
@@ -547,107 +543,112 @@ public class LavaIdentityStore(
             }
         }
 
+    override suspend fun discardPendingPairingDeviceKey(personaKey: PersonaDeviceKey): Unit =
+        withContext(dispatcher) {
+            identityMutex.withLock {
+                if (pendingPairingDeviceKey?.handle == personaKey.handle) {
+                    pendingPairingDeviceKey = null
+                }
+                val pStore = getPersonaStoreLocked()
+                val isBound = pStore.personas().any { it.key.handle == personaKey.handle }
+                if (!isBound) {
+                    runSuspendCatching { pStore.reclaimPending(personaKey.handle) }
+                        .onFailure {
+                            runSuspendCatching {
+                                deviceKeyStore.forgetPersonaKey(personaKey.handle)
+                            }
+                        }
+                }
+            }
+        }
+
+    @OptIn(IdentityInternalApi::class)
+    override suspend fun adoptPairedPersona(
+        personaKey: PersonaDeviceKey,
+        statementsWireHex: List<String>,
+        sealPrivateKey: SealPrivateKey,
+        friendlyName: String,
+        personalSyncSecret: ByteArray,
+        peerAnnouncements: List<DeviceSealAnnouncement>,
+    ): Boolean =
+        withContext(dispatcher) {
+            identityMutex.withLock {
+                val result =
+                    adoptPairedPersonaInStore(
+                        store = store,
+                        deviceKeyStore = deviceKeyStore,
+                        personaStore = getPersonaStoreLocked(),
+                        personaCache = getPersonaCacheLocked(),
+                        json = json,
+                        personaKey = personaKey,
+                        statementsWireHex = statementsWireHex,
+                        sealPrivateKey = sealPrivateKey,
+                        friendlyName = friendlyName,
+                        personalSyncSecret = personalSyncSecret,
+                        peerAnnouncements = peerAnnouncements,
+                        existingAnnouncements = readDeviceSealAnnouncementsLocked(),
+                    ) ?: return@withLock false
+                applyAdoptedResultLocked(result)
+                pendingPairingDeviceKey = null
+                true
+            }
+        }
+
     @OptIn(IdentityInternalApi::class)
     override suspend fun adoptPersonaStatements(statementsWireHex: List<String>): Boolean =
         withContext(dispatcher) {
             identityMutex.withLock {
-                runSuspendCatching {
-                        val statements = statementsWireHex.mapNotNull { hex ->
-                            us.tractat.kuilt.identity.PersonaStatement.decode(hex.hexToByteArray())
-                        }
-                        val inception = statements.filterIsInstance<Inception>().first()
-                        val baseGraph = checkNotNull(PersonaGraph.of(inception, KeyScheme.P256))
-                        val rest = statements.filter { it != inception }
-                        val graph =
-                            if (rest.isEmpty()) baseGraph
-                            else baseGraph.merge(rest, KeyScheme.P256).graph
-                        val personaStore = getPersonaStoreLocked()
-                        val deviceKey =
-                            pendingPairingDeviceKey
-                                ?: deviceKeyStore.newPersonaKey().also {
-                                    pendingPairingDeviceKey = it
-                                }
-                        val adopted = personaStore.adopt(deviceKey, graph)
-                        if (adopted != null) {
-                            val bundle = InceptionBundle.of(inception)
-                            activePersona = adopted
-                            activeInceptionBundle = bundle
-                            pendingPairingDeviceKey = null
-                            val existing = store.read(SelfIdentityKey)
-                            val sealPub =
-                                localDeviceKeyPair?.sealPublicKey
-                                    ?: existing
-                                        ?.deviceEncryptionPublicKeyHex
-                                        ?.takeIf { it.isNotBlank() }
-                                        ?.let {
-                                            runCatching {
-                                                SealPublicKey.decode(it.hexToByteArray())
-                                            }
-                                                .getOrNull()
-                                        }
-                            val newAnnouncement = sealPub?.let { pub ->
-                                DeviceSealAnnouncement.create(
-                                    deviceKey = adopted.key,
-                                    personaId = inception.persona,
-                                    sealPublicKey = pub,
-                                    friendlyName = "Paired Device",
-                                )
-                            }
-                            if (newAnnouncement != null) {
-                                activeAnnouncement = newAnnouncement
-                            }
-                            if (existing != null) {
-                                store.write(
-                                    SelfIdentityKey,
-                                    existing.copy(
-                                        masterPublicKeyHex = inception.persona.value,
-                                        personaId = inception.persona.value,
-                                        inceptionWireHex = bundle.wireHex,
-                                        deviceSealAnnouncementJson =
-                                            newAnnouncement?.let {
-                                                Json.encodeToString(
-                                                    DeviceSealAnnouncement.serializer(),
-                                                    it,
-                                                )
-                                            } ?: existing.deviceSealAnnouncementJson,
-                                    ),
-                                )
-                            }
-                            _identityState.value =
-                                _identityState.value?.copy(
-                                    userId = inception.persona.value,
-                                    masterPublicKeyHex = inception.persona.value,
-                                )
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                    .getOrDefault(false)
+                val deviceKey =
+                    pendingPairingDeviceKey
+                        ?: deviceKeyStore.newPersonaKey().also { pendingPairingDeviceKey = it }
+                val result =
+                    adoptStatementsInStore(
+                        store = store,
+                        deviceKeyStore = deviceKeyStore,
+                        personaStore = getPersonaStoreLocked(),
+                        deviceKey = deviceKey,
+                        statementsWireHex = statementsWireHex,
+                        existingLocalKeyPair = localDeviceKeyPair,
+                        existingAnnouncements = readDeviceSealAnnouncementsLocked(),
+                    ) ?: return@withLock false
+                applyAdoptedResultLocked(result)
+                pendingPairingDeviceKey = null
+                true
             }
         }
 
     override suspend fun revokeDevice(deviceDidKey: String): Boolean =
+        revokeDeviceWithOutcome(deviceDidKey) is DeviceRevocationResult.Revoked
+
+    override suspend fun revokeDeviceWithOutcome(deviceDidKey: String): DeviceRevocationResult =
         withContext(dispatcher) {
             identityMutex.withLock {
-                val persona = activePersona ?: return@withLock false
-                val targetKey =
-                    runCatching { DidKey.parse(deviceDidKey) }.getOrNull() ?: return@withLock false
-                val currentDeviceDidKey =
-                    localDeviceKeyPair?.deviceIdentity?.didKey?.value
-                        ?: runSuspendCatching { store.read(SelfIdentityKey)?.deviceDidKey }
-                            .getOrNull()
-                if (deviceDidKey == currentDeviceDidKey) return@withLock false
-
-                val personaStore = getPersonaStoreLocked()
-                personaStore.revoke(
-                    persona = persona.id,
-                    by = persona.key,
-                    key = targetKey,
+                revokePersonaKeyInStore(
+                    store = store,
+                    persona = activePersona,
+                    personaStore = getPersonaStoreLocked(),
+                    localDeviceDidKey = localDeviceKeyPair?.deviceIdentity?.didKey?.value,
+                    deviceDidKey = deviceDidKey,
                 )
-                true
             }
         }
+
+    private fun applyAdoptedResultLocked(result: AdoptedPersonaResult) {
+        localDeviceKeyPair = result.deviceKeyPair
+        localPeerId = result.peerId
+        activePersona = result.persona
+        activeInceptionBundle = result.bundle
+        activeAnnouncement = result.announcement
+        _identityState.value =
+            UserIdentityState(
+                userId = result.persona.id.value,
+                masterPublicKeyHex = result.persona.id.value,
+                deviceDidKey = result.deviceKeyPair.deviceIdentity.didKey.value,
+                deviceSigningPublicKeyHex = result.deviceKeyPair.deviceIdentity.didKey.value,
+                deviceEncryptionPublicKeyHex =
+                    result.deviceKeyPair.sealPublicKey.encoded().toHexString(),
+            )
+    }
 
     override suspend fun restoreFromRecoveryPhrase(
         phrase: String,
@@ -799,63 +800,432 @@ public class LavaIdentityStore(
                 StoredProfileIdentity.serializer(),
             )
 
+        public object DeviceSealAnnouncementsKey :
+            TypedStoreKey<Map<String, DeviceSealAnnouncement>>(
+                "identity/device_seal_announcements.json",
+                MapSerializer(String.serializer(), DeviceSealAnnouncement.serializer()),
+            )
+
         public val PersonalSyncSecretKey: StoreKey = StoreKey("identity/personal_sync_secret")
 
-        @OptIn(IdentityInternalApi::class)
         public suspend fun bootstrap(
             store: DurableStore,
             deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
             dispatcher: CoroutineDispatcher = Dispatchers.Default,
             personaStore: PersonaStore? = null,
         ): StoredProfileIdentity =
-            withContext(dispatcher) {
-                val existing = runSuspendCatching { store.read(SelfIdentityKey) }.getOrNull()
-                if (existing != null) return@withContext existing
-
-                val recoveryPhrase = RecoveryPhrase.generate()
-                val activePersonaStore = personaStore ?: PersonaStore.open(store, deviceKeyStore)
-                val recoverySource = RecoveryKeySource { salt ->
-                    recoveryPhrase.deriveRecordedRecovery(salt)
-                }
-                val persona =
-                    activePersonaStore.mint(
-                        random = kotlin.random.Random.Default,
-                        recovery = listOf(recoverySource),
-                    )
-                val graph = checkNotNull(activePersonaStore.graph(persona.id))
-                val inceptionStatement = graph.statements.filterIsInstance<Inception>().first()
-                val bundle = InceptionBundle.of(inceptionStatement)
-
-                val deviceIdentity = DeviceIdentity(deviceKeyStore.deviceKey())
-                val sealPrivateKey = SealPrivateKey.generate()
-                val sealPublicKey = sealPrivateKey.publicKey
-
-                val announcement =
-                    DeviceSealAnnouncement.create(
-                        deviceKey = persona.key,
-                        personaId = persona.id,
-                        sealPublicKey = sealPublicKey,
-                        friendlyName = "Lava Device",
-                    )
-
-                val peerId =
-                    "peer-${persona.id.value.take(8)}-${deviceIdentity.didKey.value.takeLast(4)}"
-
-                val stored =
-                    StoredProfileIdentity(
-                        peerId = ReplicaId(peerId),
-                        masterPrivateKeyHex = null,
-                        masterPublicKeyHex = persona.id.value,
-                        deviceDidKey = deviceIdentity.didKey.value,
-                        deviceEncryptionPrivateKeyHex = sealPrivateKey.encodePkcs8().toHexString(),
-                        deviceEncryptionPublicKeyHex = sealPublicKey.encoded().toHexString(),
-                        personaId = persona.id.value,
-                        inceptionWireHex = bundle.wireHex,
-                        deviceSealAnnouncementJson =
-                            Json.encodeToString(DeviceSealAnnouncement.serializer(), announcement),
-                    )
-                store.write(SelfIdentityKey, stored)
-                stored
-            }
+            bootstrapIdentityInStore(store, deviceKeyStore, dispatcher, personaStore)
     }
 }
+
+private data class AdoptedPersonaResult(
+    val persona: StoredPersona,
+    val bundle: InceptionBundle,
+    val deviceKeyPair: DeviceKeyPair,
+    val peerId: String,
+    val announcement: DeviceSealAnnouncement,
+)
+
+@OptIn(IdentityInternalApi::class)
+private suspend fun mintPersonaInStore(
+    store: DurableStore,
+    deviceKeyStore: DeviceKeyStore,
+    personaStore: PersonaStore,
+    recoveryPhrase: RecoveryPhrase,
+    deviceName: String?,
+    existingAnnouncements: Map<String, DeviceSealAnnouncement>,
+): AdoptedPersonaResult {
+    val recoverySource = RecoveryKeySource { salt -> recoveryPhrase.deriveRecordedRecovery(salt) }
+    val persona =
+        personaStore.mint(
+            random = kotlin.random.Random.Default,
+            recovery = listOf(recoverySource),
+        )
+    val graph = checkNotNull(personaStore.graph(persona.id))
+    val inceptionStatement = graph.statements.filterIsInstance<Inception>().first()
+    val bundle = InceptionBundle.of(inceptionStatement)
+
+    val deviceIdentity = DeviceIdentity(deviceKeyStore.deviceKey())
+    val sealPriv = SealPrivateKey.generate()
+    val sealPub = sealPriv.publicKey
+    val deviceKeyPair = DeviceKeyPair(deviceIdentity, sealPriv, sealPub)
+    val announcement =
+        DeviceSealAnnouncement.create(
+            deviceKey = persona.key,
+            personaId = persona.id,
+            sealPublicKey = sealPub,
+            friendlyName = deviceName ?: "Lava Device",
+        )
+    val peerId = "peer-${persona.id.value.take(8)}-${deviceIdentity.didKey.value.takeLast(4)}"
+    val stored =
+        StoredProfileIdentity(
+            peerId = ReplicaId(peerId),
+            masterPrivateKeyHex = null,
+            masterPublicKeyHex = persona.id.value,
+            deviceDidKey = deviceIdentity.didKey.value,
+            deviceEncryptionPrivateKeyHex = sealPriv.encodePkcs8().toHexString(),
+            deviceEncryptionPublicKeyHex = sealPub.encoded().toHexString(),
+            personaId = persona.id.value,
+            inceptionWireHex = bundle.wireHex,
+            deviceSealAnnouncementJson =
+                Json.encodeToString(DeviceSealAnnouncement.serializer(), announcement),
+        )
+    store.write(LavaIdentityStore.Companion.SelfIdentityKey, stored)
+    store.write(
+        LavaIdentityStore.Companion.DeviceSealAnnouncementsKey,
+        existingAnnouncements + (persona.key.id.value to announcement),
+    )
+    return AdoptedPersonaResult(persona, bundle, deviceKeyPair, peerId, announcement)
+}
+
+@OptIn(IdentityInternalApi::class)
+private suspend fun decodeValidatedInceptionForRecovery(
+    inceptionBundle: InceptionBundle,
+): Pair<Inception, PersonaGraph> {
+    val inception = inceptionBundle.toInception()
+    val personaId = inception.persona
+    if (personaId.value != inceptionBundle.personaId) {
+        throw RecoveryKeyMismatchException(
+            "Inception bundle personaId (${inceptionBundle.personaId}) does not " +
+                "match Inception (${personaId.value})",
+        )
+    }
+    val baseGraph =
+        PersonaGraph.of(inception, KeyScheme.P256)
+            ?: throw IllegalArgumentException("Inception statement has an invalid signature")
+    return inception to baseGraph
+}
+
+@OptIn(IdentityInternalApi::class)
+private suspend fun restorePersonaInStore(
+    store: DurableStore,
+    deviceKeyStore: DeviceKeyStore,
+    personaStore: PersonaStore,
+    recoveryPhrase: RecoveryPhrase,
+    inceptionBundle: InceptionBundle,
+    deviceName: String?,
+    accompanyingStatementWiresHex: List<String>,
+    existingAnnouncements: Map<String, DeviceSealAnnouncement>,
+): AdoptedPersonaResult {
+    val (inception, baseGraph) = decodeValidatedInceptionForRecovery(inceptionBundle)
+    val personaId = inception.persona
+    if (!HubInceptionVerifier.verifyRecoveryCommitment(recoveryPhrase, inception)) {
+        throw RecoveryKeyMismatchException(
+            "Recovery phrase does not match the Persona Inception commitment",
+        )
+    }
+    val bundleStatements = inceptionBundle.toStatements().filter { it != inception }
+    val hubStatements = accompanyingStatementWiresHex.mapNotNull { hex ->
+        runCatching { PersonaStatement.decode(hex.hexToByteArray()) }
+            .getOrNull()
+            ?.takeIf { it != inception }
+    }
+    val extraStatements = (bundleStatements + hubStatements).distinct()
+    val currentGraph =
+        if (extraStatements.isEmpty()) baseGraph
+        else baseGraph.merge(extraStatements, KeyScheme.P256).graph
+    check(!currentGraph.isRetired) {
+        "Persona ${personaId.value} has been retired and cannot be recovered"
+    }
+
+    val recoveryKey = recoveryPhrase.deriveP256DeviceKey(inceptionBundle.salt)
+    val replacementDeviceKey = deviceKeyStore.newPersonaKey()
+    val replacementSealingKey = PersonaSealingKey(deviceKeyStore.deviceKey().id.compressedPoint())
+    val endorsementWrite =
+        currentGraph.endorseAsRecovery(
+            by = recoveryKey.asStatementSigner(),
+            key = replacementDeviceKey.id,
+            sealingKey = replacementSealingKey,
+            rank = DeviceRank.Trusted,
+            recoveryIndex = emptyList(),
+        )
+    if (endorsementWrite !is PersonaWrite.Written<*>) {
+        val reason = (endorsementWrite as? PersonaWrite.Refused)?.reason ?: "Endorsement refused"
+        error("Failed to endorse recovery device: $reason")
+    }
+    val endorsedGraph = currentGraph.merge(listOf(endorsementWrite.statement), KeyScheme.P256).graph
+    check(endorsedGraph.isValid(replacementDeviceKey.id)) {
+        "Recovery endorsement did not grant valid device key authority"
+    }
+    val storedPersona = checkNotNull(personaStore.adopt(replacementDeviceKey, endorsedGraph))
+    val deviceIdentity = DeviceIdentity(deviceKeyStore.deviceKey())
+    val sealPriv = SealPrivateKey.generate()
+    val sealPub = sealPriv.publicKey
+    val deviceKeyPair = DeviceKeyPair(deviceIdentity, sealPriv, sealPub)
+    val announcement =
+        DeviceSealAnnouncement.create(
+            deviceKey = storedPersona.key,
+            personaId = personaId,
+            sealPublicKey = sealPub,
+            friendlyName = deviceName ?: "Replacement Device",
+        )
+    val peerId = "peer-${personaId.value.take(8)}-${deviceIdentity.didKey.value.takeLast(4)}"
+    val stored =
+        StoredProfileIdentity(
+            peerId = ReplicaId(peerId),
+            masterPrivateKeyHex = null,
+            masterPublicKeyHex = personaId.value,
+            deviceDidKey = deviceIdentity.didKey.value,
+            deviceEncryptionPrivateKeyHex = sealPriv.encodePkcs8().toHexString(),
+            deviceEncryptionPublicKeyHex = sealPub.encoded().toHexString(),
+            personaId = personaId.value,
+            inceptionWireHex = inceptionBundle.wireHex,
+            deviceSealAnnouncementJson =
+                Json.encodeToString(DeviceSealAnnouncement.serializer(), announcement),
+        )
+    store.write(LavaIdentityStore.Companion.SelfIdentityKey, stored)
+    store.write(
+        LavaIdentityStore.Companion.DeviceSealAnnouncementsKey,
+        existingAnnouncements + (storedPersona.key.id.value to announcement),
+    )
+    return AdoptedPersonaResult(storedPersona, inceptionBundle, deviceKeyPair, peerId, announcement)
+}
+
+@OptIn(IdentityInternalApi::class)
+private suspend fun adoptPairedPersonaInStore(
+    store: DurableStore,
+    deviceKeyStore: DeviceKeyStore,
+    personaStore: PersonaStore,
+    personaCache: PersonaCache,
+    json: Json,
+    personaKey: PersonaDeviceKey,
+    statementsWireHex: List<String>,
+    sealPrivateKey: SealPrivateKey,
+    friendlyName: String,
+    personalSyncSecret: ByteArray,
+    peerAnnouncements: List<DeviceSealAnnouncement>,
+    existingAnnouncements: Map<String, DeviceSealAnnouncement>,
+): AdoptedPersonaResult? = runSuspendCatching {
+    val statements = statementsWireHex.mapNotNull { hex ->
+        runCatching { PersonaStatement.decode(hex.hexToByteArray()) }.getOrNull()
+    }
+    val inception =
+        statements.filterIsInstance<Inception>().firstOrNull() ?: return@runSuspendCatching null
+    val baseGraph = PersonaGraph.of(inception, KeyScheme.P256) ?: return@runSuspendCatching null
+    val rest = statements.filter { it != inception }
+    val graph = if (rest.isEmpty()) baseGraph else baseGraph.merge(rest, KeyScheme.P256).graph
+    if (graph.isRetired || !graph.isValid(personaKey.id)) {
+        return@runSuspendCatching null
+    }
+    val adopted = personaStore.adopt(personaKey, graph) ?: return@runSuspendCatching null
+    val bundle = InceptionBundle.of(inception)
+    val deviceIdentity = DeviceIdentity(deviceKeyStore.deviceKey())
+    val sealPub = sealPrivateKey.publicKey
+    val deviceKeyPair = DeviceKeyPair(deviceIdentity, sealPrivateKey, sealPub)
+    val ownAnnouncement =
+        DeviceSealAnnouncement.create(
+            deviceKey = adopted.key,
+            personaId = inception.persona,
+            sealPublicKey = sealPub,
+            friendlyName = friendlyName.ifBlank { "Lava Device" },
+        )
+    val existingSelf = store.read(LavaIdentityStore.Companion.SelfIdentityKey)
+    val peerId =
+        existingSelf?.peerId?.value
+            ?: "peer-${inception.persona.value.take(8)}-${deviceIdentity.didKey.value.takeLast(4)}"
+    val stored =
+        StoredProfileIdentity(
+            peerId = ReplicaId(peerId),
+            masterPrivateKeyHex = null,
+            masterPublicKeyHex = inception.persona.value,
+            deviceDidKey = deviceIdentity.didKey.value,
+            deviceEncryptionPrivateKeyHex = sealPrivateKey.encodePkcs8().toHexString(),
+            deviceEncryptionPublicKeyHex = sealPub.encoded().toHexString(),
+            personalSyncSecretHex = personalSyncSecret.toHexString(),
+            personaId = inception.persona.value,
+            inceptionWireHex = bundle.wireHex,
+            deviceSealAnnouncementJson =
+                json.encodeToString(DeviceSealAnnouncement.serializer(), ownAnnouncement),
+        )
+    store.write(LavaIdentityStore.PersonalSyncSecretKey, personalSyncSecret)
+    store.write(LavaIdentityStore.Companion.SelfIdentityKey, stored)
+
+    val announcementsMap = existingAnnouncements.toMutableMap()
+    val adoptedGraph = personaStore.graph(inception.persona) ?: graph
+    for (peerAnn in peerAnnouncements) {
+        if (peerAnn.verify(graph = adoptedGraph, cache = personaCache)) {
+            announcementsMap[peerAnn.payload.deviceDidKey] = peerAnn
+        }
+    }
+    announcementsMap[adopted.key.id.value] = ownAnnouncement
+    store.write(LavaIdentityStore.Companion.DeviceSealAnnouncementsKey, announcementsMap)
+    AdoptedPersonaResult(adopted, bundle, deviceKeyPair, peerId, ownAnnouncement)
+}
+    .getOrNull()
+
+@OptIn(IdentityInternalApi::class)
+private suspend fun adoptStatementsInStore(
+    store: DurableStore,
+    deviceKeyStore: DeviceKeyStore,
+    personaStore: PersonaStore,
+    deviceKey: PersonaDeviceKey,
+    statementsWireHex: List<String>,
+    existingLocalKeyPair: DeviceKeyPair?,
+    existingAnnouncements: Map<String, DeviceSealAnnouncement>,
+): AdoptedPersonaResult? = runSuspendCatching {
+    val statements = statementsWireHex.mapNotNull { hex ->
+        PersonaStatement.decode(hex.hexToByteArray())
+    }
+    val inception = statements.filterIsInstance<Inception>().first()
+    val baseGraph = checkNotNull(PersonaGraph.of(inception, KeyScheme.P256))
+    val rest = statements.filter { it != inception }
+    val graph = if (rest.isEmpty()) baseGraph else baseGraph.merge(rest, KeyScheme.P256).graph
+    val adopted = personaStore.adopt(deviceKey, graph) ?: return@runSuspendCatching null
+    val bundle = InceptionBundle.of(inception)
+    val existing = store.read(LavaIdentityStore.Companion.SelfIdentityKey)
+    val deviceIdentity =
+        existingLocalKeyPair?.deviceIdentity ?: DeviceIdentity(deviceKeyStore.deviceKey())
+    val sealPriv =
+        existingLocalKeyPair?.sealPrivateKey
+            ?: existing
+                ?.deviceEncryptionPrivateKeyHex
+                ?.takeIf { it.isNotBlank() }
+                ?.let { SealPrivateKey.decodePkcs8(it.hexToByteArray()) }
+            ?: SealPrivateKey.generate()
+    val sealPub = sealPriv.publicKey
+    val newAnnouncement =
+        DeviceSealAnnouncement.create(
+            deviceKey = adopted.key,
+            personaId = inception.persona,
+            sealPublicKey = sealPub,
+            friendlyName = "Paired Device",
+        )
+    val peerId =
+        existing?.peerId?.value
+            ?: "peer-${inception.persona.value.take(8)}-${deviceIdentity.didKey.value.takeLast(4)}"
+    val updatedStored =
+        (existing
+                ?: StoredProfileIdentity(
+                    peerId = ReplicaId(peerId),
+                    masterPublicKeyHex = inception.persona.value,
+                    deviceDidKey = deviceIdentity.didKey.value,
+                    deviceEncryptionPrivateKeyHex = sealPriv.encodePkcs8().toHexString(),
+                    deviceEncryptionPublicKeyHex = sealPub.encoded().toHexString(),
+                ))
+            .copy(
+                masterPublicKeyHex = inception.persona.value,
+                personaId = inception.persona.value,
+                inceptionWireHex = bundle.wireHex,
+                deviceSealAnnouncementJson =
+                    Json.encodeToString(DeviceSealAnnouncement.serializer(), newAnnouncement),
+            )
+    store.write(LavaIdentityStore.Companion.SelfIdentityKey, updatedStored)
+    store.write(
+        LavaIdentityStore.Companion.DeviceSealAnnouncementsKey,
+        existingAnnouncements + (adopted.key.id.value to newAnnouncement),
+    )
+    AdoptedPersonaResult(
+        adopted,
+        bundle,
+        DeviceKeyPair(deviceIdentity, sealPriv, sealPub),
+        peerId,
+        newAnnouncement,
+    )
+}
+    .getOrNull()
+
+private suspend fun revokePersonaKeyInStore(
+    store: DurableStore,
+    persona: StoredPersona?,
+    personaStore: PersonaStore,
+    localDeviceDidKey: String?,
+    deviceDidKey: String,
+): DeviceRevocationResult {
+    if (persona == null) return DeviceRevocationResult.Refused("No active Persona")
+    val targetKey =
+        runCatching { DidKey.parse(deviceDidKey) }.getOrNull()
+            ?: return DeviceRevocationResult.Refused("Invalid device key: $deviceDidKey")
+    val currentDeviceDidKey =
+        localDeviceDidKey
+            ?: runSuspendCatching {
+                store.read(LavaIdentityStore.Companion.SelfIdentityKey)?.deviceDidKey
+            }
+                .getOrNull()
+    if (deviceDidKey == currentDeviceDidKey || deviceDidKey == persona.key.id.value) {
+        return DeviceRevocationResult.Refused("Cannot revoke the current device")
+    }
+    return when (
+        val outcome =
+            personaStore.revoke(
+                persona = persona.id,
+                by = persona.key,
+                key = targetKey,
+            )
+    ) {
+        is RevocationOutcome.Revoked -> {
+            val hosts =
+                outcome.hostsToTell.map { authority ->
+                    when (authority) {
+                        is GrantAuthority.Key -> authority.signer.value
+                        is GrantAuthority.Persona ->
+                            "${authority.persona.value} (${authority.signer.value})"
+                    }
+                }
+            DeviceRevocationResult.Revoked(deviceDidKey = deviceDidKey, hostsToTell = hosts)
+        }
+        is RevocationOutcome.Refused -> DeviceRevocationResult.Refused(outcome.reason)
+    }
+}
+
+@OptIn(IdentityInternalApi::class)
+private suspend fun bootstrapIdentityInStore(
+    store: DurableStore,
+    deviceKeyStore: DeviceKeyStore,
+    dispatcher: CoroutineDispatcher,
+    personaStore: PersonaStore?,
+): StoredProfileIdentity =
+    withContext(dispatcher) {
+        val existing = runSuspendCatching {
+            store.read(LavaIdentityStore.Companion.SelfIdentityKey)
+        }
+            .getOrNull()
+        if (existing != null) return@withContext existing
+
+        val recoveryPhrase = RecoveryPhrase.generate()
+        val activePersonaStore = personaStore ?: PersonaStore.open(store, deviceKeyStore)
+        val recoverySource = RecoveryKeySource { salt ->
+            recoveryPhrase.deriveRecordedRecovery(salt)
+        }
+        val persona =
+            activePersonaStore.mint(
+                random = kotlin.random.Random.Default,
+                recovery = listOf(recoverySource),
+            )
+        val graph = checkNotNull(activePersonaStore.graph(persona.id))
+        val inceptionStatement = graph.statements.filterIsInstance<Inception>().first()
+        val bundle = InceptionBundle.of(inceptionStatement)
+
+        val deviceIdentity = DeviceIdentity(deviceKeyStore.deviceKey())
+        val sealPrivateKey = SealPrivateKey.generate()
+        val sealPublicKey = sealPrivateKey.publicKey
+
+        val announcement =
+            DeviceSealAnnouncement.create(
+                deviceKey = persona.key,
+                personaId = persona.id,
+                sealPublicKey = sealPublicKey,
+                friendlyName = "Lava Device",
+            )
+
+        val peerId = "peer-${persona.id.value.take(8)}-${deviceIdentity.didKey.value.takeLast(4)}"
+
+        val stored =
+            StoredProfileIdentity(
+                peerId = ReplicaId(peerId),
+                masterPrivateKeyHex = null,
+                masterPublicKeyHex = persona.id.value,
+                deviceDidKey = deviceIdentity.didKey.value,
+                deviceEncryptionPrivateKeyHex = sealPrivateKey.encodePkcs8().toHexString(),
+                deviceEncryptionPublicKeyHex = sealPublicKey.encoded().toHexString(),
+                personaId = persona.id.value,
+                inceptionWireHex = bundle.wireHex,
+                deviceSealAnnouncementJson =
+                    Json.encodeToString(DeviceSealAnnouncement.serializer(), announcement),
+            )
+        store.write(LavaIdentityStore.Companion.SelfIdentityKey, stored)
+        store.write(
+            LavaIdentityStore.Companion.DeviceSealAnnouncementsKey,
+            mapOf(persona.key.id.value to announcement),
+        )
+        stored
+    }

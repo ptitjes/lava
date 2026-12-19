@@ -55,7 +55,19 @@ public data class EnrolledDeviceState(
     public val isRevoked: Boolean = false,
     public val isCurrentDevice: Boolean = false,
     public val signatureHex: String? = null,
+    public val sealAnnouncement: DeviceSealAnnouncement? = null,
 )
+
+public sealed interface DeviceRevocationResult {
+    public data class Revoked(
+        public val deviceDidKey: String,
+        public val hostsToTell: List<String>,
+    ) : DeviceRevocationResult
+
+    public data class Refused(
+        public val reason: String,
+    ) : DeviceRevocationResult
+}
 
 @Serializable
 public data class PairingPayloadState(
@@ -105,4 +117,17 @@ public interface DevicePairingSession : AutoCloseable {
     public suspend fun awaitCompletion(timeout: Duration = 30.seconds): Result<Unit>
 
     public suspend fun confirmDelegation(customDeviceName: String? = null) {}
+
+    public suspend fun confirmDelegation(
+        customDeviceName: String? = null,
+        verifiedSasCode: String? = null,
+    ) {
+        confirmDelegation(customDeviceName)
+    }
+
+    public suspend fun rejectSasMismatch(reason: String = "SAS code mismatch") {
+        close()
+    }
+
+    public fun updateLocalDeviceName(name: String) {}
 }

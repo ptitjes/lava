@@ -52,6 +52,7 @@ public data class EnrolledDevice(
     val enrolledAt: Long = 0L,
     val isRevoked: Boolean = false,
     val signatureHex: String? = null,
+    val sealAnnouncement: DeviceSealAnnouncement? = null,
 )
 
 /**
@@ -265,6 +266,7 @@ public class LavaDeviceRegistryStore(
                             enrolledAt = item.enrolledAt,
                             isRevoked = item.isRevoked,
                             signatureHex = item.signatureHex,
+                            sealAnnouncement = item.sealAnnouncement,
                         )
                     val ts = if (item.enrolledAt > 0) item.enrolledAt else 1L
                     lamportClock = maxOf(lamportClock, ts)
@@ -281,16 +283,21 @@ public class LavaDeviceRegistryStore(
         if (map.entries.isEmpty() || !map.entries.containsKey(localDeviceId)) {
             val sealPubKeyHex =
                 identityStore.getOrCreateIdentity().deviceEncryptionPublicKeyHex ?: ""
+            val localAnnouncement = runSuspendCatching {
+                identityStore.getDeviceSealAnnouncement()
+            }
+                .getOrNull()
             val initialDevice =
                 EnrolledDevice(
                     deviceId = localDeviceId,
-                    deviceName = "Lava Device",
+                    deviceName = localAnnouncement?.friendlyName ?: "Lava Device",
                     deviceDidKey = localDeviceId,
                     deviceSigningPublicKeyHex = localDeviceId,
                     deviceEncryptionPublicKeyHex = sealPubKeyHex,
                     enrolledAt = Clock.System.now().toEpochMilliseconds(),
                     isRevoked = false,
                     signatureHex = null,
+                    sealAnnouncement = localAnnouncement,
                 )
             lamportClock++
             val patch =
@@ -309,7 +316,9 @@ public class LavaDeviceRegistryStore(
         localDeviceId: String,
         map: LWWMap<String, EnrolledDevice>,
     ) {
-        val persona = identityStore.getActivePersona()
+        val persona =
+            if (identityStore.hasPersistedIdentity()) identityStore.getActivePersonaOrNull()
+            else null
         val graph = persona?.let { identityStore.getPersonaStore().graph(it.id) }
         val validDidKeys = graph?.validKeys
         val personaTrackedKeys =
@@ -325,12 +334,20 @@ public class LavaDeviceRegistryStore(
                 }
                 ?.toSet()
                 .orEmpty()
+        val storedAnnouncements = runSuspendCatching {
+            identityStore.getDeviceSealAnnouncements()
+        }
+            .getOrNull()
+            .orEmpty()
 
         val list =
             map.entries.values
                 .map { dev ->
+                    val isCurrent =
+                        dev.deviceId == localDeviceId ||
+                            (persona != null && dev.deviceDidKey == persona.key.id.value)
                     val isRevoked =
-                        if (dev.deviceId == localDeviceId) {
+                        if (isCurrent) {
                             false
                         } else if (validDidKeys != null) {
                             val parsedKey = runCatching {
@@ -345,6 +362,7 @@ public class LavaDeviceRegistryStore(
                         } else {
                             dev.isRevoked
                         }
+                    val announcement = dev.sealAnnouncement ?: storedAnnouncements[dev.deviceDidKey]
                     EnrolledDeviceState(
                         deviceId = dev.deviceId,
                         deviceName = dev.deviceName,
@@ -353,8 +371,9 @@ public class LavaDeviceRegistryStore(
                         deviceEncryptionPublicKeyHex = dev.deviceEncryptionPublicKeyHex,
                         enrolledAt = dev.enrolledAt,
                         isRevoked = isRevoked,
-                        isCurrentDevice = dev.deviceId == localDeviceId,
+                        isCurrentDevice = isCurrent,
                         signatureHex = dev.signatureHex,
+                        sealAnnouncement = announcement,
                     )
                 }
                 .sortedWith(
@@ -472,6 +491,9 @@ public class LavaDeviceRegistryStore(
         withContext(dispatcher) {
             val localDeviceId = resolveLocalDeviceId()
             updateDeviceName(localDeviceId, name)
+            if (identityStore.hasPersistedIdentity()) {
+                identityStore.updateDeviceSealAnnouncement(name)
+            }
         }
 
     override suspend fun merge(remote: LWWMap<String, EnrolledDevice>): Unit =
@@ -481,6 +503,14 @@ public class LavaDeviceRegistryStore(
                 val localDeviceId = resolveLocalDeviceId()
                 val merged = _devices.value.piece(remote)
                 _devices.value = merged
+                for (dev in _devices.value.entries.values) {
+                    val ann = dev.sealAnnouncement ?: continue
+                    val persona = identityStore.getActivePersonaOrNull()
+                    val graph = persona?.let { identityStore.getPersonaStore().graph(it.id) }
+                    if (graph != null && ann.verify(graph = graph)) {
+                        identityStore.recordDeviceSealAnnouncement(ann)
+                    }
+                }
                 updateEnrolledDevicesState(localDeviceId, merged)
                 saveDevicesInternal(merged)
             }
