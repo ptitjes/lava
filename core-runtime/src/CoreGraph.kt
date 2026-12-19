@@ -16,6 +16,7 @@ import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.DevicePairingCoordinator
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
+import io.github.ptitjes.lava.core.identity.HubInceptionLookup
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.net.RoomAdmissionPolicy
@@ -61,6 +62,7 @@ public interface CoreGraph {
     public val documentTypeHandlers: Map<String, DocumentTypeHandler<*>>
     public val searchQueryService: SearchQueryService
     public val identityStore: IdentityStore
+    public val hubInceptionLookup: HubInceptionLookup
     public val contactStore: ContactStore
     public val deviceRegistryStore: DeviceRegistryStore
     public val settingsStore: SettingsStore
@@ -106,6 +108,7 @@ public interface CoreGraph {
             personaCache: PersonaCache = PersonaCache.inMemory(bound = 1024, keys = deviceKeyStore),
             @Provides dispatcher: CoroutineDispatcher,
             @Provides config: CoreConfig = CoreConfig(),
+            @Provides hubInceptionLookup: HubInceptionLookup = HubInceptionLookup.Unsupported,
         ): CoreGraph
     }
 }
