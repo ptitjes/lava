@@ -7,6 +7,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.Inception
+import us.tractat.kuilt.identity.PersonaStore
+import us.tractat.kuilt.store.InMemoryDurableStore
 
 val UiContractsTest by testSuite {
     testSuite("AppLifecycle") {
@@ -54,23 +58,29 @@ val UiContractsTest by testSuite {
         test("formats fingerprints and round-trips contact card URIs.") {
             val formatted = formatFingerprint("A1B2C3D4E5F6071829")
             assertEquals("A1B2-C3D4-E5F6-0718", formatted)
+            assertEquals("A1B2-C3D4-E5F6-0718", formatFingerprint("persona:A1B2C3D4E5F6071829"))
+
+            val personaStore = PersonaStore.open(InMemoryDurableStore(), InMemoryDeviceKeyStore())
+            val persona = personaStore.mint(random = kotlin.random.Random(42))
+            val inception = checkNotNull(personaStore.graph(persona.id))
+                .statements
+                .filterIsInstance<Inception>()
+                .first()
 
             val uri =
                 generateContactCardUri(
-                    userId = "user-123",
+                    personaId = persona.id,
+                    inception = inception,
                     displayName = "Alice Wonderland",
-                    masterPublicKeyHex = "A1B2C3D4",
-                    encryptionPublicKeyHex = "E5F6",
                     rendezvousHint = "relay.local",
                 )
-            assertTrue(uri.startsWith("lava:user?id=user-123"))
+            assertTrue(uri.startsWith("lava:user?p=${persona.id.value}"))
 
             val parsed = parseContactCardUri(uri)
             assertNotNull(parsed)
-            assertEquals("user-123", parsed.userId)
+            assertEquals(persona.id.value, parsed.personaId)
             assertEquals("Alice Wonderland", parsed.displayName)
-            assertEquals("A1B2C3D4", parsed.masterPublicKeyHex)
-            assertEquals("E5F6", parsed.encryptionPublicKeyHex)
+            assertEquals(inception.wire.toHexString(), parsed.compactInceptionHex)
             assertEquals("relay.local", parsed.rendezvousHint)
         }
     }
