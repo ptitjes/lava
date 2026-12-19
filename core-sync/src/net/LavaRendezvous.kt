@@ -174,6 +174,7 @@ public object LavaRendezvous {
             sasCode = sas,
             deviceFingerprint = fp,
             pairingUri = trimmed,
+            ephemeralPublicKeyHex = key,
             tlsPin = pin,
         )
     }

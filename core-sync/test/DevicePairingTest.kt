@@ -1,17 +1,19 @@
 package io.github.ptitjes.lava.core
-import io.github.ptitjes.lava.core.text.Document
-import io.github.ptitjes.lava.core.text.Text
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.di.createTestCoreGraph
 import io.github.ptitjes.lava.core.document.DocumentState
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.foundation.di.CoreConfig
 import io.github.ptitjes.lava.core.identity.DevicePairingState
+import io.github.ptitjes.lava.core.identity.DeviceRevocationResult
+import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.identity.LavaDevicePairingCoordinator
 import io.github.ptitjes.lava.core.identity.LavaDeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
+import io.github.ptitjes.lava.core.net.LavaNetworkRoomManager
 import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +22,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import us.tractat.kuilt.core.PeerId
-import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.identity.DeviceRank
+import us.tractat.kuilt.identity.Endorsement
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
 import us.tractat.kuilt.store.DurableStore
 import us.tractat.kuilt.store.InMemoryDurableStore
 import us.tractat.kuilt.store.StoreKey
@@ -28,29 +32,42 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 val DevicePairingTest by testSuite {
 
-    test("DevicePairingCoordinator progresses through host/joiner sessions and completes pairing") {
+    fun testRoomManager(
+        loom: InMemoryMeshLoom,
+        identityStore: LavaIdentityStore,
+    ): LavaNetworkRoomManager =
+        LavaNetworkRoomManager(
+            loom = loom,
+            config = CoreConfig(joinAttemptTimeoutMs = 300L),
+        )
+
+    test("DevicePairingCoordinator progresses through host/joiner sessions over Ephemeral Room and completes pairing") {
         val storeHost = InMemoryDurableStore()
         val identityStoreHost = LavaIdentityStore(storeHost)
         val registryStoreHost = LavaDeviceRegistryStore(storeHost, identityStoreHost)
         val loomHost = InMemoryMeshLoom(PeerId("peer-coord-host"))
+        val roomMgrHost = testRoomManager(loomHost, identityStoreHost)
+
         val storeJoiner = InMemoryDurableStore()
         val identityStoreJoiner = LavaIdentityStore(storeJoiner)
         val registryStoreJoiner = LavaDeviceRegistryStore(storeJoiner, identityStoreJoiner)
         val loomJoiner = InMemoryMeshLoom(PeerId("peer-coord-joiner"))
+        val roomMgrJoiner = testRoomManager(loomJoiner, identityStoreJoiner)
 
         // Create primary identity on Joiner (authorizing device)
         val primaryIdentity = identityStoreJoiner.getOrCreateIdentity()
         val joinerPersonalSecret = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
         identityStoreJoiner.setPersonalSyncSecret(joinerPersonalSecret)
 
-        val coordinatorHost = LavaDevicePairingCoordinator(loomHost, identityStoreHost, registryStoreHost)
-        val coordinatorJoiner = LavaDevicePairingCoordinator(loomJoiner, identityStoreJoiner, registryStoreJoiner)
+        val coordinatorHost = LavaDevicePairingCoordinator(roomMgrHost, identityStoreHost, registryStoreHost)
+        val coordinatorJoiner = LavaDevicePairingCoordinator(roomMgrJoiner, identityStoreJoiner, registryStoreJoiner)
 
         try {
             // 1. Host generates pairing payload and starts hosting session
@@ -99,6 +116,8 @@ val DevicePairingTest by testSuite {
         } finally {
             coordinatorHost.close()
             coordinatorJoiner.close()
+            roomMgrHost.close()
+            roomMgrJoiner.close()
             identityStoreHost.close()
             identityStoreJoiner.close()
         }
@@ -109,7 +128,8 @@ val DevicePairingTest by testSuite {
         val identityStore = LavaIdentityStore(store)
         val registryStore = LavaDeviceRegistryStore(store, identityStore)
         val loom = InMemoryMeshLoom(PeerId("peer-joiner-invalid"))
-        val coordinator = LavaDevicePairingCoordinator(loom, identityStore, registryStore)
+        val roomMgr = testRoomManager(loom, identityStore)
+        val coordinator = LavaDevicePairingCoordinator(roomMgr, identityStore, registryStore)
 
         try {
             val session = coordinator.createPairingJoinerSession("invalid:uri:format")
@@ -119,6 +139,7 @@ val DevicePairingTest by testSuite {
             session.close()
         } finally {
             coordinator.close()
+            roomMgr.close()
             identityStore.close()
         }
     }
@@ -128,7 +149,8 @@ val DevicePairingTest by testSuite {
         val identityStore = LavaIdentityStore(store)
         val registryStore = LavaDeviceRegistryStore(store, identityStore)
         val loom = InMemoryMeshLoom(PeerId("peer-host-cancel"))
-        val coordinator = LavaDevicePairingCoordinator(loom, identityStore, registryStore)
+        val roomMgr = testRoomManager(loom, identityStore)
+        val coordinator = LavaDevicePairingCoordinator(roomMgr, identityStore, registryStore)
 
         try {
             val payload = coordinator.generatePairingPayload(ttlSeconds = 180)
@@ -139,20 +161,146 @@ val DevicePairingTest by testSuite {
             assertEquals(DevicePairingState.Cancelled, session.state.value)
         } finally {
             coordinator.close()
+            roomMgr.close()
             identityStore.close()
         }
     }
 
-    test("Deep DevicePairingSession advertises local name and completes with SAS confirmation") {
+    test("Aborted pairing leaves zero durable persona records on enrolling device") {
+        val storeHost = InMemoryDurableStore()
+        val keyStoreHost = InMemoryDeviceKeyStore()
+        val identityStoreHost = LavaIdentityStore(storeHost, keyStoreHost)
+        val registryStoreHost = LavaDeviceRegistryStore(storeHost, identityStoreHost)
+        val loomHost = InMemoryMeshLoom(PeerId("peer-abort-host"))
+        val roomMgrHost = testRoomManager(loomHost, identityStoreHost)
+
+        val storeJoiner = InMemoryDurableStore()
+        val identityStoreJoiner = LavaIdentityStore(storeJoiner)
+        val registryStoreJoiner = LavaDeviceRegistryStore(storeJoiner, identityStoreJoiner)
+        val loomJoiner = InMemoryMeshLoom(PeerId("peer-abort-joiner"))
+        val roomMgrJoiner = testRoomManager(loomJoiner, identityStoreJoiner)
+
+        identityStoreJoiner.getOrCreateIdentity()
+
+        val coordinatorHost = LavaDevicePairingCoordinator(roomMgrHost, identityStoreHost, registryStoreHost)
+        val coordinatorJoiner = LavaDevicePairingCoordinator(roomMgrJoiner, identityStoreJoiner, registryStoreJoiner)
+
+        try {
+            val payload = coordinatorHost.generatePairingPayload(ttlSeconds = 180)
+            val hostSession = coordinatorHost.startPairingHostSession(payload, "Uncommitted Device")
+            val joinSession = coordinatorJoiner.createPairingJoinerSession(payload)
+
+            withClue("Both sides reach WaitingForConfirmation after Ephemeral Room ECDH") {
+                until(10.seconds) {
+                    hostSession.state.value is DevicePairingState.WaitingForConfirmation &&
+                        joinSession.state.value is DevicePairingState.WaitingForConfirmation
+                }
+            }
+
+            // Abort before endorsement/adoption
+            hostSession.close()
+            joinSession.close()
+
+            withClue("Pending persona key is reclaimed on abort") {
+                until(5.seconds) {
+                    identityStoreHost.getPersonaStore().pending().isEmpty()
+                }
+            }
+
+            assertFalse(identityStoreHost.hasPersistedIdentity())
+            assertNull(storeHost.read(StoreKey("identity/self.json")))
+            assertNull(storeHost.read(StoreKey("identity/personal_sync_secret")))
+            assertNull(storeHost.read(StoreKey("identity/device_seal_announcements.json")))
+            assertTrue(identityStoreHost.getPersonaStore().personas().isEmpty())
+            assertTrue(identityStoreHost.getPersonaStore().pending().isEmpty())
+        } finally {
+            coordinatorHost.close()
+            coordinatorJoiner.close()
+            roomMgrHost.close()
+            roomMgrJoiner.close()
+            identityStoreHost.close()
+            identityStoreJoiner.close()
+        }
+    }
+
+    test("SAS mismatch rejects pairing without endorsement and leaves zero durable persona records") {
+        val storeHost = InMemoryDurableStore()
+        val identityStoreHost = LavaIdentityStore(storeHost)
+        val registryStoreHost = LavaDeviceRegistryStore(storeHost, identityStoreHost)
+        val loomHost = InMemoryMeshLoom(PeerId("peer-sas-reject-host"))
+        val roomMgrHost = testRoomManager(loomHost, identityStoreHost)
+
+        val storeJoiner = InMemoryDurableStore()
+        val identityStoreJoiner = LavaIdentityStore(storeJoiner)
+        val registryStoreJoiner = LavaDeviceRegistryStore(storeJoiner, identityStoreJoiner)
+        val loomJoiner = InMemoryMeshLoom(PeerId("peer-sas-reject-joiner"))
+        val roomMgrJoiner = testRoomManager(loomJoiner, identityStoreJoiner)
+
+        val joinerPersona = checkNotNull(identityStoreJoiner.getActivePersona())
+        val initialValidKeys =
+            checkNotNull(identityStoreJoiner.getPersonaStore().graph(joinerPersona.id)).validKeys
+
+        val coordinatorHost = LavaDevicePairingCoordinator(roomMgrHost, identityStoreHost, registryStoreHost)
+        val coordinatorJoiner = LavaDevicePairingCoordinator(roomMgrJoiner, identityStoreJoiner, registryStoreJoiner)
+
+        try {
+            val payload = coordinatorHost.generatePairingPayload(ttlSeconds = 180)
+            val hostSession = coordinatorHost.startPairingHostSession(payload, "Suspicious Device")
+            val joinSession = coordinatorJoiner.createPairingJoinerSession(payload)
+
+            withClue("Both sides reach WaitingForConfirmation") {
+                until(10.seconds) {
+                    hostSession.state.value is DevicePairingState.WaitingForConfirmation &&
+                        joinSession.state.value is DevicePairingState.WaitingForConfirmation
+                }
+            }
+
+            // Confirm with mismatched SAS code
+            joinSession.confirmDelegation("Suspicious Device", verifiedSasCode = "0000-0000")
+
+            withClue("Both sessions fail with SAS mismatch") {
+                until(10.seconds) {
+                    joinSession.state.value is DevicePairingState.Failed &&
+                        hostSession.state.value is DevicePairingState.Failed
+                }
+            }
+            val joinFailed = assertIs<DevicePairingState.Failed>(joinSession.state.value)
+            assertTrue(joinFailed.message.contains("SAS", ignoreCase = true))
+
+            // Verify joiner did not endorse any new key
+            val afterValidKeys =
+                checkNotNull(identityStoreJoiner.getPersonaStore().graph(joinerPersona.id)).validKeys
+            assertEquals(initialValidKeys, afterValidKeys)
+
+            // Verify host left zero durable persona records
+            assertFalse(identityStoreHost.hasPersistedIdentity())
+            assertTrue(identityStoreHost.getPersonaStore().personas().isEmpty())
+            assertTrue(identityStoreHost.getPersonaStore().pending().isEmpty())
+
+            hostSession.close()
+            joinSession.close()
+        } finally {
+            coordinatorHost.close()
+            coordinatorJoiner.close()
+            roomMgrHost.close()
+            roomMgrJoiner.close()
+            identityStoreHost.close()
+            identityStoreJoiner.close()
+        }
+    }
+
+    test("Deep DevicePairingSession advertises local name and completes with matching ECDH SAS confirmation") {
         val storeHost = InMemoryDurableStore()
         val identityStoreHost = LavaIdentityStore(storeHost)
         val registryStoreHost = LavaDeviceRegistryStore(storeHost, identityStoreHost)
         val loomHost = InMemoryMeshLoom(PeerId("peer-deep-host"))
+        val roomMgrHost = testRoomManager(loomHost, identityStoreHost)
 
         val storeJoiner = InMemoryDurableStore()
         val identityStoreJoiner = LavaIdentityStore(storeJoiner)
         val registryStoreJoiner = LavaDeviceRegistryStore(storeJoiner, identityStoreJoiner)
         val loomJoiner = InMemoryMeshLoom(PeerId("peer-deep-joiner"))
+        val roomMgrJoiner = testRoomManager(loomJoiner, identityStoreJoiner)
 
         // Set custom name on enrolling host
         identityStoreHost.getOrCreateIdentity()
@@ -162,27 +310,29 @@ val DevicePairingTest by testSuite {
         identityStoreJoiner.getOrCreateIdentity()
         identityStoreJoiner.setPersonalSyncSecret(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16))
 
-        val coordinatorHost = LavaDevicePairingCoordinator(loomHost, identityStoreHost, registryStoreHost)
-        val coordinatorJoiner = LavaDevicePairingCoordinator(loomJoiner, identityStoreJoiner, registryStoreJoiner)
+        val coordinatorHost = LavaDevicePairingCoordinator(roomMgrHost, identityStoreHost, registryStoreHost)
+        val coordinatorJoiner = LavaDevicePairingCoordinator(roomMgrJoiner, identityStoreJoiner, registryStoreJoiner)
 
         try {
             val hostPayload = coordinatorHost.generatePairingPayload(ttlSeconds = 180)
             val hostSession = coordinatorHost.startPairingHostSession(hostPayload)
             val joinSession = coordinatorJoiner.createPairingJoinerSession(hostPayload)
 
-            // Joiner should reach WaitingForConfirmation with advertised name
-            withClue("Joiner reaches WaitingForConfirmation") {
+            // Both sides should reach WaitingForConfirmation with identical ECDH-derived SAS
+            withClue("Both sides reach WaitingForConfirmation") {
                 until(10.seconds) {
-                    joinSession.state.value is DevicePairingState.WaitingForConfirmation
+                    hostSession.state.value is DevicePairingState.WaitingForConfirmation &&
+                        joinSession.state.value is DevicePairingState.WaitingForConfirmation
                 }
             }
+            val hostConfirmState = hostSession.state.value as DevicePairingState.WaitingForConfirmation
             val confirmState = joinSession.state.value as DevicePairingState.WaitingForConfirmation
             assertEquals("Alice iPad Pro", confirmState.deviceName)
-            assertEquals(hostPayload.sasCode, confirmState.sasCode)
+            assertEquals(hostConfirmState.sasCode, confirmState.sasCode)
             assertEquals(hostPayload.deviceFingerprint, confirmState.deviceFingerprint)
 
-            // Primary user confirms delegation
-            joinSession.confirmDelegation("Alice iPad Pro")
+            // Authorizing user confirms delegation with the verified ECDH SAS code
+            joinSession.confirmDelegation("Alice iPad Pro", verifiedSasCode = confirmState.sasCode)
 
             // Both sessions await completion
             val hostResult = hostSession.awaitCompletion(10.seconds)
@@ -193,7 +343,7 @@ val DevicePairingTest by testSuite {
             assertEquals(DevicePairingState.Completed, hostSession.state.value)
             assertEquals(DevicePairingState.Completed, joinSession.state.value)
 
-            // Device enrolled under advertised name on primary
+            // Device enrolled under advertised name on authorizing device
             val primaryDevices = registryStoreJoiner.enrolledDevices.value
             assertTrue(primaryDevices.any { it.deviceName == "Alice iPad Pro" })
             hostSession.close()
@@ -201,17 +351,20 @@ val DevicePairingTest by testSuite {
         } finally {
             coordinatorHost.close()
             coordinatorJoiner.close()
+            roomMgrHost.close()
+            roomMgrJoiner.close()
             identityStoreHost.close()
             identityStoreJoiner.close()
         }
     }
 
-    test("DevicePairingJoiner session cancellation transitions to Cancelled and releases seam") {
+    test("DevicePairingJoiner session cancellation transitions to Cancelled and releases room") {
         val store = InMemoryDurableStore()
         val identityStore = LavaIdentityStore(store)
         val registryStore = LavaDeviceRegistryStore(store, identityStore)
         val loom = InMemoryMeshLoom(PeerId("peer-joiner-cancel"))
-        val coordinator = LavaDevicePairingCoordinator(loom, identityStore, registryStore)
+        val roomMgr = testRoomManager(loom, identityStore)
+        val coordinator = LavaDevicePairingCoordinator(roomMgr, identityStore, registryStore)
 
         try {
             val payload = coordinator.generatePairingPayload(ttlSeconds = 180)
@@ -222,6 +375,7 @@ val DevicePairingTest by testSuite {
             assertEquals(DevicePairingState.Cancelled, session.state.value)
         } finally {
             coordinator.close()
+            roomMgr.close()
             identityStore.close()
         }
     }
@@ -230,7 +384,8 @@ val DevicePairingTest by testSuite {
         val store = InMemoryDurableStore()
         val identityStore = LavaIdentityStore(store)
         val registryStore = LavaDeviceRegistryStore(store, identityStore)
-        val coordinator = LavaDevicePairingCoordinator(InMemoryMeshLoom(PeerId("peer-sas-test")), identityStore, registryStore)
+        val roomMgr = testRoomManager(InMemoryMeshLoom(PeerId("peer-sas-test")), identityStore)
+        val coordinator = LavaDevicePairingCoordinator(roomMgr, identityStore, registryStore)
 
         try {
             identityStore.getOrCreateIdentity()
@@ -245,6 +400,7 @@ val DevicePairingTest by testSuite {
             assertFalse(isInvalid, "Mismatched SAS code should verify as false")
         } finally {
             coordinator.close()
+            roomMgr.close()
             identityStore.close()
         }
     }
@@ -254,7 +410,8 @@ val DevicePairingTest by testSuite {
         val identityStore = LavaIdentityStore(store)
         val registryStore = LavaDeviceRegistryStore(store, identityStore)
         val loom = InMemoryMeshLoom(PeerId("peer-timeout-test"))
-        val coordinator = LavaDevicePairingCoordinator(loom, identityStore, registryStore)
+        val roomMgr = testRoomManager(loom, identityStore)
+        val coordinator = LavaDevicePairingCoordinator(roomMgr, identityStore, registryStore)
 
         try {
             val payload = coordinator.generatePairingPayload(ttlSeconds = 180)
@@ -266,7 +423,83 @@ val DevicePairingTest by testSuite {
             session.close()
         } finally {
             coordinator.close()
+            roomMgr.close()
             identityStore.close()
+        }
+    }
+
+    test("Pairing endorses as Trusted, transfers PersonaGraph, PersonalSyncSecret, active Root Content Keys, and supports secondary pairing and revocation") {
+        val ws1 = createTestCoreGraph(peerId = "peer-trusted-1")
+        val ws2 = createTestCoreGraph(peerId = "peer-trusted-2")
+        val ws3 = createTestCoreGraph(peerId = "peer-trusted-3")
+
+        try {
+            // 1. Setup Device 1 with Persona, PersonalSyncSecret, and two active roots (personal + shared)
+            ws1.identityStore.getOrCreateIdentity()
+            val secret = byteArrayOf(7, 6, 5, 4, 3, 2, 1, 0, 8, 9, 10, 11, 12, 13, 14, 15)
+            ws1.identityStore.setPersonalSyncSecret(secret)
+
+            val personalRoot = ws1.treeStore.createRoot("Personal Vault", RootId("personal-vault"))
+            val personalRootKey = ByteArray(32) { (it + 1).toByte() }
+            ws1.keyManagementService.storeRootContentKey(personalRoot.rootId, 1L, personalRootKey)
+
+            val sharedRoot = ws1.treeStore.createRoot("Team Notes", RootId("team-notes"))
+            ws1.treeStore.setRootShared(sharedRoot.rootId, true)
+            val sharedRootKey = ws1.keyManagementService.getOrCreateRootContentKey(sharedRoot.rootId, 1L)
+
+            // 2. Pair Device 2 from Device 1
+            val payload12 = ws2.devicePairingCoordinator.generatePairingPayload(ttlSeconds = 180)
+            val host12 = ws2.devicePairingCoordinator.startPairingHostSession(payload12, "Device Two")
+            val joined12 = ws1.devicePairingCoordinator.executeJoin(payload12.pairingUri, "Device Two")
+            assertTrue(joined12)
+            assertTrue(host12.awaitCompletion(10.seconds).isSuccess)
+            host12.close()
+
+            val p1 = checkNotNull(ws1.identityStore.getActivePersonaOrNull())
+            val p2 = checkNotNull(ws2.identityStore.getActivePersonaOrNull())
+            assertEquals(p1.id, p2.id)
+
+            // Verify Trusted rank, PersonalSyncSecret, RootContentKeys, and DeviceSealAnnouncements on Device 2
+            val graph2 = checkNotNull(ws2.identityStore.getPersonaStore().graph(p2.id))
+            assertTrue(graph2.isValid(p2.key.id))
+            val dev2Endorsement = graph2.statements.filterIsInstance<Endorsement>().first { it.key == p2.key.id }
+            assertEquals(DeviceRank.Trusted, dev2Endorsement.rank)
+            assertTrue(secret.contentEquals(ws2.identityStore.getPersonalSyncSecret()))
+            assertTrue(personalRootKey.contentEquals(ws2.keyManagementService.getRootContentKey(personalRoot.rootId, 1L)))
+            assertTrue(sharedRootKey.contentEquals(ws2.keyManagementService.getRootContentKey(sharedRoot.rootId, 1L)))
+            assertEquals("Device Two", ws2.identityStore.getDeviceSealAnnouncements()[p2.key.id.value]?.friendlyName)
+
+            // 3. Pair Device 3 from Device 2 (proving no primary vs. read-only split)
+            val payload23 = ws3.devicePairingCoordinator.generatePairingPayload(ttlSeconds = 180)
+            val host23 = ws3.devicePairingCoordinator.startPairingHostSession(payload23, "Device Three")
+            val joined23 = ws2.devicePairingCoordinator.executeJoin(payload23.pairingUri, "Device Three")
+            assertTrue(joined23)
+            assertTrue(host23.awaitCompletion(10.seconds).isSuccess)
+            host23.close()
+
+            val p3 = checkNotNull(ws3.identityStore.getActivePersonaOrNull())
+            assertEquals(p1.id, p3.id)
+            assertTrue(secret.contentEquals(ws3.identityStore.getPersonalSyncSecret()))
+            assertTrue(personalRootKey.contentEquals(ws3.keyManagementService.getRootContentKey(personalRoot.rootId, 1L)))
+            assertTrue(sharedRootKey.contentEquals(ws3.keyManagementService.getRootContentKey(sharedRoot.rootId, 1L)))
+
+            val graphAfter3 = checkNotNull(ws2.identityStore.getPersonaStore().graph(p2.id))
+            assertTrue(graphAfter3.isValid(p1.key.id))
+            assertTrue(graphAfter3.isValid(p2.key.id))
+            assertTrue(graphAfter3.isValid(p3.key.id))
+
+            // 4. Revoke Device 3 from Device 2 via PersonaStore.revoke
+            val revokeResult = ws2.identityStore.revokeDeviceWithOutcome(p3.key.id.value)
+            assertIs<DeviceRevocationResult.Revoked>(revokeResult)
+
+            val graphAfterRevoke = checkNotNull(ws2.identityStore.getPersonaStore().graph(p2.id))
+            assertFalse(graphAfterRevoke.isValid(p3.key.id))
+            assertTrue(graphAfterRevoke.isValid(p1.key.id))
+            assertTrue(graphAfterRevoke.isValid(p2.key.id))
+        } finally {
+            ws3.close()
+            ws2.close()
+            ws1.close()
         }
     }
 
@@ -274,8 +507,8 @@ val DevicePairingTest by testSuite {
         val store1 = InMemoryDurableStore()
         val store2 = InMemoryDurableStore()
 
-        val devKeyStore1 = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
-        val devKeyStore2 = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
+        val devKeyStore1 = InMemoryDeviceKeyStore()
+        val devKeyStore2 = InMemoryDeviceKeyStore()
 
         val loom1 = InMemoryMeshLoom(PeerId("peer-dev-1"))
         val loom2 = InMemoryMeshLoom(PeerId("peer-dev-2"))
@@ -283,12 +516,10 @@ val DevicePairingTest by testSuite {
         val ws1 = createTestCoreGraph(store = store1, peerId = "peer-dev-1", loom = loom1, deviceKeyStore = devKeyStore1)
         val identityStore1 = ws1.identityStore
         val treeStore1 = ws1.treeStore
-        val syncCoordinator1 = ws1.syncCoordinator
 
         val ws2 = createTestCoreGraph(store = store2, peerId = "peer-dev-2", loom = loom2, deviceKeyStore = devKeyStore2)
         val identityStore2 = ws2.identityStore
         val treeStore2 = ws2.treeStore
-        val syncCoordinator2 = ws2.syncCoordinator
 
         try {
             // 1. Setup primary identity on Device 1
@@ -331,13 +562,11 @@ val DevicePairingTest by testSuite {
         val wsRestart1 = createTestCoreGraph(store = store1, peerId = "peer-dev-1", loom = loomRestart1, deviceKeyStore = devKeyStore1)
         val identityStoreRestart1 = wsRestart1.identityStore
         val treeStoreRestart1 = wsRestart1.treeStore
-        val syncCoordinatorRestart1 = wsRestart1.syncCoordinator
         val docStoreRestart1 = wsRestart1.documentStore
 
         val wsRestart2 = createTestCoreGraph(store = store2, peerId = "peer-dev-2", loom = loomRestart2, deviceKeyStore = devKeyStore2)
         val identityStoreRestart2 = wsRestart2.identityStore
         val treeStoreRestart2 = wsRestart2.treeStore
-        val syncCoordinatorRestart2 = wsRestart2.syncCoordinator
         val docStoreRestart2 = wsRestart2.documentStore
 
         try {
@@ -424,16 +653,18 @@ val DevicePairingTest by testSuite {
         val identityStoreHost = LavaIdentityStore(storeHost)
         val registryStoreHost = LavaDeviceRegistryStore(storeHost, identityStoreHost)
         val loomHost = InMemoryMeshLoom(PeerId("peer-slow-host"))
+        val roomMgrHost = testRoomManager(loomHost, identityStoreHost)
 
         val identityStoreJoiner = LavaIdentityStore(slowJoinerStore)
         val registryStoreJoiner = LavaDeviceRegistryStore(slowJoinerStore, identityStoreJoiner)
         val loomJoiner = InMemoryMeshLoom(PeerId("peer-slow-joiner"))
+        val roomMgrJoiner = testRoomManager(loomJoiner, identityStoreJoiner)
 
         identityStoreJoiner.getOrCreateIdentity()
         identityStoreJoiner.setPersonalSyncSecret(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16))
 
-        val coordinatorHost = LavaDevicePairingCoordinator(loomHost, identityStoreHost, registryStoreHost)
-        val coordinatorJoiner = LavaDevicePairingCoordinator(loomJoiner, identityStoreJoiner, registryStoreJoiner)
+        val coordinatorHost = LavaDevicePairingCoordinator(roomMgrHost, identityStoreHost, registryStoreHost)
+        val coordinatorJoiner = LavaDevicePairingCoordinator(roomMgrJoiner, identityStoreJoiner, registryStoreJoiner)
 
         try {
             val payload = coordinatorHost.generatePairingPayload(ttlSeconds = 180)
@@ -462,6 +693,8 @@ val DevicePairingTest by testSuite {
         } finally {
             coordinatorHost.close()
             coordinatorJoiner.close()
+            roomMgrHost.close()
+            roomMgrJoiner.close()
             registryStoreHost.close()
             registryStoreJoiner.close()
             identityStoreHost.close()
