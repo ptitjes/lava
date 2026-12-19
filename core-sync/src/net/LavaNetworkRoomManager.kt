@@ -475,7 +475,7 @@ public class LavaNetworkRoomManager(
                     if (justSteppedDown) {
                         delay(150.milliseconds)
                     } else if (silentPeerBackoffMs != null) {
-                        delay(50.milliseconds)
+                        delay(silentPeerBackoffMs.milliseconds)
                     }
                     val rKey = channelRoomKeys.load()[channelId]
                     val pattern =
@@ -494,7 +494,6 @@ public class LavaNetworkRoomManager(
                     val joinTimeout =
                         when {
                             justSteppedDown -> maxOf(candidateTimeout, 1.seconds)
-                            silentPeerBackoffMs != null -> silentPeerBackoffMs.milliseconds
                             justFastReelect -> minOf(candidateTimeout, 100.milliseconds)
                             justLostHost -> minOf(candidateTimeout, 300.milliseconds)
                             else -> candidateTimeout
