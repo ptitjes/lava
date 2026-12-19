@@ -116,6 +116,20 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                         devicesFlow?.let { it.value = it.value + enrolled }
                         joinerSessionState.value = DevicePairingState.Completed
                     }
+                    everySuspend { confirmDelegation(any(), any()) } calls { (deviceName: String?, _: String?) ->
+                        val enrolled = EnrolledDeviceState(
+                            deviceId = "device-authorized",
+                            deviceName = deviceName ?: "Lava Device",
+                            deviceSigningPublicKeyHex = "aabbcc11",
+                            deviceEncryptionPublicKeyHex = "ddeeff22",
+                            enrolledAt = 2000L,
+                        )
+                        devicesFlow?.let { it.value = it.value + enrolled }
+                        joinerSessionState.value = DevicePairingState.Completed
+                    }
+                    everySuspend { rejectSasMismatch() } calls {
+                        joinerSessionState.value = DevicePairingState.Failed("SAS verification rejected")
+                    }
                     every { close() } returns Unit
                 }
             }
@@ -231,9 +245,10 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
             }
         }
 
-        test("manages device revocation through repository updates.") {
+        test("manages device revocation through registry updates.") {
             val secondary = EnrolledDeviceState(
                 deviceId = "device-secondary-1",
+                deviceDidKey = "did:key:zSecondary1",
                 deviceName = "Test iPad",
                 deviceSigningPublicKeyHex = "aabbcc11",
                 deviceEncryptionPublicKeyHex = "ddeeff22",
@@ -241,11 +256,11 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
             )
             val devicesFlow = MutableStateFlow(listOf(secondary))
             val identityStore = mockIdentityStore("peer-test-3")
-            everySuspend { identityStore.revokeDevice(secondary.deviceId) } calls {
+            everySuspend { identityStore.revokeDeviceWithOutcome(secondary.deviceId) } calls {
                 devicesFlow.value = devicesFlow.value.map {
                     if (it.deviceId == secondary.deviceId) it.copy(isRevoked = true) else it
                 }
-                true
+                DeviceRevocationResult.Revoked(secondary.deviceDidKey, emptyList())
             }
             val deviceRegistryStore = mockDeviceRegistryStore(devicesFlow)
             val coordinator = mockCoordinator()
@@ -468,7 +483,7 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
     }
 
     testSuite("Live multi-instance device pairing handshake over Loom") {
-        test("two presenter instances complete live pairing handshake and certificate delegation.") {
+        test("two presenter instances complete live pairing handshake and Persona endorsement.") {
             val wsAuthorizing = createTestCoreGraph(peerId = "authorizing-peer")
             val identityAuthorizing = wsAuthorizing.identityStore
             val registryAuthorizing = wsAuthorizing.deviceRegistryStore
@@ -1083,6 +1098,39 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 onNodeWithText("Authorize & Endorse Device").performClick()
                 events.assertEvent(DevicePairingScreen.Event.ConfirmAuthorization("Bob Pixel Tablet"))
             
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders ECDH SAS code and fires RejectSasMismatch on Codes Do Not Match.") {
+            val events = TestEventSink<DevicePairingScreen.Event>()
+            val samplePayload = PairingPayloadState(
+                rendezvousToken = "token-sas",
+                masterPublicKeyHex = "aabbcc",
+                sasCode = "1234-5678",
+                expiresAt = 1000L,
+                pairingUri = "lava:pair?k=1&r=2&t=3",
+                ephemeralPublicKeyHex = "key",
+                deviceFingerprint = "fp-sas",
+            )
+            val state = DevicePairingScreen.State(
+                mode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE,
+                scannedPayload = samplePayload,
+                targetDeviceName = "Bob Phone",
+                targetDeviceFingerprint = "fp-sas",
+                sasCode = "9876-5432",
+                isSasValid = true,
+                eventSink = events::invoke,
+            )
+
+            setContent {
+                LavaTheme {
+                    DevicePairingUi(state = state)
+                }
+            }
+
+            onNodeWithText("Verification Code (SAS): 9876-5432").assertExists()
+            onNodeWithText("Codes Don't Match").performClick()
+            events.assertEvent(DevicePairingScreen.Event.RejectSasMismatch)
         }
 
         @OptIn(ExperimentalTestApi::class)

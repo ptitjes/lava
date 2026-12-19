@@ -464,6 +464,7 @@ val PlatformCompositeLoomTest by testSuite {
     }
 
     test("Two AppGraph instances perform live multi-instance device pairing handshake over MdnsWebSocketMeshLoom") {
+        io.github.ptitjes.lava.net.LoopbackDiscoveryRegistry.clear()
         val loomEnrolling = MdnsWebSocketMeshLoom(selfPeerId = PeerId("mdns-enrolling-peer"))
         val loomAuthorizing = MdnsWebSocketMeshLoom(selfPeerId = PeerId("mdns-authorizing-peer"))
 

@@ -108,7 +108,9 @@ public object IosAppGraphs {
         var succeeded = false
         try {
             val store: DurableStore = SqliteDurableStore(activeDatabase)
-            val identityStore = LavaIdentityStore(store)
+            val activeDeviceKeyStore =
+                deviceKeyStore ?: DeviceKeyStore.platform("io.github.ptitjes.lava")
+            val identityStore = LavaIdentityStore(store, deviceKeyStore = activeDeviceKeyStore)
             val settingsStore = LavaSettingsStore(store, identityStore)
             val peerId =
                 IdentityStore.getPersistedPeerId(store)
@@ -118,8 +120,6 @@ public object IosAppGraphs {
                     ?: createDefaultLoom(peerId, settingsStore = settingsStore).also {
                         createdDefaultLoom = it
                     }
-            val activeDeviceKeyStore =
-                deviceKeyStore ?: DeviceKeyStore.platform("io.github.ptitjes.lava")
 
             val revocationList = RevocationList.open(PrefixedDurableStore(store))
             val personaStore = PersonaStore.open(PrefixedDurableStore(store), activeDeviceKeyStore)

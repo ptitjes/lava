@@ -84,15 +84,16 @@ public object WasmJsAppGraphs {
     ): Pair<CoreGraph, AppGraph> {
         val activeDatabase = database ?: LavaDatabase.open(dbName)
         val activeStore = store ?: SqliteDurableStore(activeDatabase)
-        val activeIdentityStore = LavaIdentityStore(activeStore)
+        val activeDeviceKeyStore =
+            deviceKeyStore ?: DeviceKeyStore.platform("io.github.ptitjes.lava")
+        val activeIdentityStore =
+            LavaIdentityStore(activeStore, deviceKeyStore = activeDeviceKeyStore)
         val settingsStore = LavaSettingsStore(activeStore, activeIdentityStore)
         val activePeerId =
             peerId
                 ?: IdentityStore.getPersistedPeerId(activeStore)
                 ?: "peer-${kotlin.random.Random.nextInt(100000, 999999)}"
         val activeLoom = loom ?: createDefaultLoom(activePeerId, settingsStore = settingsStore)
-        val activeDeviceKeyStore =
-            deviceKeyStore ?: DeviceKeyStore.platform("io.github.ptitjes.lava")
         val revocationList = RevocationList.open(PrefixedDurableStore(activeStore))
         val personaStore = PersonaStore.open(PrefixedDurableStore(activeStore), activeDeviceKeyStore)
         val personaCache = PersonaCache.inMemory(bound = 1024, keys = activeDeviceKeyStore)

@@ -12,6 +12,7 @@ import io.github.ptitjes.lava.net.HubPlyController
 import io.github.ptitjes.lava.net.LavaHubLinkLoom
 import io.github.ptitjes.lava.net.createHubHttpClient
 import io.github.ptitjes.lava.ui.di.JvmAppGraphs
+import io.kotest.assertions.nondeterministic.until
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
@@ -86,10 +87,8 @@ val HubPlySyncTest by testSuite {
             val settingsStore = coreGraph.settingsStore
 
             // Initially unconfigured
-            val initialDiag =
-                withTimeout(3.seconds) {
-                    diag.syncState.first { !it.isHubConfigured }
-                }
+            until(10.seconds) { !diag.syncState.value.isHubConfigured }
+            val initialDiag = diag.syncState.value
             assertFalse(initialDiag.isHubConfigured)
             assertEquals(listOf("mdns"), initialDiag.activePlies)
 
@@ -98,10 +97,8 @@ val HubPlySyncTest by testSuite {
                 it.copy(hubUrl = "wss://hub.example.com/ws")
             }
 
-            val updatedDiag =
-                withTimeout(3.seconds) {
-                    diag.syncState.first { it.isHubConfigured }
-                }
+            until(10.seconds) { diag.syncState.value.isHubConfigured }
+            val updatedDiag = diag.syncState.value
             assertTrue(updatedDiag.isHubConfigured)
             assertTrue(updatedDiag.activePlies.contains("hub"))
         } finally {

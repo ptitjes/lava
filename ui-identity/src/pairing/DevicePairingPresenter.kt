@@ -376,6 +376,7 @@ public class DevicePairingPresenter(
         var targetDeviceFingerprint by mutableStateOf<String?>(null)
         var targetDeviceName by mutableStateOf<String?>(null)
         var deviceNameInput by mutableStateOf("New Secondary Device")
+        var sasCode by mutableStateOf("")
         var sasInput by mutableStateOf("")
         var isSasValid by mutableStateOf(false)
         var isTorchEnabled by mutableStateOf(false)
@@ -410,6 +411,7 @@ public class DevicePairingPresenter(
                 state.targetDeviceFingerprint ?: state.scannedPayload?.deviceFingerprint,
             targetDeviceName = state.targetDeviceName,
             deviceNameInput = state.deviceNameInput,
+            sasCode = state.sasCode,
             sasInput = state.sasInput,
             isSasValid = state.isSasValid,
             isTorchEnabled = state.isTorchEnabled,
@@ -436,9 +438,12 @@ public class DevicePairingPresenter(
     ) {
         LaunchedEffect(state.scannedPayload) {
             val payload = state.scannedPayload ?: return@LaunchedEffect
+            state.sasCode = ""
             val session = devicePairingCoordinator.createPairingJoinerSession(payload)
             state.session = session
-            state.pendingConfirmDeviceName?.let { session.confirmDelegation(it) }
+            state.pendingConfirmDeviceName?.let {
+                session.confirmDelegation(it, state.sasCode.ifBlank { null })
+            }
             try {
                 session.state.collect { sessionState ->
                     handleJoinerSessionState(sessionState, state)
@@ -454,7 +459,7 @@ public class DevicePairingPresenter(
 
         LaunchedEffect(state.scannedPayload, state.pendingConfirmDeviceName) {
             val pendingName = state.pendingConfirmDeviceName ?: return@LaunchedEffect
-            state.session?.confirmDelegation(pendingName)
+            state.session?.confirmDelegation(pendingName, state.sasCode.ifBlank { null })
         }
     }
 
@@ -496,8 +501,13 @@ public class DevicePairingPresenter(
     ) {
         when (sessionState) {
             is DevicePairingState.WaitingForConfirmation -> {
+                state.sasCode = sessionState.sasCode
                 state.targetDeviceFingerprint = sessionState.deviceFingerprint
                 state.targetDeviceName = sessionState.deviceName
+                if (state.sasInput.isNotBlank()) {
+                    state.isSasValid =
+                        state.sasInput.trim().equals(sessionState.sasCode.trim(), ignoreCase = true)
+                }
                 val isDefaultInput =
                     state.deviceNameInput.isBlank() ||
                         state.deviceNameInput == "New Secondary Device"
@@ -538,16 +548,11 @@ public class DevicePairingPresenter(
             }
             is DevicePairingScreen.Event.SelectTab -> state.selectedTab = event.tab
             is DevicePairingScreen.Event.ScanQrPayload -> handleScanQrPayload(event.uri, state)
-            is DevicePairingScreen.Event.UpdateSasInput -> {
-                state.sasInput = event.code
-                state.scannedPayload?.let { currentPayload ->
-                    state.isSasValid =
-                        event.code.trim().equals(currentPayload.sasCode.trim(), ignoreCase = true)
-                }
-            }
+            is DevicePairingScreen.Event.UpdateSasInput -> handleUpdateSasInput(event.code, state)
             is DevicePairingScreen.Event.SetDeviceNameInput -> state.deviceNameInput = event.name
             is DevicePairingScreen.Event.ConfirmAuthorization ->
                 handleConfirmAuthorization(event.deviceName, scope, state)
+            is DevicePairingScreen.Event.RejectSasMismatch -> handleRejectSasMismatch(scope, state)
             is DevicePairingScreen.Event.ToggleTorch -> state.isTorchEnabled = !state.isTorchEnabled
             is DevicePairingScreen.Event.CancelPairing -> {
                 state.scannedPayload = null
@@ -622,6 +627,29 @@ private fun handleScanQrPayload(
     }
 }
 
+private fun handleUpdateSasInput(
+    code: String,
+    state: DevicePairingPresenter.ScannerAuthorizeHolder,
+) {
+    state.sasInput = code
+    state.scannedPayload?.let { currentPayload ->
+        val expectedSas = state.sasCode.ifBlank { currentPayload.sasCode }
+        state.isSasValid = code.trim().equals(expectedSas.trim(), ignoreCase = true)
+    }
+}
+
+private fun handleRejectSasMismatch(
+    scope: CoroutineScope,
+    state: DevicePairingPresenter.ScannerAuthorizeHolder,
+) {
+    scope.launch(start = CoroutineStart.UNDISPATCHED) { state.session?.rejectSasMismatch() }
+    state.scannedPayload = null
+    state.sasCode = ""
+    state.pendingConfirmDeviceName = null
+    state.isAuthorizing = false
+    state.errorMessage = "SAS verification rejected by user"
+}
+
 private fun handleConfirmAuthorization(
     eventDeviceName: String,
     scope: CoroutineScope,
@@ -632,7 +660,10 @@ private fun handleConfirmAuthorization(
             .ifBlank { state.targetDeviceName?.ifBlank { null } ?: state.deviceNameInput }
             .takeIf { it.isNotBlank() }
     state.pendingConfirmDeviceName = name
-    scope.launch(start = CoroutineStart.UNDISPATCHED) { state.session?.confirmDelegation(name) }
+    val verifiedSas = state.sasCode.ifBlank { null }
+    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        state.session?.confirmDelegation(name, verifiedSas)
+    }
 }
 
 private suspend fun revokeDeviceAndRefresh(
@@ -669,8 +700,9 @@ private suspend fun revokeDeviceAndRefresh(
                     hostsToTell = result.hostsToTell,
                 )
             runSuspendCatching { deviceRegistryStore.loadDevices() }
+            val refreshedRegistry = deviceRegistryStore.enrolledDevices.value
             state.personaDevices =
-                loadPersonaDevices(identityStore, enrolledDevices, currentDeviceName)
+                loadPersonaDevices(identityStore, refreshedRegistry, currentDeviceName)
             state.deviceManagementRefresh++
         }
         is DeviceRevocationResult.Refused -> state.managementErrorMessage = result.reason
