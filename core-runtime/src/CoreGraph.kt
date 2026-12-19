@@ -18,6 +18,7 @@ import io.github.ptitjes.lava.core.identity.DevicePairingCoordinator
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.HubInceptionLookup
 import io.github.ptitjes.lava.core.identity.IdentityStore
+import io.github.ptitjes.lava.core.net.ActAsProvider
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.net.RoomAdmissionPolicy
 import io.github.ptitjes.lava.core.presence.PresenceService
@@ -54,6 +55,7 @@ public interface CoreGraph {
     public val personaStore: PersonaStore
     public val personaCache: PersonaCache
     public val roomAdmissionPolicy: RoomAdmissionPolicy
+    public val actAsProvider: ActAsProvider
     public val config: CoreConfig
 
     public val treeStore: TreeStore

@@ -4,12 +4,15 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.access.AccessPolicyStore
+import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
-import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import kotlin.time.Duration.Companion.hours
 import us.tractat.kuilt.identity.DeviceKeyStore
+import us.tractat.kuilt.identity.GrantSubject
 import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
 import us.tractat.kuilt.identity.PersonaCache
+import us.tractat.kuilt.identity.PersonaId
 import us.tractat.kuilt.identity.RevocationList
 import us.tractat.kuilt.session.admit.AdmissionDecision
 import us.tractat.kuilt.session.admit.AdmissionPolicy
@@ -43,12 +46,12 @@ public fun interface RoomAdmissionPolicy {
         }
 
         public fun create(
-            deviceRegistryStore: DeviceRegistryStore,
+            accessPolicyStore: AccessPolicyStore,
             revocations: RevocationList,
             deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
             personas: PersonaCache = PersonaCache.inMemory(bound = 1024, keys = deviceKeyStore),
         ): RoomAdmissionPolicy =
-            DefaultRoomAdmissionPolicy(deviceRegistryStore, revocations, personas)
+            DefaultRoomAdmissionPolicy(accessPolicyStore, revocations, personas)
     }
 }
 
@@ -57,7 +60,7 @@ public fun interface RoomAdmissionPolicy {
 @ContributesBinding(CoreScope::class, binding = binding<RoomAdmissionPolicy>())
 @Inject
 public class DefaultRoomAdmissionPolicy(
-    public val deviceRegistryStore: DeviceRegistryStore,
+    public val accessPolicyStore: AccessPolicyStore,
     public val revocations: RevocationList,
     public val personas: PersonaCache,
 ) : RoomAdmissionPolicy {
@@ -66,7 +69,8 @@ public class DefaultRoomAdmissionPolicy(
             when {
                 channelId.startsWith("lava:user:") ->
                     createUserAdmissionPolicy(channelId.removePrefix("lava:user:"))
-                channelId.startsWith("lava:root:") -> createRootAdmissionPolicy()
+                channelId.startsWith("lava:root:") ->
+                    createRootAdmissionPolicy(channelId.removePrefix("lava:root:"))
                 else -> AdmissionPolicy.open()
             }
         return HostAdmission(
@@ -78,35 +82,47 @@ public class DefaultRoomAdmissionPolicy(
 
     private fun createUserAdmissionPolicy(personaIdStr: String): AdmissionPolicy =
         AdmissionPolicy { request ->
-            val pId = us.tractat.kuilt.identity.PersonaId.parse(personaIdStr)
-            val graph = if (pId != null) personas.graph(pId) else null
-            if (graph != null && graph.isValid(request.key)) {
-                return@AdmissionPolicy AdmissionDecision.Admit(GrantTerms(1.hours))
+            val expectedPersonaId = PersonaId.parse(personaIdStr)
+            val reqPersona = request.persona
+            if (
+                expectedPersonaId == null || reqPersona == null || reqPersona != expectedPersonaId
+            ) {
+                return@AdmissionPolicy AdmissionDecision.Reject(
+                    RejectCode.Unknown("unauthorized", retryable = false),
+                )
             }
-            if (isEnrolledAndActive(request.key)) {
+            if (
+                revocations.notBefore(GrantSubject.Persona(reqPersona)) != null ||
+                    revocations.notBefore(request.key) != null
+            ) {
+                return@AdmissionPolicy AdmissionDecision.Reject(
+                    RejectCode.Unknown("revoked", retryable = false),
+                )
+            }
+            AdmissionDecision.Admit(GrantTerms(1.hours))
+        }
+
+    private fun createRootAdmissionPolicy(rootIdStr: String): AdmissionPolicy =
+        AdmissionPolicy { request ->
+            val reqPersona = request.persona
+            if (reqPersona == null) {
+                return@AdmissionPolicy AdmissionDecision.Reject(
+                    RejectCode.Unknown("unauthorized", retryable = false),
+                )
+            }
+            if (
+                revocations.notBefore(GrantSubject.Persona(reqPersona)) != null ||
+                    revocations.notBefore(request.key) != null
+            ) {
+                return@AdmissionPolicy AdmissionDecision.Reject(
+                    RejectCode.Unknown("revoked", retryable = false),
+                )
+            }
+            val policy = accessPolicyStore.getAccessPolicy(RootId(rootIdStr))
+            if (policy != null && policy.isActiveMember(reqPersona.value)) {
                 AdmissionDecision.Admit(GrantTerms(1.hours))
             } else {
                 AdmissionDecision.Reject(RejectCode.Unknown("unauthorized", retryable = false))
             }
         }
-
-    private suspend fun isEnrolledAndActive(key: us.tractat.kuilt.identity.DidKey): Boolean {
-        val devices = deviceRegistryStore.loadDevices()
-        val reqVal = key.value
-        val enrolled =
-            devices.entries.values.firstOrNull { dev ->
-                dev.deviceDidKey == reqVal ||
-                    dev.deviceId == reqVal ||
-                    dev.deviceSigningPublicKeyHex == reqVal
-            }
-        return enrolled != null && !enrolled.isRevoked && revocations.notBefore(key) == null
-    }
-
-    private fun createRootAdmissionPolicy(): AdmissionPolicy = AdmissionPolicy { request ->
-        if (revocations.notBefore(request.key) != null) {
-            AdmissionDecision.Reject(RejectCode.Unknown("revoked", retryable = false))
-        } else {
-            AdmissionDecision.Admit(GrantTerms(1.hours))
-        }
-    }
 }
