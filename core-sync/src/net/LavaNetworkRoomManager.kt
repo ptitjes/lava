@@ -431,9 +431,12 @@ public class LavaNetworkRoomManager(
 
             try {
                 var justSteppedDown = false
+                var silentPeerBackoff = false
                 while (isActive) {
                     if (justSteppedDown) {
                         delay(150.milliseconds)
+                    } else if (silentPeerBackoff) {
+                        delay(Random.nextLong(50L, 150L).milliseconds)
                     }
                     val rKey = channelRoomKeys[channelId]
                     val customActAs = channelActAs[channelId]
@@ -451,9 +454,13 @@ public class LavaNetworkRoomManager(
                     val effectiveMemberName = if (isEphemeral) null else peerId
                     val candidateTimeout = config.joinAttemptTimeoutMs.milliseconds
                     val joinTimeout =
-                        if (justSteppedDown) maxOf(candidateTimeout, 1.seconds)
-                        else candidateTimeout
+                        when {
+                            justSteppedDown -> maxOf(candidateTimeout, 1.seconds)
+                            silentPeerBackoff -> Random.nextLong(250L, 600L).milliseconds
+                            else -> candidateTimeout
+                        }
                     justSteppedDown = false
+                    silentPeerBackoff = false
                     val roomFactory =
                         SeamRoomFactory.systemClock(
                             loom = loom,
@@ -532,12 +539,21 @@ public class LavaNetworkRoomManager(
                     try {
                         delay(50.milliseconds)
                         if (lobby.peers.value.size > 1) {
-                            withTimeoutOrNull(150.milliseconds) {
+                            withTimeoutOrNull(300.milliseconds) {
                                 combine(lobby.peers, lobby.priorities) { peers, priorities ->
                                         priorities.keys.containsAll(peers)
                                     }
                                     .first { it }
                             }
+                        }
+                        val peersAfterSettle = lobby.peers.value
+                        val prioritiesAfterSettle = lobby.priorities.value
+                        if (
+                            peersAfterSettle.size > 1 &&
+                                !prioritiesAfterSettle.keys.containsAll(peersAfterSettle)
+                        ) {
+                            silentPeerBackoff = true
+                            continue
                         }
                         val hostAdmission = roomAdmissionPolicy.createHostAdmission(channelId)
                         while (isActive && adoptedRoom == null) {
