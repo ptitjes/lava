@@ -51,7 +51,7 @@ val DeviceRegistryStoreTest by testSuite {
             val devices = registryStore.enrolledDevices.value
             assertEquals(1, devices.size)
             assertTrue(devices[0].isCurrentDevice)
-            assertEquals("Primary Workstation", devices[0].deviceName)
+            assertEquals("Lava Device", devices[0].deviceName)
             assertFalse(devices[0].isRevoked)
 
             registryStore.close()
@@ -95,12 +95,23 @@ val DeviceRegistryStoreTest by testSuite {
             val selfRevokeResult = registryStore.revokeDevice(currentDeviceId)
             assertFalse(selfRevokeResult)
 
-            // Enroll and revoke secondary device
-            val secondaryKeys = DeviceKeyPair.generate()
+            // Endorse and enroll secondary device in PersonaGraph
+            val persona = checkNotNull(identityStore.getActivePersona())
+            val secondaryKeyStore = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
+            val secPersonaKey = secondaryKeyStore.newPersonaKey()
+            val secSealingBytes = secondaryKeyStore.deviceKey().id.compressedPoint()
+            val secSealingKey = us.tractat.kuilt.identity.PersonaSealingKey(secSealingBytes)
+            identityStore.getPersonaStore().endorse(
+                persona = persona.id,
+                by = persona.key,
+                key = secPersonaKey.id,
+                sealingKey = secSealingKey,
+                rank = us.tractat.kuilt.identity.DeviceRank.Trusted,
+            )
             val sec = registryStore.enrollDevice(
                 deviceName = "Tablet",
-                signingPubKeyHex = secondaryKeys.signingPublicKeyBytes.toHexString(),
-                encryptionPubKeyHex = secondaryKeys.encryptionPublicKeyBytes.toHexString(),
+                signingPubKeyHex = secPersonaKey.id.value,
+                encryptionPubKeyHex = secSealingBytes.toHexString(),
             )
 
             val revokeResult = registryStore.revokeDevice(sec.deviceId)
@@ -185,86 +196,45 @@ val DeviceRegistryStoreTest by testSuite {
             idStore2.close()
         }
 
-        test("revoking a device records revocation in RevocationList") {
+        test("projects revocation strictly from PersonaGraph validKeys without local isRevoked fallback") {
             val store = InMemoryDurableStore()
             val idStore = LavaIdentityStore(store)
-            val revList = RevocationList.inMemory()
-            val reg = LavaDeviceRegistryStore(store, idStore, revList)
+            val reg = LavaDeviceRegistryStore(store, idStore)
             reg.loadDevices()
 
-            val secKeys = DeviceKeyPair.generate()
-            val secDid = secKeys.didKey
-            val sec =
-                reg.enrollDevice(
-                    deviceName = "Old Phone",
-                    signingPubKeyHex = secDid.value,
-                    encryptionPubKeyHex = secKeys.encryptionPublicKeyBytes.toHexString(),
+            val persona = checkNotNull(idStore.getActivePersona())
+            val secKeyStore = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
+            val secKey = secKeyStore.newPersonaKey()
+            val secSealingBytes = secKeyStore.deviceKey().id.compressedPoint()
+            val secSealingKey = us.tractat.kuilt.identity.PersonaSealingKey(secSealingBytes)
+            idStore.getPersonaStore().endorse(
+                persona = persona.id,
+                by = persona.key,
+                key = secKey.id,
+                sealingKey = secSealingKey,
+                rank = us.tractat.kuilt.identity.DeviceRank.Trusted,
+            )
+
+            // Even if EnrolledDevice.isRevoked is true locally, PersonaGraph.validKeys is authoritative
+            val sec = reg.enrollDevice(
+                EnrolledDevice(
+                    deviceId = secKey.id.value,
+                    deviceName = "Tablet",
+                    deviceDidKey = secKey.id.value,
+                    deviceSigningPublicKeyHex = secKey.id.value,
+                    deviceEncryptionPublicKeyHex = secSealingBytes.toHexString(),
+                    isRevoked = true,
                 )
+            )
+            assertFalse(reg.enrolledDevices.value.first { it.deviceId == sec.deviceId }.isRevoked)
 
-            assertNull(revList.notBefore(secDid))
-
-            val revoked = reg.revokeDevice(sec.deviceId)
-            assertTrue(revoked)
-
-            val notBefore = revList.notBefore(secDid)
-            assertNotNull(notBefore)
-            assertTrue(notBefore > 0)
+            // Revoking via IdentityStore (PersonaStore) updates PersonaGraph.validKeys
+            assertTrue(idStore.revokeDevice(secKey.id.value))
+            reg.loadDevices()
+            assertTrue(reg.enrolledDevices.value.first { it.deviceId == sec.deviceId }.isRevoked)
 
             reg.close()
             idStore.close()
-        }
-
-        test("merging revoked device records revocation in RevocationList") {
-            val store1 = InMemoryDurableStore()
-            val idStore1 = LavaIdentityStore(store1)
-            val revList1 = RevocationList.inMemory()
-            val reg1 = LavaDeviceRegistryStore(store1, idStore1, revList1)
-            reg1.loadDevices()
-
-            val store2 = InMemoryDurableStore()
-            val idStore2 = LavaIdentityStore(store2)
-            val reg2 = LavaDeviceRegistryStore(store2, idStore2)
-            reg2.loadDevices()
-
-            val keyA = DeviceKeyPair.generate()
-            val devA = reg2.enrollDevice("Device A", keyA.didKey.value, keyA.encryptionPublicKeyBytes.toHexString())
-            reg2.revokeDevice(devA.deviceId)
-
-            assertNull(revList1.notBefore(keyA.didKey))
-
-            reg1.merge(reg2.devices.value)
-
-            assertNotNull(revList1.notBefore(keyA.didKey))
-
-            reg1.close()
-            reg2.close()
-            idStore1.close()
-            idStore2.close()
-        }
-
-        test("reopening store with revoked devices syncs RevocationList") {
-            val store = InMemoryDurableStore()
-            val idStore1 = LavaIdentityStore(store)
-            val reg1 = LavaDeviceRegistryStore(store, idStore1)
-            reg1.loadDevices()
-
-            val keyA = DeviceKeyPair.generate()
-            val devA = reg1.enrollDevice("Device A", keyA.didKey.value, keyA.encryptionPublicKeyBytes.toHexString())
-            reg1.revokeDevice(devA.deviceId)
-            reg1.close()
-            idStore1.close()
-
-            val revList2 = RevocationList.open(PrefixedDurableStore(store))
-            assertNotNull(revList2.notBefore(keyA.didKey))
-
-            val idStore2 = LavaIdentityStore(store)
-            val reg2 = LavaDeviceRegistryStore(store, idStore2, revList2)
-            reg2.loadDevices()
-
-            assertNotNull(revList2.notBefore(keyA.didKey))
-
-            reg2.close()
-            idStore2.close()
         }
     }
 }

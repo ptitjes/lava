@@ -419,7 +419,7 @@ val PlatformCompositeLoomTest by testSuite {
             val enrollingDevices = restartedEnrolling.deviceRegistryStore.enrolledDevices.value
             assertTrue(enrollingDevices.any { it.deviceName == "Authorizing Enrolled Laptop" && !it.isRevoked })
             assertTrue(enrollingDevices.any { it.isCurrentDevice })
-            assertTrue(enrollingDevices.any { it.deviceName == "Primary Workstation" && !it.isCurrentDevice })
+            assertTrue(enrollingDevices.any { it.deviceName == "Lava Device" && !it.isCurrentDevice })
         } finally {
             restartedEnrolling.close()
             restartedAuthorizing.close()
