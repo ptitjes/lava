@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.identity.Delegation
+import us.tractat.kuilt.identity.Grant
 import us.tractat.kuilt.identity.GrantSubject
 import us.tractat.kuilt.identity.PublishedRevocations
 import us.tractat.kuilt.identity.RevocationList
@@ -248,13 +249,51 @@ val AccessPolicyStoreTest by testSuite {
             assertFalse(viewerAccess.canWrite(rootId, agentIdentity.userId))
             assertEquals(2L, viewerAccess.getAccessPolicy(rootId)?.activeEpoch)
 
-            // Cannot exceed Kuilt's MAX_UNHEARD_LIFETIME_MILLIS on issueAgentDelegation
+            // Long-lived delegations (>7d and Grant.NO_EXPIRY) are accepted, publish initial PublishedRevocations, and resolve attribution
+            val longLived30d =
+                ownerAccess.issueAgentDelegation(
+                    rootId = rootId,
+                    agentPersonaId = agentIdentity.userId,
+                    scopeLevel = DelegatedScopeLevel.READ,
+                    lifetimeMillis = 30L * 24L * 60L * 60L * 1000L,
+                )
+            assertTrue(longLived30d.isLongLived)
+            assertFalse(longLived30d.isRevoked)
+
+            val longLivedNoExpiry =
+                ownerAccess.issueAgentDelegation(
+                    rootId = rootId,
+                    agentPersonaId = agentIdentity.userId,
+                    scopeLevel = DelegatedScopeLevel.EDIT,
+                    lifetimeMillis = Grant.NO_EXPIRY,
+                )
+            assertTrue(longLivedNoExpiry.isLongLived)
+            assertEquals(Grant.NO_EXPIRY, longLivedNoExpiry.notAfterMillis)
+
+            val policyWithLongLived = checkNotNull(ownerAccess.getAccessPolicy(rootId))
+            assertNotNull(policyWithLongLived.publishedRevocations[ownerIdentity.userId])
+
+            val verifiedAttribution =
+                ownerAccess.resolveVerifiedDelegation(
+                    rootId = rootId,
+                    personaId = agentIdentity.userId,
+                    requiredLevel = DelegatedScopeLevel.EDIT,
+                )
+            assertNotNull(verifiedAttribution)
+            assertEquals(ownerIdentity.userId, verifiedAttribution.issuerPersonaId)
+            assertEquals(agentIdentity.userId, verifiedAttribution.agentPersonaId)
+            assertEquals(DelegatedScopeLevel.EDIT, verifiedAttribution.scopeLevel)
+
+            // Direct human members do not resolve as delegated acting-for agents
+            assertNull(ownerAccess.resolveVerifiedDelegation(rootId, ownerIdentity.userId))
+
+            // Non-positive delegation lifetimes are rejected
             assertFailsWith<IllegalArgumentException> {
                 ownerAccess.issueAgentDelegation(
                     rootId = rootId,
                     agentPersonaId = agentIdentity.userId,
                     scopeLevel = DelegatedScopeLevel.READ,
-                    lifetimeMillis = Delegation.MAX_UNHEARD_LIFETIME_MILLIS + 1L,
+                    lifetimeMillis = 0L,
                 )
             }
 

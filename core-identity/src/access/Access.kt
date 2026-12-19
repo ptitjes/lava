@@ -663,6 +663,25 @@ public data class RootAccessPolicy(
         get() =
             delegations.values.filter { isActiveDelegation(it) }.map { it.agentPersonaId }.toSet()
 
+    /**
+     * Resolve the verified [VerifiedDelegationAttribution] if [personaId] is currently acting as an
+     * active delegated agent (and not a direct active member) on this root.
+     */
+    public fun resolveVerifiedDelegation(
+        personaId: String,
+        requiredLevel: DelegatedScopeLevel = DelegatedScopeLevel.READ,
+        nowMillis: Long = Clock.System.now().toEpochMilliseconds(),
+    ): VerifiedDelegationAttribution? =
+        resolveVerifiedDelegationRecord(
+            rootId = rootId,
+            members = members,
+            delegations = delegations,
+            publishedRevocations = publishedRevocations,
+            personaId = personaId,
+            requiredLevel = requiredLevel,
+            nowMillis = nowMillis,
+        )
+
     /** Get the role assigned to a member, or null if they are not a member. */
     public fun getRole(memberPersonaId: String): AccessRole? = members[memberPersonaId]?.role
 
