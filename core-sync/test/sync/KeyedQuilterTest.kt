@@ -413,5 +413,91 @@ val KeyedQuilterTest by testSuite {
                 InMemoryMeshLoom.reset()
             }
         }
+
+        test("preserves each buffered delta CommitSignature in sequence order during out-of-order delivery.") {
+            InMemoryMeshLoom.reset()
+            val scope = CoroutineScope(SupervisorJob())
+            try {
+                val loomA = InMemoryMeshLoom(PeerId("peer-ooo-a"))
+                val loomB = InMemoryMeshLoom(PeerId("peer-ooo-b"))
+                val pattern = Pattern("test-room", roomKey = "room-ooo-sig")
+                val rawA = loomA.weave(Rendezvous.New(pattern))
+                val rawB = loomB.weave(Rendezvous.New(pattern))
+
+                // Hold seq=1 on broadcast until seq=2 and seq=3 have arrived and buffered in pendingInbound.
+                var dropSeq1 = true
+                val holdingA =
+                    object : Seam by rawA {
+                        override suspend fun broadcast(payload: ByteArray) {
+                            if (dropSeq1 && payload.isNotEmpty() && payload[0] == 0x00.toByte()) {
+                                val msg =
+                                    DefaultKeyedQuiltCbor.decodeFromByteArray(
+                                        KeyedQuiltMessage.serializer(String.serializer()),
+                                        payload.copyOfRange(1, payload.size),
+                                    )
+                                if (msg is KeyedQuiltMessage.Delta && msg.key == "doc:ooo" && msg.seq == 1L) {
+                                    return
+                                }
+                            }
+                            rawA.broadcast(payload)
+                        }
+                    }
+
+                val muxA = MuxSeam(holdingA, scope)
+                val muxB = MuxSeam(rawB, scope)
+                val storeA = TestEntityStore()
+                val storeB = TestEntityStore()
+                val config = KeyedQuilterConfig(antiEntropyInterval = 30.seconds)
+
+                val sig1 = CommitSignature("author-1", "key-1", byteArrayOf(1, 1))
+                val sig2 = CommitSignature("author-2", "key-2", byteArrayOf(2, 2))
+                val sig3 = CommitSignature("author-3", "key-3", byteArrayOf(3, 3))
+                val outboundSigs = ArrayDeque(listOf(sig1, sig2, sig3))
+                val mergedSignatures = mutableListOf<CommitSignature?>()
+
+                val qA =
+                    KeyedQuilter(
+                        ReplicaId("a"),
+                        muxA,
+                        String.serializer(),
+                        storeA,
+                        scope = scope,
+                        config = config,
+                        signOutbound = { _, _ -> outboundSigs.removeFirstOrNull() },
+                    )
+                val qB =
+                    KeyedQuilter(
+                        ReplicaId("b"),
+                        muxB,
+                        String.serializer(),
+                        storeB,
+                        scope = scope,
+                        config = config,
+                        onInboundMerged = { _, _, _, signature ->
+                            mergedSignatures.add(signature)
+                        },
+                    )
+                delay(20.milliseconds)
+
+                // seq 1 dropped; seq 2 and seq 3 arrive out of order and buffer in pendingInbound, then Resend(1) heals seq 1.
+                qA.apply("doc:ooo", storeA.putLocal("doc:ooo", "one", ReplicaId("a"), 1L))
+                qA.apply("doc:ooo", storeA.putLocal("doc:ooo", "two", ReplicaId("a"), 2L))
+                dropSeq1 = false
+                qA.apply("doc:ooo", storeA.putLocal("doc:ooo", "three", ReplicaId("a"), 3L))
+
+                awaitUntil {
+                    storeB.get("doc:ooo").items == setOf("one", "two", "three") &&
+                        mergedSignatures.size == 3
+                }
+
+                assertEquals(listOf<CommitSignature?>(sig1, sig2, sig3), mergedSignatures)
+
+                qA.close()
+                qB.close()
+            } finally {
+                scope.cancel()
+                InMemoryMeshLoom.reset()
+            }
+        }
     }
 }

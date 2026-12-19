@@ -282,7 +282,7 @@ private suspend fun verifySingleDelegationRecord(
             scopes = requiredScopes,
             now = nowMillis,
         )
-    if (verdict !is DelegationVerdict.Valid && verdict !is DelegationVerdict.Unrevocable) {
+    if (verdict !is DelegationVerdict.Valid) {
         return null
     }
     return VerifiedDelegationAttribution(

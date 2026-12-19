@@ -3,6 +3,8 @@ package io.github.ptitjes.lava.core.sync
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.SHA256
 import io.github.ptitjes.lava.core.access.AccessPolicyStore
+import io.github.ptitjes.lava.core.access.LavaDelegatedScopes
+import io.github.ptitjes.lava.core.access.isLongLivedDelegationLifetime
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.IdentityStore
@@ -13,6 +15,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.sync.Mutex
@@ -22,11 +25,20 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.Seam
+import us.tractat.kuilt.identity.Delegation
+import us.tractat.kuilt.identity.DelegationTrust
+import us.tractat.kuilt.identity.DelegationVerdict
+import us.tractat.kuilt.identity.Grant
 import us.tractat.kuilt.identity.GrantPresenter
+import us.tractat.kuilt.identity.HearOutcome
 import us.tractat.kuilt.identity.IdentityInternalApi
+import us.tractat.kuilt.identity.Inception
+import us.tractat.kuilt.identity.KeyScheme
+import us.tractat.kuilt.identity.PersonaGraph
 import us.tractat.kuilt.identity.PersonaId
 import us.tractat.kuilt.identity.PersonaStatement
 import us.tractat.kuilt.identity.PublishedRevocations
+import us.tractat.kuilt.identity.merge
 import us.tractat.kuilt.session.Member
 
 /**
@@ -76,6 +88,8 @@ public class PublishedRevocationsReplicator(
     scope: CoroutineScope,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val rosterFlow: Flow<Collection<Member>>? = null,
+    private val onRevocationsUpdated: (suspend () -> Unit)? = null,
 ) : AutoCloseable {
 
     private val replicatorJob = SupervisorJob(scope.coroutineContext[Job])
@@ -109,7 +123,7 @@ public class PublishedRevocationsReplicator(
         replicatorScope.launch(start = CoroutineStart.UNDISPATCHED) {
             seam.peers.collect { peers ->
                 val remotePeers = peers.filter { it != seam.selfId }.toSet()
-                val retryMessages = mutex.withLock {
+                mutex.withLock {
                     val removed = lastKnownPeers - remotePeers
                     for (left in removed) {
                         peerKnownDigests.remove(left)
@@ -117,21 +131,17 @@ public class PublishedRevocationsReplicator(
                         pendingRosterMessages.remove(left)
                     }
                     lastKnownPeers = remotePeers
-                    val ready = mutableListOf<Pair<PeerId, PublishedRevocationsMessage>>()
-                    val it = pendingRosterMessages.entries.iterator()
-                    while (it.hasNext()) {
-                        val (peer, msg) = it.next()
-                        if (memberLookup(peer) != null) {
-                            ready.add(peer to msg)
-                            it.remove()
-                        }
-                    }
-                    ready
                 }
-                for ((peer, msg) in retryMessages) {
-                    runSuspendCatching { handleIncoming(peer, msg) }
-                }
+                drainPendingRosterMessages()
                 syncWithPeers()
+            }
+        }
+
+        if (rosterFlow != null) {
+            replicatorScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                rosterFlow.collect {
+                    drainPendingRosterMessages()
+                }
             }
         }
 
@@ -153,7 +163,26 @@ public class PublishedRevocationsReplicator(
     }
 
     public suspend fun syncNow() {
+        drainPendingRosterMessages()
         syncWithPeers()
+    }
+
+    private suspend fun drainPendingRosterMessages() {
+        val ready = mutex.withLock {
+            val list = mutableListOf<Pair<PeerId, PublishedRevocationsMessage>>()
+            val it = pendingRosterMessages.entries.iterator()
+            while (it.hasNext()) {
+                val (peer, msg) = it.next()
+                if (memberLookup(peer) != null) {
+                    list.add(peer to msg)
+                    it.remove()
+                }
+            }
+            list
+        }
+        for ((peer, msg) in ready) {
+            runSuspendCatching { handleIncoming(peer, msg) }
+        }
     }
 
     private suspend fun handleIncoming(sender: PeerId, message: PublishedRevocationsMessage) {
@@ -167,10 +196,10 @@ public class PublishedRevocationsReplicator(
         val senderMember = memberLookup(sender)
         if (senderMember == null) {
             mutex.withLock { pendingRosterMessages[sender] = message }
+            return
         }
         val provenCarrier =
-            senderMember
-                ?.persona
+            senderMember.persona
                 ?.takeIf { it == issuerPersona }
                 ?.let { persona -> GrantPresenter.PersonaKey(senderMember.key, persona) }
 
@@ -186,21 +215,25 @@ public class PublishedRevocationsReplicator(
                 )
             }
         } else if (personaCache.graph(issuerPersona) == null && statements.isNotEmpty()) {
-            pinIssuerIfDelegated(issuerPersona, statements, now)
+            pinIssuerIfDelegated(issuerPersona, statements, read, now)
         }
 
-        runSuspendCatching {
+        val hearOutcome = runSuspendCatching {
             personaCache.hear(
                 revocations = message.revocationsWire,
                 carrier = provenCarrier,
                 personStatements = statements,
             )
         }
+            .getOrNull()
         mutex.withLock {
             peersReceivedFrom.add(sender)
             if (message.wantsPeerRevocations) {
                 peerKnownDigests.remove(sender)
             }
+        }
+        if (hearOutcome is HearOutcome.Heard || hearOutcome is HearOutcome.Merged) {
+            runSuspendCatching { onRevocationsUpdated?.invoke() }
         }
         if (message.wantsPeerRevocations) {
             syncWithPeers()
@@ -210,16 +243,32 @@ public class PublishedRevocationsReplicator(
     private suspend fun pinIssuerIfDelegated(
         issuerPersona: PersonaId,
         statements: List<PersonaStatement>,
+        incomingRevocations: PublishedRevocations,
         now: Long,
     ) {
-        val policy = runSuspendCatching { accessPolicyStore.getAccessPolicy(rootId) }.getOrNull()
-        val maxNotAfter =
-            policy
-                ?.delegations
-                ?.values
-                ?.filter { it.issuerPersonaId == issuerPersona.value && it.revokedAt == null }
-                ?.maxOfOrNull { it.notAfterMillis } ?: return
+        val policy =
+            runSuspendCatching { accessPolicyStore.getAccessPolicy(rootId) }.getOrNull() ?: return
+        if (!policy.isActiveMember(issuerPersona.value)) return
         val personaCache = identityStore.getPersonaCache()
+        val trust = DelegationTrust(personaCache)
+
+        val maxNotAfter =
+            policy.delegations.values
+                .mapNotNull { record ->
+                    verifyPinCandidateNotAfter(
+                        rootId = rootId,
+                        policy = policy,
+                        record = record,
+                        issuerPersona = issuerPersona,
+                        statements = statements,
+                        incomingRevocations = incomingRevocations,
+                        personaCache = personaCache,
+                        trust = trust,
+                        now = now,
+                    )
+                }
+                .maxOrNull() ?: return
+
         if (maxNotAfter > now) {
             runSuspendCatching {
                 personaCache.recordDelegationFrom(issuerPersona, maxNotAfter, now)
@@ -360,5 +409,98 @@ public class PublishedRevocationsReplicator(
 
     public companion object {
         public const val TAG_PUBLISHED_REVOCATIONS: Byte = 0x03
+    }
+}
+
+@OptIn(IdentityInternalApi::class)
+private suspend fun verifyPinCandidateNotAfter(
+    rootId: RootId,
+    policy: io.github.ptitjes.lava.core.access.RootAccessPolicy,
+    record: io.github.ptitjes.lava.core.access.AgentDelegationRecord,
+    issuerPersona: PersonaId,
+    statements: List<PersonaStatement>,
+    incomingRevocations: PublishedRevocations,
+    personaCache: us.tractat.kuilt.identity.PersonaCache,
+    trust: DelegationTrust,
+    now: Long,
+): Long? {
+    val decoded =
+        decodeActiveLongLivedCandidate(
+            rootId,
+            policy,
+            record,
+            issuerPersona,
+            incomingRevocations,
+            now,
+        ) ?: return null
+    val agentPId = PersonaId.parse(record.agentPersonaId) ?: return null
+    val agentStatements =
+        record.agentStatementsWireHex.mapNotNull { hex ->
+            runCatching { PersonaStatement.decode(decodeHexString(hex)) }.getOrNull()
+        }
+    val agentGraph =
+        personaCache.graph(agentPId) ?: buildPinAgentGraph(agentStatements, agentPId) ?: return null
+    val agentKey = agentGraph.validKeys.keys.firstOrNull() ?: return null
+    val verdict = runSuspendCatching {
+        trust.verify(
+            delegation = decoded,
+            presenter = GrantPresenter.PersonaKey(agentKey, agentPId),
+            personStatements = statements,
+            agentStatements = agentStatements.ifEmpty { agentGraph.statements },
+            scopes = setOf(LavaDelegatedScopes.readScope(rootId)),
+            now = now,
+        )
+    }
+        .getOrNull()
+    return decoded.notAfter.takeIf {
+        verdict is DelegationVerdict.Valid || verdict is DelegationVerdict.Unrevocable
+    }
+}
+
+private fun decodeActiveLongLivedCandidate(
+    rootId: RootId,
+    policy: io.github.ptitjes.lava.core.access.RootAccessPolicy,
+    record: io.github.ptitjes.lava.core.access.AgentDelegationRecord,
+    issuerPersona: PersonaId,
+    incomingRevocations: PublishedRevocations,
+    now: Long,
+): Delegation? {
+    val eligible =
+        record.issuerPersonaId == issuerPersona.value &&
+            policy.isActiveDelegation(record) &&
+            isLongLivedDelegationLifetime(record.issuedAtMillis, record.notAfterMillis)
+    if (!eligible) return null
+    val decoded =
+        runCatching { Delegation.decode(decodeHexString(record.delegationWireHex)) }.getOrNull()
+            ?: return null
+    val validTerms =
+        decoded.issuer.persona == issuerPersona &&
+            decoded.subject.persona.value == record.agentPersonaId &&
+            isLongLivedDelegationLifetime(decoded.issuedAt, decoded.notAfter) &&
+            (decoded.notAfter == Grant.NO_EXPIRY || decoded.notAfter > now) &&
+            LavaDelegatedScopes.parseLevel(rootId, decoded.scopes) != null
+    if (!validTerms) return null
+    val cutoff = incomingRevocations.cutoffs[decoded.subject.persona]
+    return decoded.takeUnless { cutoff != null && decoded.issuedAt < cutoff }
+}
+
+@OptIn(IdentityInternalApi::class)
+private suspend fun buildPinAgentGraph(
+    statements: List<PersonaStatement>,
+    personaId: PersonaId,
+): PersonaGraph? {
+    val scheme = KeyScheme.P256
+    val inception =
+        statements.filterIsInstance<Inception>().firstOrNull { it.persona == personaId }
+            ?: return null
+    val base = PersonaGraph.of(inception, scheme) ?: return null
+    val rest = statements.filter { it != inception }
+    return if (rest.isEmpty()) base else base.merge(rest, scheme).graph
+}
+
+private fun decodeHexString(hex: String): ByteArray {
+    require(hex.length % 2 == 0) { "Hex string must have even length" }
+    return ByteArray(hex.length / 2) { index ->
+        hex.substring(index * 2, index * 2 + 2).toInt(16).toByte()
     }
 }

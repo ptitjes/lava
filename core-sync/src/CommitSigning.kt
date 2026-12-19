@@ -67,15 +67,15 @@ public object CommitSigning {
         senderMember: Member?,
         identityStore: IdentityStore,
     ): Boolean {
-        val expectedPersona = senderMember?.persona?.value
-        if (expectedPersona != null && signature.authorPersonaId != expectedPersona) {
+        val expectedPersona = senderMember?.persona?.value ?: return false
+        if (signature.authorPersonaId != expectedPersona) {
             return false
         }
         val signerKey =
             runCatching { DidKey.parse(signature.signerDeviceDidKey) }.getOrNull() ?: return false
         val keyBelongsToSender =
             when {
-                senderMember != null && senderMember.key == signerKey -> true
+                senderMember.key == signerKey -> true
                 else -> {
                     val authorPId = PersonaId.parse(signature.authorPersonaId) ?: return false
                     val graph =

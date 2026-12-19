@@ -183,32 +183,47 @@ public class RoomPresenceReplicator(
     }
 
     private suspend fun handleIncomingFrame(sender: PeerId?, frame: RoomPresenceFrame) {
-        val toUpdate = mutableListOf<PeerPresence>()
-        val toRemove = mutableListOf<ReplicaId>()
-        var hasNewRemotePeer = false
-
         val senderMember = sender?.let(memberLookup)
-        mutex.withLock {
-            val tracker = getOrCreateTrackerLocked(frame.docId)
-            val prevPeers = knownRemotePeers[frame.docId].orEmpty()
-            recordSenderMembersLocked(senderMember, frame)
-            tracker.received(frame.update)
-            val currentRemote = tracker.live().filterKeys { it != localPeerId }
-            knownRemotePeers[frame.docId] = currentRemote.keys
+        val (snapshots, removedPeers, hasNewRemotePeer) =
+            mutex.withLock {
+                val tracker = getOrCreateTrackerLocked(frame.docId)
+                val prevPeers = knownRemotePeers[frame.docId].orEmpty()
+                recordSenderMembersLocked(senderMember, frame)
+                tracker.received(frame.update)
+                val currentRemote = tracker.live().filterKeys { it != localPeerId }
+                knownRemotePeers[frame.docId] = currentRemote.keys
 
-            for ((peerId, presence) in currentRemote) {
-                toUpdate.add(attributeRemotePresenceLocked(peerId, presence, senderMember, frame))
-                if (peerId !in prevPeers) {
-                    hasNewRemotePeer = true
+                val captured = currentRemote.map { (peerId, presence) ->
+                    val member =
+                        memberByReplica[peerId]
+                            ?: senderMember?.takeIf { peerId in frame.update.entries }
+                    Triple(peerId, presence, member)
                 }
+                val removed =
+                    prevPeers.filter { it !in currentRemote }.onEach { memberByReplica.remove(it) }
+                val hasNew = currentRemote.keys.any { it !in prevPeers }
+                Triple(captured, removed, hasNew)
             }
-            for (oldPeer in prevPeers) {
-                if (oldPeer !in currentRemote) {
-                    memberByReplica.remove(oldPeer)
-                    toRemove.add(oldPeer)
-                }
-            }
+
+        val resolved = snapshots.map { (peerId, presence, member) ->
+            peerId to resolveRemotePresence(presence, member)
         }
+
+        val (toUpdate, toRemove) =
+            mutex.withLock {
+                val latestRemote =
+                    trackers[frame.docId]?.live()?.filterKeys { it != localPeerId }.orEmpty()
+                val validUpdates = resolved.mapNotNull { (peerId, attributed) ->
+                    val current = latestRemote[peerId]
+                    if (current != null && current.updatedAt == attributed.updatedAt) {
+                        attributed
+                    } else {
+                        null
+                    }
+                }
+                val validRemovals = removedPeers.filter { it !in latestRemote }
+                validUpdates to validRemovals
+            }
 
         for (presence in toUpdate) {
             presenceService.updateRemotePresence(frame.docId, presence)
@@ -236,16 +251,11 @@ public class RoomPresenceReplicator(
         }
     }
 
-    private suspend fun attributeRemotePresenceLocked(
-        peerId: ReplicaId,
+    private suspend fun resolveRemotePresence(
         presence: PeerPresence,
-        senderMember: Member? = null,
-        frame: RoomPresenceFrame? = null,
+        member: Member?,
     ): PeerPresence {
-        val member =
-            memberByReplica[peerId]
-                ?: senderMember?.takeIf { frame == null || peerId in frame.update.entries }
-        val attributedPersona = member?.persona ?: presence.personaId?.let { PersonaId.parse(it) }
+        val attributedPersona = member?.persona
         val attributedDisplayName =
             attributedPersona?.let { displayNameResolver(it) }?.takeIf { it.isNotBlank() }
                 ?: presence.displayName?.takeIf { it.isNotBlank() }
@@ -258,31 +268,31 @@ public class RoomPresenceReplicator(
                 null
             }
         return presence.copy(
-            personaId = attributedPersona?.value ?: presence.personaId,
+            personaId = attributedPersona?.value,
             displayName = attributedDisplayName,
-            actingForPersonaId =
-                if (resolver != null) {
-                    verifiedDelegation?.issuerPersonaId
-                } else {
-                    presence.actingForPersonaId
-                },
-            actingForDisplayName =
-                if (resolver != null) {
-                    verifiedDelegation?.issuerDisplayName
-                } else {
-                    presence.actingForDisplayName
-                },
+            actingForPersonaId = verifiedDelegation?.issuerPersonaId,
+            actingForDisplayName = verifiedDelegation?.issuerDisplayName,
         )
     }
 
     public suspend fun refreshRemoteAttributions() {
-        val updates = mutableListOf<Pair<DocId, PeerPresence>>()
-        mutex.withLock {
-            for ((docId, tracker) in trackers) {
-                val currentRemote = tracker.live().filterKeys { it != localPeerId }
-                for ((peerId, presence) in currentRemote) {
-                    updates.add(docId to attributeRemotePresenceLocked(peerId, presence))
+        val snapshots = mutex.withLock {
+            buildList {
+                for ((docId, tracker) in trackers) {
+                    val currentRemote = tracker.live().filterKeys { it != localPeerId }
+                    for ((peerId, presence) in currentRemote) {
+                        add(Triple(docId, presence, memberByReplica[peerId]))
+                    }
                 }
+            }
+        }
+        val resolved = snapshots.map { (docId, presence, member) ->
+            docId to resolveRemotePresence(presence, member)
+        }
+        val updates = mutex.withLock {
+            resolved.filter { (docId, attributed) ->
+                val current = trackers[docId]?.live()?.get(attributed.peerId)
+                current != null && current.updatedAt == attributed.updatedAt
             }
         }
         for ((docId, presence) in updates) {
