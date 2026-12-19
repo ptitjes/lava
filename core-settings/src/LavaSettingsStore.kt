@@ -171,6 +171,17 @@ public class LavaSettingsStore(
                     }
                 }
             }
+            scope.launch {
+                runSuspendCatching {
+                    deviceRegistryStore.enrolledDevices.collect { enrolled ->
+                        for (device in enrolled) {
+                            if (device.isRevoked) {
+                                pruneDevice(device.deviceId)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

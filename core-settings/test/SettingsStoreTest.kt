@@ -393,11 +393,26 @@ val SettingsStoreTest by testSuite {
             val registry = LavaDeviceRegistryStore(legacyStore, identity)
             val store = LavaSettingsStore(durable, identity, registry)
 
+            val persona = assertNotNull(identity.getActivePersona())
+            val secKeyStore = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
+            val secPersonaKey = secKeyStore.newPersonaKey()
+            val secSealingBytes = secKeyStore.deviceKey().id.compressedPoint()
+            identity.getPersonaStore().endorse(
+                persona = persona.id,
+                by = persona.key,
+                key = secPersonaKey.id,
+                sealingKey = us.tractat.kuilt.identity.PersonaSealingKey(secSealingBytes),
+                rank = us.tractat.kuilt.identity.DeviceRank.Trusted,
+            )
+            identity.refreshPersonaGraph()
+
             val enrolled =
                 registry.enrollDevice(
                     deviceName = "Tablet",
-                    signingPubKeyHex = "ab".repeat(32),
-                    encryptionPubKeyHex = "cd".repeat(32),
+                    signingPubKeyHex = secPersonaKey.id.value,
+                    encryptionPubKeyHex = secSealingBytes.joinToString("") { b ->
+                        ((b.toInt() ushr 4) and 0xF).toString(16) + (b.toInt() and 0xF).toString(16)
+                    },
                 )
             val devId = enrolled.deviceId
 
