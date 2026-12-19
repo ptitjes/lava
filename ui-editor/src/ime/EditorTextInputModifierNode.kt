@@ -18,6 +18,7 @@ import androidx.compose.ui.text.input.SetComposingTextCommand
 import androidx.compose.ui.text.input.SetSelectionCommand
 import io.github.ptitjes.lava.core.editor.controller.BaseEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
@@ -78,7 +79,9 @@ public class EditorTextInputModifierNode(
                         establishTextInputSession {
                             awaitCancellation()
                         }
-                    } catch (_: Throwable) {
+                    } catch (c: CancellationException) {
+                        throw c
+                    } catch (_: Exception) {
                         // Headless test environments without a platform text input service ignore
                         // session start
                     }

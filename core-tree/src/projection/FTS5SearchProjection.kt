@@ -425,7 +425,7 @@ public class FTS5SearchProjection(
                     )
                 }
             }
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             return emptyList()
         }
         return results

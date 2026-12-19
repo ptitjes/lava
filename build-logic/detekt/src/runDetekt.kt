@@ -132,14 +132,20 @@ private fun runDetekt(
     }
 
     if (reportDiagnostics) {
+        val moduleRootDir = baselineFile.parent?.parent
+        val testDirs = if (moduleRootDir != null && moduleRootDir.isDirectory()) {
+            moduleRootDir.listDirectoryEntries()
+                .filter { it.isDirectory() && (it.name == "test" || it.name.startsWith("test@")) }
+        } else {
+            emptyList()
+        }
+
+        runMechanicalChecks(
+            productionDirs = existingSourceDirs,
+            testDirs = testDirs,
+        )
+
         commonParameters.settings.extraConfigFile?.let { extraConfig ->
-            val moduleRootDir = baselineFile.parent?.parent
-            val testDirs = if (moduleRootDir != null && moduleRootDir.isDirectory()) {
-                moduleRootDir.listDirectoryEntries()
-                    .filter { it.isDirectory() && (it.name == "test" || it.name.startsWith("test@")) }
-            } else {
-                emptyList()
-            }
             val extraInputDirs = (existingSourceDirs + testDirs)
                 .distinct()
                 .joinToString(File.pathSeparator) { it.toAbsolutePath().pathString }

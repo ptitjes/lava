@@ -1,3 +1,5 @@
+@file:Suppress("ForbiddenUnconfinedDispatcher")
+
 package io.github.ptitjes.lava.ui.di
 
 import dev.zacsweers.metro.createGraphFactory

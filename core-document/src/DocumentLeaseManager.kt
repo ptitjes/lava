@@ -104,6 +104,7 @@ internal class DocumentLeaseManager(
             )
         persister.trackDocument(docId, doc, docTypeId)
         managed.observationJob =
+            @Suppress("ForbiddenUnconfinedDispatcher")
             scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
                 doc.view.drop(1).collect {
                     persister.scheduleDebouncedPersistence(docId, isRemote = false)
@@ -181,6 +182,7 @@ internal class DocumentLeaseManager(
         persister.trackDocument(docId, doc, effectiveType)
 
         managed.observationJob =
+            @Suppress("ForbiddenUnconfinedDispatcher")
             scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
                 doc.view.drop(1).collect {
                     persister.scheduleDebouncedPersistence(docId, isRemote = false)
