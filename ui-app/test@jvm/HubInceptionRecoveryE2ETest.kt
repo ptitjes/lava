@@ -203,9 +203,7 @@ val HubInceptionRecoveryE2ETest by testSuite(testConfig = TestConfig.composeUiTe
                     // Ensure recovery phrase words were never sent over HTTP
                     assertTrue(receivedPaths.isNotEmpty())
                     for (uri in receivedPaths) {
-                        for (word in originalPhrase.words) {
-                            assertFalse(uri.contains(word), "Recovery phrase leaked in URI: $uri")
-                        }
+                        assertEquals("/kuilt-persona/inceptions", uri, "Unexpected URI or leaked query: $uri")
                     }
 
                     cancelAndIgnoreRemainingEvents()

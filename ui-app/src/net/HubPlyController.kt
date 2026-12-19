@@ -69,7 +69,6 @@ public class HubPlyController(
 
                 val newPlies = basePlies.toMutableList()
                 if (endpoint != null) {
-                    updateStatus(HubConnectionStatus.Idle)
                     val hubClient = httpClientFactory(endpoint)
                     val hubLoom =
                         LavaHubLinkLoom(
@@ -81,10 +80,12 @@ public class HubPlyController(
                         )
                     currentHubLoom = hubLoom
                     newPlies.add(PlyId("hub") to hubLoom)
+                    _pliesFlow.value = newPlies
+                    updateStatus(HubConnectionStatus.Idle)
                 } else {
+                    _pliesFlow.value = newPlies
                     updateStatus(HubConnectionStatus.Unconfigured)
                 }
-                _pliesFlow.value = newPlies
             }
         }
     }
