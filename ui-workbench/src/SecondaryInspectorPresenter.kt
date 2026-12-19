@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import com.slack.circuit.retained.collectAsRetainedState
 import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.foundation.toDocId
+import io.github.ptitjes.lava.core.sync.SyncCoordinator
 import io.github.ptitjes.lava.core.tree.projection.SearchQueryService
 import io.github.ptitjes.lava.ui.contracts.CollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.contracts.InspectorSection
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.flowOf
 public class SecondaryInspectorPresenter(
     private val searchQueryService: SearchQueryService,
     private val collaboratorPresenceProducer: CollaboratorPresenceStateProducer,
+    private val syncCoordinator: SyncCoordinator? = null,
 ) {
 
     @Composable
@@ -65,6 +67,15 @@ public class SecondaryInspectorPresenter(
                 null
             }
         val collaborators = presenceState?.collaborators ?: emptyList()
+        val latestCommitAttribution by
+            remember(isInspectorVisible, currentDocId, syncCoordinator) {
+                    if (isInspectorVisible && currentDocId != null && syncCoordinator != null) {
+                        syncCoordinator.observeLatestCommitAttribution(currentDocId.toDocId())
+                    } else {
+                        flowOf(null)
+                    }
+                }
+                .collectAsRetainedState(initial = null)
 
         return SecondaryInspectorState(
             activeTab = activeTab,
@@ -74,6 +85,7 @@ public class SecondaryInspectorPresenter(
             semanticAssertions = semanticAssertions,
             unlinkedMentions = unlinkedMentions,
             collaborators = collaborators,
+            latestCommitAttribution = latestCommitAttribution,
             eventSink = { event ->
                 when (event) {
                     is SecondaryInspectorEvent.SelectTab -> activeTab = event.tab

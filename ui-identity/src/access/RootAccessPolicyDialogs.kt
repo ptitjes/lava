@@ -166,6 +166,38 @@ internal fun EmptyKeyringGuidanceCallout() {
 }
 
 @Composable
+internal fun LongLivedDelegationGuidanceCallout() {
+    val colors = LavaTheme.colors
+    val spacing = LavaTheme.spacing
+    val typography = LavaTheme.typography
+
+    Box(
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(colors.warning.copy(alpha = 0.10f))
+                .border(1.dp, colors.warning.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                .padding(spacing.sm),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.xxs)) {
+            LavaText(
+                text = "Revocation sync required (>7 days)",
+                style = typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.warning,
+            )
+            LavaText(
+                text =
+                    "Long-lived delegations rely on PublishedRevocations gossip over the " +
+                        "Shared Root or Hub before collaborators accept this agent (otherwise " +
+                        "rejected as unrevocable).",
+                style = typography.bodySmall,
+                color = colors.textSecondary,
+            )
+        }
+    }
+}
+
+@Composable
 internal fun ContactPickerSection(
     contacts: List<ContactCardItemState>,
     selectedContact: ContactCardItemState?,

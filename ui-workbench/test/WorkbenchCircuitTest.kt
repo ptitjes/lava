@@ -998,6 +998,114 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             renderedOverlayScreen,
         )
     }
+
+    test("SecondaryInspectorPresenter observes latest CommitAttribution from SyncCoordinator when open.") {
+        val docId = DocId("doc-attr")
+        val attribution = io.github.ptitjes.lava.core.sync.CommitAttribution(
+            rootId = RootId("root-1"),
+            key = io.github.ptitjes.lava.core.sync.RootSyncKey.Doc(docId, DocTypeId("markdown")),
+            originReplicaId = ReplicaId("peer-agent"),
+            authorPersonaId = "persona:agent-edit",
+            authorDisplayName = "EditBot",
+            signerDeviceDidKey = "did:key:z6MkAgentDevice1234567890",
+            isSigned = true,
+            actingForPersonaId = "persona:alice",
+            actingForDisplayName = "Alice",
+            delegationId = "del-1",
+            timestampMillis = 1234L,
+        )
+        val syncCoordinator = mock<io.github.ptitjes.lava.core.sync.SyncCoordinator> {
+            every { observeLatestCommitAttribution(docId) } returns MutableStateFlow(attribution)
+        }
+        val inspectorPresenter = SecondaryInspectorPresenter(
+            searchQueryService = mockSearchQueryService(),
+            collaboratorPresenceProducer =
+                object : CollaboratorPresenceStateProducer {
+                    @Composable
+                    override fun produce(
+                        docId: DocId,
+                        rope: TextRope<*>?,
+                        onRevealBlock: ((BlockId) -> Unit)?,
+                        getCurrentSelection: (() -> EditorSelection)?,
+                    ): CollaboratorPresenceStateProducer.State = CollaboratorPresenceStateProducer.State()
+                },
+            syncCoordinator = syncCoordinator,
+        )
+
+        val testPresenter = object : Presenter<SecondaryInspectorState> {
+            @Composable
+            override fun present(): SecondaryInspectorState =
+                inspectorPresenter(
+                    currentDocId = docId.value,
+                    currentDocTitle = "Attributed Doc",
+                    currentDocText = "Hello",
+                    isInspectorVisible = true,
+                )
+        }
+
+        testPresenter.test {
+            var state = awaitItem()
+            while (state.latestCommitAttribution == null) {
+                state = awaitItem()
+            }
+            assertEquals(attribution, state.latestCommitAttribution)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    composeUiTest("SecondaryInspectorPanel surfaces acting-for badge in ROSTER and latest signed commit attribution in METADATA.") {
+        val agentItem = CollaboratorRosterItem(
+            peerId = ReplicaId("peer-agent"),
+            displayName = "EditBot",
+            colorSlot = 1,
+            personaId = "persona:agent-edit",
+            actingForPersonaId = "persona:alice",
+            actingForDisplayName = "Alice",
+        )
+        val attribution = io.github.ptitjes.lava.core.sync.CommitAttribution(
+            rootId = RootId("root-1"),
+            key = io.github.ptitjes.lava.core.sync.RootSyncKey.Doc(DocId("doc-1"), DocTypeId("markdown")),
+            originReplicaId = ReplicaId("peer-agent"),
+            authorPersonaId = "persona:agent-edit",
+            authorDisplayName = "EditBot",
+            signerDeviceDidKey = "did:key:z6MkAgentDevice1234567890",
+            isSigned = true,
+            actingForPersonaId = "persona:alice",
+            actingForDisplayName = "Alice",
+            delegationId = "del-1",
+            timestampMillis = 1234L,
+        )
+        var tab by mutableStateOf(InspectorTab.ROSTER)
+
+        setContent {
+            LavaTheme {
+                SecondaryInspectorPanel(
+                    state = WorkbenchScreen.State(
+                        activeRootId = "root-1",
+                        activeDocId = "doc-1",
+                        activeDocumentTitle = "Notes.md",
+                        isInspectorVisible = true,
+                        inspectorState = SecondaryInspectorState(
+                            activeTab = tab,
+                            collaborators = listOf(agentItem),
+                            latestCommitAttribution = attribution,
+                        ),
+                    ),
+                )
+            }
+        }
+
+        waitForIdle()
+        onNode(androidx.compose.ui.test.hasText("EditBot")).assertExists()
+        onNode(androidx.compose.ui.test.hasText("acting for Alice")).assertExists()
+
+        tab = InspectorTab.METADATA
+        waitForIdle()
+        onNode(androidx.compose.ui.test.hasText("LATEST COMMIT ATTRIBUTION")).assertExists()
+        onNode(androidx.compose.ui.test.hasText("EditBot (persona:agent-edit)")).assertExists()
+        onNode(androidx.compose.ui.test.hasText("acting for Alice")).assertExists()
+        onNode(androidx.compose.ui.test.hasText("Verified · did:key:z6MkAgen...")).assertExists()
+    }
 }
 
 internal fun mockTreeStore(

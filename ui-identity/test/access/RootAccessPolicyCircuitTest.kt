@@ -52,6 +52,7 @@ import io.github.ptitjes.lava.ui.identity.access.RootAccessPolicyUi
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.flow.MutableStateFlow
+import us.tractat.kuilt.identity.Grant
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
@@ -396,6 +397,109 @@ val RootAccessPolicyCircuitTest by testSuite(testConfig = TestConfig.composeUiTe
                 cancelAndIgnoreRemainingEvents()
             }
         }
+
+        test("issues 30d and Until revoked long-lived delegations with isLongLived and non-expired Grant.NO_EXPIRY.") {
+            val rootId = "vault-long-lived"
+            val screen = RootAccessPolicyScreen(rootId)
+            val localIdentity = UserIdentityState(
+                userId = "persona:owner-alice",
+                masterPublicKeyHex = "persona:owner-alice",
+                deviceEncryptionPublicKeyHex = "00112233445566778899aabbccddeeff",
+            )
+            val agentContact = ContactCardState(
+                personaId = "persona:agent-long",
+                compactInceptionHex = "cafe",
+                displayName = "LongBot",
+            )
+            val policyFlow = MutableStateFlow(
+                RootAccessPolicyState(
+                    rootId = RootId(rootId),
+                    epoch = 1L,
+                    members = listOf(
+                        MemberPolicyState(userId = localIdentity.userId, role = AccessRole.Owner, addedAt = 0L),
+                    ),
+                ),
+            )
+            val identityStore = mock<IdentityStore> {
+                every { identityState } returns MutableStateFlow(localIdentity)
+                everySuspend { getInceptionBundle() } returns null
+                everySuspend { getDeviceSealAnnouncement() } returns null
+            }
+            val contactStore = mock<ContactStore> {
+                every { trustedContacts } returns MutableStateFlow(listOf(agentContact))
+            }
+            val accessPolicyStore = mock<AccessPolicyStore> {
+                every { observePolicy(RootId(rootId)) } returns policyFlow
+                everySuspend { getRootInviteUri(RootId(rootId)) } returns "lava:root?id=$rootId&key=k1"
+                everySuspend { issueAgentDelegation(RootId(rootId), any(), any(), any()) } calls { args ->
+                    val agentId = args.arg<String>(1)
+                    val scope = args.arg<DelegatedScopeLevel>(2)
+                    val lifetime = args.arg<Long>(3)
+                    val issuedAt = kotlin.time.Clock.System.now().toEpochMilliseconds()
+                    val notAfter = if (lifetime == Grant.NO_EXPIRY) Grant.NO_EXPIRY else issuedAt + lifetime
+                    val rec = AgentDelegationState(
+                        delegationId = "del-$lifetime",
+                        issuerPersonaId = localIdentity.userId,
+                        agentPersonaId = agentId,
+                        scopeLevel = scope,
+                        issuedAtMillis = issuedAt,
+                        notAfterMillis = notAfter,
+                        isRevoked = false,
+                        isLongLived = true,
+                    )
+                    policyFlow.value = policyFlow.value.copy(delegations = policyFlow.value.delegations + rec)
+                    rec
+                }
+            }
+
+            val presenter = RootAccessPolicyPresenter(
+                accessPolicyStore = accessPolicyStore,
+                identityStore = identityStore,
+                contactStore = contactStore,
+                screen = screen,
+            )
+
+            presenter.test(timeout = 15.seconds) {
+                var initial = awaitItem()
+                while (initial.members.isEmpty() || initial.availableContacts.isEmpty()) {
+                    initial = awaitItem()
+                }
+
+                initial.eventSink(
+                    IssueDelegation(
+                        agentPersonaId = "persona:agent-long",
+                        scopeLevel = DelegatedScopeLevel.EDIT,
+                        preset = DelegationLifetimePreset.DAYS_30,
+                    ),
+                )
+                var with30d = awaitItem()
+                while (with30d.delegations.isEmpty()) {
+                    with30d = awaitItem()
+                }
+                val del30d = with30d.delegations.single()
+                assertTrue(del30d.isLongLived)
+                assertFalse(del30d.isExpired)
+                assertEquals(DelegationLifetimePreset.DAYS_30.durationMillis, del30d.notAfterMillis - del30d.issuedAtMillis)
+
+                with30d.eventSink(
+                    IssueDelegation(
+                        agentPersonaId = "persona:agent-long",
+                        scopeLevel = DelegatedScopeLevel.EDIT,
+                        preset = DelegationLifetimePreset.UNTIL_REVOKED,
+                    ),
+                )
+                var withUntilRevoked = awaitItem()
+                while (withUntilRevoked.delegations.size < 2) {
+                    withUntilRevoked = awaitItem()
+                }
+                val delUntilRevoked = withUntilRevoked.delegations.last()
+                assertTrue(delUntilRevoked.isLongLived)
+                assertFalse(delUntilRevoked.isExpired)
+                assertEquals(Grant.NO_EXPIRY, delUntilRevoked.notAfterMillis)
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
     }
 
     testSuite("Stateless UI event sink") {
@@ -620,6 +724,50 @@ val RootAccessPolicyCircuitTest by testSuite(testConfig = TestConfig.composeUiTe
             onNodeWithText("Revoke Agent Delegation").assertExists()
             onNodeWithText("Revoke & Rotate Keys").performClick()
             revokeEvents.assertEvent(ConfirmRevokeDelegation("persona:agent-2"))
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("shows revocation sync guidance for 30d and Until revoked presets and renders Long-lived delegation badge.") {
+            val events = TestEventSink<RootAccessPolicyScreen.Event>()
+            val longLivedDelegation = AgentDelegationItemState(
+                delegationId = "del-long",
+                agentPersonaId = "persona:agent-long",
+                displayName = "LongBot",
+                issuerPersonaId = "user-alice",
+                issuerDisplayName = "You",
+                scopeLevel = DelegatedScopeLevel.EDIT,
+                issuedAtMillis = 1_000L,
+                notAfterMillis = Grant.NO_EXPIRY,
+                isRevoked = false,
+                isExpired = false,
+                isLongLived = true,
+                canRevoke = true,
+            )
+            val state = RootAccessPolicyScreen.State(
+                rootId = "shared-vault",
+                delegations = listOf(longLivedDelegation),
+                canDelegateRead = true,
+                canDelegateEdit = true,
+                dialog = RootAccessPolicyScreen.Dialog.IssueDelegation(
+                    agentPersonaIdInput = "persona:agent-long",
+                    scopeLevel = DelegatedScopeLevel.EDIT,
+                    lifetimePreset = DelegationLifetimePreset.DAYS_30,
+                ),
+                eventSink = events::invoke,
+            )
+
+            setContent {
+                LavaTheme {
+                    RootAccessPolicyUi(state = state)
+                }
+            }
+
+            onNodeWithText("Long-lived").assertExists()
+            onNodeWithText("Issued by You · Until revoked").assertExists()
+            onNodeWithText("Revocation sync required (>7 days)").assertExists()
+            onNodeWithText("Until revoked").performClick()
+            onNodeWithText("30d").assertExists()
+            events.assertEvent(UpdateIssueDelegationLifetime(DelegationLifetimePreset.UNTIL_REVOKED))
         }
     }
 }

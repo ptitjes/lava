@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -40,6 +42,7 @@ import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
 import io.github.ptitjes.lava.core.presence.ScrollbarMarker
+import io.github.ptitjes.lava.ui.components.StatusBadge
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.FollowCollaborator
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.JumpToCollaborator
@@ -273,8 +276,7 @@ private fun CollaboratorRosterRow(
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
-    val isDark = colors.isDark
-    val slotColor = CollaboratorThemeColors.colorForSlot(collaborator.colorSlot, isDark)
+    val slotColor = CollaboratorThemeColors.colorForSlot(collaborator.colorSlot, colors.isDark)
 
     Row(
         modifier =
@@ -287,7 +289,6 @@ private fun CollaboratorRosterRow(
                 .padding(vertical = spacing.xs, horizontal = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Avatar circle
         Box(
             modifier =
                 Modifier.size(24.dp)
@@ -305,70 +306,116 @@ private fun CollaboratorRosterRow(
 
         Spacer(modifier = Modifier.width(spacing.sm))
 
-        Column(modifier = Modifier.weight(1f)) {
-            LavaText(
-                text = collaborator.displayName,
-                style = typography.bodyMedium,
-                color = colors.textPrimary,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                LavaText(
-                    text = "${collaborator.pingLatencyMs}ms",
-                    style = typography.labelSmall,
-                    color = colors.textMuted,
-                )
-                val activeBlockId = collaborator.activeBlockId
-                if (activeBlockId != null) {
-                    LavaText(
-                        text = "• block ${activeBlockId.take(6)}",
-                        style = typography.labelSmall,
-                        color = colors.textMuted,
-                    )
-                }
-            }
-        }
+        CollaboratorRosterRowInfo(
+            collaborator = collaborator,
+            modifier = Modifier.weight(1f),
+        )
 
-        LavaOutlinedButton(
-            onClick = onJump,
-            compact = true,
-        ) {
+        LavaOutlinedButton(onClick = onJump, compact = true) {
             LavaText("Jump", style = typography.labelSmall.copy(fontSize = 10.sp))
         }
 
         Spacer(modifier = Modifier.width(spacing.xs))
 
-        if (collaborator.isFollowed) {
-            LavaSurface(
-                modifier =
-                    Modifier.clip(RoundedCornerShape(4.dp))
-                        .clickable(role = Role.Button, onClick = onFollow),
-                color = slotColor.copy(alpha = 0.2f),
-                contentColor = slotColor,
-                shape = RoundedCornerShape(4.dp),
-                border = BorderStroke(1.dp, slotColor),
-            ) {
-                Box(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    LavaText(
-                        text = "Following",
-                        style = typography.labelSmall.copy(fontSize = 10.sp),
-                        color = slotColor,
-                    )
-                }
-            }
-        } else {
-            LavaOutlinedButton(
-                onClick = onFollow,
-                compact = true,
-            ) {
-                LavaText(
-                    text = "Follow",
-                    style = typography.labelSmall.copy(fontSize = 10.sp),
-                    color = colors.textPrimary,
+        CollaboratorFollowControl(
+            isFollowed = collaborator.isFollowed,
+            slotColor = slotColor,
+            onFollow = onFollow,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CollaboratorRosterRowInfo(
+    collaborator: CollaboratorRosterItem,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    val spacing = LavaTheme.spacing
+    val actingForName =
+        collaborator.actingForDisplayName?.takeIf { it.isNotBlank() }
+            ?: collaborator.actingForPersonaId?.takeIf { it.isNotBlank() }
+
+    Column(modifier = modifier) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            LavaText(
+                text = collaborator.displayName,
+                style = typography.bodyMedium,
+                color = colors.textPrimary,
+            )
+            if (actingForName != null) {
+                StatusBadge(
+                    text = "acting for $actingForName",
+                    textColor = colors.accentPrimary,
+                    backgroundColor = colors.accentSelected,
+                    style = typography.labelSmall,
+                    cornerRadius = 4.dp,
+                    horizontalPadding = spacing.xs,
+                    verticalPadding = 1.dp,
                 )
             }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
+            LavaText(
+                text = "${collaborator.pingLatencyMs}ms",
+                style = typography.labelSmall,
+                color = colors.textMuted,
+            )
+            val activeBlockId = collaborator.activeBlockId
+            if (activeBlockId != null) {
+                LavaText(
+                    text = "• block ${activeBlockId.take(6)}",
+                    style = typography.labelSmall,
+                    color = colors.textMuted,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollaboratorFollowControl(
+    isFollowed: Boolean,
+    slotColor: Color,
+    onFollow: () -> Unit,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+
+    if (isFollowed) {
+        LavaSurface(
+            modifier =
+                Modifier.clip(RoundedCornerShape(4.dp))
+                    .clickable(role = Role.Button, onClick = onFollow),
+            color = slotColor.copy(alpha = 0.2f),
+            contentColor = slotColor,
+            shape = RoundedCornerShape(4.dp),
+            border = BorderStroke(1.dp, slotColor),
+        ) {
+            Box(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                LavaText(
+                    text = "Following",
+                    style = typography.labelSmall.copy(fontSize = 10.sp),
+                    color = slotColor,
+                )
+            }
+        }
+    } else {
+        LavaOutlinedButton(onClick = onFollow, compact = true) {
+            LavaText(
+                text = "Follow",
+                style = typography.labelSmall.copy(fontSize = 10.sp),
+                color = colors.textPrimary,
+            )
         }
     }
 }
