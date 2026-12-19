@@ -9,6 +9,11 @@ public interface DevicePairingCoordinator : AutoCloseable {
         payload: PairingPayloadState,
     ): DevicePairingSession
 
+    public suspend fun startPairingHostSession(
+        payload: PairingPayloadState,
+        deviceName: String?,
+    ): DevicePairingSession = startPairingHostSession(payload)
+
     public suspend fun createPairingJoinerSession(
         payload: PairingPayloadState,
     ): DevicePairingSession
