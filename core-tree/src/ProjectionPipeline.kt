@@ -250,6 +250,7 @@ public class ProjectionPipeline(
 
         // Subscribe reactively to TreeStore.treeEvents with CoroutineStart.UNDISPATCHED
         treeEventsJob =
+            @Suppress("ForbiddenUnconfinedDispatcher")
             scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
                 treeStore.treeEvents.collect { event ->
                     if (!isClosed) {
@@ -260,6 +261,7 @@ public class ProjectionPipeline(
 
         // Subscribe reactively to DocumentStore.documentEvents with CoroutineStart.UNDISPATCHED
         docEventsJob =
+            @Suppress("ForbiddenUnconfinedDispatcher")
             scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
                 documentStore.documentEvents.collect { event ->
                     if (!isClosed) {

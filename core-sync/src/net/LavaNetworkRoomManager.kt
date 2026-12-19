@@ -189,6 +189,7 @@ public class LavaNetworkRoomManager(
     private fun startRoomLifecycle(channelId: String, roomFlow: MutableStateFlow<Room?>) {
         val sessionName = channelId
         val roomJob = SupervisorJob(scope.coroutineContext[Job])
+        @Suppress("ForbiddenUnconfinedDispatcher")
         val roomScope = CoroutineScope(scope.coroutineContext + Dispatchers.Unconfined + roomJob)
 
         roomJobs[channelId] = roomJob

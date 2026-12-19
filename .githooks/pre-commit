@@ -23,8 +23,6 @@ for file in "${staged_files[@]}"; do
         touched_modules["${BASH_REMATCH[1]}"]=1
     elif [[ "$file" =~ ^(ui-[^/]+)/ ]]; then
         touched_modules["${BASH_REMATCH[1]}"]=1
-    elif [[ "$file" =~ ^core/ ]]; then
-        touched_modules["core"]=1
     elif [[ "$file" =~ ^(docs/|.*\.md$|LICENSE.*|\.gitignore$|\.gitattributes$|\.githooks/|\.junie/) ]]; then
         # Documentation or metadata changes
         continue
