@@ -29,6 +29,7 @@ import us.tractat.kuilt.core.FabricAvailability
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.PlyId
 import us.tractat.kuilt.core.Rendezvous
+import us.tractat.kuilt.core.SeamState
 import us.tractat.kuilt.core.composite.CompositeLoom
 import us.tractat.kuilt.identity.platform
 import us.tractat.kuilt.store.DurableStore
@@ -269,6 +270,42 @@ val PlatformCompositeLoomTest by testSuite {
         } finally {
             seam.close(CloseReason.Normal)
             loomServer.close()
+        }
+    }
+
+    test("MdnsWebSocketMeshLoom link pump cancellation propagates cleanly without reconnecting") {
+        val peerA = PeerId("peer-cancel-a")
+        val peerB = PeerId("peer-cancel-b")
+
+        val loomA = MdnsWebSocketMeshLoom(selfPeerId = peerA)
+        val loomB = MdnsWebSocketMeshLoom(selfPeerId = peerB)
+
+        val pattern = LavaRendezvous.createPairingPattern("CancelTestRoom", "token-cancel-1")
+        val seamA = loomA.weave(Rendezvous.New(pattern))
+        val seamB = loomB.weave(Rendezvous.New(pattern))
+
+        try {
+            withClue("2-peer mesh convergence before cancellation") {
+                until(10.seconds) {
+                    seamA.peers.value == setOf(peerA, peerB) &&
+                        seamB.peers.value == setOf(peerA, peerB)
+                }
+            }
+
+            seamB.close(CloseReason.Normal)
+            assertTrue(seamB.state.value is SeamState.Torn)
+            assertEquals(setOf(peerB), seamB.peers.value)
+
+            withClue("peerA observes peerB disconnect and peerB does not reconnect") {
+                until(10.seconds) {
+                    seamA.peers.value == setOf(peerA)
+                }
+            }
+        } finally {
+            seamA.close(CloseReason.Normal)
+            seamB.close(CloseReason.Normal)
+            loomA.close()
+            loomB.close()
         }
     }
 

@@ -112,5 +112,45 @@ val LavaRendezvousTest by testSuite {
             assertEquals("0102-0304", parsedPairing.sasCode)
             assertEquals("11:22:33:44:55:66", parsedPairing.tlsPin)
         }
+
+        test("round-trips base64 TLS pin values containing +, /, =, and whitespace") {
+            val base64Pin = "sha256/Ab+Cd/Ef== with space"
+            val rootUri = LavaRendezvous.formatRootInviteUri(
+                rootId = RootId("root-b64"),
+                rootName = "Base64 Vault",
+                roomKey = "room-key-b64",
+                wsEndpoint = "wss://127.0.0.1:443/ws",
+                tlsPin = base64Pin,
+            )
+            assertEquals(
+                "lava:root?id=root-b64&name=Base64%20Vault&key=room-key-b64&addr=wss://127.0.0.1:443/ws&pin=sha256%2FAb%2BCd%2FEf%3D%3D%20with%20space",
+                rootUri,
+            )
+            val parsedRoot = LavaRendezvous.parseRootInviteUri(rootUri)
+            assertNotNull(parsedRoot)
+            assertEquals(base64Pin, parsedRoot.tlsPin)
+
+            val pairingUri = LavaRendezvous.formatPairingUri(
+                rendezvousToken = "token-b64",
+                publicKeyHex = "0102030405060708090a0b0c0d0e0f10",
+                expiresAt = 1234567890L,
+                wsEndpoint = "wss://127.0.0.1:443/ws",
+                tlsPin = base64Pin,
+            )
+            val parsedPairing = LavaRendezvous.parsePairingUri(pairingUri)
+            assertNotNull(parsedPairing)
+            assertEquals(base64Pin, parsedPairing.tlsPin)
+
+            val enriched = LavaRendezvous.enrichWebSocketUrl(
+                url = "wss://127.0.0.1:443/ws",
+                roomKey = "room-key-b64",
+                sessionName = "lava:root:root-b64",
+                tlsPin = base64Pin,
+            )
+            assertEquals(
+                "wss://127.0.0.1:443/ws?room=room-key-b64&session=lava:root:root-b64&pin=sha256%2FAb%2BCd%2FEf%3D%3D%20with%20space",
+                enriched,
+            )
+        }
     }
 }

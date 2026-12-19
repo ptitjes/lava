@@ -697,16 +697,18 @@ internal class MdnsWebSocketMeshSeam(
                     incomingChannel.send(Swatch(sender = peerId, payload = payload, sequence = seq))
                 }
             }
-        } catch (_: CancellationException) {
-            // Normal coroutine cancellation
+        } catch (c: CancellationException) {
+            throw c
         } catch (_: Exception) {
             // Link dropped
         } finally {
-            linkMutex.withLock {
-                val current = links[peerId]
-                if (current?.wsSession === wsSession) {
-                    links.remove(peerId)
-                    _peers.update { setOf(selfId) + links.keys }
+            withContext(NonCancellable) {
+                linkMutex.withLock {
+                    val current = links[peerId]
+                    if (current?.wsSession === wsSession) {
+                        links.remove(peerId)
+                        _peers.update { setOf(selfId) + links.keys }
+                    }
                 }
             }
         }

@@ -140,7 +140,7 @@ public object LavaRendezvous {
         val withAddr =
             if (!wsEndpoint.isNullOrBlank()) "$withSas&addr=${wsEndpoint.replace(" ", "%20")}"
             else withSas
-        return if (!tlsPin.isNullOrBlank()) "$withAddr&pin=${tlsPin.replace(" ", "%20")}"
+        return if (!tlsPin.isNullOrBlank()) "$withAddr&pin=${percentEncodeQueryValue(tlsPin)}"
         else withAddr
     }
 
@@ -166,7 +166,7 @@ public object LavaRendezvous {
             params["sas"]
                 ?: (if (key.length >= 8) key.take(8).chunked(4).joinToString("-").uppercase()
                 else "")
-        val pin = params["pin"] ?: params["tlsPin"] ?: ""
+        val pin = (params["pin"] ?: params["tlsPin"])?.let(::percentDecodeQueryValue) ?: ""
         return PairingPayloadState(
             rendezvousToken = token,
             masterPublicKeyHex = key,
@@ -203,7 +203,7 @@ public object LavaRendezvous {
         val withAddr =
             if (!wsEndpoint.isNullOrBlank()) "$base&addr=${wsEndpoint.replace(" ", "%20")}"
             else base
-        return if (!tlsPin.isNullOrBlank()) "$withAddr&pin=${tlsPin.replace(" ", "%20")}"
+        return if (!tlsPin.isNullOrBlank()) "$withAddr&pin=${percentEncodeQueryValue(tlsPin)}"
         else withAddr
     }
 
@@ -221,7 +221,7 @@ public object LavaRendezvous {
         val key = params["key"] ?: ""
         val addr = params["addr"]?.replace("%20", " ")
         val peer = params["peer"]?.replace("%20", " ")
-        val pin = params["pin"] ?: params["tlsPin"]
+        val pin = (params["pin"] ?: params["tlsPin"])?.let(::percentDecodeQueryValue)
         return RootInviteState(
             rootId = id.toRootId(),
             name = name,
@@ -256,7 +256,7 @@ public object LavaRendezvous {
                 !wsEndpoint.isNullOrBlank() && !resolvedPin.isNullOrBlank() && "pin=" !in wsEndpoint
             ) {
                 val sep = if ('?' in wsEndpoint) "&" else "?"
-                "$wsEndpoint${sep}pin=${resolvedPin.replace(" ", "%20")}"
+                "$wsEndpoint${sep}pin=${percentEncodeQueryValue(resolvedPin)}"
             } else {
                 wsEndpoint
             }
@@ -315,10 +315,66 @@ public object LavaRendezvous {
         }
         if (!tlsPin.isNullOrBlank() && "pin=" !in result) {
             val sep = if ('?' in result) "&" else "?"
-            result = "$result${sep}pin=${tlsPin.replace(" ", "%20")}"
+            result = "$result${sep}pin=${percentEncodeQueryValue(tlsPin)}"
         }
         return result
     }
+
+    private fun percentEncodeQueryValue(value: String): String {
+        val bytes = value.encodeToByteArray()
+        val sb = StringBuilder(bytes.size)
+        for (b in bytes) {
+            val c = b.toInt() and 0xFF
+            val isUnreservedOrColon =
+                (c in 'A'.code..'Z'.code) ||
+                    (c in 'a'.code..'z'.code) ||
+                    (c in '0'.code..'9'.code) ||
+                    c == '-'.code ||
+                    c == '_'.code ||
+                    c == '.'.code ||
+                    c == '~'.code ||
+                    c == ':'.code
+            if (isUnreservedOrColon) {
+                sb.append(c.toChar())
+            } else {
+                sb.append('%')
+                sb.append("0123456789ABCDEF"[c ushr 4])
+                sb.append("0123456789ABCDEF"[c and 0x0F])
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun percentDecodeQueryValue(value: String): String {
+        if ('%' !in value) return value
+        val out = ArrayList<Byte>(value.length)
+        var i = 0
+        while (i < value.length) {
+            val ch = value[i]
+            if (ch == '%' && i + 2 < value.length) {
+                val hi = hexDigit(value[i + 1])
+                val lo = hexDigit(value[i + 2])
+                if (hi >= 0 && lo >= 0) {
+                    out.add(((hi shl 4) or lo).toByte())
+                    i += 3
+                    continue
+                }
+            }
+            for (b in ch.toString().encodeToByteArray()) {
+                out.add(b)
+            }
+            i++
+        }
+        return out.toByteArray().decodeToString()
+    }
+
+    private fun hexDigit(c: Char): Int =
+        when (c) {
+            in '0'..'9' -> c - '0'
+            in 'A'..'F' -> c - 'A' + 10
+            in 'a'..'f' -> c - 'a' + 10
+            else -> -1
+        }
 
     private suspend fun sha256(data: ByteArray): ByteArray {
         val hasher = CryptographyProvider.Default.get(SHA256).hasher()
