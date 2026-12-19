@@ -65,6 +65,7 @@ public object AndroidAppGraphs {
         settingsStore: SettingsStore? = null,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
         httpClient: HttpClient = HttpClient(),
+        enableHubPly: Boolean = settingsStore != null,
     ): Loom {
         val selfPeerId = PeerId(peerId)
         val lanPlies = mutableListOf<Pair<PlyId, Loom>>()
@@ -72,7 +73,7 @@ public object AndroidAppGraphs {
             lanPlies.add(PlyId("nearby") to nearbyLoom)
         }
 
-        if (settingsStore == null) {
+        if (!enableHubPly) {
             return if (lanPlies.isNotEmpty()) {
                 CloseableCompositeLoom(lanPlies, httpClient)
             } else {
@@ -134,16 +135,17 @@ public object AndroidAppGraphs {
                     } else {
                         InMemoryDeviceKeyStore()
                     }
-            val identityStore = LavaIdentityStore(store, deviceKeyStore = activeDeviceKeyStore)
-            val settingsStore = LavaSettingsStore(store, identityStore)
             val peerId =
                 IdentityStore.getPersistedPeerId(store)
                     ?: "peer-${java.util.UUID.randomUUID().toString().take(8)}"
             val activeLoom =
                 loom
-                    ?: createDefaultLoom(peerId, settingsStore = settingsStore).also {
-                        createdDefaultLoom = it
-                    }
+                    ?: createDefaultLoom(
+                            peerId = peerId,
+                            dispatcher = dispatcher,
+                            enableHubPly = true,
+                        )
+                        .also { createdDefaultLoom = it }
 
             val revocationList = RevocationList.open(PrefixedDurableStore(store))
             val personaStore = PersonaStore.open(PrefixedDurableStore(store), activeDeviceKeyStore)
@@ -169,6 +171,13 @@ public object AndroidAppGraphs {
                         hubInceptionLookup = KtorHubInceptionLookup(dispatcher = dispatcher),
                     )
             val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
+            (activeLoom as? DynamicCompositeLoom)?.hubPlyController?.let { controller ->
+                controller.attachStatusTracker(coreGraph.hubConnectionStatusTracker)
+                controller.attachSettingsStore(coreGraph.settingsStore)
+            }
+            (activeLoom as? AutoCloseable)?.let { closeable ->
+                appGraph.lifecycle.registerCloseable { closeable.close() }
+            }
             succeeded = true
             return coreGraph to appGraph
         } finally {

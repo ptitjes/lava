@@ -7,10 +7,8 @@ import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.foundation.storage.PrefixedDurableStore
 import io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
-import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.runtime.CoreGraph
-import io.github.ptitjes.lava.core.settings.LavaSettingsStore
 import io.github.ptitjes.lava.core.settings.SettingsStore
 import io.github.ptitjes.lava.net.DynamicCompositeLoom
 import io.github.ptitjes.lava.net.HubPlyController
@@ -61,6 +59,7 @@ public object JvmAppGraphs {
             install(WebSockets)
         },
         deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
+        enableHubPly: Boolean = settingsStore != null,
     ): Loom {
         val sessionSuffix = java.util.UUID.randomUUID().toString().take(8)
         val selfPeerId = PeerId("$peerId-$sessionSuffix")
@@ -76,7 +75,7 @@ public object JvmAppGraphs {
             lanPlies.add(PlyId("nw") to NwPlatformLoom(selfPeerId = selfPeerId))
         }
 
-        if (settingsStore == null) {
+        if (!enableHubPly) {
             return CloseableCompositeLoom(plies = lanPlies, httpClient = httpClient)
         }
 
@@ -115,9 +114,6 @@ public object JvmAppGraphs {
         try {
             val store = SqliteDurableStore(activeDatabase)
             val activeDeviceKeyStore = deviceKeyStore ?: defaultDeviceKeyStore(dataDir)
-            val identityStore = LavaIdentityStore(store, deviceKeyStore = activeDeviceKeyStore)
-            val settingsStore = LavaSettingsStore(store, identityStore)
-
             // Read persisted peerId if available; do not auto-generate a Persona identity
             // before onboarding
             val peerId =
@@ -127,9 +123,9 @@ public object JvmAppGraphs {
                 loom
                     ?: createDefaultLoom(
                             peerId,
-                            settingsStore = settingsStore,
                             dispatcher = dispatcher,
                             deviceKeyStore = activeDeviceKeyStore,
+                            enableHubPly = true,
                         )
                         .also { createdDefaultLoom = it }
 
@@ -157,11 +153,13 @@ public object JvmAppGraphs {
                         hubInceptionLookup = KtorHubInceptionLookup(dispatcher = dispatcher),
                     )
             val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
-            (activeLoom as? DynamicCompositeLoom)
-                ?.hubPlyController
-                ?.attachStatusTracker(
-                    coreGraph.hubConnectionStatusTracker,
-                )
+            (activeLoom as? DynamicCompositeLoom)?.hubPlyController?.let { controller ->
+                controller.attachStatusTracker(coreGraph.hubConnectionStatusTracker)
+                controller.attachSettingsStore(coreGraph.settingsStore)
+            }
+            (activeLoom as? AutoCloseable)?.let { closeable ->
+                appGraph.lifecycle.registerCloseable { closeable.close() }
+            }
             succeeded = true
             return coreGraph to appGraph
         } finally {

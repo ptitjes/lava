@@ -54,7 +54,7 @@ private suspend fun createStartedInMemoryCoreGraph(
             loom = loom,
             deviceKeyStore = deviceKeyStore,
         )
-    appGraph.close()
+    coreGraph.lifecycle.registerCloseable { appGraph.close() }
     coreGraph.start()
     return coreGraph
 }
@@ -65,7 +65,7 @@ private suspend fun createStartedCoreGraph(
     deviceKeyStore: us.tractat.kuilt.identity.DeviceKeyStore? = null,
 ): CoreGraph {
     val (coreGraph, appGraph) = JvmAppGraphs.create(dataDir = dataDir, loom = loom, deviceKeyStore = deviceKeyStore)
-    appGraph.close()
+    coreGraph.lifecycle.registerCloseable { appGraph.close() }
     coreGraph.start()
     return coreGraph
 }
