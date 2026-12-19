@@ -56,4 +56,5 @@ settings:
         dependency: $libs.metro.compiler.plugin
 
 test-dependencies:
+  - $libs.kuilt.identity.test
   - $libs.kuilt.session.test

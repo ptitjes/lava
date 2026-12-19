@@ -77,18 +77,22 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
             val wsB = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-mux-b", loom = loomB)
 
             try {
+                val identA = wsA.identityStore.getOrCreateIdentity()
+                val identB = wsB.identityStore.getOrCreateIdentity()
                 val rootId = RootId("root-shared-mux")
                 wsA.treeStore.createRoot("Shared", rootId = rootId)
-                wsA.treeStore.setRootShared(rootId, true)
+                wsA.accessPolicyStore.grantAccess(rootId, identA.userId, AccessRole.Owner)
+                wsA.accessPolicyStore.grantAccess(rootId, identB.userId, AccessRole.Editor)
                 val docId = DocId("doc-shared-mux")
                 wsA.treeStore.createDocRef(
                     rootId = rootId,
                     docId = docId,
                     name = "Shared Doc",
                 )
+                val inviteUri = wsA.syncCoordinator.hostSharedRoot(rootId)
+                val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
 
-                wsB.treeStore.createRoot("Shared", rootId = rootId)
-                wsB.treeStore.setRootShared(rootId, true)
+                wsB.syncCoordinator.joinSharedRoot(parsedInvite)
                 wsB.treeStore.createDocRef(
                     rootId = rootId,
                     docId = docId,
@@ -277,16 +281,23 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
             val wsB = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-diag-traffic-b", loom = loomB)
 
             try {
+                val identA = wsA.identityStore.getOrCreateIdentity()
+                val identB = wsB.identityStore.getOrCreateIdentity()
                 val rootId = RootId("root-diag-traffic-mesh")
                 val channelId = NetworkRoomManager.rootChannelId(rootId)
                 val hostRoot = wsA.treeStore.createRoot("Shared Diag", rootId = rootId)
+                wsA.accessPolicyStore.grantAccess(hostRoot.rootId, identA.userId, AccessRole.Owner)
+                wsA.accessPolicyStore.grantAccess(hostRoot.rootId, identB.userId, AccessRole.Editor)
                 wsA.treeStore.createDocRef(hostRoot.rootId, DocId("doc-diag-1"), "Doc1.md")
                 val inviteUri = wsA.syncCoordinator.hostSharedRoot(hostRoot.rootId)
                 val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
                 wsB.syncCoordinator.joinSharedRoot(parsedInvite)
                 wsB.treeStore.createDocRef(hostRoot.rootId, DocId("doc-diag-2"), "Doc2.md")
+                wsB.presenceService.updateLocalCaret(DocId("doc-diag-1"), offset = 4)
 
-                withClue("Both peers observe each other in peerMetrics, connectedPeerCount, and channelMetrics") {
+                withClue("Both peers observe each other via Member.persona in peerMetrics, connectedPeerCount, presence, and channelMetrics") {
+                    val keyA = ReplicaId(identA.userId)
+                    val keyB = ReplicaId(identB.userId)
                     until(30.seconds) {
                         val stateA = wsA.networkDiagnosticsService.syncState.value
                         val stateB = wsB.networkDiagnosticsService.syncState.value
@@ -294,13 +305,17 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                         val peersB = wsB.networkDiagnosticsService.peerMetrics.value
                         val chanA = stateA.channelMetrics.find { it.channelId == channelId }
                         val chanB = stateB.channelMetrics.find { it.channelId == channelId }
+                        val presenceA = wsA.presenceService.observePresenceState(DocId("doc-diag-1")).value
 
-                        peersA.containsKey(ReplicaId("peer-diag-traffic-b")) &&
-                            peersA[ReplicaId("peer-diag-traffic-b")]?.isConnected == true &&
-                            peersA[ReplicaId("peer-diag-traffic-b")]?.activeChannels?.contains(channelId) == true &&
-                            peersB.containsKey(ReplicaId("peer-diag-traffic-a")) &&
-                            peersB[ReplicaId("peer-diag-traffic-a")]?.isConnected == true &&
-                            peersB[ReplicaId("peer-diag-traffic-a")]?.activeChannels?.contains(channelId) == true &&
+                        peersA.containsKey(keyB) &&
+                            peersA[keyB]?.personaId == identB.userId &&
+                            peersA[keyB]?.isConnected == true &&
+                            peersA[keyB]?.activeChannels?.contains(channelId) == true &&
+                            peersB.containsKey(keyA) &&
+                            peersB[keyA]?.personaId == identA.userId &&
+                            peersB[keyA]?.isConnected == true &&
+                            peersB[keyA]?.activeChannels?.contains(channelId) == true &&
+                            presenceA.remoteCarets.any { it.personaId == identB.userId } &&
                             stateA.connectedPeerCount == 1 &&
                             stateB.connectedPeerCount == 1 &&
                             chanA != null &&
