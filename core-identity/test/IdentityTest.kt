@@ -12,61 +12,8 @@ import us.tractat.kuilt.identity.verifyApp
 
 val IdentityTest by testSuite {
 
-    testSuite("User Master Identity") {
-        test("generates a new UserIdentity with a valid Ed25519 keypair.") {
-            val identity = UserIdentity.generate()
-
-            assertNotNull(identity.userId)
-            assertEquals(16, identity.userId.length)
-            assertEquals(32, identity.publicKeyBytes.size)
-        }
-
-        test("produces a stable userId across repeated generations of the same keypair.") {
-            val identity = UserIdentity.generate()
-            val sameIdentity = UserIdentity(identity.keyPair, identity.publicKeyBytes, identity.privateKeyBytes)
-            assertEquals(identity.userId, sameIdentity.userId)
-            assertTrue(identity.publicKeyBytes.contentEquals(sameIdentity.publicKeyBytes))
-        }
-
-        test("restores UserIdentity from private and public key bytes accurately.") {
-            val original = UserIdentity.generate()
-            val restored = UserIdentity.fromKeyBytes(
-                privateKeyBytes = original.privateKeyBytes,
-                publicKeyBytes = original.publicKeyBytes,
-            )
-            assertEquals(original.userId, restored.userId)
-            assertTrue(original.publicKeyBytes.contentEquals(restored.publicKeyBytes))
-            assertTrue(original.privateKeyBytes!!.contentEquals(restored.privateKeyBytes!!))
-        }
-    }
 
     testSuite("Recovery Phrase") {
-        test("generates a new UserIdentity with a valid 24-word recovery phrase.") {
-            val (identity, recoveryPhrase) = UserIdentity.generateWithRecoveryPhrase()
-
-            assertEquals(24, recoveryPhrase.words.size)
-            assertEquals(32, identity.publicKeyBytes.size)
-            assertEquals(32, identity.privateKeyBytes!!.size)
-
-            val parsed = RecoveryPhrase.parse(recoveryPhrase.phrase)
-            assertEquals(recoveryPhrase, parsed)
-        }
-
-        test("deterministically restores bit-identical UserIdentity from the same recovery phrase.") {
-            val (original, recoveryPhrase) = UserIdentity.generateWithRecoveryPhrase()
-
-            val restored1 = UserIdentity.fromRecoveryPhrase(recoveryPhrase)
-            val restored2 = UserIdentity.fromRecoveryPhrase(recoveryPhrase.phrase)
-
-            assertEquals(original.userId, restored1.userId)
-            assertTrue(original.publicKeyBytes.contentEquals(restored1.publicKeyBytes))
-            assertTrue(original.privateKeyBytes!!.contentEquals(restored1.privateKeyBytes!!))
-
-            assertEquals(original.userId, restored2.userId)
-            assertTrue(original.publicKeyBytes.contentEquals(restored2.publicKeyBytes))
-            assertTrue(original.privateKeyBytes!!.contentEquals(restored2.privateKeyBytes))
-        }
-
         test("round-trips 32-byte entropy through RecoveryPhrase.") {
             val entropy = ByteArray(32) { (it * 7 + 3).toByte() }
             val phrase = RecoveryPhrase.fromEntropy(entropy)
@@ -83,14 +30,14 @@ val IdentityTest by testSuite {
         }
 
         test("normalizes whitespace and case when parsing recovery phrase.") {
-            val (_, recoveryPhrase) = UserIdentity.generateWithRecoveryPhrase()
+            val recoveryPhrase = RecoveryPhrase.fromEntropy(ByteArray(32) { (it * 7 + 3).toByte() })
             val messy = "  " + recoveryPhrase.words.joinToString("   ") { it.uppercase() } + "\n"
             val parsed = RecoveryPhrase.parse(messy)
             assertEquals(recoveryPhrase, parsed)
         }
 
         test("rejects invalid word counts with RecoveryPhraseException.") {
-            val (_, recoveryPhrase) = UserIdentity.generateWithRecoveryPhrase()
+            val recoveryPhrase = RecoveryPhrase.fromEntropy(ByteArray(32) { (it * 7 + 3).toByte() })
 
             assertFailsWith<RecoveryPhraseException> { RecoveryPhrase.parse("") }
             assertFailsWith<RecoveryPhraseException> {
@@ -105,7 +52,7 @@ val IdentityTest by testSuite {
         }
 
         test("rejects unknown words with RecoveryPhraseException.") {
-            val (_, recoveryPhrase) = UserIdentity.generateWithRecoveryPhrase()
+            val recoveryPhrase = RecoveryPhrase.fromEntropy(ByteArray(32) { (it * 7 + 3).toByte() })
             val badWords = recoveryPhrase.words.toMutableList()
             badWords[5] = "notabip39word"
 
@@ -117,7 +64,7 @@ val IdentityTest by testSuite {
         }
 
         test("rejects checksum mismatches with RecoveryPhraseException.") {
-            val (_, recoveryPhrase) = UserIdentity.generateWithRecoveryPhrase()
+            val recoveryPhrase = RecoveryPhrase.fromEntropy(ByteArray(32) { (it * 7 + 3).toByte() })
             val badWords = recoveryPhrase.words.toMutableList()
             badWords[23] = if (badWords[23] == "abandon") "ability" else "abandon"
 
@@ -167,123 +114,12 @@ val IdentityTest by testSuite {
         }
     }
 
-    testSuite("Device Certificate Issuance") {
-        test("user identity issues a valid DeviceCertificate for a device.") {
-            val user = UserIdentity.generate()
-            val deviceKeys = DeviceKeyPair.generate()
 
-            val certificate = user.issueDeviceCertificate(deviceKeys)
 
-            assertEquals(user.userId, certificate.payload.userId)
-            assertEquals(deviceKeys.didKey.value, certificate.payload.deviceDidKey)
-            assertTrue(
-                certificate.payload.deviceSealPublicKey.contentEquals(deviceKeys.encryptionPublicKeyBytes),
-                "Certificate must carry the device's seal public key",
-            )
-            assertTrue(user.verifyCertificateSignature(certificate))
-        }
-
-        test("certificate signature verification fails for a certificate from a different user.") {
-            val userA = UserIdentity.generate()
-            val userB = UserIdentity.generate()
-            val deviceKeys = DeviceKeyPair.generate()
-
-            val certificate = userA.issueDeviceCertificate(deviceKeys)
-
-            assertFalse(
-                userB.verifyCertificateSignature(certificate),
-                "User B must not accept a certificate signed by User A",
-            )
-        }
-    }
-
-    testSuite("Device Signature Verification") {
-        test("verifies a device signature using the certificate chain.") {
-            val user = UserIdentity.generate()
-            val deviceKeys = DeviceKeyPair.generate()
-
-            val certificate = user.issueDeviceCertificate(deviceKeys)
-
-            val data = "document commit payload".encodeToByteArray()
-            val signature = deviceKeys.sign(data)
-
-            assertTrue(
-                user.verifyDeviceSignature(data, signature, certificate),
-                "Valid device signature must verify through the certificate chain",
-            )
-        }
-
-        test("rejects a signature from an unauthorized device.") {
-            val user = UserIdentity.generate()
-            val authorizedDevice = DeviceKeyPair.generate()
-            val unauthorizedDevice = DeviceKeyPair.generate()
-
-            val certificate = user.issueDeviceCertificate(authorizedDevice)
-
-            val data = "malicious edit".encodeToByteArray()
-            val rogueSignature = unauthorizedDevice.sign(data)
-
-            assertFalse(
-                user.verifyDeviceSignature(data, rogueSignature, certificate),
-                "Signature from unauthorized device must be rejected",
-            )
-        }
-
-        test("rejects a tampered payload signed by an authorized device.") {
-            val user = UserIdentity.generate()
-            val deviceKeys = DeviceKeyPair.generate()
-
-            val certificate = user.issueDeviceCertificate(deviceKeys)
-
-            val originalData = "original content".encodeToByteArray()
-            val signature = deviceKeys.sign(originalData)
-            val tamperedData = "tampered content".encodeToByteArray()
-
-            assertFalse(
-                user.verifyDeviceSignature(tamperedData, signature, certificate),
-                "Tampered data must fail verification even with a valid certificate",
-            )
-        }
-    }
-
-    testSuite("Signed Commit") {
-        test("packages a signed commit with data, signature, and certificate.") {
-            val user = UserIdentity.generate()
-            val deviceKeys = DeviceKeyPair.generate()
-
-            val certificate = user.issueDeviceCertificate(deviceKeys)
-
-            val commitData = "tree mutation payload".encodeToByteArray()
-            val signature = deviceKeys.sign(commitData)
-
-            val commit =
-                SignedCommit(
-                    data = commitData,
-                    signature = signature,
-                    certificate = certificate,
-                )
-
-            assertTrue(commit.data.contentEquals(commitData))
-            assertTrue(commit.signature.contentEquals(signature))
-            assertEquals(certificate, commit.certificate)
-
-            // Verify the commit is authentic
-            assertTrue(
-                user.verifyDeviceSignature(commit.data, commit.signature, commit.certificate),
-                "Signed commit must verify through the certificate chain",
-            )
-        }
-    }
 
     testSuite("Pairing QR Code") {
         test("generates an ephemeral keypair and encodes a low-density QR payload.") {
-            val user = UserIdentity.generate()
-            val existingDevice = DeviceKeyPair.generate()
-
-            val qrCode = PairingQRCode.generate(
-                userIdentity = user,
-                deviceKeyPair = existingDevice,
-            )
+            val qrCode = PairingQRCode.generate()
 
             // QR payload must start with the lava:pair scheme
             assertTrue(
@@ -326,13 +162,7 @@ val IdentityTest by testSuite {
         }
 
         test("QR payload is short enough for low-density encoding.") {
-            val user = UserIdentity.generate()
-            val existingDevice = DeviceKeyPair.generate()
-
-            val qrCode = PairingQRCode.generate(
-                userIdentity = user,
-                deviceKeyPair = existingDevice,
-            )
+            val qrCode = PairingQRCode.generate()
 
             // Low-density QR codes should stay under 200 characters for reliable scanning
             assertTrue(
@@ -379,14 +209,10 @@ val IdentityTest by testSuite {
 
     testSuite("Pairing Protocol - Full Handshake") {
         test("completes a two-stage pairing protocol between enrolling and existing devices.") {
-            val user = UserIdentity.generate()
             val existingDevice = DeviceKeyPair.generate()
 
             // Stage 1: Existing device generates QR code
-            val qrCode = PairingQRCode.generate(
-                userIdentity = user,
-                deviceKeyPair = existingDevice,
-            )
+            val qrCode = PairingQRCode.generate()
 
             // Stage 2: New device scans QR and initiates pairing
             val newDeviceKeys = DeviceKeyPair.generate()
@@ -419,41 +245,10 @@ val IdentityTest by testSuite {
             )
         }
 
-        test("issues a DeviceCertificate upon successful SAC confirmation.") {
-            val user = UserIdentity.generate()
-            val existingDevice = DeviceKeyPair.generate()
-
-            val qrCode = PairingQRCode.generate(
-                userIdentity = user,
-                deviceKeyPair = existingDevice,
-            )
-
-            val newDeviceKeys = DeviceKeyPair.generate()
-            val (initiator, handshake) = PairingProtocol.Initiator.initiate(qrCode, newDeviceKeys)
-            val sharedSecret = initiator.deriveSharedSecret(handshake)
-
-            // Upon SAC confirmation, existing device issues certificate
-            val certificate = user.issueDeviceCertificate(newDeviceKeys)
-
-            // Verify the certificate is valid
-            assertTrue(
-                user.verifyCertificateSignature(certificate),
-                "Issued certificate must verify against the user's master key",
-            )
-
-            // The new device can verify the certificate chain
-            assertEquals(newDeviceKeys.didKey.value, certificate.payload.deviceDidKey)
-            assertTrue(
-                certificate.payload.deviceSealPublicKey.contentEquals(newDeviceKeys.encryptionPublicKeyBytes),
-                "Certificate must bind the new device's encryption key",
-            )
-        }
-
         test("securely encrypts and transfers symmetric Root Content Keys using the shared secret.") {
-            val user = UserIdentity.generate()
             val existingDevice = DeviceKeyPair.generate()
 
-            val qrCode = PairingQRCode.generate(userIdentity = user, deviceKeyPair = existingDevice)
+            val qrCode = PairingQRCode.generate()
             val newDeviceKeys = DeviceKeyPair.generate()
 
             val (initiator, handshake) = PairingProtocol.Initiator.initiate(qrCode, newDeviceKeys)
@@ -484,8 +279,7 @@ val IdentityTest by testSuite {
             )
         }
 
-        test("end-to-end: full pairing with QR scan, SAC check, certificate issuance, root key transfer, and signed commit verification.") {
-            val user = UserIdentity.generate()
+        test("end-to-end: full pairing with QR scan, SAC check, and root key transfer.") {
             val existingDevice = DeviceKeyPair.generate()
 
             // 1. Enrolling device generates ephemeral keypair and displays low-density QR code payload
@@ -518,256 +312,33 @@ val IdentityTest by testSuite {
             assertEquals(sacA.display, sacB.display, "Both devices must display identical SAC codes")
             assertTrue(sacA.display.matches(Regex("[0-9A-Z]{4}-[0-9A-Z]{4}")))
 
-            // 4. Upon confirmation, existing device issues signed DeviceCertificate and transfers Root Content Keys
-            val newDeviceKeys = DeviceKeyPair.generate()
-            val certificate = user.issueDeviceCertificate(newDeviceKeys)
-
+            // 4. Upon confirmation, existing device transfers Root Content Keys
             val originalRootKey = RootContentKey("root-main-vault", ByteArray(32) { (it + 42).toByte() })
             val encryptedKeyBox = existingInitiator.encryptRootContentKey(sharedSecretExisting, originalRootKey)
 
-            // 5. Enrolling device decrypts the Root Content Key and verifies certificate
+            // 5. Enrolling device decrypts the Root Content Key
             val decryptedRootKey = enrollingResponder.decryptRootContentKey(sharedSecretEnrolling, encryptedKeyBox)
             assertTrue(originalRootKey.keyBytes.contentEquals(decryptedRootKey.keyBytes))
-            assertTrue(user.verifyCertificateSignature(certificate))
-
-            // 6. Enrolling device signs a commit with the new delegated key and existing device verifies
-            val commitData = "first document edit from enrolled secondary device".encodeToByteArray()
-            val signature = newDeviceKeys.sign(commitData)
-
-            assertTrue(
-                user.verifyDeviceSignature(commitData, signature, certificate),
-                "Enrolled device commit must verify through the certificate chain",
-            )
         }
     }
 
-    testSuite("Device Revocation") {
-        test("user identity publishes a signed DeviceRevocation statement.") {
-            val user = UserIdentity.generate()
-            val deviceKeys = DeviceKeyPair.generate()
 
-            val revocation = user.revokeDevice(deviceKeys.didKey)
 
-            assertEquals(user.userId, revocation.revocation.userId)
-            assertEquals(deviceKeys.didKey.value, revocation.revocation.revokedDeviceDidKey)
-            assertTrue(revocation.revocation.revocationTimestamp > 0)
-        }
-
-        test("revocation signature verifies against the issuing user's master key.") {
-            val user = UserIdentity.generate()
-            val deviceKeys = DeviceKeyPair.generate()
-
-            val revocation = user.revokeDevice(deviceKeys.didKey)
-
-            assertTrue(
-                user.verifyRevocation(revocation),
-                "Revocation must verify against the issuing user's master key",
-            )
-        }
-
-        test("revocation signature fails for a different user.") {
-            val userA = UserIdentity.generate()
-            val userB = UserIdentity.generate()
-            val deviceKeys = DeviceKeyPair.generate()
-
-            val revocation = userA.revokeDevice(deviceKeys.didKey)
-
-            assertFalse(
-                userB.verifyRevocation(revocation),
-                "User B must not accept a revocation signed by User A",
-            )
-        }
-
-        test("revocation with mismatched userId fails verification.") {
-            val user = UserIdentity.generate()
-            val deviceKeys = DeviceKeyPair.generate()
-
-            val revocation = user.revokeDevice(deviceKeys.didKey)
-
-            // Tamper with the userId in the revocation payload
-            val tamperedRevocation =
-                SignedDeviceRevocation(
-                    revocation =
-                        DeviceRevocation(
-                            userId = "tampered-user-id",
-                            revokedDeviceDidKey = revocation.revocation.revokedDeviceDidKey,
-                            revocationTimestamp = revocation.revocation.revocationTimestamp,
-                        ),
-                    signature = revocation.signature,
-                )
-
-            assertFalse(
-                user.verifyRevocation(tamperedRevocation),
-                "Revocation with mismatched userId must fail verification",
-            )
-        }
-    }
-
-    testSuite("Revocation List") {
-        test("empty revocation list does not reject any device.") {
-            val list = RevocationList()
-
-            val deviceKeys = DeviceKeyPair.generate()
-            assertFalse(
-                list.isRevoked(deviceKeys.didKey),
-                "Empty revocation list must not reject any device",
-            )
-            assertEquals(0, list.size)
-        }
-
-        test("adding a revocation marks the device as revoked.") {
-            val user = UserIdentity.generate()
-            val deviceKeys = DeviceKeyPair.generate()
-
-            val revocation = user.revokeDevice(deviceKeys.didKey)
-            val list = RevocationList().add(revocation)
-
-            assertTrue(
-                list.isRevoked(deviceKeys.didKey),
-                "Device must be marked as revoked after adding the revocation",
-            )
-            assertEquals(1, list.size)
-        }
-
-        test("non-revoked device is not affected by another device's revocation.") {
-            val user = UserIdentity.generate()
-            val revokedDevice = DeviceKeyPair.generate()
-            val activeDevice = DeviceKeyPair.generate()
-
-            val revocation = user.revokeDevice(revokedDevice.didKey)
-            val list = RevocationList().add(revocation)
-
-            assertTrue(list.isRevoked(revokedDevice.didKey))
-            assertFalse(
-                list.isRevoked(activeDevice.didKey),
-                "Active device must not be affected by another device's revocation",
-            )
-        }
-
-        test("merging revocation lists combines all revocations.") {
-            val user = UserIdentity.generate()
-            val deviceA = DeviceKeyPair.generate()
-            val deviceB = DeviceKeyPair.generate()
-
-            val revocationA = user.revokeDevice(deviceA.didKey)
-            val revocationB = user.revokeDevice(deviceB.didKey)
-
-            val listA = RevocationList().add(revocationA)
-            val listB = RevocationList().add(revocationB)
-            val merged = listA.merge(listB)
-
-            assertTrue(merged.isRevoked(deviceA.didKey))
-            assertTrue(merged.isRevoked(deviceB.didKey))
-            assertEquals(2, merged.size)
-        }
-
-        test("original lists remain unchanged after merge (immutability).") {
-            val user = UserIdentity.generate()
-            val deviceA = DeviceKeyPair.generate()
-            val deviceB = DeviceKeyPair.generate()
-
-            val revocationA = user.revokeDevice(deviceA.didKey)
-            val revocationB = user.revokeDevice(deviceB.didKey)
-
-            val listA = RevocationList().add(revocationA)
-            val listB = RevocationList().add(revocationB)
-            listA.merge(listB)
-
-            assertEquals(1, listA.size)
-            assertEquals(1, listB.size)
-            assertFalse(listA.isRevoked(deviceB.didKey))
-            assertFalse(listB.isRevoked(deviceA.didKey))
-        }
-    }
-
-    testSuite("Revocation Verification for Signed Commits") {
-        test("accepts a commit from a non-revoked device.") {
-            val user = UserIdentity.generate()
-            val deviceKeys = DeviceKeyPair.generate()
-
-            val certificate = user.issueDeviceCertificate(deviceKeys)
-
-            val commitData = "valid commit".encodeToByteArray()
-            val signature = deviceKeys.sign(commitData)
-            val commit = SignedCommit(commitData, signature, certificate)
-
-            val list = RevocationList()
-
-            assertTrue(
-                list.verifyCommitNotRevoked(commit, user),
-                "Commit from non-revoked device must be accepted",
-            )
-        }
-
-        test("rejects a commit from a revoked device.") {
-            val user = UserIdentity.generate()
-            val deviceKeys = DeviceKeyPair.generate()
-
-            val certificate = user.issueDeviceCertificate(deviceKeys)
-
-            val commitData = "revoked device commit".encodeToByteArray()
-            val signature = deviceKeys.sign(commitData)
-            val commit = SignedCommit(commitData, signature, certificate)
-
-            val revocation = user.revokeDevice(deviceKeys.didKey)
-            val list = RevocationList().add(revocation)
-
-            assertFalse(
-                list.verifyCommitNotRevoked(commit, user),
-                "Commit from revoked device must be rejected immediately",
-            )
-        }
-
-        test("revoking one device does not block commits from other authorized devices.") {
-            val user = UserIdentity.generate()
-            val revokedDevice = DeviceKeyPair.generate()
-            val activeDevice = DeviceKeyPair.generate()
-
-            val revokedCert = user.issueDeviceCertificate(revokedDevice)
-            val activeCert = user.issueDeviceCertificate(activeDevice)
-
-            val revocation = user.revokeDevice(revokedDevice.didKey)
-            val list = RevocationList().add(revocation)
-
-            // Revoked device commit
-            val revokedCommit =
-                SignedCommit(
-                    data = "revoked".encodeToByteArray(),
-                    signature = revokedDevice.sign("revoked".encodeToByteArray()),
-                    certificate = revokedCert,
-                )
-
-            // Active device commit
-            val activeCommit =
-                SignedCommit(
-                    data = "active".encodeToByteArray(),
-                    signature = activeDevice.sign("active".encodeToByteArray()),
-                    certificate = activeCert,
-                )
-
-            assertFalse(list.verifyCommitNotRevoked(revokedCommit, user))
-            assertTrue(
-                list.verifyCommitNotRevoked(activeCommit, user),
-                "Active device commits must still be accepted after another device is revoked",
-            )
-        }
-    }
 
     testSuite("Contact Card") {
-        test("creates a contact card from a user identity.") {
-            val user = UserIdentity.generate()
+        test("creates a contact card.") {
+            val pubKey = ByteArray(32) { (it + 1).toByte() }
+            val card = ContactCard(userId = "0123456789abcdef", masterPublicKey = pubKey, displayName = "Alice", rendezvousHint = "relay.example.com")
 
-            val card = user.toContactCard(displayName = "Alice", rendezvousHint = "relay.example.com")
-
-            assertEquals(user.userId, card.userId)
-            assertTrue(card.masterPublicKey.contentEquals(user.publicKeyBytes))
+            assertEquals("0123456789abcdef", card.userId)
+            assertTrue(card.masterPublicKey.contentEquals(pubKey))
             assertEquals("Alice", card.displayName)
             assertEquals("relay.example.com", card.rendezvousHint)
         }
 
         test("encodes contact card to lava:user URI and parses it back.") {
-            val user = UserIdentity.generate()
-            val card = user.toContactCard(displayName = "Bob", rendezvousHint = "192.168.1.10:8888")
+            val pubKey = ByteArray(32) { (it + 2).toByte() }
+            val card = ContactCard(userId = "0123456789abcdef", masterPublicKey = pubKey, displayName = "Bob", rendezvousHint = "192.168.1.10:8888")
 
             val uri = card.toUri()
             assertTrue(uri.startsWith("lava:user?"))
@@ -780,8 +351,8 @@ val IdentityTest by testSuite {
         }
 
         test("contact card URI without rendezvous hint round-trips correctly.") {
-            val user = UserIdentity.generate()
-            val card = user.toContactCard(displayName = "Charlie", rendezvousHint = null)
+            val pubKey = ByteArray(32) { (it + 3).toByte() }
+            val card = ContactCard(userId = "0123456789abcdef", masterPublicKey = pubKey, displayName = "Charlie", rendezvousHint = null)
 
             val uri = card.toUri()
             val parsed = parseContactCardUri(uri)
@@ -793,8 +364,8 @@ val IdentityTest by testSuite {
         }
 
         test("invalid contact card URI throws IllegalArgumentException.") {
-            val user = UserIdentity.generate()
-            val card = user.toContactCard(displayName = "Dave")
+            val pubKey = ByteArray(32) { (it + 4).toByte() }
+            val card = ContactCard(userId = "0123456789abcdef", masterPublicKey = pubKey, displayName = "Dave")
             val uri = card.toUri()
 
             // Remove the 'u' parameter
@@ -818,15 +389,15 @@ val IdentityTest by testSuite {
         }
 
         test("adding a contact card stores it in the keyring.") {
-            val user = UserIdentity.generate()
-            val card = user.toContactCard(displayName = "Eve")
+            val pubKey = ByteArray(32) { (it + 5).toByte() }
+            val card = ContactCard(userId = "0123456789abcdef", masterPublicKey = pubKey, displayName = "Eve")
 
             val keyring = PeerKeyring().add(card)
 
             assertEquals(1, keyring.size)
-            assertTrue(keyring.contains(user.userId))
-            assertEquals(card, keyring.findByUserId(user.userId))
-            assertTrue(keyring.findPublicKey(user.userId)!!.contentEquals(user.publicKeyBytes))
+            assertTrue(keyring.contains("0123456789abcdef"))
+            assertEquals(card, keyring.findByUserId("0123456789abcdef"))
+            assertTrue(keyring.findPublicKey("0123456789abcdef")!!.contentEquals(pubKey))
         }
 
         test("keyring returns null for unknown user ID.") {
@@ -838,22 +409,19 @@ val IdentityTest by testSuite {
         }
 
         test("updating a contact card replaces the previous entry.") {
-            val user = UserIdentity.generate()
-            val cardV1 = user.toContactCard(displayName = "Frank")
-            val cardV2 = user.toContactCard(displayName = "Frank Updated")
+            val pubKey = ByteArray(32) { (it + 6).toByte() }
+            val cardV1 = ContactCard(userId = "0123456789abcdef", masterPublicKey = pubKey, displayName = "Frank")
+            val cardV2 = ContactCard(userId = "0123456789abcdef", masterPublicKey = pubKey, displayName = "Frank Updated")
 
             val keyring = PeerKeyring().add(cardV1).add(cardV2)
 
             assertEquals(2, keyring.size)
-            assertEquals("Frank Updated", keyring.findByUserId(user.userId)?.displayName)
+            assertEquals("Frank Updated", keyring.findByUserId("0123456789abcdef")?.displayName)
         }
 
         test("keyring cards list returns all stored cards.") {
-            val userA = UserIdentity.generate()
-            val userB = UserIdentity.generate()
-
-            val cardA = userA.toContactCard(displayName = "Grace")
-            val cardB = userB.toContactCard(displayName = "Heidi")
+            val cardA = ContactCard(userId = "aaaaaaaaaaaaaaaa", masterPublicKey = ByteArray(32) { 1 }, displayName = "Grace")
+            val cardB = ContactCard(userId = "bbbbbbbbbbbbbbbb", masterPublicKey = ByteArray(32) { 2 }, displayName = "Heidi")
 
             val keyring = PeerKeyring().add(cardA).add(cardB)
 
@@ -863,92 +431,16 @@ val IdentityTest by testSuite {
         }
 
         test("contact card from URI can be added to keyring.") {
-            val user = UserIdentity.generate()
-            val card = user.toContactCard(displayName = "Ivan", rendezvousHint = "relay.example.com")
+            val pubKey = ByteArray(32) { (it + 7).toByte() }
+            val card = ContactCard(userId = "0123456789abcdef", masterPublicKey = pubKey, displayName = "Ivan", rendezvousHint = "relay.example.com")
             val uri = card.toUri()
 
             val parsedCard = parseContactCardUri(uri)
             val keyring = PeerKeyring().add(parsedCard)
 
-            assertTrue(keyring.contains(user.userId))
-            assertEquals("Ivan", keyring.findByUserId(user.userId)?.displayName)
-        }
-    }
-
-    testSuite("End-to-End: Device Revocation") {
-        test("revoking a device immediately prevents it from contributing updates to connected peers.") {
-            val user = UserIdentity.generate()
-            val deviceA = DeviceKeyPair.generate()
-            val deviceB = DeviceKeyPair.generate()
-
-            // Both devices are authorized
-            val certA = user.issueDeviceCertificate(deviceA)
-            val certB = user.issueDeviceCertificate(deviceB)
-
-            // Both devices produce commits
-            val commitA =
-                SignedCommit(
-                    data = "device A edit".encodeToByteArray(),
-                    signature = deviceA.sign("device A edit".encodeToByteArray()),
-                    certificate = certA,
-                )
-            val commitB =
-                SignedCommit(
-                    data = "device B edit".encodeToByteArray(),
-                    signature = deviceB.sign("device B edit".encodeToByteArray()),
-                    certificate = certB,
-                )
-
-            // Initially, both commits are accepted
-            val emptyList = RevocationList()
-            assertTrue(emptyList.verifyCommitNotRevoked(commitA, user))
-            assertTrue(emptyList.verifyCommitNotRevoked(commitB, user))
-
-            // User revokes device A
-            val revocation = user.revokeDevice(deviceA.didKey)
-            val revocationList = RevocationList().add(revocation)
-
-            // Device A's commits are now rejected
-            assertFalse(
-                revocationList.verifyCommitNotRevoked(commitA, user),
-                "Revoked device A must be immediately rejected",
-            )
-
-            // Device B's commits are still accepted
-            assertTrue(
-                revocationList.verifyCommitNotRevoked(commitB, user),
-                "Non-revoked device B must still be accepted",
-            )
-
-            // Simulate peer B receiving the revocation and merging
-            val peerBList = RevocationList().add(revocation)
-            assertFalse(
-                peerBList.verifyCommitNotRevoked(commitA, user),
-                "Peer B must also reject revoked device A after receiving the revocation",
-            )
-        }
-
-        test("multiple peers converge on the same revocation state after merge.") {
-            val user = UserIdentity.generate()
-            val deviceA = DeviceKeyPair.generate()
-            val deviceB = DeviceKeyPair.generate()
-
-            val revocationA = user.revokeDevice(deviceA.didKey)
-            val revocationB = user.revokeDevice(deviceB.didKey)
-
-            // Peer 1 has revocation A, Peer 2 has revocation B
-            val peer1List = RevocationList().add(revocationA)
-            val peer2List = RevocationList().add(revocationB)
-
-            // Merge both ways
-            val merged1To2 = peer1List.merge(peer2List)
-            val merged2To1 = peer2List.merge(peer1List)
-
-            // Both merged lists reject both devices
-            assertTrue(merged1To2.isRevoked(deviceA.didKey))
-            assertTrue(merged1To2.isRevoked(deviceB.didKey))
-            assertTrue(merged2To1.isRevoked(deviceA.didKey))
-            assertTrue(merged2To1.isRevoked(deviceB.didKey))
+            assertTrue(keyring.contains("0123456789abcdef"))
+            assertEquals("Ivan", keyring.findByUserId("0123456789abcdef")?.displayName)
         }
     }
 }
+

@@ -10,8 +10,6 @@ import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.foundation.storage.write
-import io.github.ptitjes.lava.core.identity.DeviceCertificate
-import io.github.ptitjes.lava.core.identity.DeviceCertificatePayload
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.identity.StoredProfileIdentity
 import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
@@ -67,14 +65,6 @@ val OnboardingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
                 deviceSigningPublicKeyHex = "03",
                 deviceEncryptionPrivateKeyHex = "04",
                 deviceEncryptionPublicKeyHex = "05",
-                deviceCertificate = DeviceCertificate(
-                    payload = DeviceCertificatePayload(
-                        userId = "user-1",
-                        deviceDidKey = "did:key:zDn1",
-                        deviceSealPublicKey = byteArrayOf(),
-                    ),
-                    signature = byteArrayOf(),
-                ),
             ),
         )
         val coreGraph = createTestCoreGraph(store = store, autoStart = false)

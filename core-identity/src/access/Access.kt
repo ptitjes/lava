@@ -6,9 +6,7 @@ import dev.whyoleg.cryptography.random.CryptographyRandom
 import io.github.ptitjes.lava.core.foundation.AccessRole
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.toRootId
-import io.github.ptitjes.lava.core.identity.DeviceCertificate
-import io.github.ptitjes.lava.core.identity.SignedDeviceRevocation
-import io.github.ptitjes.lava.core.identity.UserIdentity
+import io.github.ptitjes.lava.core.identity.DeviceSealAnnouncement
 import kotlin.jvm.JvmName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -137,8 +135,7 @@ public data class RootAccessPolicy(
     public val ownerId: ByteArray,
     public var members: LWWMap<String, MemberPolicy> = LWWMap.empty(),
     public var activeEpoch: Long = 1L,
-    public var deviceCertificates: Map<String, DeviceCertificate> = emptyMap(),
-    public var deviceRevocations: List<SignedDeviceRevocation> = emptyList(),
+    public var deviceSealAnnouncements: Map<String, DeviceSealAnnouncement> = emptyMap(),
     @get:JvmName("keyDistributionMap")
     public var keyDistribution: Map<String, EncryptedKeyBox> = emptyMap(),
     public var lamportClock: Long = 0L,
@@ -156,22 +153,16 @@ public data class RootAccessPolicy(
         val mergedEpoch = maxOf(activeEpoch, other.activeEpoch)
         val mergedLamport = maxOf(lamportClock, other.lamportClock)
 
-        val combinedRevocations =
-            (deviceRevocations + other.deviceRevocations).distinctBy {
-                it.revocation.revokedDeviceDidKey
-            }
-        val revokedDidKeys = combinedRevocations.map { it.revocation.revokedDeviceDidKey }.toSet()
-
-        val combinedCerts = (deviceCertificates + other.deviceCertificates).toMutableMap()
-        combinedCerts.keys.removeAll(revokedDidKeys)
-
-        val certsByUser = combinedCerts.values.groupBy { it.payload.userId }
-        val cappedCerts = mutableMapOf<String, DeviceCertificate>()
-        for ((_, certs) in certsByUser) {
-            val sortedCerts =
-                certs.sortedByDescending { it.payload.issuedAt }.take(MAX_ACTIVE_DEVICES_PER_USER)
-            for (c in sortedCerts) {
-                cappedCerts[c.payload.deviceDidKey] = c
+        val combinedAnnouncements = (deviceSealAnnouncements + other.deviceSealAnnouncements)
+        val announcementsByPersona = combinedAnnouncements.values.groupBy { it.payload.personaId }
+        val cappedAnnouncements = mutableMapOf<String, DeviceSealAnnouncement>()
+        for ((_, announcements) in announcementsByPersona) {
+            val sortedAnnouncements =
+                announcements
+                    .sortedByDescending { it.payload.issuedAtMillis }
+                    .take(MAX_ACTIVE_DEVICES_PER_USER)
+            for (a in sortedAnnouncements) {
+                cappedAnnouncements[a.payload.deviceDidKey] = a
             }
         }
 
@@ -202,8 +193,7 @@ public data class RootAccessPolicy(
             ownerId = ownerId,
             members = mergedMembers,
             activeEpoch = mergedEpoch,
-            deviceCertificates = cappedCerts,
-            deviceRevocations = combinedRevocations,
+            deviceSealAnnouncements = cappedAnnouncements,
             keyDistribution = mergedDistribution,
             lamportClock = mergedLamport,
             epochKeyStore = mergedEpochKeys,
@@ -217,8 +207,7 @@ public data class RootAccessPolicy(
         if (!ownerId.contentEquals(other.ownerId)) return false
         if (members != other.members) return false
         if (activeEpoch != other.activeEpoch) return false
-        if (deviceCertificates != other.deviceCertificates) return false
-        if (deviceRevocations != other.deviceRevocations) return false
+        if (deviceSealAnnouncements != other.deviceSealAnnouncements) return false
         if (keyDistribution != other.keyDistribution) return false
         if (lamportClock != other.lamportClock) return false
         if (epochKeyStore != other.epochKeyStore) return false
@@ -230,8 +219,7 @@ public data class RootAccessPolicy(
         result = 31 * result + ownerId.contentHashCode()
         result = 31 * result + members.hashCode()
         result = 31 * result + activeEpoch.hashCode()
-        result = 31 * result + deviceCertificates.hashCode()
-        result = 31 * result + deviceRevocations.hashCode()
+        result = 31 * result + deviceSealAnnouncements.hashCode()
         result = 31 * result + keyDistribution.hashCode()
         result = 31 * result + lamportClock.hashCode()
         result = 31 * result + epochKeyStore.hashCode()
@@ -297,10 +285,10 @@ public data class RootAccessPolicy(
     ): EncryptedKeyBox =
         addMember(ReplicaId(replicaId), memberEncryptionPublicKey, role, rootContentKey)
 
-    public suspend fun addMemberWithCertificates(
+    public suspend fun addMemberWithAnnouncements(
         replicaId: ReplicaId,
         memberMasterPublicKeyHex: String,
-        deviceCertificates: List<DeviceCertificate>,
+        announcements: List<DeviceSealAnnouncement>,
         role: AccessRole,
         rootContentKey: ByteArray,
         fallbackEncryptionPublicKey: ByteArray? = null,
@@ -317,103 +305,59 @@ public data class RootAccessPolicy(
 
         val createdBoxes = mutableListOf<EncryptedKeyBox>()
         val newDist = keyDistribution.toMutableMap()
-        val newCerts = this.deviceCertificates.toMutableMap()
+        val newAnnouncements = this.deviceSealAnnouncements.toMutableMap()
 
-        val masterPubKeyBytes = runCatching {
-            memberMasterPublicKeyHex.hexToByteArray()
-        }
-            .getOrNull()
-
-        var addedAnyCert = false
-        for (cert in deviceCertificates) {
-            if (masterPubKeyBytes != null) {
-                val valid = UserIdentity.verifyCertificateSignature(masterPubKeyBytes, cert)
-                if (!valid) continue
-            }
-            val didKey = cert.payload.deviceDidKey
-            newCerts[didKey] = cert
+        var addedAnyAnnouncement = false
+        for (announcement in announcements) {
+            if (!announcement.verify()) continue
+            val didKey = announcement.payload.deviceDidKey
+            newAnnouncements[didKey] = announcement
             val keyBox =
-                encryptKeyBox(rootContentKey, activeEpoch, cert.payload.deviceSealPublicKey)
+                encryptKeyBox(
+                    rootContentKey,
+                    activeEpoch,
+                    announcement.payload.sealPublicKeyHex.hexToByteArray(),
+                )
             newDist[didKey] = keyBox
             createdBoxes.add(keyBox)
-            addedAnyCert = true
+            addedAnyAnnouncement = true
         }
 
-        if (!addedAnyCert && fallbackEncryptionPublicKey != null) {
+        if (!addedAnyAnnouncement && fallbackEncryptionPublicKey != null) {
             val memberKeyHex = fallbackEncryptionPublicKey.toHexString()
             val keyBox = encryptKeyBox(rootContentKey, activeEpoch, fallbackEncryptionPublicKey)
             newDist[memberKeyHex] = keyBox
             createdBoxes.add(keyBox)
         }
 
-        this.deviceCertificates = newCerts
+        this.deviceSealAnnouncements = newAnnouncements
         this.keyDistribution = newDist
         return createdBoxes
     }
 
     /**
-     * Publish a collaborator's [DeviceCertificate] directly into the policy.
+     * Publish a collaborator's [DeviceSealAnnouncement] directly into the policy.
      *
-     * Validates that the certificate signature is valid against the member's master public key and
-     * that the user does not exceed [MAX_ACTIVE_DEVICES_PER_USER].
+     * Validates that the announcement signature is valid and that the persona does not exceed
+     * [MAX_ACTIVE_DEVICES_PER_USER].
      */
-    public suspend fun publishDeviceCertificate(
-        certificate: DeviceCertificate,
-        masterPublicKeyBytes: ByteArray? = null,
+    public suspend fun publishDeviceSealAnnouncement(
+        announcement: DeviceSealAnnouncement,
     ): Boolean {
-        val userId = certificate.payload.userId
-        val didKey = certificate.payload.deviceDidKey
+        if (!announcement.verify()) return false
+        val personaId = announcement.payload.personaId
+        val didKey = announcement.payload.deviceDidKey
 
-        if (deviceRevocations.any { it.revocation.revokedDeviceDidKey == didKey }) {
-            return false
-        }
-
-        val masterKey =
-            masterPublicKeyBytes
-                ?: members.entries.keys
-                    .firstOrNull { it == userId || it.equals(userId, ignoreCase = true) }
-                    ?.let { runCatching { it.hexToByteArray() }.getOrNull() }
-
-        if (masterKey != null) {
-            val valid = UserIdentity.verifyCertificateSignature(masterKey, certificate)
-            if (!valid) return false
-        }
-
-        val userActiveCerts = deviceCertificates.values.filter { it.payload.userId == userId }
+        val userActiveAnnouncements =
+            deviceSealAnnouncements.values.filter { it.payload.personaId == personaId }
         if (
-            userActiveCerts.size >= MAX_ACTIVE_DEVICES_PER_USER &&
-                !deviceCertificates.containsKey(didKey)
+            userActiveAnnouncements.size >= MAX_ACTIVE_DEVICES_PER_USER &&
+                !deviceSealAnnouncements.containsKey(didKey)
         ) {
             return false
         }
 
-        deviceCertificates = deviceCertificates + (didKey to certificate)
-        return true
-    }
-
-    /** Publish a signed device revocation into the policy. */
-    public suspend fun publishDeviceRevocation(
-        revocation: SignedDeviceRevocation,
-        masterPublicKeyBytes: ByteArray? = null,
-    ): Boolean {
-        val userId = revocation.revocation.userId
-        val didKey = revocation.revocation.revokedDeviceDidKey
-
-        val masterKey =
-            masterPublicKeyBytes
-                ?: members.entries.keys
-                    .firstOrNull { it == userId || it.equals(userId, ignoreCase = true) }
-                    ?.let { runCatching { it.hexToByteArray() }.getOrNull() }
-
-        if (masterKey != null) {
-            val valid = UserIdentity.verifyRevocationSignature(masterKey, revocation)
-            if (!valid) return false
-        }
-
-        deviceRevocations =
-            (deviceRevocations + revocation).distinctBy { it.revocation.revokedDeviceDidKey }
-        deviceCertificates = deviceCertificates - didKey
-        keyDistribution = keyDistribution - didKey
+        deviceSealAnnouncements = deviceSealAnnouncements + (didKey to announcement)
         return true
     }
 
@@ -545,7 +489,7 @@ public data class RootAccessPolicy(
 
         val revokedUserDidKeys =
             findRevokedUserDidKeys(actualMemberKey, memberKeyHex, masterPubKeyBytes)
-        deviceCertificates = deviceCertificates.filterKeys { it !in revokedUserDidKeys }
+        deviceSealAnnouncements = deviceSealAnnouncements.filterKeys { it !in revokedUserDidKeys }
 
         // Generate new key boxes for all remaining active members' devices and direct keys
         val newKeyBoxes = mutableMapOf<String, EncryptedKeyBox>()
@@ -576,17 +520,15 @@ public data class RootAccessPolicy(
         )
     }
 
-    private suspend fun findRevokedUserDidKeys(
+    private fun findRevokedUserDidKeys(
         actualMemberKey: String,
         memberKeyHex: String,
-        masterPubKeyBytes: ByteArray?,
+        @Suppress("UnusedParameter") masterPubKeyBytes: ByteArray?,
     ): Set<String> =
-        deviceCertificates
-            .filter { (_, cert) ->
-                cert.payload.userId == actualMemberKey ||
-                    cert.payload.userId == memberKeyHex ||
-                    (masterPubKeyBytes != null &&
-                        UserIdentity.verifyCertificateSignature(masterPubKeyBytes, cert))
+        deviceSealAnnouncements
+            .filter { (_, announcement) ->
+                announcement.payload.personaId == actualMemberKey ||
+                    announcement.payload.personaId == memberKeyHex
             }
             .keys
 
@@ -594,33 +536,30 @@ public data class RootAccessPolicy(
         newRootContentKey: ByteArray,
         actualMemberKey: String,
         memberKeyHex: String,
-        masterPubKeyBytes: ByteArray?,
+        @Suppress("UnusedParameter") masterPubKeyBytes: ByteArray?,
     ): Map<String, EncryptedKeyBox> {
         val result = mutableMapOf<String, EncryptedKeyBox>()
-        for ((didKey, cert) in deviceCertificates) {
+        for ((didKey, announcement) in deviceSealAnnouncements) {
             val isMemberRevoked =
                 members.entries.any { (k, pol) ->
                     pol.revokedAt != null &&
-                        (k == cert.payload.userId ||
-                            k == cert.payload.deviceDidKey ||
-                            (runCatching { k.hexToByteArray() }
-                                .getOrNull()
-                                ?.let {
-                                    UserIdentity.verifyCertificateSignature(it, cert)
-                                } == true))
+                        (k == announcement.payload.personaId ||
+                            k == announcement.payload.deviceDidKey)
                 }
             if (
-                cert.payload.userId == actualMemberKey ||
-                    cert.payload.userId == memberKeyHex ||
-                    (masterPubKeyBytes != null &&
-                        UserIdentity.verifyCertificateSignature(masterPubKeyBytes, cert)) ||
+                announcement.payload.personaId == actualMemberKey ||
+                    announcement.payload.personaId == memberKeyHex ||
                     isMemberRevoked
             ) {
                 continue
             }
 
             result[didKey] =
-                encryptKeyBox(newRootContentKey, activeEpoch, cert.payload.deviceSealPublicKey)
+                encryptKeyBox(
+                    newRootContentKey,
+                    activeEpoch,
+                    announcement.payload.sealPublicKeyHex.hexToByteArray(),
+                )
         }
         return result
     }
@@ -637,8 +576,9 @@ public data class RootAccessPolicy(
             if (policy.revokedAt != null) continue
             if (keyHex == actualMemberKey || keyHex == memberKeyHex) continue
 
-            val hasDeviceCerts = deviceCertificates.values.any { it.payload.userId == keyHex }
-            if (hasDeviceCerts) continue
+            val hasDeviceAnnouncements =
+                deviceSealAnnouncements.values.any { it.payload.personaId == keyHex }
+            if (hasDeviceAnnouncements) continue
 
             val recipientPublicKey = runCatching { keyHex.hexToByteArray() }.getOrNull()
             if (recipientPublicKey != null) {
@@ -758,35 +698,27 @@ public data class RootAccessPolicy(
         remoteEpoch: Long,
         remoteKeyDistribution: Map<String, EncryptedKeyBox>,
         remoteEpochKeyStore: List<EpochKeyRecord> = emptyList(),
-        remoteDeviceCertificates: Map<String, DeviceCertificate> = emptyMap(),
-        remoteDeviceRevocations: List<SignedDeviceRevocation> = emptyList(),
+        remoteDeviceSealAnnouncements: Map<String, DeviceSealAnnouncement> = emptyMap(),
     ): Boolean {
         val mergedMembers = members.piece(remoteMembers)
         val membersChanged = mergedMembers !== members
 
         val epochChanged = remoteEpoch > activeEpoch
 
-        val combinedRevocations =
-            (deviceRevocations + remoteDeviceRevocations).distinctBy {
-                it.revocation.revokedDeviceDidKey
-            }
-        val revokedDidKeys = combinedRevocations.map { it.revocation.revokedDeviceDidKey }.toSet()
-
-        val combinedCerts = (deviceCertificates + remoteDeviceCertificates).toMutableMap()
-        combinedCerts.keys.removeAll(revokedDidKeys)
-
-        val certsByUser = combinedCerts.values.groupBy { it.payload.userId }
-        val cappedCerts = mutableMapOf<String, DeviceCertificate>()
-        for ((_, certs) in certsByUser) {
-            val sortedCerts =
-                certs.sortedByDescending { it.payload.issuedAt }.take(MAX_ACTIVE_DEVICES_PER_USER)
-            for (c in sortedCerts) {
-                cappedCerts[c.payload.deviceDidKey] = c
+        val combinedAnnouncements = (deviceSealAnnouncements + remoteDeviceSealAnnouncements)
+        val announcementsByPersona = combinedAnnouncements.values.groupBy { it.payload.personaId }
+        val cappedAnnouncements = mutableMapOf<String, DeviceSealAnnouncement>()
+        for ((_, announcements) in announcementsByPersona) {
+            val sortedAnnouncements =
+                announcements
+                    .sortedByDescending { it.payload.issuedAtMillis }
+                    .take(MAX_ACTIVE_DEVICES_PER_USER)
+            for (a in sortedAnnouncements) {
+                cappedAnnouncements[a.payload.deviceDidKey] = a
             }
         }
 
-        val certsChanged = cappedCerts != deviceCertificates
-        val revocationsChanged = combinedRevocations != deviceRevocations
+        val announcementsChanged = cappedAnnouncements != deviceSealAnnouncements
 
         val distChanged =
             keyDistribution.entries.any { (k, v) ->
@@ -801,8 +733,7 @@ public data class RootAccessPolicy(
         if (epochChanged) {
             activeEpoch = remoteEpoch
         }
-        deviceCertificates = cappedCerts
-        deviceRevocations = combinedRevocations
+        deviceSealAnnouncements = cappedAnnouncements
         keyDistribution = keyDistribution + remoteKeyDistribution
         epochKeyStore = mergedEpochKeys
 
@@ -810,8 +741,7 @@ public data class RootAccessPolicy(
             epochChanged ||
             distChanged ||
             epochKeysChanged ||
-            certsChanged ||
-            revocationsChanged
+            announcementsChanged
     }
 
     /**
@@ -834,8 +764,8 @@ public data class RootAccessPolicy(
         for (memberKeyHex in toRemove) {
             keyDistribution = keyDistribution - memberKeyHex
             val userDidKeys =
-                deviceCertificates.filter { it.value.payload.userId == memberKeyHex }.keys
-            deviceCertificates = deviceCertificates.filterKeys { it !in userDidKeys }
+                deviceSealAnnouncements.filter { it.value.payload.personaId == memberKeyHex }.keys
+            deviceSealAnnouncements = deviceSealAnnouncements.filterKeys { it !in userDidKeys }
             for (didKey in userDidKeys) {
                 keyDistribution = keyDistribution - didKey
             }
@@ -926,15 +856,10 @@ public data class RootAccessPolicy(
                             ListSerializer(EpochKeyRecord.serializer()),
                             policy.epochKeyStore,
                         ),
-                    deviceCertificatesJson =
+                    deviceSealAnnouncementsJson =
                         json.encodeToString(
-                            MapSerializer(String.serializer(), DeviceCertificate.serializer()),
-                            policy.deviceCertificates,
-                        ),
-                    deviceRevocationsJson =
-                        json.encodeToString(
-                            ListSerializer(SignedDeviceRevocation.serializer()),
-                            policy.deviceRevocations,
+                            MapSerializer(String.serializer(), DeviceSealAnnouncement.serializer()),
+                            policy.deviceSealAnnouncements,
                         ),
                 )
             return json.encodeToString(state).encodeToByteArray()
@@ -958,37 +883,27 @@ public data class RootAccessPolicy(
                     ListSerializer(EpochKeyRecord.serializer()),
                     state.epochKeyStoreJson,
                 )
-            val deviceCertificates: Map<String, DeviceCertificate> =
-                if (state.deviceCertificatesJson.isNotBlank()) {
+            val deviceSealAnnouncements: Map<String, DeviceSealAnnouncement> =
+                if (state.deviceSealAnnouncementsJson.isNotBlank()) {
                     runCatching {
                             json.decodeFromString(
-                                MapSerializer(String.serializer(), DeviceCertificate.serializer()),
-                                state.deviceCertificatesJson,
+                                MapSerializer(
+                                    String.serializer(),
+                                    DeviceSealAnnouncement.serializer(),
+                                ),
+                                state.deviceSealAnnouncementsJson,
                             )
                         }
                         .getOrDefault(emptyMap())
                 } else {
                     emptyMap()
                 }
-            val deviceRevocations: List<SignedDeviceRevocation> =
-                if (state.deviceRevocationsJson.isNotBlank()) {
-                    runCatching {
-                            json.decodeFromString(
-                                ListSerializer(SignedDeviceRevocation.serializer()),
-                                state.deviceRevocationsJson,
-                            )
-                        }
-                        .getOrDefault(emptyList())
-                } else {
-                    emptyList()
-                }
             return RootAccessPolicy(
                 rootId = state.rootId.toRootId(),
                 ownerId = state.ownerId.hexToByteArray(),
                 members = members,
                 activeEpoch = state.activeEpoch,
-                deviceCertificates = deviceCertificates,
-                deviceRevocations = deviceRevocations,
+                deviceSealAnnouncements = deviceSealAnnouncements,
                 keyDistribution = keyDistribution,
                 lamportClock = state.lamportClock,
                 epochKeyStore = epochKeyStore,
@@ -1006,8 +921,7 @@ private data class PolicySnapshot(
     val keyDistributionJson: String,
     val lamportClock: Long,
     val epochKeyStoreJson: String = "[]",
-    val deviceCertificatesJson: String = "{}",
-    val deviceRevocationsJson: String = "[]",
+    val deviceSealAnnouncementsJson: String = "{}",
 )
 
 internal fun ByteArray.toHexString(): String =

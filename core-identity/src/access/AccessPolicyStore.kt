@@ -18,9 +18,8 @@ import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.identity.ContactStore
-import io.github.ptitjes.lava.core.identity.DeviceCertificate
+import io.github.ptitjes.lava.core.identity.DeviceSealAnnouncement
 import io.github.ptitjes.lava.core.identity.IdentityStore
-import io.github.ptitjes.lava.core.identity.SignedDeviceRevocation
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
@@ -94,14 +93,9 @@ public interface AccessPolicyStore : AutoCloseable {
         authorPublicKeyHex: String,
     ): CommitAuthorizationResult
 
-    public suspend fun selfPublishDeviceCertificate(
+    public suspend fun selfPublishDeviceSealAnnouncement(
         rootId: RootId,
-        certificate: DeviceCertificate,
-    ): Boolean
-
-    public suspend fun selfPublishDeviceRevocation(
-        rootId: RootId,
-        revocation: SignedDeviceRevocation,
+        announcement: DeviceSealAnnouncement,
     ): Boolean
 
     public suspend fun getRootInviteUri(
@@ -400,7 +394,6 @@ public class LavaAccessPolicyStore(
                         val contact = contactStore?.getContact(userId)
                         if (contact != null) {
                             val masterHex = contact.masterPublicKeyHex
-                            val certs = contact.activeDeviceCertificates
                             val encKey =
                                 contact.encryptionPublicKeyHex
                                     .takeIf { it.isNotBlank() }
@@ -414,10 +407,10 @@ public class LavaAccessPolicyStore(
                                     rootId = rootId,
                                     epoch = policy.activeEpoch,
                                 )
-                            policy.addMemberWithCertificates(
+                            policy.addMemberWithAnnouncements(
                                 replicaId = peerId,
                                 memberMasterPublicKeyHex = masterHex,
-                                deviceCertificates = certs,
+                                announcements = emptyList(),
                                 role = role,
                                 rootContentKey = contentKey,
                                 fallbackEncryptionPublicKey = encKey,
@@ -462,35 +455,15 @@ public class LavaAccessPolicyStore(
             }
             .await()
 
-    override suspend fun selfPublishDeviceCertificate(
+    override suspend fun selfPublishDeviceSealAnnouncement(
         rootId: RootId,
-        certificate: DeviceCertificate,
+        announcement: DeviceSealAnnouncement,
     ): Boolean =
         scope
             .async {
                 mutationMutex.withLock {
                     val policy = loadPolicy(rootId) ?: return@withLock false
-                    val published = policy.publishDeviceCertificate(certificate)
-                    if (published) {
-                        savePolicy(rootId, policy)
-                        val (flow, _) = getOrCreatePolicyFlow(rootId)
-                        updatePolicyFlow(rootId, flow, policy)
-                        _accessPolicyEvents.emit(AccessPolicyEvent.PolicyMutated(rootId, policy))
-                    }
-                    published
-                }
-            }
-            .await()
-
-    override suspend fun selfPublishDeviceRevocation(
-        rootId: RootId,
-        revocation: SignedDeviceRevocation,
-    ): Boolean =
-        scope
-            .async {
-                mutationMutex.withLock {
-                    val policy = loadPolicy(rootId) ?: return@withLock false
-                    val published = policy.publishDeviceRevocation(revocation)
+                    val published = policy.publishDeviceSealAnnouncement(announcement)
                     if (published) {
                         savePolicy(rootId, policy)
                         val (flow, _) = getOrCreatePolicyFlow(rootId)
@@ -575,8 +548,8 @@ public class LavaAccessPolicyStore(
                                 remoteEpoch = remotePolicy.activeEpoch,
                                 remoteKeyDistribution = remotePolicy.keyDistribution,
                                 remoteEpochKeyStore = remotePolicy.epochKeyStore,
-                                remoteDeviceCertificates = remotePolicy.deviceCertificates,
-                                remoteDeviceRevocations = remotePolicy.deviceRevocations,
+                                remoteDeviceSealAnnouncements =
+                                    remotePolicy.deviceSealAnnouncements,
                             )
                         } else {
                             savePolicy(rootId, remotePolicy)

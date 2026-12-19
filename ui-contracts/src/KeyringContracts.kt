@@ -10,10 +10,8 @@ import com.slack.circuit.serialization.CircuitSerializable
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.core.identity.ContactCardState
 import io.github.ptitjes.lava.core.identity.ContactStore
-import io.github.ptitjes.lava.core.identity.DeviceCertificate
 import io.github.ptitjes.lava.core.identity.DeviceCertificateState
 import io.github.ptitjes.lava.core.identity.UserIdentityState
-import io.github.ptitjes.lava.core.identity.toState
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -67,16 +65,9 @@ private fun parseDeviceCertificates(certsParam: String?): List<DeviceCertificate
     if (certsParam.isNullOrBlank()) return emptyList()
     val unescaped = certsParam.replace("%20", " ")
     return runCatching {
-        contactJson.decodeFromString<List<DeviceCertificateState>>(unescaped)
-    }
-        .getOrElse {
-            runCatching {
-                    contactJson.decodeFromString<List<DeviceCertificate>>(unescaped).map { c ->
-                        c.toState()
-                    }
-                }
-                .getOrDefault(emptyList())
+            contactJson.decodeFromString<List<DeviceCertificateState>>(unescaped)
         }
+        .getOrDefault(emptyList())
 }
 
 private fun parseFromUri(trimmed: String): ContactCardState? {
