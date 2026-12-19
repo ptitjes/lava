@@ -351,7 +351,11 @@ public class LavaAccessPolicyStore(
                     val localPersonaId = resolveLocalPersonaId()
                     val policy =
                         loadPolicy(rootId)
-                            ?: createInitialPolicyWithLocalAnnouncement(rootId, localPersonaId)
+                            ?: createInitialPolicyWithLocalAnnouncement(
+                                rootId = rootId,
+                                localPersonaId = localPersonaId,
+                                createKeyIfMissing = role == AccessRole.Owner,
+                            )
 
                     if (userId == localPersonaId || userId == this@LavaAccessPolicyStore.userId) {
                         grantLocalMemberAccess(rootId, policy, localPersonaId, userId, role)
@@ -370,6 +374,7 @@ public class LavaAccessPolicyStore(
     private suspend fun createInitialPolicyWithLocalAnnouncement(
         rootId: RootId,
         localPersonaId: String,
+        createKeyIfMissing: Boolean,
     ): RootAccessPolicy {
         val policy =
             RootAccessPolicy.create(
@@ -377,7 +382,12 @@ public class LavaAccessPolicyStore(
                 rootId = rootId,
                 ownerId = localPersonaId,
             )
-        sealLocalAnnouncementIfPresent(rootId, policy, localPersonaId)
+        sealLocalAnnouncementIfPresent(
+            rootId = rootId,
+            policy = policy,
+            localPersonaId = localPersonaId,
+            createKeyIfMissing = createKeyIfMissing,
+        )
         return policy
     }
 
@@ -396,13 +406,19 @@ public class LavaAccessPolicyStore(
                 newRole = role,
             )
         }
-        sealLocalAnnouncementIfPresent(rootId, policy, localPersonaId)
+        sealLocalAnnouncementIfPresent(
+            rootId = rootId,
+            policy = policy,
+            localPersonaId = localPersonaId,
+            createKeyIfMissing = role == AccessRole.Owner,
+        )
     }
 
     private suspend fun sealLocalAnnouncementIfPresent(
         rootId: RootId,
         policy: RootAccessPolicy,
         localPersonaId: String,
+        createKeyIfMissing: Boolean,
     ) {
         val localAnnouncement =
             runCatching { identityStore.getDeviceSealAnnouncement() }.getOrNull() ?: return
@@ -417,15 +433,24 @@ public class LavaAccessPolicyStore(
             )
         ) {
             val contentKey =
-                keyManagementService.getOrCreateRootContentKey(
-                    rootId = rootId,
-                    epoch = policy.activeEpoch,
+                if (createKeyIfMissing) {
+                    keyManagementService.getOrCreateRootContentKey(
+                        rootId = rootId,
+                        epoch = policy.activeEpoch,
+                    )
+                } else {
+                    keyManagementService.getRootContentKey(
+                        rootId = rootId,
+                        epoch = policy.activeEpoch,
+                    )
+                }
+            if (contentKey != null) {
+                policy.sealMissingKeyBoxesForActiveDevices(
+                    rootContentKey = contentKey,
+                    personaCache = identityStore.getPersonaCache(),
+                    personaGraphs = localGraph?.let { mapOf(localPersonaId to it) } ?: emptyMap(),
                 )
-            policy.sealMissingKeyBoxesForActiveDevices(
-                rootContentKey = contentKey,
-                personaCache = identityStore.getPersonaCache(),
-                personaGraphs = localGraph?.let { mapOf(localPersonaId to it) } ?: emptyMap(),
-            )
+            }
         }
     }
 
