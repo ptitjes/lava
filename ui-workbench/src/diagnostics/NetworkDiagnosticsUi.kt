@@ -25,6 +25,7 @@ import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.sync.ChannelSyncMetricsState
+import io.github.ptitjes.lava.core.sync.HubConnectionStatus
 import io.github.ptitjes.lava.core.sync.NetworkTransportMode
 import io.github.ptitjes.lava.core.sync.PeerMetricsState
 import io.github.ptitjes.lava.ui.components.AvatarCircle
@@ -136,17 +137,46 @@ private fun DiagnosticsHeader(
                     textColor = badgeColor,
                     backgroundColor = badgeBg,
                 )
-                if (state.syncState.isHubConfigured) {
-                    StatusBadge(
-                        text =
-                            if (state.syncState.isConnected) "Hub: Active" else "Hub: Configured",
-                        textColor = colors.accentPrimary,
-                        backgroundColor = colors.accentPrimary.copy(alpha = 0.15f),
-                    )
-                }
+                HubStatusBadge(hubStatus = state.syncState.hubConnectionStatus)
             }
         },
     )
+}
+
+@Composable
+private fun HubStatusBadge(hubStatus: HubConnectionStatus) {
+    val colors = LavaTheme.colors
+    when (hubStatus) {
+        is HubConnectionStatus.Unconfigured -> Unit
+        is HubConnectionStatus.Idle -> {
+            StatusBadge(
+                text = "Hub: Idle",
+                textColor = colors.accentPrimary,
+                backgroundColor = colors.accentPrimary.copy(alpha = 0.15f),
+            )
+        }
+        is HubConnectionStatus.Connecting -> {
+            StatusBadge(
+                text = "Hub: Connecting...",
+                textColor = colors.accentPrimary,
+                backgroundColor = colors.accentPrimary.copy(alpha = 0.15f),
+            )
+        }
+        is HubConnectionStatus.Connected -> {
+            StatusBadge(
+                text = "Hub: Connected",
+                textColor = colors.syncSynced,
+                backgroundColor = colors.syncSynced.copy(alpha = 0.15f),
+            )
+        }
+        is HubConnectionStatus.Error -> {
+            StatusBadge(
+                text = "Hub: Error (${hubStatus.reason})",
+                textColor = colors.syncOffline,
+                backgroundColor = colors.syncOffline.copy(alpha = 0.15f),
+            )
+        }
+    }
 }
 
 @Composable

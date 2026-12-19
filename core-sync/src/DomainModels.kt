@@ -69,6 +69,22 @@ public data class ChannelSyncMetricsState(
 )
 
 @Serializable
+public sealed interface HubConnectionStatus {
+    @Serializable public data object Unconfigured : HubConnectionStatus
+
+    @Serializable public data object Idle : HubConnectionStatus
+
+    @Serializable public data object Connecting : HubConnectionStatus
+
+    @Serializable public data object Connected : HubConnectionStatus
+
+    @Serializable
+    public data class Error(
+        public val reason: String,
+    ) : HubConnectionStatus
+}
+
+@Serializable
 public data class NetworkSyncState(
     val isConnected: Boolean = false,
     val connectedPeerCount: Int = 0,
@@ -76,6 +92,7 @@ public data class NetworkSyncState(
     val transportMode: NetworkTransportMode = NetworkTransportMode.Offline,
     val activePlies: List<String> = emptyList(),
     val isHubConfigured: Boolean = false,
+    val hubConnectionStatus: HubConnectionStatus = HubConnectionStatus.Unconfigured,
     val pendingSyncOperations: Int = 0,
     val avgRttMillis: Long = 0L,
     val avgPacketLossRate: Double = 0.0,

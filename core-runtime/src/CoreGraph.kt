@@ -21,6 +21,7 @@ import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.net.RoomAdmissionPolicy
 import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.settings.SettingsStore
+import io.github.ptitjes.lava.core.sync.HubConnectionStatusTracker
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.core.sync.SyncCoordinator
 import io.github.ptitjes.lava.core.tree.ProjectionPipeline
@@ -71,6 +72,7 @@ public interface CoreGraph {
     public val syncCoordinator: SyncCoordinator
     public val devicePairingCoordinator: DevicePairingCoordinator
     public val networkDiagnosticsService: NetworkDiagnosticsService
+    public val hubConnectionStatusTracker: HubConnectionStatusTracker
     public val projectionPipeline: ProjectionPipeline
     public val projectionService: ProjectionService
     public val lifecycle: CoreLifecycle
