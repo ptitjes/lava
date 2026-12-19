@@ -28,14 +28,15 @@ val PlatformWasmJsTest by testSuite {
     }
 
     test("End-to-end two-instance shared editing over localhost WebSockets: Share Root -> Join Shared Root -> Open Document -> Concurrent Fugue Editing, FTS5/Backlinks Projection, & Live Presence Carets") {
-        val (graphHost, appHost) = WasmJsAppGraphs.create(peerId = "peer-wasm-host")
-        val (graphJoiner, appJoiner) = WasmJsAppGraphs.create(peerId = "peer-wasm-joiner")
+        io.github.ptitjes.lava.core.net.InMemoryMeshLoom.reset()
+        val (graphHost, appHost) = WasmJsAppGraphs.createInMemory(peerId = "peer-wasm-host")
+        val (graphJoiner, appJoiner) = WasmJsAppGraphs.createInMemory(peerId = "peer-wasm-joiner")
         graphHost.start()
         graphJoiner.start()
 
         try {
             // 1. Host creates a Root and an initial Document
-            val hostRoot = graphHost.treeStore.createRoot("Shared Team Vault", rootId = RootId("root-team-e2e"))
+            val hostRoot = graphHost.treeStore.createRoot("Shared Team Root", rootId = RootId("root-team-e2e"))
             graphHost.treeStore.createDocRef(
                 rootId = hostRoot.rootId,
                 docId = DocId("doc-collab-1"),
@@ -133,7 +134,11 @@ val PlatformWasmJsTest by testSuite {
             withClue("Step 6 Host observes Joiner caret") {
                 until(15.seconds) {
                     hostPresenceFlow.value.remoteCarets.any {
-                        it.peerId.value == graphJoiner.peerId && it.offset == 11 && it.selectionStart == 6 && it.selectionEnd == 11
+                        it.peerId.value == graphJoiner.peerId &&
+                            it.personaId == joinerIdent.userId &&
+                            it.offset == 11 &&
+                            it.selectionStart == 6 &&
+                            it.selectionEnd == 11
                     }
                 }
             }
@@ -146,7 +151,9 @@ val PlatformWasmJsTest by testSuite {
             withClue("Step 7 Joiner observes Host caret") {
                 until(15.seconds) {
                     joinerPresenceFlow.value.remoteCarets.any {
-                        it.peerId.value == graphHost.peerId && it.offset == 5
+                        it.peerId.value == graphHost.peerId &&
+                            it.personaId == hostIdent.userId &&
+                            it.offset == 5
                     }
                 }
             }

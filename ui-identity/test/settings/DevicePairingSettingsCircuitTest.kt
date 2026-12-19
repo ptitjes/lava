@@ -58,7 +58,6 @@ val DevicePairingSettingsCircuitTest by testSuite {
                 assertNotNull(ui, "DevicePairingUi should be registered in Circuit")
             } finally {
                 coreGraph.close()
-                coreGraph.close()
             }
         }
 

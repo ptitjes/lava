@@ -49,6 +49,8 @@ public data class DevicePairingScreen(
 
         public data class ConfirmAuthorization(val deviceName: String = "") : Event
 
+        public data object RejectSasMismatch : Event
+
         public data class RevokeDevice(val deviceId: String) : Event
 
         public data object ToggleTorch : Event
@@ -159,6 +161,7 @@ public data class DevicePairingScreen(
             override val targetDeviceFingerprint: String? = null,
             override val targetDeviceName: String? = null,
             override val deviceNameInput: String = "New Secondary Device",
+            override val sasCode: String = "",
             override val sasInput: String = "",
             override val isSasValid: Boolean = false,
             override val isTorchEnabled: Boolean = false,
@@ -238,6 +241,7 @@ public data class DevicePairingScreen(
                             targetDeviceFingerprint = targetDeviceFingerprint,
                             targetDeviceName = targetDeviceName,
                             deviceNameInput = deviceNameInput,
+                            sasCode = sasCode,
                             sasInput = sasInput,
                             isSasValid = isSasValid,
                             isTorchEnabled = isTorchEnabled,

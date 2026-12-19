@@ -495,7 +495,7 @@ internal class MdnsWebSocketMeshSeam(
                             try {
                                 while (!isClosed.get()) {
                                     if (selfId.value < ad.serverPeerId.value) {
-                                        delay(500)
+                                        delay(50)
                                     }
                                     val latestAd = latestAds[ad.serverPeerId] ?: break
                                     val latestInstance = latestAd.txtExtensions["instance"]

@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
 import io.github.ptitjes.lava.ui.kit.LavaButton
+import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaSegment
 import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
 import io.github.ptitjes.lava.ui.kit.LavaText
@@ -97,7 +98,10 @@ internal fun ScannerAuthorizationPanel(
         )
         Spacer(modifier = Modifier.height(spacing.xl))
 
-        if (state.isSasValid || state.scannedPayload != null) {
+        if (
+            state.scannedPayload != null &&
+                (state.selectedTab != DevicePairingScreen.Tab.MANUAL_ENTRY || state.isSasValid)
+        ) {
             AuthorizationConfirmationSection(state = state)
         }
         if (state.isPairingSuccessful) {
@@ -299,27 +303,63 @@ private fun AuthorizationConfirmationSection(
                 style = typography.codeMono.copy(fontSize = 11.sp, color = colors.textSecondary),
             )
         }
-        Spacer(modifier = Modifier.height(spacing.xs))
-        EnrollingDeviceBanner(advertisedName = advertisedName)
-        Spacer(modifier = Modifier.height(spacing.md))
-        LavaButton(
-            onClick = {
-                state.eventSink(DevicePairingScreen.Event.ConfirmAuthorization(advertisedName))
-            },
-            enabled = !state.isAuthorizing,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+        if (state.sasCode.isNotBlank()) {
+            Spacer(modifier = Modifier.height(spacing.xs))
             LavaText(
-                text =
-                    if (state.isAuthorizing) "Authorizing & Endorsing..."
-                    else "Authorize & Endorse Device",
+                text = "Verification Code (SAS): ${state.sasCode}",
                 style =
-                    typography.bodySmall.copy(
-                        color = Color.White,
+                    typography.codeMono.copy(
+                        color = colors.textPrimary,
                         fontWeight = FontWeight.SemiBold,
                     ),
             )
         }
+        Spacer(modifier = Modifier.height(spacing.xs))
+        EnrollingDeviceBanner(advertisedName = advertisedName)
+        Spacer(modifier = Modifier.height(spacing.md))
+        AuthorizationActionButtons(
+            advertisedName = advertisedName,
+            isAuthorizing = state.isAuthorizing,
+            eventSink = state.eventSink,
+        )
+    }
+}
+
+@Composable
+private fun AuthorizationActionButtons(
+    advertisedName: String,
+    isAuthorizing: Boolean,
+    eventSink: (DevicePairingScreen.Event) -> Unit,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    val spacing = LavaTheme.spacing
+
+    LavaButton(
+        onClick = { eventSink(DevicePairingScreen.Event.ConfirmAuthorization(advertisedName)) },
+        enabled = !isAuthorizing,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        LavaText(
+            text =
+                if (isAuthorizing) "Authorizing & Endorsing..." else "Authorize & Endorse Device",
+            style =
+                typography.bodySmall.copy(
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+        )
+    }
+    Spacer(modifier = Modifier.height(spacing.xs))
+    LavaOutlinedButton(
+        onClick = { eventSink(DevicePairingScreen.Event.RejectSasMismatch) },
+        enabled = !isAuthorizing,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        LavaText(
+            text = "Codes Don't Match",
+            style = typography.bodySmall.copy(color = colors.error),
+        )
     }
 }
 
@@ -373,7 +413,7 @@ private fun SuccessDelegationBanner() {
         ShieldCheckIcon(tint = Color(0xFF2E7D32), size = 20.dp)
         Spacer(modifier = Modifier.width(8.dp))
         LavaText(
-            text = "Device successfully authorized! Certificate signed and transmitted.",
+            text = "Device successfully endorsed and identity transferred.",
             style =
                 typography.bodySmall.copy(
                     color = Color(0xFF2E7D32),

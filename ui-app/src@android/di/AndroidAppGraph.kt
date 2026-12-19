@@ -127,7 +127,14 @@ public object AndroidAppGraphs {
         var succeeded = false
         try {
             val store: DurableStore = SqliteDurableStore(activeDatabase)
-            val identityStore = LavaIdentityStore(store)
+            val activeDeviceKeyStore =
+                deviceKeyStore
+                    ?: if (context != null) {
+                        DeviceKeyStore.platform("io.github.ptitjes.lava", context)
+                    } else {
+                        InMemoryDeviceKeyStore()
+                    }
+            val identityStore = LavaIdentityStore(store, deviceKeyStore = activeDeviceKeyStore)
             val settingsStore = LavaSettingsStore(store, identityStore)
             val peerId =
                 IdentityStore.getPersistedPeerId(store)
@@ -136,13 +143,6 @@ public object AndroidAppGraphs {
                 loom
                     ?: createDefaultLoom(peerId, settingsStore = settingsStore).also {
                         createdDefaultLoom = it
-                    }
-            val activeDeviceKeyStore =
-                deviceKeyStore
-                    ?: if (context != null) {
-                        DeviceKeyStore.platform("io.github.ptitjes.lava", context)
-                    } else {
-                        InMemoryDeviceKeyStore()
                     }
 
             val revocationList = RevocationList.open(PrefixedDurableStore(store))

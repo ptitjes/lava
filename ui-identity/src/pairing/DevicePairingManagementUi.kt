@@ -60,7 +60,7 @@ internal fun DeviceManagementPanel(
         state.errorMessage?.let { err ->
             LavaText(
                 text = err,
-                style = typography.bodySmall.copy(color = Color(0xFFD32F2F)),
+                style = typography.bodySmall.copy(color = colors.error),
             )
             Spacer(modifier = Modifier.height(spacing.xs))
         }
@@ -96,11 +96,15 @@ private fun RevocationFeedbackBanner(
     Column(
         modifier =
             Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(spacing.sm))
                 .background(colors.surfaceContainer)
-                .border(1.dp, Color(0xFFD32F2F).copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                .border(
+                    BannerBorderWidth,
+                    colors.error.copy(alpha = 0.4f),
+                    RoundedCornerShape(spacing.sm),
+                )
                 .padding(spacing.md),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
         LavaText(
             text = "Revoked ${feedback.revokedDeviceName}",
@@ -118,8 +122,7 @@ private fun RevocationFeedbackBanner(
             feedback.hostsToTell.forEach { host ->
                 LavaText(
                     text = host,
-                    style =
-                        typography.codeMono.copy(fontSize = 11.sp, color = colors.textSecondary),
+                    style = typography.codeMono.copy(color = colors.textSecondary),
                 )
             }
         } else {
@@ -171,7 +174,7 @@ private fun EnrolledDeviceRow(
                         DeviceStatusBadge(label = "This Device", color = colors.accentPrimary)
                     }
                     if (device.isRevoked) {
-                        DeviceStatusBadge(label = "Revoked", color = Color(0xFFD32F2F))
+                        DeviceStatusBadge(label = "Revoked", color = colors.error)
                     }
                 }
                 Spacer(modifier = Modifier.height(2.dp))
@@ -224,3 +227,5 @@ private fun RevokeDeviceButton(onRevoke: () -> Unit) {
         )
     }
 }
+
+private val BannerBorderWidth = 1.dp
