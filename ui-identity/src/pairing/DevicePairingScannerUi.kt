@@ -311,8 +311,8 @@ private fun AuthorizationConfirmationSection(
         ) {
             LavaText(
                 text =
-                    if (state.isAuthorizing) "Authorizing & Signing..."
-                    else "Authorize & Issue Certificate",
+                    if (state.isAuthorizing) "Authorizing & Endorsing..."
+                    else "Authorize & Endorse Device",
                 style =
                     typography.bodySmall.copy(
                         color = Color.White,

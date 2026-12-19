@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import com.slack.circuit.codegen.annotations.CircuitInject
 import com.slack.circuit.retained.collectAsRetainedState
@@ -14,9 +15,12 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.DevicePairingCoordinator
+import io.github.ptitjes.lava.core.identity.DevicePairingSession
 import io.github.ptitjes.lava.core.identity.DevicePairingState
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
+import io.github.ptitjes.lava.core.identity.DeviceRevocationResult
 import io.github.ptitjes.lava.core.identity.EnrolledDeviceState
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.identity.PairingPayloadState
@@ -69,73 +73,80 @@ public class DevicePairingPresenter(
         public fun create(navigator: Navigator, screen: DevicePairingScreen): DevicePairingPresenter
     }
 
+    internal class PairingScreenHolder(initialMode: DevicePairingScreen.Mode) {
+        var mode by mutableStateOf(initialMode)
+        var activeHostSession by mutableStateOf<DevicePairingSession?>(null)
+        var isEnrollCompleted by mutableStateOf(false)
+        var deviceManagementRefresh by mutableStateOf(0L)
+        var revocationFeedback by mutableStateOf<DevicePairingScreen.RevocationFeedback?>(null)
+        var managementErrorMessage by mutableStateOf<String?>(null)
+        var personaDevices by mutableStateOf<List<EnrolledDeviceState>?>(null)
+    }
+
     @Composable
     override fun present(): DevicePairingScreen.State {
         val scope = rememberStableCoroutineScope()
-        var mode by retain { mutableStateOf(screen.initialMode) }
-
+        val state = retain { PairingScreenHolder(screen.initialMode) }
         val localUser by identityStore.identityState.collectAsRetainedState(null)
         val enrolledDevices by
             deviceRegistryStore.enrolledDevices.collectAsRetainedState(emptyList())
-        val currentDeviceName =
-            rememberSyncedDeviceName(
-                enrolledDevices = enrolledDevices,
-            )
-        val onSetMode: (DevicePairingScreen.Mode) -> Unit = {
-            if (!screen.enrollOnly) {
-                mode = it
-            }
-        }
-        val onUpdateCurrentDeviceName: (String) -> Unit = { name ->
-            scope.launch {
-                deviceRegistryStore.updateCurrentDeviceName(name)
-                settingsStore
-                    ?.slice(DeviceProfileSettings.Key, SettingsScope.CurrentDevice)
-                    ?.set(DeviceProfileSettings(deviceName = name))
-            }
-        }
-        val onRevokeDevice: (String) -> Unit = { deviceId ->
-            scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                identityStore.revokeDevice(deviceId)
-                deviceRegistryStore.loadDevices()
+        val (currentDeviceName, updateSyncedDeviceName) =
+            rememberSyncedDeviceName(enrolledDevices, state.isEnrollCompleted)
+
+        LaunchedEffect(state.mode, localUser, enrolledDevices, state.deviceManagementRefresh) {
+            if (state.mode == DevicePairingScreen.Mode.DEVICE_MANAGEMENT) {
+                state.personaDevices =
+                    loadPersonaDevices(identityStore, enrolledDevices, currentDeviceName)
             }
         }
 
-        return when (mode) {
-            DevicePairingScreen.Mode.HOST_ENROLL ->
-                presentHostEnroll(
-                    currentDeviceName = currentDeviceName,
-                    localUser = localUser,
-                    onSetMode = onSetMode,
-                    onUpdateCurrentDeviceName = onUpdateCurrentDeviceName,
-                    onRevokeDevice = onRevokeDevice,
-                )
-            DevicePairingScreen.Mode.SCANNER_AUTHORIZE ->
-                presentScannerAuthorize(
-                    currentDeviceName = currentDeviceName,
-                    localUser = localUser,
-                    scope = scope,
-                    onSetMode = onSetMode,
-                    onUpdateCurrentDeviceName = onUpdateCurrentDeviceName,
-                    onRevokeDevice = onRevokeDevice,
-                )
-            DevicePairingScreen.Mode.DEVICE_MANAGEMENT ->
-                presentDeviceManagement(
-                    currentDeviceName = currentDeviceName,
-                    localUser = localUser,
-                    enrolledDevices = enrolledDevices,
-                    onSetMode = onSetMode,
-                    onUpdateCurrentDeviceName = onUpdateCurrentDeviceName,
-                    onRevokeDevice = onRevokeDevice,
-                )
+        val effectiveDevices = state.personaDevices ?: enrolledDevices
+        val onSetMode: (DevicePairingScreen.Mode) -> Unit = { nextMode ->
+            if (!screen.enrollOnly) {
+                state.mode = nextMode
+                if (nextMode == DevicePairingScreen.Mode.DEVICE_MANAGEMENT) {
+                    state.deviceManagementRefresh++
+                }
+            }
         }
+        val onUpdateName: (String) -> Unit = { name ->
+            updateSyncedDeviceName(name)
+            state.activeHostSession?.updateLocalDeviceName(name)
+        }
+        val onRevoke: (String) -> Unit = { deviceId ->
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                revokeDeviceAndRefresh(
+                    identityStore,
+                    deviceRegistryStore,
+                    state,
+                    effectiveDevices,
+                    enrolledDevices,
+                    currentDeviceName,
+                    deviceId,
+                )
+            }
+        }
+
+        return presentActiveMode(
+            presenter = this,
+            scope = scope,
+            state = state,
+            currentDeviceName = currentDeviceName,
+            localUser = localUser,
+            effectiveDevices = effectiveDevices,
+            onSetMode = onSetMode,
+            onUpdateName = onUpdateName,
+            onRevoke = onRevoke,
+        )
     }
 
     @Composable
     @Suppress("CyclomaticComplexMethod")
     private fun rememberSyncedDeviceName(
         enrolledDevices: List<EnrolledDeviceState>,
-    ): String {
+        isEnrollCompleted: Boolean,
+    ): Pair<String, (String) -> Unit> {
+        val scope = rememberStableCoroutineScope()
         val deviceProfileSlice =
             remember(settingsStore) {
                 settingsStore?.slice(DeviceProfileSettings.Key, SettingsScope.CurrentDevice)
@@ -156,19 +167,10 @@ public class DevicePairingPresenter(
             )
         }
 
-        LaunchedEffect(screen.enrollOnly) {
-            if (screen.enrollOnly) {
-                val initialName = localDeviceName
-                deviceRegistryStore.updateCurrentDeviceName(initialName)
-                if (deviceProfile?.deviceName.isNullOrBlank()) {
-                    deviceProfileSlice?.set(DeviceProfileSettings(deviceName = initialName))
-                }
-            }
-        }
-
-        LaunchedEffect(registryDeviceName) {
+        LaunchedEffect(registryDeviceName, isEnrollCompleted) {
             if (
                 screen.enrollOnly &&
+                    isEnrollCompleted &&
                     !registryDeviceName.isNullOrBlank() &&
                     registryDeviceName != "Lava Device"
             ) {
@@ -176,16 +178,29 @@ public class DevicePairingPresenter(
             }
         }
 
-        return if (screen.enrollOnly) localDeviceName else (registryDeviceName ?: "Lava Device")
+        val current =
+            if (screen.enrollOnly) localDeviceName else (registryDeviceName ?: "Lava Device")
+        val updater: (String) -> Unit = { newName ->
+            localDeviceName = newName
+            if (!screen.enrollOnly || isEnrollCompleted) {
+                scope.launch {
+                    deviceRegistryStore.updateCurrentDeviceName(newName)
+                    deviceProfileSlice?.set(DeviceProfileSettings(deviceName = newName))
+                }
+            }
+        }
+        return current to updater
     }
 
     @Composable
-    private fun presentHostEnroll(
+    internal fun presentHostEnroll(
         currentDeviceName: String,
         localUser: UserIdentityState?,
         onSetMode: (DevicePairingScreen.Mode) -> Unit,
         onUpdateCurrentDeviceName: (String) -> Unit,
         onRevokeDevice: (String) -> Unit,
+        onSessionChanged: (DevicePairingSession?) -> Unit,
+        onEnrollCompleted: () -> Unit,
     ): DevicePairingScreen.State.HostEnroll {
         var selectedTab by retain { mutableStateOf(DevicePairingScreen.Tab.QR_CODE) }
         var totalTtlSeconds by retain { mutableStateOf(180) }
@@ -193,6 +208,7 @@ public class DevicePairingPresenter(
         var isPairingSuccessful by retain { mutableStateOf(false) }
         var errorMessage by retain { mutableStateOf<String?>(null) }
         var pairingPayload by retain { mutableStateOf<PairingPayloadState?>(null) }
+        var hostSasOverride by retain { mutableStateOf<String?>(null) }
         var refreshTrigger by retain { mutableStateOf(0L) }
 
         HostEnrollEffects(
@@ -203,9 +219,17 @@ public class DevicePairingPresenter(
             currentDeviceName = currentDeviceName,
             getRemainingSeconds = { remainingSeconds },
             setRemainingSeconds = { remainingSeconds = it },
-            setPairingPayload = { pairingPayload = it },
-            setPairingSuccessful = { isPairingSuccessful = it },
+            setPairingPayload = {
+                pairingPayload = it
+                hostSasOverride = null
+            },
+            setHostSasOverride = { hostSasOverride = it },
+            setPairingSuccessful = {
+                isPairingSuccessful = it
+                if (it) onEnrollCompleted()
+            },
             setErrorMessage = { errorMessage = it },
+            onSessionChanged = onSessionChanged,
         )
 
         val countdownProgress =
@@ -222,7 +246,7 @@ public class DevicePairingPresenter(
             totalTtlSeconds = totalTtlSeconds,
             countdownProgress = countdownProgress,
             isExpired = remainingSeconds <= 0,
-            sasCode = pairingPayload?.sasCode.orEmpty(),
+            sasCode = hostSasOverride ?: pairingPayload?.sasCode.orEmpty(),
             targetDeviceFingerprint = pairingPayload?.deviceFingerprint,
             isPairingSuccessful = isPairingSuccessful,
             errorMessage = errorMessage,
@@ -251,8 +275,10 @@ public class DevicePairingPresenter(
         getRemainingSeconds: () -> Int,
         setRemainingSeconds: (Int) -> Unit,
         setPairingPayload: (PairingPayloadState?) -> Unit,
+        setHostSasOverride: (String?) -> Unit,
         setPairingSuccessful: (Boolean) -> Unit,
         setErrorMessage: (String?) -> Unit,
+        onSessionChanged: (DevicePairingSession?) -> Unit,
     ) {
         LaunchedEffect(refreshTrigger) {
             setErrorMessage(null)
@@ -271,17 +297,23 @@ public class DevicePairingPresenter(
             }
         }
 
+        val latestDeviceName by rememberUpdatedState(currentDeviceName)
+
         LaunchedEffect(pairingPayload) {
             val payload = pairingPayload ?: return@LaunchedEffect
-            val session = devicePairingCoordinator.startPairingHostSession(payload)
+            val session =
+                devicePairingCoordinator.startPairingHostSession(payload, latestDeviceName)
+            onSessionChanged(session)
             try {
                 session.state.collect { sessionState ->
                     when (sessionState) {
+                        is DevicePairingState.WaitingForConfirmation ->
+                            setHostSasOverride(sessionState.sasCode)
                         is DevicePairingState.Completed -> {
                             setPairingSuccessful(true)
                             setErrorMessage(null)
                             if (screen.enrollOnly) {
-                                completeEnrollOnly(currentDeviceName)
+                                completeEnrollOnly(latestDeviceName)
                             }
                         }
                         is DevicePairingState.Failed -> setErrorMessage(sessionState.message)
@@ -289,6 +321,7 @@ public class DevicePairingPresenter(
                     }
                 }
             } finally {
+                onSessionChanged(null)
                 session.close()
             }
         }
@@ -354,17 +387,18 @@ public class DevicePairingPresenter(
     }
 
     @Composable
-    private fun presentScannerAuthorize(
+    internal fun presentScannerAuthorize(
         currentDeviceName: String,
         localUser: UserIdentityState?,
         scope: CoroutineScope,
         onSetMode: (DevicePairingScreen.Mode) -> Unit,
         onUpdateCurrentDeviceName: (String) -> Unit,
         onRevokeDevice: (String) -> Unit,
+        onAuthorizationCompleted: () -> Unit,
     ): DevicePairingScreen.State.ScannerAuthorize {
         val state = retain { ScannerAuthorizeHolder() }
 
-        ScannerAuthorizeEffects(state)
+        ScannerAuthorizeEffects(state, onAuthorizationCompleted)
 
         return DevicePairingScreen.State.ScannerAuthorize(
             currentDeviceName = currentDeviceName,
@@ -396,7 +430,10 @@ public class DevicePairingPresenter(
     }
 
     @Composable
-    private fun ScannerAuthorizeEffects(state: ScannerAuthorizeHolder) {
+    private fun ScannerAuthorizeEffects(
+        state: ScannerAuthorizeHolder,
+        onAuthorizationCompleted: () -> Unit,
+    ) {
         LaunchedEffect(state.scannedPayload) {
             val payload = state.scannedPayload ?: return@LaunchedEffect
             val session = devicePairingCoordinator.createPairingJoinerSession(payload)
@@ -405,6 +442,9 @@ public class DevicePairingPresenter(
             try {
                 session.state.collect { sessionState ->
                     handleJoinerSessionState(sessionState, state)
+                    if (sessionState is DevicePairingState.Completed) {
+                        onAuthorizationCompleted()
+                    }
                 }
             } finally {
                 state.session = null
@@ -419,10 +459,12 @@ public class DevicePairingPresenter(
     }
 
     @Composable
-    private fun presentDeviceManagement(
+    internal fun presentDeviceManagement(
         currentDeviceName: String,
         localUser: UserIdentityState?,
         enrolledDevices: List<EnrolledDeviceState>,
+        revocationFeedback: DevicePairingScreen.RevocationFeedback?,
+        errorMessage: String?,
         onSetMode: (DevicePairingScreen.Mode) -> Unit,
         onUpdateCurrentDeviceName: (String) -> Unit,
         onRevokeDevice: (String) -> Unit,
@@ -432,6 +474,8 @@ public class DevicePairingPresenter(
             localUser = localUser,
             scrollable = screen.scrollable,
             enrolledDevices = enrolledDevices,
+            revocationFeedback = revocationFeedback,
+            errorMessage = errorMessage,
             eventSink = { event ->
                 when (event) {
                     is DevicePairingScreen.Event.UpdateCurrentDeviceName ->
@@ -516,6 +560,52 @@ public class DevicePairingPresenter(
     }
 }
 
+@Composable
+private fun presentActiveMode(
+    presenter: DevicePairingPresenter,
+    scope: CoroutineScope,
+    state: DevicePairingPresenter.PairingScreenHolder,
+    currentDeviceName: String,
+    localUser: UserIdentityState?,
+    effectiveDevices: List<EnrolledDeviceState>,
+    onSetMode: (DevicePairingScreen.Mode) -> Unit,
+    onUpdateName: (String) -> Unit,
+    onRevoke: (String) -> Unit,
+): DevicePairingScreen.State =
+    when (state.mode) {
+        DevicePairingScreen.Mode.HOST_ENROLL ->
+            presenter.presentHostEnroll(
+                currentDeviceName,
+                localUser,
+                onSetMode,
+                onUpdateName,
+                onRevoke,
+                { state.activeHostSession = it },
+                { state.isEnrollCompleted = true },
+            )
+        DevicePairingScreen.Mode.SCANNER_AUTHORIZE ->
+            presenter.presentScannerAuthorize(
+                currentDeviceName,
+                localUser,
+                scope,
+                onSetMode,
+                onUpdateName,
+                onRevoke,
+                { state.deviceManagementRefresh++ },
+            )
+        DevicePairingScreen.Mode.DEVICE_MANAGEMENT ->
+            presenter.presentDeviceManagement(
+                currentDeviceName,
+                localUser,
+                effectiveDevices,
+                state.revocationFeedback,
+                state.managementErrorMessage,
+                onSetMode,
+                onUpdateName,
+                onRevoke,
+            )
+    }
+
 private fun handleScanQrPayload(
     rawUri: String,
     state: DevicePairingPresenter.ScannerAuthorizeHolder,
@@ -543,4 +633,93 @@ private fun handleConfirmAuthorization(
             .takeIf { it.isNotBlank() }
     state.pendingConfirmDeviceName = name
     scope.launch(start = CoroutineStart.UNDISPATCHED) { state.session?.confirmDelegation(name) }
+}
+
+private suspend fun revokeDeviceAndRefresh(
+    identityStore: IdentityStore,
+    deviceRegistryStore: DeviceRegistryStore,
+    state: DevicePairingPresenter.PairingScreenHolder,
+    effectiveDevices: List<EnrolledDeviceState>,
+    enrolledDevices: List<EnrolledDeviceState>,
+    currentDeviceName: String,
+    deviceId: String,
+) {
+    state.managementErrorMessage = null
+    val targetName =
+        effectiveDevices.find { it.deviceId == deviceId || it.deviceDidKey == deviceId }?.deviceName
+            ?: deviceId
+    val outcomeResult = runSuspendCatching { identityStore.revokeDeviceWithOutcome(deviceId) }
+    val result = outcomeResult.getOrElse {
+        val fallbackOk = runSuspendCatching {
+            identityStore.revokeDevice(deviceId)
+        }
+            .getOrDefault(false)
+        if (fallbackOk) {
+            DeviceRevocationResult.Revoked(deviceId, emptyList())
+        } else {
+            DeviceRevocationResult.Refused("Device revocation failed")
+        }
+    }
+    when (result) {
+        is DeviceRevocationResult.Revoked -> {
+            state.revocationFeedback =
+                DevicePairingScreen.RevocationFeedback(
+                    revokedDeviceDidKey = result.deviceDidKey,
+                    revokedDeviceName = targetName,
+                    hostsToTell = result.hostsToTell,
+                )
+            runSuspendCatching { deviceRegistryStore.loadDevices() }
+            state.personaDevices =
+                loadPersonaDevices(identityStore, enrolledDevices, currentDeviceName)
+            state.deviceManagementRefresh++
+        }
+        is DeviceRevocationResult.Refused -> state.managementErrorMessage = result.reason
+    }
+}
+
+private suspend fun loadPersonaDevices(
+    identityStore: IdentityStore,
+    registryDevices: List<EnrolledDeviceState>,
+    currentDeviceName: String,
+): List<EnrolledDeviceState>? {
+    val persisted = runSuspendCatching { identityStore.hasPersistedIdentity() }.getOrDefault(false)
+    if (!persisted) return null
+    val persona =
+        runSuspendCatching { identityStore.getActivePersonaOrNull() }.getOrNull() ?: return null
+    val graph =
+        runSuspendCatching { identityStore.getPersonaStore().graph(persona.id) }.getOrNull()
+            ?: return null
+    val announcements = runSuspendCatching {
+        identityStore.getDeviceSealAnnouncements()
+    }
+        .getOrDefault(emptyMap())
+    val byDid = registryDevices.associateBy { it.deviceDidKey }
+    return graph.validKeys.keys
+        .map { validKey ->
+            val didStr = validKey.value
+            val ann = announcements[didStr] ?: byDid[didStr]?.sealAnnouncement
+            val reg = byDid[didStr]
+            val isCurrent = validKey == persona.key.id
+            val friendlyName =
+                ann?.friendlyName?.takeIf { it.isNotBlank() }
+                    ?: reg?.deviceName?.takeIf { it.isNotBlank() }
+                    ?: if (isCurrent) currentDeviceName else "Device ${didStr.takeLast(6)}"
+            EnrolledDeviceState(
+                deviceId = didStr,
+                deviceName = friendlyName,
+                deviceDidKey = didStr,
+                deviceSigningPublicKeyHex = reg?.deviceSigningPublicKeyHex ?: didStr,
+                deviceEncryptionPublicKeyHex =
+                    ann?.payload?.sealPublicKeyHex ?: reg?.deviceEncryptionPublicKeyHex ?: "",
+                enrolledAt = reg?.enrolledAt ?: 0L,
+                isRevoked = false,
+                isCurrentDevice = isCurrent,
+                sealAnnouncement = ann,
+            )
+        }
+        .sortedWith(
+            compareByDescending<EnrolledDeviceState> { it.isCurrentDevice }
+                .thenBy { it.enrolledAt }
+                .thenBy { it.deviceName },
+        )
 }

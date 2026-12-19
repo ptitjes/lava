@@ -43,7 +43,7 @@ internal fun DeviceManagementPanel(
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
         LavaText(
-            text = "Enrolled Devices (${state.enrolledDevices.size})",
+            text = "Active Persona Devices (${state.enrolledDevices.size})",
             style =
                 typography.titleMedium.copy(
                     fontWeight = FontWeight.SemiBold,
@@ -52,9 +52,22 @@ internal fun DeviceManagementPanel(
         )
         Spacer(modifier = Modifier.height(spacing.xs))
 
+        state.revocationFeedback?.let { feedback ->
+            RevocationFeedbackBanner(feedback = feedback)
+            Spacer(modifier = Modifier.height(spacing.xs))
+        }
+
+        state.errorMessage?.let { err ->
+            LavaText(
+                text = err,
+                style = typography.bodySmall.copy(color = Color(0xFFD32F2F)),
+            )
+            Spacer(modifier = Modifier.height(spacing.xs))
+        }
+
         if (state.enrolledDevices.isEmpty()) {
             LavaText(
-                text = "No secondary devices enrolled yet.",
+                text = "No devices enrolled yet.",
                 style = typography.bodySmall.copy(color = colors.textSecondary),
             )
         } else {
@@ -68,6 +81,52 @@ internal fun DeviceManagementPanel(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RevocationFeedbackBanner(
+    feedback: DevicePairingScreen.RevocationFeedback,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    val spacing = LavaTheme.spacing
+
+    Column(
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(colors.surfaceContainer)
+                .border(1.dp, Color(0xFFD32F2F).copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                .padding(spacing.md),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        LavaText(
+            text = "Revoked ${feedback.revokedDeviceName}",
+            style =
+                typography.bodySmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                ),
+        )
+        if (feedback.hostsToTell.isNotEmpty()) {
+            LavaText(
+                text = "Hosts to notify (${feedback.hostsToTell.size}):",
+                style = typography.labelSmall.copy(color = colors.textSecondary),
+            )
+            feedback.hostsToTell.forEach { host ->
+                LavaText(
+                    text = host,
+                    style =
+                        typography.codeMono.copy(fontSize = 11.sp, color = colors.textSecondary),
+                )
+            }
+        } else {
+            LavaText(
+                text = "Persona revocation recorded. No external hosts to notify.",
+                style = typography.bodySmall.copy(color = colors.textSecondary),
+            )
         }
     }
 }

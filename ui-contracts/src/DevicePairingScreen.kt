@@ -123,6 +123,9 @@ public data class DevicePairingScreen(
         public val enrolledDevices: List<EnrolledDeviceState>
             get() = emptyList()
 
+        public val revocationFeedback: RevocationFeedback?
+            get() = null
+
         public val selectedTab: Tab
             get() = Tab.QR_CODE
 
@@ -173,6 +176,7 @@ public data class DevicePairingScreen(
             override val localUser: UserIdentityState? = null,
             override val scrollable: Boolean = true,
             override val enrolledDevices: List<EnrolledDeviceState> = emptyList(),
+            override val revocationFeedback: RevocationFeedback? = null,
             override val isPairingSuccessful: Boolean = false,
             override val errorMessage: String? = null,
             override val eventSink: (Event) -> Unit,
@@ -204,6 +208,7 @@ public data class DevicePairingScreen(
                 isAuthorizing: Boolean = false,
                 isPairingSuccessful: Boolean = false,
                 enrolledDevices: List<EnrolledDeviceState> = emptyList(),
+                revocationFeedback: RevocationFeedback? = null,
                 errorMessage: String? = null,
                 eventSink: (Event) -> Unit = {},
             ): State =
@@ -246,6 +251,7 @@ public data class DevicePairingScreen(
                             currentDeviceName = currentDeviceName,
                             localUser = localUser,
                             enrolledDevices = enrolledDevices,
+                            revocationFeedback = revocationFeedback,
                             isPairingSuccessful = isPairingSuccessful,
                             errorMessage = errorMessage,
                             eventSink = eventSink,
@@ -253,4 +259,11 @@ public data class DevicePairingScreen(
                 }
         }
     }
+
+    @kotlinx.serialization.Serializable
+    public data class RevocationFeedback(
+        public val revokedDeviceDidKey: String,
+        public val revokedDeviceName: String,
+        public val hostsToTell: List<String> = emptyList(),
+    )
 }

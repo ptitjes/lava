@@ -22,6 +22,7 @@ import dev.mokkery.mock
 import io.github.ptitjes.lava.core.identity.DevicePairingCoordinator
 import io.github.ptitjes.lava.core.identity.DevicePairingState
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
+import io.github.ptitjes.lava.core.identity.DeviceRevocationResult
 import io.github.ptitjes.lava.core.identity.EnrolledDeviceState
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.identity.PairingPayloadState
@@ -95,10 +96,13 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                     refreshCounter++
                     if (refreshCounter == 1) payload else samplePayload("$refreshCounter")
                 }
-                everySuspend { startPairingHostSession(any()) } returns mock {
+                val hostSession = mock<io.github.ptitjes.lava.core.identity.DevicePairingSession> {
                     every { state } returns hostSessionState
+                    every { updateLocalDeviceName(any()) } returns Unit
                     every { close() } returns Unit
                 }
+                everySuspend { startPairingHostSession(any()) } returns hostSession
+                everySuspend { startPairingHostSession(any(), any()) } returns hostSession
                 everySuspend { createPairingJoinerSession(any<PairingPayloadState>()) } returns mock {
                     every { state } returns joinerSessionState
                     everySuspend { confirmDelegation(any()) } calls { (deviceName: String?) ->
@@ -271,6 +275,54 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 val revoked = revokedState.enrolledDevices.find { it.deviceId == secondary.deviceId }
                 assertNotNull(revoked)
                 assertTrue(revoked.isRevoked)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+        test("surfaces hostsToTell revocation feedback from PersonaStore.revoke in DeviceManagement state.") {
+            val compromised = EnrolledDeviceState(
+                deviceId = "did:key:zCompromised",
+                deviceDidKey = "did:key:zCompromised",
+                deviceName = "Compromised Tablet",
+                deviceSigningPublicKeyHex = "aabbcc11",
+                deviceEncryptionPublicKeyHex = "ddeeff22",
+                enrolledAt = 1000L,
+            )
+            val devicesFlow = MutableStateFlow(listOf(compromised))
+            val identityStore = mockIdentityStore("peer-revoke-hosts")
+            everySuspend { identityStore.revokeDeviceWithOutcome("did:key:zCompromised") } calls {
+                devicesFlow.value = emptyList()
+                DeviceRevocationResult.Revoked(
+                    deviceDidKey = "did:key:zCompromised",
+                    hostsToTell = listOf("did:key:zHostAlpha", "did:key:zHostBeta"),
+                )
+            }
+            val registryStore = mockDeviceRegistryStore(devicesFlow)
+            val coordinator = mockCoordinator()
+
+            val presenter = DevicePairingPresenter(
+                identityStore = identityStore,
+                deviceRegistryStore = registryStore,
+                devicePairingCoordinator = coordinator,
+                screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.DEVICE_MANAGEMENT),
+            )
+
+            presenter.test(timeout = 15.seconds) {
+                var state = awaitItem()
+                while (state.enrolledDevices.none { it.deviceId == "did:key:zCompromised" }) {
+                    state = awaitItem()
+                }
+
+                state.eventSink(DevicePairingScreen.Event.RevokeDevice("did:key:zCompromised"))
+                var revokedState = awaitItem()
+                while (revokedState.revocationFeedback == null) {
+                    revokedState = awaitItem()
+                }
+
+                val feedback = requireNotNull(revokedState.revocationFeedback)
+                assertEquals("did:key:zCompromised", feedback.revokedDeviceDidKey)
+                assertEquals("Compromised Tablet", feedback.revokedDeviceName)
+                assertEquals(listOf("did:key:zHostAlpha", "did:key:zHostBeta"), feedback.hostsToTell)
                 cancelAndIgnoreRemainingEvents()
             }
         }
@@ -643,10 +695,7 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                     while (enrollingState.pairingPayload == null || enrollingState.currentDeviceName != "My New Laptop") {
                         enrollingState = awaitItem()
                     }
-                    io.kotest.assertions.nondeterministic.until(5.seconds) {
-                        settingsEnrolling.slice(DeviceProfileSettings.Key, SettingsScope.CurrentDevice).state.value.deviceName == "My New Laptop" &&
-                            registryEnrolling.enrolledDevices.value.any { it.isCurrentDevice && it.deviceName == "My New Laptop" }
-                    }
+                    assertFalse(identityEnrolling.hasPersistedIdentity())
 
                     val payload = enrollingState.pairingPayload
                     assertNotNull(payload)
@@ -677,11 +726,95 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                     assertEquals(WorkbenchScreen(showUsageTourPrompt = true), resetEvent.newRoot)
                     assertTrue(coreStarted)
                     assertNotNull(identityEnrolling.identityState.value)
+                    io.kotest.assertions.nondeterministic.until(5.seconds) {
+                        settingsEnrolling.slice(DeviceProfileSettings.Key, SettingsScope.CurrentDevice).state.value.deviceName == "My New Laptop" &&
+                            registryEnrolling.enrolledDevices.value.any { it.isCurrentDevice && it.deviceName == "My New Laptop" }
+                    }
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {
                 wsEnrolling.close()
                 wsAuthorizing.close()
+            }
+        }
+
+        test("any trusted device can authorize a third device and list active PersonaGraph validKeys with DeviceSealAnnouncement friendly names.") {
+            val ws1 = createTestCoreGraph(peerId = "any-trusted-1")
+            val ws2 = createTestCoreGraph(peerId = "any-trusted-2")
+            val ws3 = createTestCoreGraph(peerId = "any-trusted-3")
+
+            try {
+                ws1.identityStore.getOrCreateIdentity()
+                ws1.deviceRegistryStore.updateCurrentDeviceName("First Desktop")
+
+                // Pair Device 2 from Device 1
+                val payload12 = ws2.devicePairingCoordinator.generatePairingPayload(180)
+                val host12 = ws2.devicePairingCoordinator.startPairingHostSession(payload12, "Second Tablet")
+                assertTrue(ws1.devicePairingCoordinator.executeJoin(payload12.pairingUri, "Second Tablet"))
+                assertTrue(host12.awaitCompletion(10.seconds).isSuccess)
+                host12.close()
+
+                // Use Device 2's presenter to authorize Device 3 and inspect Device Management
+                val presenter3 = DevicePairingPresenter(
+                    identityStore = ws3.identityStore,
+                    deviceRegistryStore = ws3.deviceRegistryStore,
+                    devicePairingCoordinator = ws3.devicePairingCoordinator,
+                    screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.HOST_ENROLL, enrollOnly = true),
+                )
+                val presenter2 = DevicePairingPresenter(
+                    identityStore = ws2.identityStore,
+                    deviceRegistryStore = ws2.deviceRegistryStore,
+                    devicePairingCoordinator = ws2.devicePairingCoordinator,
+                    screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE),
+                )
+
+                presenter3.test(timeout = 30.seconds) {
+                    var s3 = awaitItem()
+                    while (s3.pairingPayload == null) {
+                        s3 = awaitItem()
+                    }
+                    val payload23 = requireNotNull(s3.pairingPayload)
+
+                    presenter2.test(timeout = 30.seconds) {
+                        var s2 = awaitItem()
+                        while (s2.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
+                            s2 = awaitItem()
+                        }
+
+                        s2.eventSink(DevicePairingScreen.Event.ScanQrPayload(payload23.pairingUri))
+                        var s2Scanned = awaitItem()
+                        while (s2Scanned.scannedPayload == null) {
+                            s2Scanned = awaitItem()
+                        }
+                        s2Scanned.eventSink(DevicePairingScreen.Event.ConfirmAuthorization("Third Phone"))
+
+                        var s2Done = awaitItem()
+                        while (!s2Done.isPairingSuccessful) {
+                            s2Done = awaitItem()
+                        }
+
+                        // Switch to Device Management on Device 2 and verify PersonaGraph.validKeys + friendly names
+                        s2Done.eventSink(DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.DEVICE_MANAGEMENT))
+                        var mgmt = awaitItem()
+                        while (
+                            mgmt.mode != DevicePairingScreen.Mode.DEVICE_MANAGEMENT ||
+                                mgmt.enrolledDevices.size < 3
+                        ) {
+                            mgmt = awaitItem()
+                        }
+
+                        assertEquals(3, mgmt.enrolledDevices.size)
+                        assertTrue(mgmt.enrolledDevices.any { it.deviceName == "First Desktop" })
+                        assertTrue(mgmt.enrolledDevices.any { it.deviceName == "Second Tablet" && it.isCurrentDevice })
+                        assertTrue(mgmt.enrolledDevices.any { it.deviceName == "Third Phone" })
+                        cancelAndIgnoreRemainingEvents()
+                    }
+                    cancelAndIgnoreRemainingEvents()
+                }
+            } finally {
+                ws3.close()
+                ws2.close()
+                ws1.close()
             }
         }
     }
@@ -947,9 +1080,42 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 onNodeWithText("Bob Pixel Tablet").assertExists()
                 onNodeWithText("Target Fingerprint: fingerprint-xyz").assertExists()
 
-                onNodeWithText("Authorize & Issue Certificate").performClick()
+                onNodeWithText("Authorize & Endorse Device").performClick()
                 events.assertEvent(DevicePairingScreen.Event.ConfirmAuthorization("Bob Pixel Tablet"))
             
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders revocation feedback with hostsToTell in DeviceManagement panel.") {
+            val events = TestEventSink<DevicePairingScreen.Event>()
+            val state = DevicePairingScreen.State.DeviceManagement(
+                currentDeviceName = "Primary Laptop",
+                enrolledDevices = listOf(
+                    EnrolledDeviceState(
+                        deviceId = "did:key:zPrimary",
+                        deviceName = "Primary Laptop",
+                        deviceEncryptionPublicKeyHex = "1122",
+                        isCurrentDevice = true,
+                    ),
+                ),
+                revocationFeedback = DevicePairingScreen.RevocationFeedback(
+                    revokedDeviceDidKey = "did:key:zCompromised",
+                    revokedDeviceName = "Compromised Tablet",
+                    hostsToTell = listOf("did:key:zSharedHost1"),
+                ),
+                eventSink = events::invoke,
+            )
+
+            setContent {
+                LavaTheme {
+                    DevicePairingUi(state = state)
+                }
+            }
+
+            onNodeWithText("Active Persona Devices (1)").assertExists()
+            onNodeWithText("Revoked Compromised Tablet").assertExists()
+            onNodeWithText("Hosts to notify (1):").assertExists()
+            onNodeWithText("did:key:zSharedHost1").assertExists()
         }
 
         @OptIn(ExperimentalTestApi::class)
