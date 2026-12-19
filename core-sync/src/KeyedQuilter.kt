@@ -112,8 +112,13 @@ public class KeyedQuilter<K>(
         val signature: CommitSignature? = null,
     )
 
+    private data class PendingInboundDelta(
+        val payload: ByteArray,
+        val signature: CommitSignature?,
+    )
+
     private val nextExpectedSeq = mutableMapOf<OriginKey<K>, Long>()
-    private val pendingInbound = mutableMapOf<OriginKey<K>, MutableMap<Long, ByteArray>>()
+    private val pendingInbound = mutableMapOf<OriginKey<K>, MutableMap<Long, PendingInboundDelta>>()
     private val inboundFifo = ArrayDeque<Pair<OriginKey<K>, Long>>()
 
     // Ack batching
@@ -353,19 +358,19 @@ public class KeyedQuilter<K>(
         }
         val ok = OriginKey(msg.origin, msg.key)
         var resendFrom: Long? = null
-        val toDeliver = mutableListOf<ByteArray>()
+        val toDeliver = mutableListOf<PendingInboundDelta>()
 
         stateMutex.withLock {
             val expected = nextExpectedSeq[ok] ?: 1L
             when {
                 msg.seq == expected -> {
-                    toDeliver.add(msg.payload)
+                    toDeliver.add(PendingInboundDelta(msg.payload, msg.signature))
                     var next = expected + 1L
                     val buffered = pendingInbound[ok]
                     if (buffered != null) {
                         while (true) {
-                            val nextPayload = buffered.remove(next) ?: break
-                            toDeliver.add(nextPayload)
+                            val nextEntry = buffered.remove(next) ?: break
+                            toDeliver.add(nextEntry)
                             next++
                         }
                         if (buffered.isEmpty()) {
@@ -390,7 +395,7 @@ public class KeyedQuilter<K>(
                         }
                         val map = pendingInbound.getOrPut(ok) { mutableMapOf() }
                         if (!map.containsKey(msg.seq)) {
-                            map[msg.seq] = msg.payload
+                            map[msg.seq] = PendingInboundDelta(msg.payload, msg.signature)
                             inboundFifo.addLast(ok to msg.seq)
                         }
                     }
@@ -404,11 +409,15 @@ public class KeyedQuilter<K>(
             if (binding != null) {
                 var latestSummary: EntitySyncSummary? = null
                 var anyChanged = false
+                val changedSignatures = mutableListOf<CommitSignature?>()
                 binding.use {
-                    for (payload in toDeliver) {
-                        val outcome = it.decodeAndMerge(payload)
+                    for (entry in toDeliver) {
+                        val outcome = it.decodeAndMerge(entry.payload)
                         latestSummary = outcome.summary
-                        if (outcome.changed) anyChanged = true
+                        if (outcome.changed) {
+                            anyChanged = true
+                            changedSignatures.add(entry.signature)
+                        }
                     }
                 }
                 stateMutex.withLock {
@@ -417,8 +426,8 @@ public class KeyedQuilter<K>(
                         dirtyDeliveredKeys.add(msg.key)
                     }
                 }
-                if (anyChanged) {
-                    onInboundMerged?.invoke(sender, msg.key, msg.origin, msg.signature)
+                for (sig in changedSignatures) {
+                    onInboundMerged?.invoke(sender, msg.key, msg.origin, sig)
                 }
             }
         }

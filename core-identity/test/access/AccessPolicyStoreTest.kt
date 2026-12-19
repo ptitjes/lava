@@ -18,7 +18,9 @@ import kotlinx.coroutines.launch
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.identity.Delegation
 import us.tractat.kuilt.identity.Grant
+import us.tractat.kuilt.identity.GrantPresenter
 import us.tractat.kuilt.identity.GrantSubject
+import us.tractat.kuilt.identity.IdentityInternalApi
 import us.tractat.kuilt.identity.PublishedRevocations
 import us.tractat.kuilt.identity.RevocationList
 import us.tractat.kuilt.store.InMemoryDurableStore
@@ -304,6 +306,132 @@ val AccessPolicyStoreTest by testSuite {
             viewerIdentityStore.close()
             viewerAccess.close()
             agentIdentityStore.close()
+        }
+
+        @OptIn(IdentityInternalApi::class)
+        test("rejects unheard long-lived delegation in resolveVerifiedDelegation and verifyCommitAuthorized until heard via proven carrier.") {
+            val ownerStore = InMemoryDurableStore()
+            val ownerIdentityStore = LavaIdentityStore(ownerStore, Dispatchers.Default)
+            val ownerIdentity = ownerIdentityStore.getOrCreateIdentity()
+            val ownerPersona = checkNotNull(ownerIdentityStore.getActivePersona())
+            val ownerContactStore = LavaContactStore(ownerStore, ownerIdentityStore, Dispatchers.Default)
+
+            val verifierStore = InMemoryDurableStore()
+            val verifierIdentityStore = LavaIdentityStore(verifierStore, Dispatchers.Default)
+            verifierIdentityStore.getOrCreateIdentity()
+            val verifierContactStore =
+                LavaContactStore(verifierStore, verifierIdentityStore, Dispatchers.Default)
+
+            val agentStore = InMemoryDurableStore()
+            val agentIdentityStore = LavaIdentityStore(agentStore, Dispatchers.Default)
+            val agentIdentity = agentIdentityStore.getOrCreateIdentity()
+            val agentPersona = checkNotNull(agentIdentityStore.getActivePersona())
+            val agentBundle = checkNotNull(agentIdentityStore.getInceptionBundle())
+            val agentAnnouncement = checkNotNull(agentIdentityStore.getDeviceSealAnnouncement())
+            val agentCard =
+                ContactCard.of(
+                    personaId = agentPersona.id,
+                    inception = agentBundle.toInception(),
+                    displayName = "LongLivedBot",
+                    activeDeviceSealAnnouncements = listOf(agentAnnouncement),
+                )
+            ownerContactStore.addContact(agentCard)
+
+            val ownerAccess =
+                LavaAccessPolicyStore(
+                    store = ownerStore,
+                    keyManagementService =
+                        LavaKeyManagementService(ownerStore, ownerIdentityStore, Dispatchers.Default),
+                    inviteService = LavaInviteService(),
+                    identityStore = ownerIdentityStore,
+                    contactStore = ownerContactStore,
+                    revocationList = RevocationList.inMemory(),
+                    peerId = ReplicaId("peer-owner-unrev"),
+                    dispatcher = Dispatchers.Default,
+                )
+            val verifierAccess =
+                LavaAccessPolicyStore(
+                    store = verifierStore,
+                    keyManagementService =
+                        LavaKeyManagementService(
+                            verifierStore,
+                            verifierIdentityStore,
+                            Dispatchers.Default,
+                        ),
+                    inviteService = LavaInviteService(),
+                    identityStore = verifierIdentityStore,
+                    contactStore = verifierContactStore,
+                    revocationList = RevocationList.inMemory(),
+                    peerId = ReplicaId("peer-verifier-unrev"),
+                    dispatcher = Dispatchers.Default,
+                )
+
+            try {
+                val rootId = RootId("root-unrevocable-reject")
+                ownerAccess.grantAccess(rootId, ownerIdentity.userId, AccessRole.Owner)
+                ownerAccess.issueAgentDelegation(
+                    rootId = rootId,
+                    agentPersonaId = agentIdentity.userId,
+                    scopeLevel = DelegatedScopeLevel.EDIT,
+                    lifetimeMillis = 30L * 24L * 60L * 60L * 1000L,
+                )
+
+                // Merging policy alone only calls personaCache.hear(..., carrier = null), so isHeard remains false.
+                val policyBytes = RootAccessPolicy.serialize(checkNotNull(ownerAccess.getAccessPolicy(rootId)))
+                assertTrue(verifierAccess.mergeRemotePolicy(rootId, policyBytes))
+
+                assertNull(
+                    verifierAccess.resolveVerifiedDelegation(
+                        rootId = rootId,
+                        personaId = agentIdentity.userId,
+                        requiredLevel = DelegatedScopeLevel.READ,
+                    ),
+                )
+                val preHearAuth = verifierAccess.verifyCommitAuthorized(rootId, agentIdentity.userId)
+                assertTrue(preHearAuth is CommitAuthorizationResult.Rejected)
+
+                // Hearing the issuer's PublishedRevocations via a proven PersonaKey carrier marks isHeard = true.
+                val policy = checkNotNull(ownerAccess.getAccessPolicy(rootId))
+                val pubWire = checkNotNull(policy.publishedRevocations[ownerIdentity.userId]).hexToByteArray()
+                val issuerStatements =
+                    checkNotNull(ownerIdentityStore.getPersonaStore().graph(ownerPersona.id)).statements
+                verifierIdentityStore
+                    .getPersonaCache()
+                    .merge(
+                        persona = ownerPersona.id,
+                        statements = issuerStatements,
+                        presenterAdmitted = true,
+                        now = kotlin.time.Clock.System.now().toEpochMilliseconds(),
+                    )
+                verifierIdentityStore
+                    .getPersonaCache()
+                    .hear(
+                        revocations = pubWire,
+                        carrier = GrantPresenter.PersonaKey(ownerPersona.key.id, ownerPersona.id),
+                        personStatements = issuerStatements,
+                    )
+
+                val verified =
+                    verifierAccess.resolveVerifiedDelegation(
+                        rootId = rootId,
+                        personaId = agentIdentity.userId,
+                        requiredLevel = DelegatedScopeLevel.EDIT,
+                    )
+                assertNotNull(verified)
+                assertEquals(ownerIdentity.userId, verified.issuerPersonaId)
+                assertEquals(
+                    CommitAuthorizationResult.Authorized,
+                    verifierAccess.verifyCommitAuthorized(rootId, agentIdentity.userId),
+                )
+            } finally {
+                agentIdentityStore.close()
+                verifierAccess.close()
+                verifierContactStore.close()
+                verifierIdentityStore.close()
+                ownerAccess.close()
+                ownerContactStore.close()
+                ownerIdentityStore.close()
+            }
         }
     }
 }

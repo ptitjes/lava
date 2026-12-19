@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.core.sync
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.access.CommitAuthorizationResult
 import io.github.ptitjes.lava.core.access.DelegatedScopeLevel
 import io.github.ptitjes.lava.core.access.LavaDelegatedScopes
 import io.github.ptitjes.lava.core.access.RootAccessPolicy
@@ -15,14 +16,18 @@ import io.kotest.assertions.withClue
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.core.PeerId
@@ -177,6 +182,12 @@ val PublishedRevocationsGossipTest by testSuite {
             assertIs<DelegationVerdict.Unrevocable>(
                 verifyDelegationOnGraph(wsAlice, recordForever, wsAgentUntilRevoked, rootId),
             )
+            assertNull(
+                wsAlice.accessPolicyStore.resolveVerifiedDelegation(rootId, identAgent30d.userId),
+            )
+            assertIs<CommitAuthorizationResult.Rejected>(
+                wsAlice.accessPolicyStore.verifyCommitAuthorized(rootId, identAgentForever.userId),
+            )
 
             val preGossipDecision30d =
                 wsAlice.roomAdmissionPolicy
@@ -241,6 +252,17 @@ val PublishedRevocationsGossipTest by testSuite {
                     )
             assertIs<AdmissionDecision.Admit>(postGossip30d)
             assertIs<AdmissionDecision.Admit>(postGossipForever)
+            assertNotNull(
+                wsAlice.accessPolicyStore.resolveVerifiedDelegation(
+                    rootId,
+                    identAgentForever.userId,
+                    DelegatedScopeLevel.EDIT,
+                ),
+            )
+            assertEquals(
+                CommitAuthorizationResult.Authorized,
+                wsAlice.accessPolicyStore.verifyCommitAuthorized(rootId, identAgentForever.userId),
+            )
 
             // Reconnect Owner, revoke AgentForever -> revocation gossips to Alice's PersonaCache
             // so even the pre-revocation delegation record verifies as Revoked on Alice.
@@ -308,6 +330,16 @@ val PublishedRevocationsGossipTest by testSuite {
             val personaIssuer = checkNotNull(wsIssuer.identityStore.getActivePersona())
             val personaRelay = checkNotNull(wsRelay.identityStore.getActivePersona())
             val personaAgent = checkNotNull(wsAgent.identityStore.getActivePersona())
+            val agentBundle = checkNotNull(wsAgent.identityStore.getInceptionBundle())
+            val agentAnnouncement = checkNotNull(wsAgent.identityStore.getDeviceSealAnnouncement())
+            wsIssuer.contactStore.addContact(
+                ContactCard.of(
+                    personaId = personaAgent.id,
+                    inception = agentBundle.toInception(),
+                    displayName = "Agent",
+                    activeDeviceSealAnnouncements = listOf(agentAnnouncement),
+                ),
+            )
 
             val rootId = RootId("root-non-issuer-carrier")
             wsIssuer.accessPolicyStore.grantAccess(rootId, identIssuer.userId, AccessRole.Owner)
@@ -330,12 +362,12 @@ val PublishedRevocationsGossipTest by testSuite {
                 fakeRoomPair(PeerId("peer-nonissuer-r"), PeerId("peer-nonissuer-v"))
             val seamRelay = roomRelay.channel("revocations")
             val seamVerifier = roomVerifier.channel("revocations")
-            scope.launch {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 roomRelay.incoming.collect { frame ->
                     roomRelay.channelOrNull("revocations")?.deliver(frame.sender, frame.payload)
                 }
             }
-            scope.launch {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 roomVerifier.incoming.collect { frame ->
                     roomVerifier.channelOrNull("revocations")?.deliver(frame.sender, frame.payload)
                 }
@@ -377,8 +409,12 @@ val PublishedRevocationsGossipTest by testSuite {
                         personStatements = issuerStatements,
                     ),
                 )
-            seamRelay.sendTo(PeerId("peer-nonissuer-v"), msgBytes)
-            delay(200)
+            seamRelay.broadcast(msgBytes)
+            withClue("Verifier pins and merges issuer graph via non-issuer relay") {
+                until(5.seconds) {
+                    wsVerifier.personaCache.graph(personaIssuer.id) != null
+                }
+            }
 
             // Carrier was Relay (not Issuer), so carrier == null was passed -> verdict remains Unrevocable!
             assertIs<DelegationVerdict.Unrevocable>(
@@ -390,6 +426,116 @@ val PublishedRevocationsGossipTest by testSuite {
             wsAgent.close()
             wsVerifier.close()
             wsRelay.close()
+            wsIssuer.close()
+        }
+    }
+
+    test("retries queued PublishedRevocations when room roster resolves an initially unknown sender.") {
+        val wsIssuer = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-roster-i")
+        val wsVerifier =
+            createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-roster-v")
+        val wsAgent = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-roster-a")
+        val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+
+        try {
+            val identIssuer = wsIssuer.identityStore.getOrCreateIdentity()
+            val identAgent = wsAgent.identityStore.getOrCreateIdentity()
+            val personaIssuer = checkNotNull(wsIssuer.identityStore.getActivePersona())
+
+            val rootId = RootId("root-roster-retry")
+            wsIssuer.accessPolicyStore.grantAccess(rootId, identIssuer.userId, AccessRole.Owner)
+            val state30d =
+                wsIssuer.accessPolicyStore.issueAgentDelegation(
+                    rootId = rootId,
+                    agentPersonaId = identAgent.userId,
+                    scopeLevel = DelegatedScopeLevel.READ,
+                    lifetimeMillis = thirtyDaysMillis,
+                )
+            val issuerPolicy = checkNotNull(wsIssuer.accessPolicyStore.getAccessPolicy(rootId))
+            val record30d = issuerPolicy.delegations.getValue(state30d.delegationId)
+            wsVerifier.accessPolicyStore.setAccessPolicy(
+                rootId,
+                RootAccessPolicy.deserialize(RootAccessPolicy.serialize(issuerPolicy)),
+            )
+
+            val (roomIssuer, roomVerifier) =
+                fakeRoomPair(PeerId("peer-roster-i"), PeerId("peer-roster-v"))
+            val seamIssuer = roomIssuer.channel("revocations")
+            val seamVerifier = roomVerifier.channel("revocations")
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                roomIssuer.incoming.collect { frame ->
+                    roomIssuer.channelOrNull("revocations")?.deliver(frame.sender, frame.payload)
+                }
+            }
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                roomVerifier.incoming.collect { frame ->
+                    roomVerifier.channelOrNull("revocations")?.deliver(frame.sender, frame.payload)
+                }
+            }
+
+            // Roster initially empty -> memberLookup returns null when the message arrives.
+            val rosterFlow = MutableStateFlow<Set<us.tractat.kuilt.session.Member>>(emptySet())
+            val verifierReplicator =
+                PublishedRevocationsReplicator(
+                    seam = seamVerifier,
+                    rootId = rootId,
+                    identityStore = wsVerifier.identityStore,
+                    accessPolicyStore = wsVerifier.accessPolicyStore,
+                    memberLookup = { sender -> rosterFlow.value.firstOrNull { it.id == sender } },
+                    scope = scope,
+                    rosterFlow = rosterFlow,
+                )
+
+            val published =
+                wsIssuer.personaStore.publishRevocations(
+                    person = personaIssuer.id,
+                    by = personaIssuer.key,
+                )
+            val issuerStatements = wsIssuer.identityStore.exportLocalPersonaStatements()
+            val msgBytes =
+                Cbor.encodeToByteArray(
+                    PublishedRevocationsMessage.serializer(),
+                    PublishedRevocationsMessage(
+                        revocationsWire = published.wire,
+                        personStatements = issuerStatements,
+                    ),
+                )
+            seamIssuer.broadcast(msgBytes)
+            withContext(Dispatchers.Default) { delay(100) }
+
+            // Message queued, NOT processed before roster resolves sender.
+            assertIs<DelegationVerdict.Unrevocable>(
+                verifyDelegationOnGraph(wsVerifier, record30d, wsAgent, rootId),
+            )
+            assertNull(wsVerifier.personaCache.graph(personaIssuer.id))
+
+            // Once roster resolves issuer, pending message drains with proven PersonaKey carrier.
+            val issuerMember =
+                us.tractat.kuilt.session.Member(
+                    id = PeerId("peer-roster-i"),
+                    key = personaIssuer.key.id,
+                    identity =
+                        us.tractat.kuilt.session.MemberIdentity(
+                            displayName = "Issuer",
+                            sessionId = "session-issuer",
+                        ),
+                    persona = personaIssuer.id,
+                    liveness = us.tractat.kuilt.session.Liveness.Connected,
+                )
+            rosterFlow.value = setOf(issuerMember)
+
+            withClue("Queued PublishedRevocations drains once rosterFlow emits sender Member") {
+                until(5.seconds) {
+                    verifyDelegationOnGraph(wsVerifier, record30d, wsAgent, rootId) is
+                        DelegationVerdict.Valid
+                }
+            }
+
+            verifierReplicator.close()
+        } finally {
+            scope.cancel()
+            wsAgent.close()
+            wsVerifier.close()
             wsIssuer.close()
         }
     }

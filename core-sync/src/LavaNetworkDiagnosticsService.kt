@@ -18,6 +18,7 @@ import io.github.ptitjes.lava.core.settings.SettingsStore
 import io.github.ptitjes.lava.core.tree.TreeStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -100,11 +101,19 @@ public class LavaNetworkDiagnosticsService(
 
     private val _manualPeerMetrics = MutableStateFlow<Map<ReplicaId, PeerMetricsState>>(emptyMap())
     private val _peerMetrics = MutableStateFlow<Map<ReplicaId, PeerMetricsState>>(emptyMap())
+    private val policyVersionFlow = MutableStateFlow(0L)
     override val peerMetrics: StateFlow<Map<ReplicaId, PeerMetricsState>> =
         _peerMetrics.asStateFlow()
 
     init {
         lifecycle.registerCloseable { close() }
+        if (accessPolicyStore != null) {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                accessPolicyStore.accessPolicyEvents.collect {
+                    policyVersionFlow.update { it + 1L }
+                }
+            }
+        }
         @OptIn(ExperimentalCoroutinesApi::class)
         scope.launch {
             val roomsWithRosters =
@@ -128,14 +137,6 @@ public class LavaNetworkDiagnosticsService(
 
             val hubStateFlow = combine(hubSettingsFlow, hubConnectionStatusTracker.status, ::Pair)
 
-            val policyVersionFlow = MutableStateFlow(0L)
-            if (accessPolicyStore != null) {
-                scope.launch {
-                    accessPolicyStore.accessPolicyEvents.collect {
-                        policyVersionFlow.update { it + 1L }
-                    }
-                }
-            }
             val hubAndPolicyFlow = combine(hubStateFlow, policyVersionFlow, ::Pair)
 
             combine(

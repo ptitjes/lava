@@ -473,6 +473,11 @@ public class LavaSyncCoordinator(
                     )
                 },
             )
+        @OptIn(ExperimentalCoroutinesApi::class)
+        val rootRosterFlow =
+            networkRoomManager.activeRooms.flatMapLatest { rooms ->
+                rooms[channelId]?.roster ?: flowOf(emptySet())
+            }
         rootRevocationsReplicators[sharedRootId] =
             PublishedRevocationsReplicator(
                 seam = muxSeam.channel(PublishedRevocationsReplicator.TAG_PUBLISHED_REVOCATIONS),
@@ -486,6 +491,8 @@ public class LavaSyncCoordinator(
                 },
                 scope = scope,
                 dispatcher = dispatcher,
+                rosterFlow = rootRosterFlow,
+                onRevocationsUpdated = { scope.launch { refreshAttributionsForRoot(rootId) } },
             )
     }
 
@@ -497,9 +504,10 @@ public class LavaSyncCoordinator(
         payload: ByteArray,
         signature: CommitSignature?,
     ): Boolean {
-        if (signature == null) return true
+        if (signature == null) return false
         val roster = networkRoomManager.activeRooms.value[channelId]?.roster?.value.orEmpty()
-        val senderMember = roster.firstOrNull { it.id == sender }
+        val senderMember = roster.firstOrNull { it.id == sender } ?: return false
+        if (senderMember.persona == null) return false
         return CommitSigning.verifyCommitSignature(
             signature = signature,
             rootId = rootId,
@@ -779,17 +787,93 @@ public class LavaSyncCoordinator(
     private fun observeEpochRotations() {
         scope.launch {
             accessPolicyStore.accessPolicyEvents.collect { event ->
-                val presenceReplicator = mutex.withLock {
-                    rootPresenceReplicators[event.rootId.value]
-                }
-                if (presenceReplicator != null) {
-                    scope.launch { presenceReplicator.refreshRemoteAttributions() }
-                }
+                scope.launch { refreshAttributionsForRoot(event.rootId) }
                 if (event is AccessPolicyEvent.EpochRotated) {
                     handleEpochRotation(event)
                 }
             }
         }
+    }
+
+    private suspend fun refreshAttributionsForRoot(rootId: RootId) {
+        val presenceReplicator = mutex.withLock { rootPresenceReplicators[rootId.value] }
+        presenceReplicator?.refreshRemoteAttributions()
+        refreshCommitAttributionsForRoot(rootId)
+    }
+
+    private suspend fun refreshCommitAttributionsForRoot(rootId: RootId) {
+        val snapshot = _commitAttributions.value
+        val matchingDocs = snapshot.filterValues { list -> list.any { it.rootId == rootId } }
+        if (matchingDocs.isEmpty()) return
+
+        val channelId = NetworkRoomManager.rootChannelId(rootId)
+        val roster =
+            networkRoomManager.activeRooms.value[channelId]?.roster?.value?.toList().orEmpty()
+        val updatedEntries = mutableMapOf<DocId, List<CommitAttribution>>()
+        for ((docId, attributions) in matchingDocs) {
+            val updatedList = attributions.map { attr ->
+                if (attr.rootId != rootId) {
+                    attr
+                } else {
+                    resolveCommitAttributionMetadata(attr, roster)
+                }
+            }
+            if (updatedList != attributions) {
+                updatedEntries[docId] = updatedList
+            }
+        }
+        if (updatedEntries.isEmpty()) return
+
+        _commitAttributions.update { current ->
+            current.mapValues { (docId, currentList) ->
+                val refreshedByKey =
+                    updatedEntries[docId]?.associateBy {
+                        Triple(it.originReplicaId, it.authorPersonaId, it.timestampMillis)
+                    } ?: return@mapValues currentList
+                currentList.map { item ->
+                    refreshedByKey[
+                        Triple(item.originReplicaId, item.authorPersonaId, item.timestampMillis),
+                    ] ?: item
+                }
+            }
+        }
+    }
+
+    private suspend fun resolveCommitAttributionMetadata(
+        attr: CommitAttribution,
+        roster: List<Member>,
+    ): CommitAttribution {
+        val verifiedDelegation = runSuspendCatching {
+            accessPolicyStore.resolveVerifiedDelegation(
+                rootId = attr.rootId,
+                personaId = attr.authorPersonaId,
+                requiredLevel = DelegatedScopeLevel.EDIT,
+            )
+        }
+            .getOrNull()
+        val authorDisplayName =
+            SyncAttributionSupport.resolvePersonaDisplayName(
+                personaId = attr.authorPersonaId,
+                identityStore = identityStore,
+                contactStore = contactStore,
+                settingsStore = settingsStore,
+                roster = roster,
+            )
+        val actingForName = verifiedDelegation?.let {
+            SyncAttributionSupport.resolvePersonaDisplayName(
+                personaId = it.issuerPersonaId,
+                identityStore = identityStore,
+                contactStore = contactStore,
+                settingsStore = settingsStore,
+                roster = roster,
+            )
+        }
+        return attr.copy(
+            authorDisplayName = authorDisplayName,
+            actingForPersonaId = verifiedDelegation?.issuerPersonaId,
+            actingForDisplayName = actingForName,
+            delegationId = verifiedDelegation?.delegationId,
+        )
     }
 
     private fun handleEpochRotation(event: AccessPolicyEvent.EpochRotated) {

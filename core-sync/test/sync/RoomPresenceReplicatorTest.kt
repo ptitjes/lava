@@ -14,6 +14,7 @@ import io.github.ptitjes.lava.core.presence.LocalPresenceEvent
 import io.github.ptitjes.lava.core.presence.PresenceService
 import io.kotest.assertions.nondeterministic.until
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,11 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.PersonaId
+import us.tractat.kuilt.session.Liveness
+import us.tractat.kuilt.session.Member
+import us.tractat.kuilt.session.MemberIdentity
 import us.tractat.kuilt.session.test.FakeRoom
 import us.tractat.kuilt.session.test.fakeRoomPair
 
@@ -281,6 +287,127 @@ val RoomPresenceReplicatorTest by testSuite {
             } finally {
                 repB.close()
                 scopeB.cancel()
+            }
+        }
+    }
+
+    testSuite("Wire attribution stripping") {
+        test("strips wire personaId and actingFor metadata when member is unknown or delegation resolver is absent.") {
+            val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+            val (roomPersonalA, roomPersonalB) = fakeRoomPair(PeerId("peer-strip-a"), PeerId("peer-strip-b"))
+            val seamPersonalA = roomPersonalA.channel("presence")
+            val seamPersonalB = roomPersonalB.channel("presence")
+            wireFakeRoomsForPresence(roomPersonalA, roomPersonalB, "presence", scope)
+
+            val (roomUnknownA, roomUnknownB) = fakeRoomPair(PeerId("peer-unk-a"), PeerId("peer-unk-b"))
+            val seamUnknownA = roomUnknownA.channel("presence")
+            val seamUnknownB = roomUnknownB.channel("presence")
+            wireFakeRoomsForPresence(roomUnknownA, roomUnknownB, "presence", scope)
+
+            val memberPersona = PersonaId.parse("persona-real-member")
+            val memberA =
+                Member(
+                    id = PeerId("peer-strip-a"),
+                    key = InMemoryDeviceKeyStore().newPersonaKey().id,
+                    identity = MemberIdentity(displayName = "MemberA", sessionId = "session-a"),
+                    persona = memberPersona,
+                    liveness = Liveness.Connected,
+                )
+
+            val personalUpdates = mutableMapOf<DocId, PeerPresence>()
+            val personalReceiver =
+                mockReceiverPresenceService(
+                    onUpdate = { docId, presence -> personalUpdates[docId] = presence },
+                )
+            val unknownUpdates = mutableMapOf<DocId, PeerPresence>()
+            val unknownReceiver =
+                mockReceiverPresenceService(
+                    onUpdate = { docId, presence -> unknownUpdates[docId] = presence },
+                )
+
+            // 1. Personal room: delegationAttributionResolver = null -> strips forged wire personaId & actingFor*
+            val repPersonalB =
+                RoomPresenceReplicator(
+                    localPeerId = ReplicaId("peer-strip-b"),
+                    presenceSeam = seamPersonalB,
+                    presenceService = personalReceiver,
+                    scope = scope,
+                    memberLookup = { sender -> if (sender == memberA.id) memberA else null },
+                    delegationAttributionResolver = null,
+                )
+
+            // 2. Unknown sender: memberLookup returns null -> strips forged wire personaId & actingFor*
+            val repUnknownB =
+                RoomPresenceReplicator(
+                    localPeerId = ReplicaId("peer-unk-b"),
+                    presenceSeam = seamUnknownB,
+                    presenceService = unknownReceiver,
+                    scope = scope,
+                    memberLookup = { null },
+                    delegationAttributionResolver = { _ ->
+                        VerifiedDelegationDisplay("persona-issuer", "Issuer")
+                    },
+                )
+
+            try {
+                val docPersonal = DocId("doc-strip-personal")
+                val forgedPresence =
+                    PeerPresence(
+                        peerId = ReplicaId("peer-strip-a"),
+                        cursor = CursorPosition(index = 3),
+                        personaId = "persona-forged-wire",
+                        displayName = "Forged",
+                        actingForPersonaId = "persona-victim",
+                        actingForDisplayName = "Victim",
+                    )
+                val framePersonal =
+                    DefaultKeyedQuiltCbor.encodeToByteArray(
+                        RoomPresenceFrame.serializer(),
+                        RoomPresenceFrame(
+                            docId = docPersonal,
+                            update =
+                                us.tractat.kuilt.crdt.EphemeralMap
+                                    .empty<PeerPresence>()
+                                    .put(ReplicaId("peer-strip-a"), forgedPresence, 1L),
+                        ),
+                    )
+                seamPersonalA.broadcast(framePersonal)
+
+                val docUnknown = DocId("doc-strip-unknown")
+                val frameUnknown =
+                    DefaultKeyedQuiltCbor.encodeToByteArray(
+                        RoomPresenceFrame.serializer(),
+                        RoomPresenceFrame(
+                            docId = docUnknown,
+                            update =
+                                us.tractat.kuilt.crdt.EphemeralMap
+                                    .empty<PeerPresence>()
+                                    .put(
+                                        ReplicaId("peer-unk-a"),
+                                        forgedPresence.copy(peerId = ReplicaId("peer-unk-a")),
+                                        1L,
+                                    ),
+                        ),
+                    )
+                seamUnknownA.broadcast(frameUnknown)
+
+                until(5.seconds) {
+                    personalUpdates[docPersonal] != null && unknownUpdates[docUnknown] != null
+                }
+
+                val pPersonal = personalUpdates.getValue(docPersonal)
+                assertEquals(memberPersona?.value, pPersonal.personaId)
+                assertNull(pPersonal.actingForPersonaId)
+                assertNull(pPersonal.actingForDisplayName)
+
+                val pUnknown = unknownUpdates.getValue(docUnknown)
+                assertNull(pUnknown.personaId)
+                assertNull(pUnknown.actingForPersonaId)
+                assertNull(pUnknown.actingForDisplayName)
+            } finally {
+                repPersonalB.close()
+                repUnknownB.close()
+                scope.cancel()
             }
         }
     }

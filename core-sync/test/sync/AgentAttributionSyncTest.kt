@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.core.sync
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.access.DelegatedScopeLevel
+import io.github.ptitjes.lava.core.access.RootAccessPolicy
 import io.github.ptitjes.lava.core.di.createTestCoreGraph
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
@@ -10,6 +11,7 @@ import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.identity.ContactCard
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.net.LavaRendezvous
+import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.presence.LavaPresenceService
 import io.github.ptitjes.lava.core.settings.UserProfileSettings
 import io.github.ptitjes.lava.core.text.TextRope
@@ -404,9 +406,239 @@ val AgentAttributionSyncTest by testSuite {
                     identityStore = wsVerifier.identityStore,
                 ),
             )
+
+            // Missing senderMember or missing senderMember.persona fails
+            assertFalse(
+                CommitSigning.verifyCommitSignature(
+                    signature = sig,
+                    rootId = rootId,
+                    key = key,
+                    payload = payload,
+                    senderMember = null,
+                    identityStore = wsVerifier.identityStore,
+                ),
+            )
+            assertFalse(
+                CommitSigning.verifyCommitSignature(
+                    signature = sig,
+                    rootId = rootId,
+                    key = key,
+                    payload = payload,
+                    senderMember = validMember.copy(persona = null),
+                    identityStore = wsVerifier.identityStore,
+                ),
+            )
         } finally {
             wsVerifier.close()
             wsAuthor.close()
+        }
+    }
+
+    test("rejects unsigned Shared Root inbound commits.") {
+        InMemoryMeshLoom.reset()
+        val wsOwner =
+            createTestCoreGraph(
+                store = InMemoryDurableStore(),
+                peerId = "peer-unsigned-owner",
+                loom = InMemoryMeshLoom(PeerId("peer-unsigned-owner")),
+            )
+        val wsAlice =
+            createTestCoreGraph(
+                store = InMemoryDurableStore(),
+                peerId = "peer-unsigned-alice",
+                loom = InMemoryMeshLoom(PeerId("peer-unsigned-alice")),
+            )
+
+        try {
+            val identOwner = wsOwner.identityStore.getOrCreateIdentity()
+            val identAlice = wsAlice.identityStore.getOrCreateIdentity()
+            val rootId = RootId("root-reject-unsigned")
+            val docId = DocId("doc-reject-unsigned")
+            val channelId = NetworkRoomManager.rootChannelId(rootId)
+
+            wsOwner.treeStore.createRoot("Unsigned Reject Test", rootId = rootId)
+            wsOwner.accessPolicyStore.grantAccess(rootId, identOwner.userId, AccessRole.Owner)
+            wsOwner.accessPolicyStore.grantAccess(rootId, identAlice.userId, AccessRole.Editor)
+            wsOwner.treeStore.createDocRef(rootId, docId = docId, name = "Spec.md")
+
+            val inviteUri = wsOwner.syncCoordinator.hostSharedRoot(rootId)
+            val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
+            wsAlice.syncCoordinator.joinSharedRoot(parsedInvite)
+
+            withClue("Alice sees Spec.md and both peers are connected") {
+                until(15.seconds) {
+                    wsAlice.treeStore.observeTree(rootId).value.any { it.name == "Spec.md" } &&
+                        wsOwner.syncCoordinator.syncState.value.connectedPeerCount >= 1
+                }
+            }
+
+            val leaseOwner = wsOwner.documentStore.acquireLease(docId)
+            val leaseAlice = wsAlice.documentStore.acquireLease(docId)
+
+            // Craft an unsigned KeyedQuiltMessage.Delta (signature = null) on Alice's side and inject it directly
+            // onto the Shared Root room with channel tag 0x00.
+            wsAlice.documentStore.insertText(docId, 0, "LegitSigned ")
+            withClue("Owner merges legitimate signed commit") {
+                until(15.seconds) {
+                    (leaseOwner.document.currentView as TextRope<*>).text() == "LegitSigned "
+                }
+            }
+
+            val aliceRoom = checkNotNull(wsAlice.networkRoomManager.activeRooms.value[channelId])
+            val spoofHandler = io.github.ptitjes.lava.core.document.text.TextDocumentTypeHandler()
+            val spoofDoc = spoofHandler.createDocument(ReplicaId("peer-unsigned-spoof"))
+            spoofHandler.insertText(spoofDoc, 0, "UNSIGNED_BYPASS")
+            val spoofPayload =
+                spoofHandler.createEntityBinding(spoofDoc, priority = 2).encodeFullState()
+            val unsignedDelta: KeyedQuiltMessage<RootSyncKey> =
+                KeyedQuiltMessage.Delta(
+                    key = RootSyncKey.Doc(docId, DocTypeId("text")),
+                    origin = ReplicaId("peer-unsigned-spoof"),
+                    seq = 1L,
+                    payload = spoofPayload,
+                    signature = null,
+                )
+            val spoofWire =
+                byteArrayOf(0x00) +
+                    DefaultKeyedQuiltCbor.encodeToByteArray(
+                        KeyedQuiltMessage.serializer(RootSyncKey.serializer()),
+                        unsignedDelta,
+                    )
+            aliceRoom.broadcast(spoofWire)
+            delay(300)
+
+            assertEquals("LegitSigned ", (leaseOwner.document.currentView as TextRope<*>).text())
+            assertFalse(
+                wsOwner.syncCoordinator.commitAttributions.value[docId]
+                    .orEmpty()
+                    .any { !it.isSigned },
+            )
+
+            leaseOwner.release()
+            leaseAlice.release()
+        } finally {
+            wsAlice.close()
+            wsOwner.close()
+        }
+    }
+
+    test("refreshes commit attributions when AccessPolicyEvent updates delegation policy.") {
+        InMemoryMeshLoom.reset()
+        val wsOwner =
+            createTestCoreGraph(
+                store = InMemoryDurableStore(),
+                peerId = "peer-refresh-owner",
+                loom = InMemoryMeshLoom(PeerId("peer-refresh-owner")),
+            )
+        val wsAlice =
+            createTestCoreGraph(
+                store = InMemoryDurableStore(),
+                peerId = "peer-refresh-alice",
+                loom = InMemoryMeshLoom(PeerId("peer-refresh-alice")),
+            )
+        val wsAgent =
+            createTestCoreGraph(
+                store = InMemoryDurableStore(),
+                peerId = "peer-refresh-agent",
+                loom = InMemoryMeshLoom(PeerId("peer-refresh-agent")),
+            )
+
+        try {
+            val identOwner = wsOwner.identityStore.getOrCreateIdentity()
+            val identAlice = wsAlice.identityStore.getOrCreateIdentity()
+            val identAgent = wsAgent.identityStore.getOrCreateIdentity()
+            wsOwner.settingsStore.slice(UserProfileSettings.Key).update {
+                it.copy(displayName = "Owner")
+            }
+
+            suspend fun contactCardFor(
+                graph: io.github.ptitjes.lava.core.di.TestSyncGraph,
+                name: String,
+            ): ContactCard {
+                val persona = checkNotNull(graph.identityStore.getActivePersona())
+                val bundle = checkNotNull(graph.identityStore.getInceptionBundle())
+                val announcement = checkNotNull(graph.identityStore.getDeviceSealAnnouncement())
+                return ContactCard.of(
+                    personaId = persona.id,
+                    inception = bundle.toInception(),
+                    displayName = name,
+                    activeDeviceSealAnnouncements = listOf(announcement),
+                )
+            }
+            wsOwner.contactStore.addContact(contactCardFor(wsAlice, "Alice"))
+            wsOwner.contactStore.addContact(contactCardFor(wsAgent, "RefreshBot"))
+            wsAlice.contactStore.addContact(contactCardFor(wsOwner, "Owner"))
+            wsAlice.contactStore.addContact(contactCardFor(wsAgent, "RefreshBot"))
+
+            val rootId = RootId("root-refresh-attr")
+            val docId = DocId("doc-refresh-attr")
+
+            // Initially grant Agent direct Editor membership so Agent's commit arrives on Alice with actingFor == null.
+            wsOwner.treeStore.createRoot("Refresh Project", rootId = rootId)
+            wsOwner.accessPolicyStore.grantAccess(rootId, identOwner.userId, AccessRole.Owner)
+            wsOwner.accessPolicyStore.grantAccess(rootId, identAlice.userId, AccessRole.Editor)
+            wsOwner.accessPolicyStore.grantAccess(rootId, identAgent.userId, AccessRole.Editor)
+            wsOwner.treeStore.createDocRef(rootId, docId = docId, name = "Doc.md")
+
+            val inviteUri = wsOwner.syncCoordinator.hostSharedRoot(rootId)
+            val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
+            wsAlice.syncCoordinator.joinSharedRoot(parsedInvite)
+            wsAgent.syncCoordinator.joinSharedRoot(parsedInvite)
+
+            withClue("Alice and Agent see Doc.md and unseal key") {
+                until(15.seconds) {
+                    wsAlice.treeStore.observeTree(rootId).value.any { it.name == "Doc.md" } &&
+                        wsAgent.treeStore.observeTree(rootId).value.any { it.name == "Doc.md" } &&
+                        wsAgent.keyManagementService.getRootContentKey(rootId, 1L) != null
+                }
+            }
+
+            val leaseAgent = wsAgent.documentStore.acquireLease(docId)
+            wsAgent.documentStore.insertText(docId, 0, "Refresh text")
+
+            withClue("Alice receives Agent's commit initially without delegation actingFor") {
+                until(15.seconds) {
+                    val attr =
+                        wsAlice.syncCoordinator.commitAttributions.value[docId]?.lastOrNull {
+                            it.authorPersonaId == identAgent.userId
+                        }
+                    attr != null && attr.actingForPersonaId == null
+                }
+            }
+
+            // Transition Agent from direct member to delegated agent on Owner & replicate PolicyMutated to Alice.
+            val currentPolicy = checkNotNull(wsOwner.accessPolicyStore.getAccessPolicy(rootId))
+            currentPolicy.removeMember(ReplicaId("peer-refresh-owner"), identAgent.userId)
+            wsOwner.accessPolicyStore.setAccessPolicy(rootId, currentPolicy)
+            val delegation =
+                wsOwner.accessPolicyStore.issueAgentDelegation(
+                    rootId = rootId,
+                    agentPersonaId = identAgent.userId,
+                    scopeLevel = DelegatedScopeLevel.EDIT,
+                )
+            val updatedPolicyBytes =
+                RootAccessPolicy.serialize(
+                    checkNotNull(wsOwner.accessPolicyStore.getAccessPolicy(rootId)),
+                )
+            wsAlice.accessPolicyStore.mergeRemotePolicy(rootId, updatedPolicyBytes)
+
+            withClue("Alice's existing commit attribution refreshes to actingFor Owner on PolicyMutated") {
+                until(15.seconds) {
+                    val attr =
+                        wsAlice.syncCoordinator.commitAttributions.value[docId]?.lastOrNull {
+                            it.authorPersonaId == identAgent.userId
+                        }
+                    attr?.actingForPersonaId == identOwner.userId &&
+                        attr.actingForDisplayName == "Owner" &&
+                        attr.delegationId == delegation.delegationId
+                }
+            }
+
+            leaseAgent.release()
+        } finally {
+            wsAgent.close()
+            wsAlice.close()
+            wsOwner.close()
         }
     }
 }
