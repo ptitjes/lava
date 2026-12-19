@@ -281,6 +281,11 @@ private fun PeerMeshTopologySection(
             }
         },
     ) {
+        if (state.syncState.activePlies.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(spacing.sm))
+            ActivePliesRow(activePlies = state.syncState.activePlies)
+        }
+
         if (displayPeers.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxWidth().padding(vertical = spacing.md),
