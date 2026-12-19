@@ -1,6 +1,8 @@
 package io.github.ptitjes.lava.core.net
 
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
+import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -9,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -33,6 +36,7 @@ import us.tractat.kuilt.session.Room
  * seamlessly forwarded into the proxy's persistent [incoming] channel without closing the
  * [us.tractat.kuilt.core.MuxSeam].
  */
+@OptIn(ExperimentalAtomicApi::class)
 public class RoomChannelSeamProxy(
     public val fallbackSelfId: PeerId,
     private val scope: CoroutineScope,
@@ -41,6 +45,7 @@ public class RoomChannelSeamProxy(
     public constructor(rawSeam: Seam, scope: CoroutineScope) : this(rawSeam.selfId, scope, null)
 
     private val currentRoom = MutableStateFlow<Room?>(null)
+    private val closedFlow = MutableStateFlow(false)
     private val _peers = MutableStateFlow<Set<PeerId>>(emptySet())
     private val _state = MutableStateFlow<SeamState>(SeamState.Weaving)
     private val _messagesSent = MutableStateFlow(0L)
@@ -52,7 +57,7 @@ public class RoomChannelSeamProxy(
 
     public val messagesSent: StateFlow<Long> = _messagesSent.asStateFlow()
     public val messagesReceived: StateFlow<Long> = _messagesReceived.asStateFlow()
-    private var isClosed = false
+    private val isClosed = AtomicBoolean(false)
 
     override val selfId: PeerId
         get() = currentRoom.value?.selfId ?: fallbackSelfId
@@ -74,7 +79,7 @@ public class RoomChannelSeamProxy(
         )
 
     public fun attachRoom(room: Room) {
-        if (isClosed) return
+        if (isClosed.load()) return
         forwardJob?.cancel()
         rosterJob?.cancel()
         currentRoom.value = room
@@ -103,7 +108,7 @@ public class RoomChannelSeamProxy(
         rosterJob = null
         currentRoom.value = null
         _peers.value = emptySet()
-        if (!isClosed) {
+        if (!isClosed.load()) {
             _state.value = SeamState.Weaving
         }
     }
@@ -114,10 +119,19 @@ public class RoomChannelSeamProxy(
         }
     }
 
+    private suspend fun awaitActiveRoom(): Room {
+        if (isClosed.load()) throw IllegalStateException("Seam is closed")
+        return currentRoom.value
+            ?: combine(currentRoom, closedFlow) { room, closed ->
+                    if (closed) throw IllegalStateException("Seam is closed")
+                    room
+                }
+                .first { it != null }!!
+    }
+
     override suspend fun broadcast(payload: ByteArray) {
-        if (isClosed) throw IllegalStateException("Seam is closed")
-        val room = currentRoom.value ?: currentRoom.first { it != null }!!
-        if (isClosed) throw IllegalStateException("Seam is closed")
+        val room = awaitActiveRoom()
+        if (isClosed.load()) throw IllegalStateException("Seam is closed")
         _inFlightSends.update { it + 1 }
         try {
             runSuspendCatching { room.broadcast(payload) }
@@ -128,9 +142,8 @@ public class RoomChannelSeamProxy(
     }
 
     override suspend fun sendTo(peer: PeerId, payload: ByteArray) {
-        if (isClosed) throw IllegalStateException("Seam is closed")
-        val room = currentRoom.value ?: currentRoom.first { it != null }!!
-        if (isClosed) throw IllegalStateException("Seam is closed")
+        val room = awaitActiveRoom()
+        if (isClosed.load()) throw IllegalStateException("Seam is closed")
         _inFlightSends.update { it + 1 }
         try {
             runSuspendCatching { room.sendTo(peer, payload) }
@@ -141,7 +154,8 @@ public class RoomChannelSeamProxy(
     }
 
     override suspend fun close(reason: CloseReason) {
-        isClosed = true
+        isClosed.store(true)
+        closedFlow.value = true
         detachRoom()
         _state.value = SeamState.Torn(reason)
         incomingChannel.close()

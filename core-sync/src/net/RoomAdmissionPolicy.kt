@@ -97,9 +97,7 @@ public class DefaultRoomAdmissionPolicy(
             devices.entries.values.firstOrNull { dev ->
                 dev.deviceDidKey == reqVal ||
                     dev.deviceId == reqVal ||
-                    dev.deviceSigningPublicKeyHex == reqVal ||
-                    (dev.deviceDidKey.isNotBlank() &&
-                        reqVal.contains(dev.deviceDidKey, ignoreCase = true))
+                    dev.deviceSigningPublicKeyHex == reqVal
             }
         return enrolled != null && !enrolled.isRevoked && revocations.notBefore(key) == null
     }
