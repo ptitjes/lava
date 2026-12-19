@@ -68,6 +68,10 @@ import us.tractat.kuilt.session.election.ElectionOutcome
 import us.tractat.kuilt.session.election.LobbyTornException
 import us.tractat.kuilt.session.election.NotElectedHostException
 
+public fun interface ActAsProvider {
+    public suspend fun resolve(): ActAs
+}
+
 /**
  * Concrete implementation of [NetworkRoomManager].
  *
@@ -90,7 +94,7 @@ public class LavaNetworkRoomManager(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     lifecycle: CoreLifecycle = CoreLifecycle(),
     private val config: CoreConfig = CoreConfig(),
-    private val actAsProvider: () -> ActAs = { ActAs.Device },
+    private val actAsProvider: ActAsProvider = ActAsProvider { ActAs.Device },
 ) : NetworkRoomManager, AutoCloseable {
 
     public val replicaId: ReplicaId = ReplicaId(peerId)
@@ -374,32 +378,54 @@ public class LavaNetworkRoomManager(
                 val sessionExit = CompletableDeferred<Unit>()
                 currentSessionExit = sessionExit
                 roomSessionExits.update { it + (channelId to sessionExit) }
-                proxy.attachRoom(room)
-                roomFlow.value = room
-                updateActiveRoomsState()
+                try {
+                    proxy.attachRoom(room)
+                    roomFlow.value = room
+                    updateActiveRoomsState()
 
-                // Announce election priority to peers
-                runSuspendCatching {
-                    room.broadcast(
-                        RoomControlMessage.encode(
-                            RoomControlMessage.PriorityAnnouncement(electionPriority),
-                        ),
-                    )
-                }
+                    // Announce election priority to peers
+                    runSuspendCatching {
+                        room.broadcast(
+                            RoomControlMessage.encode(
+                                RoomControlMessage.PriorityAnnouncement(electionPriority),
+                            ),
+                        )
+                    }
 
-                val eventsJob = launch {
-                    room.events.collect { event ->
-                        when (event) {
-                            is MembershipEvent.HostLost -> {
-                                lostHostForSession.store(true)
-                                sessionExit.complete(Unit)
+                    val eventsJob = launch {
+                        room.events.collect { event ->
+                            when (event) {
+                                is MembershipEvent.HostLost -> {
+                                    lostHostForSession.store(true)
+                                    sessionExit.complete(Unit)
+                                }
+                                is MembershipEvent.AdmissionFailed -> {
+                                    sessionExit.complete(Unit)
+                                }
+                                is MembershipEvent.Joined,
+                                is MembershipEvent.Readmitted,
+                                is MembershipEvent.Resumed -> {
+                                    runSuspendCatching {
+                                        room.broadcast(
+                                            RoomControlMessage.encode(
+                                                RoomControlMessage.PriorityAnnouncement(
+                                                    electionPriority,
+                                                ),
+                                            ),
+                                        )
+                                    }
+                                }
+                                is MembershipEvent.Left -> {
+                                    peerPriorities.update { it - event.peerId }
+                                }
+                                else -> {}
                             }
-                            is MembershipEvent.AdmissionFailed -> {
-                                sessionExit.complete(Unit)
-                            }
-                            is MembershipEvent.Joined,
-                            is MembershipEvent.Readmitted,
-                            is MembershipEvent.Resumed -> {
+                        }
+                    }
+
+                    val rosterAnnouncementJob = launch {
+                        room.roster.collect { roster ->
+                            if (roster.isNotEmpty()) {
                                 runSuspendCatching {
                                     room.broadcast(
                                         RoomControlMessage.encode(
@@ -410,37 +436,18 @@ public class LavaNetworkRoomManager(
                                     )
                                 }
                             }
-                            is MembershipEvent.Left -> {
-                                peerPriorities.update { it - event.peerId }
-                            }
-                            else -> {}
                         }
                     }
-                }
 
-                val rosterAnnouncementJob = launch {
-                    room.roster.collect { roster ->
-                        if (roster.isNotEmpty()) {
-                            runSuspendCatching {
-                                room.broadcast(
-                                    RoomControlMessage.encode(
-                                        RoomControlMessage.PriorityAnnouncement(
-                                            electionPriority,
-                                        ),
-                                    ),
-                                )
-                            }
-                        }
+                    try {
+                        sessionExit.await()
+                    } finally {
+                        eventsJob.cancel()
+                        rosterAnnouncementJob.cancel()
                     }
-                }
-
-                try {
-                    sessionExit.await()
                 } finally {
                     withContext(NonCancellable) {
                         proxy.flush()
-                        eventsJob.cancel()
-                        rosterAnnouncementJob.cancel()
                         proxy.detachRoom()
                         roomFlow.value = null
                         updateActiveRoomsState()
@@ -471,7 +478,7 @@ public class LavaNetworkRoomManager(
                     val tag =
                         SessionTag(sessionName = sessionName, peerKey = sessionName, roomKey = rKey)
 
-                    val resolvedActAs = customActAs ?: actAsProvider()
+                    val resolvedActAs = customActAs ?: actAsProvider.resolve()
                     val isEphemeral = resolvedActAs is ActAs.Ephemeral
                     val effectiveMemberName = if (isEphemeral) null else peerId
                     val candidateTimeout = config.joinAttemptTimeoutMs.milliseconds
@@ -487,6 +494,7 @@ public class LavaNetworkRoomManager(
                     justFastReelect = false
                     justLostHost = false
                     silentPeerBackoffMs = null
+                    val attemptInstanceId = Random.nextBytes(8).toHexString()
                     val roomFactory =
                         SeamRoomFactory.systemClock(
                             loom = loom,
@@ -501,17 +509,20 @@ public class LavaNetworkRoomManager(
                                     timeout = 1500.milliseconds,
                                     reconnectWindow = 1500.milliseconds,
                                 ),
+                            instance = attemptInstanceId,
                         )
 
                     // 1. First, attempt to join an already-hosted active room
                     var joinedRoom: Room? = null
+                    var candidate: Room? = null
                     try {
-                        val candidate = roomFactory.join(tag, memberName = effectiveMemberName)
+                        candidate = roomFactory.join(tag, memberName = effectiveMemberName)
+                        val activeCandidate = candidate
                         val admitted =
                             withTimeoutOrNull(joinTimeout) {
                                 val firstEvent = CompletableDeferred<Boolean>()
                                 val job = launch {
-                                    candidate.events.collect { event ->
+                                    activeCandidate.events.collect { event ->
                                         when (event) {
                                             is MembershipEvent.Joined,
                                             is MembershipEvent.Resumed,
@@ -525,7 +536,7 @@ public class LavaNetworkRoomManager(
                                     }
                                 }
                                 val rosterJob = launch {
-                                    candidate.roster.first { it.isNotEmpty() }
+                                    activeCandidate.roster.first { it.isNotEmpty() }
                                     firstEvent.complete(true)
                                 }
                                 val success = firstEvent.await()
@@ -535,13 +546,20 @@ public class LavaNetworkRoomManager(
                             } ?: false
                         if (admitted) {
                             joinedRoom = candidate
-                        } else {
-                            runSuspendCatching { candidate.leave(LeaveReason.Normal) }
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (_: Exception) {
                         joinedRoom = null
+                    } finally {
+                        val unjoinedCandidate = candidate
+                        if (joinedRoom == null && unjoinedCandidate != null) {
+                            withContext(NonCancellable) {
+                                runSuspendCatching {
+                                    unjoinedCandidate.leave(LeaveReason.Normal)
+                                }
+                            }
+                        }
                     }
 
                     if (joinedRoom != null) {
@@ -627,7 +645,9 @@ public class LavaNetworkRoomManager(
                         }
                     } finally {
                         if (adoptedRoom == null) {
-                            runSuspendCatching { lobby.leave() }
+                            withContext(NonCancellable) {
+                                runSuspendCatching { lobby.leave() }
+                            }
                         }
                     }
 

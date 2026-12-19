@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import us.tractat.kuilt.core.MuxSeam
 import us.tractat.kuilt.identity.EphemeralPersona
+import us.tractat.kuilt.identity.PersonaId
 import us.tractat.kuilt.session.Room
 
 /** Handle to an active admitted [Room] and its persistent [MuxSeam]. */
@@ -65,6 +66,8 @@ public interface NetworkRoomManager : AutoCloseable {
     public fun setChannelRoomKey(channelId: String, roomKey: String?) {}
 
     public companion object {
+        public fun userChannelId(personaId: PersonaId): String = userChannelId(personaId.value)
+
         public fun userChannelId(userId: String): String = "lava:user:$userId"
 
         public fun rootChannelId(rootId: RootId): String = "lava:root:${rootId.value}"

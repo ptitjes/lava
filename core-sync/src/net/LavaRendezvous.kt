@@ -18,6 +18,7 @@ import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.Rendezvous
 import us.tractat.kuilt.core.Tag
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.identity.PersonaId
 import us.tractat.kuilt.websocket.WebSocketAdvertisement
 
 /**
@@ -39,6 +40,12 @@ public object LavaRendezvous {
         val digest = sha256("lava:pair:$rendezvousToken".encodeToByteArray())
         return digest.toHexString()
     }
+
+    @OptIn(ExperimentalStdlibApi::class)
+    public suspend fun derivePersonalRoomKey(
+        personaId: PersonaId,
+        personalSyncSecret: ByteArray,
+    ): String = derivePersonalRoomKey(personaId.value, personalSyncSecret)
 
     /**
      * Derives a deterministic roomKey bearer secret from the active User's personal sync secret
