@@ -7,7 +7,6 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
-import io.github.ptitjes.lava.core.foundation.storage.PrefixedDurableStore
 import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
@@ -33,9 +32,7 @@ import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.identity.DidKey
-import us.tractat.kuilt.identity.Inception
 import us.tractat.kuilt.identity.RevocationList
-import us.tractat.kuilt.identity.revoke
 import us.tractat.kuilt.store.DurableStore
 
 /** Representation of an enrolled physical device in the [DeviceRegistryStore]. */
@@ -183,29 +180,6 @@ public class LavaDeviceRegistryStore(
         _enrolledDevices.asStateFlow()
 
     private var devicesLoaded = false
-    private var cachedLocalDeviceId: String? = null
-    private var localRevocationList: RevocationList? = revocationList
-
-    private suspend fun getOrOpenRevocationList(): RevocationList? {
-        if (localRevocationList == null) {
-            localRevocationList =
-                runSuspendCatching {
-                    RevocationList.open(PrefixedDurableStore(store))
-                }
-                    .getOrNull()
-        }
-        return localRevocationList
-    }
-
-    private suspend fun recordRevocation(device: EnrolledDevice) {
-        val revList = getOrOpenRevocationList() ?: return
-        val keyStr = device.deviceDidKey.ifBlank { device.deviceId }
-        val didKey = runCatching { DidKey.parse(keyStr) }.getOrNull()
-        if (didKey != null) {
-            val notBefore = maxOf(device.enrolledAt, Clock.System.now().toEpochMilliseconds()) + 1L
-            revList.revoke(didKey, notBefore)
-        }
-    }
 
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -304,7 +278,7 @@ public class LavaDeviceRegistryStore(
             val initialDevice =
                 EnrolledDevice(
                     deviceId = localDeviceId,
-                    deviceName = "Primary Workstation",
+                    deviceName = "Lava Device",
                     deviceDidKey = localDeviceId,
                     deviceSigningPublicKeyHex = localDeviceId,
                     deviceEncryptionPublicKeyHex = sealPubKeyHex,
@@ -321,11 +295,6 @@ public class LavaDeviceRegistryStore(
 
         _devices.value = map
         devicesLoaded = true
-        for (dev in map.entries.values) {
-            if (dev.isRevoked) {
-                recordRevocation(dev)
-            }
-        }
         updateEnrolledDevicesState(localDeviceId, map)
         return map
     }
@@ -338,35 +307,20 @@ public class LavaDeviceRegistryStore(
         val graph = persona?.let { identityStore.getPersonaStore().graph(it.id) }
         val validDidKeys = graph?.validKeys
 
-        val graphKeys: Set<DidKey> =
-            graph
-                ?.statements
-                ?.mapNotNull { stmt ->
-                    when (stmt) {
-                        is Inception -> stmt.firstKey
-                        is us.tractat.kuilt.identity.Endorsement -> stmt.key
-                        is us.tractat.kuilt.identity.Revocation -> stmt.key
-                        else -> null
-                    }
-                }
-                ?.toSet() ?: emptySet()
-
         val list =
             map.entries.values
                 .map { dev ->
                     val isRevoked =
-                        if (graph != null && graphKeys.isNotEmpty()) {
+                        if (dev.deviceId == localDeviceId) {
+                            false
+                        } else if (validDidKeys != null) {
                             val parsedKey = runCatching {
                                 DidKey.parse(dev.deviceDidKey.ifBlank { dev.deviceId })
                             }
                                 .getOrNull()
-                            if (parsedKey != null && parsedKey in graphKeys) {
-                                !graph.isValid(parsedKey)
-                            } else {
-                                dev.isRevoked
-                            }
+                            parsedKey != null && parsedKey !in validDidKeys
                         } else {
-                            dev.isRevoked
+                            false
                         }
                     EnrolledDeviceState(
                         deviceId = dev.deviceId,
@@ -440,23 +394,13 @@ public class LavaDeviceRegistryStore(
                 ensureDevicesLoadedLocked()
                 val localDeviceId = resolveLocalDeviceId()
                 if (deviceId == localDeviceId) return@withLock false
+                if (_devices.value.get(deviceId) == null) return@withLock false
 
-                val existing = _devices.value.get(deviceId) ?: return@withLock false
-                val revoked = existing.copy(isRevoked = true)
-                lamportClock++
-                val patch =
-                    _devices.value.set(
-                        ReplicaId(localDeviceId),
-                        lamportClock,
-                        deviceId,
-                        revoked,
-                    )
-                val updated = _devices.value.piece(patch.delta)
-                _devices.value = updated
-                updateEnrolledDevicesState(localDeviceId, updated)
-                saveDevicesInternal(updated)
-                recordRevocation(revoked)
-                true
+                val revoked = identityStore.revokeDevice(deviceId)
+                if (revoked) {
+                    updateEnrolledDevicesState(localDeviceId, _devices.value)
+                }
+                revoked
             }
         }
 
@@ -506,11 +450,6 @@ public class LavaDeviceRegistryStore(
                 _devices.value = merged
                 updateEnrolledDevicesState(localDeviceId, merged)
                 saveDevicesInternal(merged)
-                for (dev in merged.entries.values) {
-                    if (dev.isRevoked) {
-                        recordRevocation(dev)
-                    }
-                }
             }
         }
 

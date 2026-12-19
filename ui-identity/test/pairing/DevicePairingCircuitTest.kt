@@ -235,8 +235,15 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 deviceEncryptionPublicKeyHex = "ddeeff22",
                 enrolledAt = 1000L,
             )
+            val devicesFlow = MutableStateFlow(listOf(secondary))
             val identityStore = mockIdentityStore("peer-test-3")
-            val deviceRegistryStore = mockDeviceRegistryStore(MutableStateFlow(listOf(secondary)))
+            everySuspend { identityStore.revokeDevice(secondary.deviceId) } calls {
+                devicesFlow.value = devicesFlow.value.map {
+                    if (it.deviceId == secondary.deviceId) it.copy(isRevoked = true) else it
+                }
+                true
+            }
+            val deviceRegistryStore = mockDeviceRegistryStore(devicesFlow)
             val coordinator = mockCoordinator()
 
             val presenter = DevicePairingPresenter(
@@ -492,7 +499,7 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                     // Verify enrolled devices list is symmetric on enrolling device
                     val enrollingEnrolled = registryEnrolling.enrolledDevices.value
                     assertTrue(enrollingEnrolled.any { it.deviceName == "Alice MacBook" && it.isCurrentDevice })
-                    assertTrue(enrollingEnrolled.any { it.deviceName == "Primary Workstation" && !it.isCurrentDevice })
+                    assertTrue(enrollingEnrolled.any { it.deviceName == "Lava Device" && !it.isCurrentDevice })
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {

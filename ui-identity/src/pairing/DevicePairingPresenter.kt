@@ -96,7 +96,8 @@ public class DevicePairingPresenter(
         }
         val onRevokeDevice: (String) -> Unit = { deviceId ->
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                deviceRegistryStore.revokeDevice(deviceId)
+                identityStore.revokeDevice(deviceId)
+                deviceRegistryStore.loadDevices()
             }
         }
 
@@ -146,7 +147,7 @@ public class DevicePairingPresenter(
                 if (screen.enrollOnly) {
                     deviceProfile?.deviceName?.takeIf { it.isNotBlank() }
                         ?: registryDeviceName?.takeIf {
-                            it.isNotBlank() && it != "Lava Device" && it != "Primary Workstation"
+                            it.isNotBlank() && it != "Lava Device"
                         }
                         ?: defaultDeviceName()
                 } else {
@@ -169,8 +170,7 @@ public class DevicePairingPresenter(
             if (
                 screen.enrollOnly &&
                     !registryDeviceName.isNullOrBlank() &&
-                    registryDeviceName != "Lava Device" &&
-                    registryDeviceName != "Primary Workstation"
+                    registryDeviceName != "Lava Device"
             ) {
                 localDeviceName = registryDeviceName
             }
