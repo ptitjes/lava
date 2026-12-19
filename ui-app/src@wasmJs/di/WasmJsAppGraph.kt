@@ -17,6 +17,7 @@ import io.github.ptitjes.lava.core.settings.LavaSettingsStore
 import io.github.ptitjes.lava.core.settings.SettingsStore
 import io.github.ptitjes.lava.net.DynamicCompositeLoom
 import io.github.ptitjes.lava.net.HubPlyController
+import io.github.ptitjes.lava.net.KtorHubInceptionLookup
 import io.ktor.client.*
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -108,6 +109,7 @@ public object WasmJsAppGraphs {
                     personaCache = personaCache,
                     dispatcher = dispatcher,
                     config = CoreConfig(electionPriority = PlatformPriority.WEB),
+                    hubInceptionLookup = KtorHubInceptionLookup(dispatcher = dispatcher),
                 )
         val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
         (activeLoom as? DynamicCompositeLoom)?.hubPlyController?.attachStatusTracker(

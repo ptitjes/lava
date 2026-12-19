@@ -14,6 +14,7 @@ import io.github.ptitjes.lava.core.settings.LavaSettingsStore
 import io.github.ptitjes.lava.core.settings.SettingsStore
 import io.github.ptitjes.lava.net.DynamicCompositeLoom
 import io.github.ptitjes.lava.net.HubPlyController
+import io.github.ptitjes.lava.net.KtorHubInceptionLookup
 import io.github.ptitjes.lava.net.MdnsWebSocketMeshLoom
 import io.github.ptitjes.lava.net.NwPlatformLoom
 import io.ktor.client.HttpClient
@@ -153,6 +154,7 @@ public object JvmAppGraphs {
                         personaCache = personaCache,
                         dispatcher = dispatcher,
                         config = CoreConfig(electionPriority = PlatformPriority.DESKTOP),
+                        hubInceptionLookup = KtorHubInceptionLookup(dispatcher = dispatcher),
                     )
             val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
             (activeLoom as? DynamicCompositeLoom)
@@ -205,6 +207,7 @@ public object JvmAppGraphs {
                         personaCache = personaCache,
                         dispatcher = dispatcher,
                         config = CoreConfig(electionPriority = PlatformPriority.DESKTOP),
+                        hubInceptionLookup = KtorHubInceptionLookup(dispatcher = dispatcher),
                     )
             val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
             succeeded = true
