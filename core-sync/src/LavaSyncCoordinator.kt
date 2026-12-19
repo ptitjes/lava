@@ -21,6 +21,7 @@ import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.document.DocumentTypeHandler
 import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
 import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.foundation.di.CoreConfig
 import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.foundation.toRootId
@@ -73,7 +74,6 @@ import us.tractat.kuilt.session.Room
  */
 @SingleIn(CoreScope::class)
 @ContributesBinding(CoreScope::class, binding = binding<SyncCoordinator>())
-@Inject
 public class LavaSyncCoordinator(
     private val networkRoomManager: NetworkRoomManager,
     private val identityStore: IdentityStore,
@@ -90,6 +90,38 @@ public class LavaSyncCoordinator(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     lifecycle: CoreLifecycle = CoreLifecycle(),
 ) : SyncCoordinator, AutoCloseable {
+
+    @Inject
+    public constructor(
+        networkRoomManager: NetworkRoomManager,
+        identityStore: IdentityStore,
+        deviceRegistryStore: DeviceRegistryStore,
+        contactStore: ContactStore,
+        treeStore: TreeStore,
+        accessPolicyStore: AccessPolicyStore,
+        documentStore: DocumentStore,
+        keyManagementService: KeyManagementService,
+        presenceService: PresenceService,
+        settingsStore: io.github.ptitjes.lava.core.settings.SettingsStore,
+        typeRegistry: io.github.ptitjes.lava.core.document.DocumentTypeRegistry,
+        dispatcher: CoroutineDispatcher,
+        lifecycle: CoreLifecycle,
+        @Suppress("UNUSED_PARAMETER") config: CoreConfig,
+    ) : this(
+        networkRoomManager = networkRoomManager,
+        identityStore = identityStore,
+        deviceRegistryStore = deviceRegistryStore,
+        contactStore = contactStore,
+        treeStore = treeStore,
+        accessPolicyStore = accessPolicyStore,
+        documentStore = documentStore,
+        keyManagementService = keyManagementService,
+        presenceService = presenceService,
+        settingsStore = settingsStore,
+        typeRegistry = typeRegistry,
+        dispatcher = dispatcher,
+        lifecycle = lifecycle,
+    )
 
     private val scopeJob = SupervisorJob()
     private val scope = CoroutineScope(scopeJob + dispatcher)
@@ -165,14 +197,20 @@ public class LavaSyncCoordinator(
             if (roomsWithRosters != null) {
                 roomsWithRosters.values
                     .flatMap { (room, roster) ->
-                        (roster + room.roster.value).map { it.id.value }
+                        (roster + room.roster.value).map { member ->
+                            member.persona?.value ?: member.key.value
+                        }
                     }
                     .distinct()
                     .size
             } else {
                 val liveRoster =
                     networkRoomManager.activeRooms.value.values
-                        .flatMap { it.roster.value.map { m -> m.id.value } }
+                        .flatMap {
+                            it.roster.value.map { member ->
+                                member.persona?.value ?: member.key.value
+                            }
+                        }
                         .distinct()
                         .size
                 maxOf(_syncState.value.connectedPeerCount, liveRoster)
@@ -192,15 +230,26 @@ public class LavaSyncCoordinator(
             identityStore.identityState.collect { identity ->
                 try {
                     if (identity == null) return@collect
-                    val userId = identity.userId
+                    val activePersona = runSuspendCatching {
+                        identityStore.getActivePersona()
+                    }
+                        .getOrNull()
+                    val personaId = activePersona?.id
+                    val userId = personaId?.value ?: identity.userId
                     val syncSecret = runSuspendCatching {
                         identityStore.getPersonalSyncSecret()
                     }
                         .getOrNull()
+                    val userChannelId = NetworkRoomManager.userChannelId(userId)
                     if (syncSecret != null) {
-                        val roomKey = LavaRendezvous.derivePersonalRoomKey(userId, syncSecret)
+                        val roomKey =
+                            if (personaId != null) {
+                                LavaRendezvous.derivePersonalRoomKey(personaId, syncSecret)
+                            } else {
+                                LavaRendezvous.derivePersonalRoomKey(userId, syncSecret)
+                            }
                         networkRoomManager.setChannelRoomKey(
-                            NetworkRoomManager.userChannelId(userId),
+                            userChannelId,
                             roomKey,
                         )
                     }
@@ -249,6 +298,16 @@ public class LavaSyncCoordinator(
                                     presenceSeam = muxSeam.channel(0x01.toByte()),
                                     presenceService = presenceService,
                                     scope = scope,
+                                    localPersonaId = personaId,
+                                    memberLookup = { senderPeerId ->
+                                        networkRoomManager.activeRooms.value[userChannelId]
+                                            ?.roster
+                                            ?.value
+                                            ?.firstOrNull { it.id == senderPeerId }
+                                    },
+                                    displayNameResolver = { pId ->
+                                        contactStore.contacts.value[pId.value]?.displayName
+                                    },
                                 )
                         }
                     }
@@ -303,6 +362,10 @@ public class LavaSyncCoordinator(
                 scope = scope,
                 dispatcher = dispatcher,
             )
+        val activePersonaId = runSuspendCatching {
+            identityStore.getActivePersona()?.id
+        }
+            .getOrNull()
         rootPresenceReplicators[sharedRootId] =
             RoomPresenceReplicator(
                 localPeerId = presenceService.localPeerId,
@@ -310,6 +373,15 @@ public class LavaSyncCoordinator(
                 presenceService = presenceService,
                 scope = scope,
                 docFilter = { docId -> docId in treeStore.docIdsForRoot(rootId) },
+                localPersonaId = activePersonaId,
+                memberLookup = { senderPeerId ->
+                    networkRoomManager.activeRooms.value[channelId]?.roster?.value?.firstOrNull {
+                        it.id == senderPeerId
+                    }
+                },
+                displayNameResolver = { pId ->
+                    contactStore.contacts.value[pId.value]?.displayName
+                },
             )
     }
 
@@ -507,6 +579,12 @@ public class LavaSyncCoordinator(
     }
 
     override suspend fun hostSharedRoot(rootId: RootId, wsEndpoint: String): String {
+        if (accessPolicyStore.getAccessPolicy(rootId) == null) {
+            val ownerId =
+                identityStore.getActivePersona()?.id?.value
+                    ?: identityStore.getOrCreateIdentity().userId
+            accessPolicyStore.grantAccess(rootId, ownerId, AccessRole.Owner)
+        }
         val key = keyManagementService.getOrCreateRootContentKey(rootId, 1L)
         val roomKey = LavaRendezvous.deriveSharedRootRoomKey(rootId, key, 1L)
         rotateSharedRootEpoch(rootId, roomKey)
@@ -522,11 +600,6 @@ public class LavaSyncCoordinator(
     }
 
     override suspend fun joinSharedRoot(invite: LavaRendezvous.ParsedRootInviteUri): RootItemState {
-        accessPolicyStore.grantAccess(
-            invite.rootId,
-            presenceService.localPeerId.value,
-            AccessRole.Editor,
-        )
         rotateSharedRootEpoch(invite.rootId, invite.roomKey)
         val root = treeStore.createRoot(invite.name, invite.rootId)
         treeStore.setRootShared(root.rootId, true)

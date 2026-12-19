@@ -13,8 +13,10 @@ import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.coalescing.framePaced
+import io.github.ptitjes.lava.core.foundation.di.CoreConfig
 import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
+import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.sync.CursorPosition
 import io.github.ptitjes.lava.core.sync.PeerPresence
 import io.github.ptitjes.lava.core.sync.PresenceCaret
@@ -123,12 +125,26 @@ public interface PresenceService : AutoCloseable {
 @OptIn(ExperimentalAtomicApi::class)
 @SingleIn(CoreScope::class)
 @ContributesBinding(CoreScope::class, binding = binding<PresenceService>())
-@Inject
 public class LavaPresenceService(
     override val localPeerId: ReplicaId = ReplicaId("peer-default"),
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     lifecycle: CoreLifecycle = CoreLifecycle(),
+    private val identityStore: IdentityStore? = null,
 ) : PresenceService {
+
+    @Inject
+    public constructor(
+        localPeerId: ReplicaId,
+        dispatcher: CoroutineDispatcher,
+        lifecycle: CoreLifecycle,
+        identityStore: IdentityStore,
+        @Suppress("UNUSED_PARAMETER") config: CoreConfig,
+    ) : this(
+        localPeerId = localPeerId,
+        dispatcher = dispatcher,
+        lifecycle = lifecycle,
+        identityStore = identityStore,
+    )
 
     init {
         lifecycle.registerCloseable { close() }
@@ -188,7 +204,10 @@ public class LavaPresenceService(
                 .map { p ->
                     PresenceCaret(
                         peerId = p.peerId,
-                        displayName = p.peerId.value,
+                        displayName =
+                            p.displayName?.takeIf { it.isNotBlank() }
+                                ?: p.personaId
+                                ?: p.peerId.value,
                         offset = p.cursor.index,
                         selectionStart = p.selection?.start,
                         selectionEnd = p.selection?.end,
@@ -197,6 +216,7 @@ public class LavaPresenceService(
                         caretAnchor = p.cursor.anchor,
                         selectionStartAnchor = p.selection?.startAnchor,
                         selectionEndAnchor = p.selection?.endAnchor,
+                        personaId = p.personaId,
                     )
                 }
         val flow = getOrCreateStateFlow(docId)
@@ -238,6 +258,7 @@ public class LavaPresenceService(
                 cursor = cursor,
                 selection = selection,
                 updatedAt = now,
+                personaId = identityStore?.identityState?.value?.userId,
             )
 
         val flow = getOrCreateFlow(docId)
