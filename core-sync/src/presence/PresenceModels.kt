@@ -106,6 +106,8 @@ public data class CollaboratorRosterItem(
     val lifecycleState: PresenceLifecycleState = PresenceLifecycleState.Active,
     val isFollowed: Boolean = false,
     val personaId: String? = null,
+    val actingForPersonaId: String? = null,
+    val actingForDisplayName: String? = null,
 )
 
 /** Scrollbar awareness marker positioning miniature colored pips on the editor scrollbar track. */

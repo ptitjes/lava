@@ -26,6 +26,12 @@ import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.identity.PersonaId
 import us.tractat.kuilt.session.Member
 
+/** Verified delegation attribution metadata resolved locally for an admitted remote peer. */
+public data class VerifiedDelegationDisplay(
+    public val issuerPersonaId: String,
+    public val issuerDisplayName: String,
+)
+
 /** Tag `0x01` wire frame for room-level ephemeral presence replication. */
 @Serializable
 public data class RoomPresenceFrame(
@@ -54,6 +60,9 @@ public class RoomPresenceReplicator(
     private val localPersonaId: PersonaId? = null,
     private val memberLookup: (PeerId) -> Member? = { null },
     private val displayNameResolver: (PersonaId) -> String? = { null },
+    private val delegationAttributionResolver:
+        (suspend (PersonaId) -> VerifiedDelegationDisplay?)? =
+        null,
 ) : AutoCloseable {
 
     private val replicatorJob = SupervisorJob(scope.coroutineContext[Job])
@@ -227,23 +236,58 @@ public class RoomPresenceReplicator(
         }
     }
 
-    private fun attributeRemotePresenceLocked(
+    private suspend fun attributeRemotePresenceLocked(
         peerId: ReplicaId,
         presence: PeerPresence,
-        senderMember: Member?,
-        frame: RoomPresenceFrame,
+        senderMember: Member? = null,
+        frame: RoomPresenceFrame? = null,
     ): PeerPresence {
         val member =
-            memberByReplica[peerId] ?: senderMember?.takeIf { peerId in frame.update.entries }
+            memberByReplica[peerId]
+                ?: senderMember?.takeIf { frame == null || peerId in frame.update.entries }
         val attributedPersona = member?.persona ?: presence.personaId?.let { PersonaId.parse(it) }
         val attributedDisplayName =
             attributedPersona?.let { displayNameResolver(it) }?.takeIf { it.isNotBlank() }
                 ?: presence.displayName?.takeIf { it.isNotBlank() }
                 ?: member?.identity?.displayName?.takeIf { it.isNotBlank() }
+        val resolver = delegationAttributionResolver
+        val verifiedDelegation =
+            if (resolver != null && attributedPersona != null) {
+                resolver.invoke(attributedPersona)
+            } else {
+                null
+            }
         return presence.copy(
             personaId = attributedPersona?.value ?: presence.personaId,
             displayName = attributedDisplayName,
+            actingForPersonaId =
+                if (resolver != null) {
+                    verifiedDelegation?.issuerPersonaId
+                } else {
+                    presence.actingForPersonaId
+                },
+            actingForDisplayName =
+                if (resolver != null) {
+                    verifiedDelegation?.issuerDisplayName
+                } else {
+                    presence.actingForDisplayName
+                },
         )
+    }
+
+    public suspend fun refreshRemoteAttributions() {
+        val updates = mutableListOf<Pair<DocId, PeerPresence>>()
+        mutex.withLock {
+            for ((docId, tracker) in trackers) {
+                val currentRemote = tracker.live().filterKeys { it != localPeerId }
+                for ((peerId, presence) in currentRemote) {
+                    updates.add(docId to attributeRemotePresenceLocked(peerId, presence))
+                }
+            }
+        }
+        for ((docId, presence) in updates) {
+            presenceService.updateRemotePresence(docId, presence)
+        }
     }
 
     public suspend fun sweepExpiredRemotePeers() {

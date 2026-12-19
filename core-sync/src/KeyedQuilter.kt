@@ -61,6 +61,26 @@ public class KeyedQuilter<K>(
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val cbor: Cbor = DefaultKeyedQuiltCbor,
     private val canMergeInbound: suspend (sender: PeerId, key: K) -> Boolean = { _, _ -> true },
+    private val signOutbound: (suspend (key: K, payload: ByteArray) -> CommitSignature?)? = null,
+    private val verifyInbound:
+        (suspend (
+            sender: PeerId,
+            key: K,
+            payload: ByteArray,
+            signature: CommitSignature?,
+        ) -> Boolean)? =
+        null,
+    private val onLocalCommit:
+        (suspend (key: K, payload: ByteArray, signature: CommitSignature?) -> Unit)? =
+        null,
+    private val onInboundMerged:
+        (suspend (
+            sender: PeerId,
+            key: K,
+            origin: ReplicaId?,
+            signature: CommitSignature?,
+        ) -> Unit)? =
+        null,
 ) : AutoCloseable {
 
     private val seam: Seam = muxSeam.channel(config.channelTag)
@@ -89,6 +109,7 @@ public class KeyedQuilter<K>(
         val key: K,
         val seq: Long,
         val payload: ByteArray,
+        val signature: CommitSignature? = null,
     )
 
     private val nextExpectedSeq = mutableMapOf<OriginKey<K>, Long>()
@@ -224,14 +245,16 @@ public class KeyedQuilter<K>(
     }
 
     internal suspend fun applyAndTrackSeq(key: K, bytes: ByteArray): Long {
+        val signature = signOutbound?.invoke(key, bytes)
         val msg = stateMutex.withLock {
             val seq = (outboundSeqs[key] ?: 0L) + 1L
             outboundSeqs[key] = seq
-            enqueuePendingDeltaLocked(key, seq, bytes)
+            enqueuePendingDeltaLocked(key, seq, bytes, signature)
             refreshSummaryLocked(key)
             dirtyDeliveredKeys.add(key)
-            KeyedQuiltMessage.Delta(key, selfReplicaId, seq, bytes)
+            KeyedQuiltMessage.Delta(key, selfReplicaId, seq, bytes, signature)
         }
+        onLocalCommit?.invoke(key, bytes, signature)
         broadcastMessage(msg)
         return msg.seq
     }
@@ -282,12 +305,17 @@ public class KeyedQuilter<K>(
         }
     }
 
-    private fun enqueuePendingDeltaLocked(key: K, seq: Long, payload: ByteArray) {
+    private fun enqueuePendingDeltaLocked(
+        key: K,
+        seq: Long,
+        payload: ByteArray,
+        signature: CommitSignature? = null,
+    ) {
         if (config.maxPendingDeltaEntries <= 0 || config.maxPendingDeltaBytes <= 0L) {
             minRetainedSeq[key] = seq + 1L
             return
         }
-        pendingDeltas.addLast(PendingOutboundDelta(key, seq, payload))
+        pendingDeltas.addLast(PendingOutboundDelta(key, seq, payload, signature))
         pendingDeltaBytes += payload.size
         while (
             pendingDeltas.isNotEmpty() &&
@@ -320,6 +348,9 @@ public class KeyedQuilter<K>(
 
     private suspend fun handleDelta(sender: PeerId, msg: KeyedQuiltMessage.Delta<K>) {
         if (!canMergeInbound(sender, msg.key)) return
+        if (verifyInbound != null && !verifyInbound(sender, msg.key, msg.payload, msg.signature)) {
+            return
+        }
         val ok = OriginKey(msg.origin, msg.key)
         var resendFrom: Long? = null
         val toDeliver = mutableListOf<ByteArray>()
@@ -386,6 +417,9 @@ public class KeyedQuilter<K>(
                         dirtyDeliveredKeys.add(msg.key)
                     }
                 }
+                if (anyChanged) {
+                    onInboundMerged?.invoke(sender, msg.key, msg.origin, msg.signature)
+                }
             }
         }
 
@@ -421,6 +455,7 @@ public class KeyedQuilter<K>(
                                 selfReplicaId,
                                 entry.seq,
                                 entry.payload,
+                                entry.signature,
                             ),
                         )
                     }
@@ -435,6 +470,7 @@ public class KeyedQuilter<K>(
             val binding = provider.openBinding(msg.key) ?: return
             val (priority, fullBytes) =
                 binding.use { it.summary().priority to it.encodeFullState() }
+            val signature = signOutbound?.invoke(msg.key, fullBytes)
             sendMessage(
                 sender,
                 KeyedQuiltMessage.SyncResponse(
@@ -442,6 +478,7 @@ public class KeyedQuilter<K>(
                     priority = priority,
                     payload = fullBytes,
                     isFullState = true,
+                    signature = signature,
                 ),
             )
         } else {
@@ -512,6 +549,7 @@ public class KeyedQuilter<K>(
                 if (binding != null) {
                     val payload = binding.use { it.encodeFullState() }
                     val summary = binding.summary()
+                    val signature = signOutbound?.invoke(key, payload)
                     sendMessage(
                         sender,
                         KeyedQuiltMessage.SyncResponse(
@@ -519,6 +557,7 @@ public class KeyedQuilter<K>(
                             payload = payload,
                             isFullState = true,
                             priority = summary.priority,
+                            signature = signature,
                         ),
                     )
                 }
@@ -576,6 +615,7 @@ public class KeyedQuilter<K>(
                         it.encodeFullState() to true
                     }
                 }
+            val signature = signOutbound?.invoke(msg.key, payload)
             sendMessage(
                 sender,
                 KeyedQuiltMessage.SyncResponse(
@@ -583,6 +623,7 @@ public class KeyedQuilter<K>(
                     priority = msg.priority,
                     payload = payload,
                     isFullState = isFull,
+                    signature = signature,
                 ),
             )
         }
@@ -593,6 +634,9 @@ public class KeyedQuilter<K>(
         msg: KeyedQuiltMessage.SyncResponse<K>,
     ) {
         if (!canMergeInbound(sender, msg.key)) return
+        if (verifyInbound != null && !verifyInbound(sender, msg.key, msg.payload, msg.signature)) {
+            return
+        }
         val binding = provider.openBinding(msg.key) ?: return
         val outcome = binding.use { it.decodeAndMerge(msg.payload) }
         stateMutex.withLock {
@@ -600,6 +644,9 @@ public class KeyedQuilter<K>(
             if (outcome.changed) {
                 dirtyDeliveredKeys.add(msg.key)
             }
+        }
+        if (outcome.changed) {
+            onInboundMerged?.invoke(sender, msg.key, null, msg.signature)
         }
     }
 

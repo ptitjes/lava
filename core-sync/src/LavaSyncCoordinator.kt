@@ -14,12 +14,14 @@ import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.access.AccessPolicyEvent
 import io.github.ptitjes.lava.core.access.AccessPolicyStore
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.access.DelegatedScopeLevel
 import io.github.ptitjes.lava.core.access.KeyManagementService
 import io.github.ptitjes.lava.core.access.RootAccessPolicy
 import io.github.ptitjes.lava.core.document.DocumentChangeEvent
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.document.DocumentTypeHandler
 import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
+import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.di.CoreConfig
 import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
@@ -38,6 +40,7 @@ import io.github.ptitjes.lava.core.text.Document
 import io.github.ptitjes.lava.core.tree.RootItemState
 import io.github.ptitjes.lava.core.tree.RootManifest
 import io.github.ptitjes.lava.core.tree.TreeStore
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -57,6 +60,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -64,7 +68,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.builtins.serializer
+import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.LWWMap
+import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.session.Member
 import us.tractat.kuilt.session.Room
 
@@ -131,6 +137,11 @@ public class LavaSyncCoordinator(
     private val _syncState = MutableStateFlow(NetworkSyncState())
     override val syncState: StateFlow<NetworkSyncState> = _syncState.asStateFlow()
 
+    private val _commitAttributions =
+        MutableStateFlow<Map<DocId, List<CommitAttribution>>>(emptyMap())
+    override val commitAttributions: StateFlow<Map<DocId, List<CommitAttribution>>> =
+        _commitAttributions.asStateFlow()
+
     private val userKeyedQuilters = mutableMapOf<String, KeyedQuilter<UserSyncKey>>()
     private val userPresenceReplicators = mutableMapOf<String, RoomPresenceReplicator>()
     private val userPersonaGraphReplicators = mutableMapOf<String, PersonaGraphReplicator>()
@@ -143,6 +154,7 @@ public class LavaSyncCoordinator(
 
     private val rootKeyedQuilters = mutableMapOf<String, KeyedQuilter<RootSyncKey>>()
     private val rootPresenceReplicators = mutableMapOf<String, RoomPresenceReplicator>()
+    private val rootRevocationsReplicators = mutableMapOf<String, PublishedRevocationsReplicator>()
     private val rootProviders = mutableMapOf<String, RootSyncEntityProvider>()
     private val rootLocalDeltaFlows =
         mutableMapOf<String, MutableSharedFlow<KeyedDelta<RootSyncKey>>>()
@@ -409,6 +421,18 @@ public class LavaSyncCoordinator(
                         }
                     }
                 },
+                signOutbound = { key, payload ->
+                    CommitSigning.signCommit(identityStore, rootId, key, payload)
+                },
+                verifyInbound = { sender, key, payload, signature ->
+                    verifyRootInboundCommit(rootId, channelId, sender, key, payload, signature)
+                },
+                onLocalCommit = { key, _, signature ->
+                    recordLocalCommitAttribution(rootId, key, signature)
+                },
+                onInboundMerged = { sender, key, origin, signature ->
+                    recordRemoteCommitAttribution(rootId, channelId, sender, key, origin, signature)
+                },
             )
         val activePersonaId = runSuspendCatching {
             identityStore.getActivePersona()?.id
@@ -430,7 +454,181 @@ public class LavaSyncCoordinator(
                 displayNameResolver = { pId ->
                     contactStore.contacts.value[pId.value]?.displayName
                 },
+                delegationAttributionResolver = { pId ->
+                    val roster =
+                        networkRoomManager.activeRooms.value[channelId]
+                            ?.roster
+                            ?.value
+                            ?.toList()
+                            .orEmpty()
+                    SyncAttributionSupport.resolveVerifiedDelegationDisplay(
+                        rootId = rootId,
+                        personaId = pId.value,
+                        requiredLevel = DelegatedScopeLevel.READ,
+                        accessPolicyStore = accessPolicyStore,
+                        identityStore = identityStore,
+                        contactStore = contactStore,
+                        settingsStore = settingsStore,
+                        roster = roster,
+                    )
+                },
             )
+        rootRevocationsReplicators[sharedRootId] =
+            PublishedRevocationsReplicator(
+                seam = muxSeam.channel(PublishedRevocationsReplicator.TAG_PUBLISHED_REVOCATIONS),
+                rootId = rootId,
+                identityStore = identityStore,
+                accessPolicyStore = accessPolicyStore,
+                memberLookup = { senderPeerId ->
+                    networkRoomManager.activeRooms.value[channelId]?.roster?.value?.firstOrNull {
+                        it.id == senderPeerId
+                    }
+                },
+                scope = scope,
+                dispatcher = dispatcher,
+            )
+    }
+
+    private suspend fun verifyRootInboundCommit(
+        rootId: RootId,
+        channelId: String,
+        sender: PeerId,
+        key: RootSyncKey,
+        payload: ByteArray,
+        signature: CommitSignature?,
+    ): Boolean {
+        if (signature == null) return true
+        val roster = networkRoomManager.activeRooms.value[channelId]?.roster?.value.orEmpty()
+        val senderMember = roster.firstOrNull { it.id == sender }
+        return CommitSigning.verifyCommitSignature(
+            signature = signature,
+            rootId = rootId,
+            key = key,
+            payload = payload,
+            senderMember = senderMember,
+            identityStore = identityStore,
+        )
+    }
+
+    private suspend fun recordLocalCommitAttribution(
+        rootId: RootId,
+        key: RootSyncKey,
+        signature: CommitSignature?,
+    ) {
+        if (key !is RootSyncKey.Doc) return
+        val personaId =
+            signature?.authorPersonaId
+                ?: runSuspendCatching { identityStore.getActivePersona()?.id?.value }.getOrNull()
+                ?: identityStore.identityState.value?.userId
+                ?: return
+        val signerKey =
+            signature?.signerDeviceDidKey
+                ?: runSuspendCatching { identityStore.getActivePersona()?.key?.id?.value }
+                    .getOrNull()
+                ?: ""
+        val requiredLevel = DelegatedScopeLevel.EDIT
+        val verifiedDelegation = runSuspendCatching {
+            accessPolicyStore.resolveVerifiedDelegation(
+                rootId = rootId,
+                personaId = personaId,
+                requiredLevel = requiredLevel,
+            )
+        }
+            .getOrNull()
+        val authorDisplayName =
+            SyncAttributionSupport.resolvePersonaDisplayName(
+                personaId = personaId,
+                identityStore = identityStore,
+                contactStore = contactStore,
+                settingsStore = settingsStore,
+            )
+        val actingForName = verifiedDelegation?.let {
+            SyncAttributionSupport.resolvePersonaDisplayName(
+                personaId = it.issuerPersonaId,
+                identityStore = identityStore,
+                contactStore = contactStore,
+                settingsStore = settingsStore,
+            )
+        }
+        appendCommitAttribution(
+            CommitAttribution(
+                rootId = rootId,
+                key = key,
+                originReplicaId = presenceService.localPeerId,
+                authorPersonaId = personaId,
+                authorDisplayName = authorDisplayName,
+                signerDeviceDidKey = signerKey,
+                isSigned = signature != null,
+                actingForPersonaId = verifiedDelegation?.issuerPersonaId,
+                actingForDisplayName = actingForName,
+                delegationId = verifiedDelegation?.delegationId,
+                timestampMillis = Clock.System.now().toEpochMilliseconds(),
+            ),
+        )
+    }
+
+    private suspend fun recordRemoteCommitAttribution(
+        rootId: RootId,
+        channelId: String,
+        sender: PeerId,
+        key: RootSyncKey,
+        origin: ReplicaId?,
+        signature: CommitSignature?,
+    ) {
+        if (key !is RootSyncKey.Doc) return
+        val roster =
+            networkRoomManager.activeRooms.value[channelId]?.roster?.value?.toList().orEmpty()
+        val senderMember = roster.firstOrNull { it.id == sender }
+        val authorPersonaId = senderMember?.persona?.value ?: signature?.authorPersonaId ?: return
+        val verifiedDelegation = runSuspendCatching {
+            accessPolicyStore.resolveVerifiedDelegation(
+                rootId = rootId,
+                personaId = authorPersonaId,
+                requiredLevel = DelegatedScopeLevel.EDIT,
+            )
+        }
+            .getOrNull()
+        val authorDisplayName =
+            SyncAttributionSupport.resolvePersonaDisplayName(
+                personaId = authorPersonaId,
+                identityStore = identityStore,
+                contactStore = contactStore,
+                settingsStore = settingsStore,
+                roster = roster,
+            )
+        val actingForName = verifiedDelegation?.let {
+            SyncAttributionSupport.resolvePersonaDisplayName(
+                personaId = it.issuerPersonaId,
+                identityStore = identityStore,
+                contactStore = contactStore,
+                settingsStore = settingsStore,
+                roster = roster,
+            )
+        }
+        appendCommitAttribution(
+            CommitAttribution(
+                rootId = rootId,
+                key = key,
+                originReplicaId = origin ?: ReplicaId(sender.value),
+                authorPersonaId = authorPersonaId,
+                authorDisplayName = authorDisplayName,
+                signerDeviceDidKey =
+                    signature?.signerDeviceDidKey ?: senderMember?.key?.value.orEmpty(),
+                isSigned = signature != null,
+                actingForPersonaId = verifiedDelegation?.issuerPersonaId,
+                actingForDisplayName = actingForName,
+                delegationId = verifiedDelegation?.delegationId,
+                timestampMillis = Clock.System.now().toEpochMilliseconds(),
+            ),
+        )
+    }
+
+    private fun appendCommitAttribution(attribution: CommitAttribution) {
+        val docId = (attribution.key as? RootSyncKey.Doc)?.docId ?: return
+        _commitAttributions.update { current ->
+            val updatedList = (current[docId].orEmpty() + attribution).takeLast(64)
+            current + (docId to updatedList)
+        }
     }
 
     private fun observeTreesAndSharedRoots() {
@@ -581,6 +779,12 @@ public class LavaSyncCoordinator(
     private fun observeEpochRotations() {
         scope.launch {
             accessPolicyStore.accessPolicyEvents.collect { event ->
+                val presenceReplicator = mutex.withLock {
+                    rootPresenceReplicators[event.rootId.value]
+                }
+                if (presenceReplicator != null) {
+                    scope.launch { presenceReplicator.refreshRemoteAttributions() }
+                }
                 if (event is AccessPolicyEvent.EpochRotated) {
                     handleEpochRotation(event)
                 }
@@ -689,6 +893,7 @@ public class LavaSyncCoordinator(
         val newProvider = mutex.withLock {
             rootKeyedQuilters.remove(rootId.value)?.close()
             rootPresenceReplicators.remove(rootId.value)?.close()
+            rootRevocationsReplicators.remove(rootId.value)?.close()
             rootProviders.remove(rootId.value)
             rootLocalDeltaFlows.remove(rootId.value)
 
@@ -738,12 +943,16 @@ public class LavaSyncCoordinator(
         for ((_, replicator) in rootPresenceReplicators) {
             replicator.close()
         }
+        for ((_, replicator) in rootRevocationsReplicators) {
+            replicator.close()
+        }
         userKeyedQuilters.clear()
         userPresenceReplicators.clear()
         userPersonaGraphReplicators.clear()
         userProviders.clear()
         rootKeyedQuilters.clear()
         rootPresenceReplicators.clear()
+        rootRevocationsReplicators.clear()
         rootProviders.clear()
         rootLocalDeltaFlows.clear()
         isStarted = false

@@ -86,7 +86,7 @@ internal class DocumentStoreEntityBinding<K>(
         }
 
     override suspend fun decodeAndMerge(bytes: ByteArray): MergeOutcome =
-        documentStore.withDocument(docId, docTypeId) { lease ->
+        documentStore.withRemoteMerge(docId, docTypeId) { lease ->
             val outcome =
                 handler()
                     .createEntityBinding(lease.document, priority = priority)

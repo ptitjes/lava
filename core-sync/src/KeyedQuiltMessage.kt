@@ -13,6 +13,29 @@ public data class KeySeqAck<K>(
     public val ackedSeq: Long,
 )
 
+/** Cryptographic signature metadata attached to outbound [Delta] and [SyncResponse] frames. */
+@Serializable
+public data class CommitSignature(
+    public val authorPersonaId: String,
+    public val signerDeviceDidKey: String,
+    public val signatureBytes: ByteArray,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is CommitSignature) return false
+        return authorPersonaId == other.authorPersonaId &&
+            signerDeviceDidKey == other.signerDeviceDidKey &&
+            signatureBytes.contentEquals(other.signatureBytes)
+    }
+
+    override fun hashCode(): Int {
+        var result = authorPersonaId.hashCode()
+        result = 31 * result + signerDeviceDidKey.hashCode()
+        result = 31 * result + signatureBytes.contentHashCode()
+        return result
+    }
+}
+
 /**
  * CBOR wire protocol messages for [KeyedQuilter], multiplexed over [us.tractat.kuilt.core.MuxSeam]
  * channel tag `0x00`.
@@ -26,6 +49,7 @@ public sealed interface KeyedQuiltMessage<K> {
         public val origin: ReplicaId,
         public val seq: Long,
         public val payload: ByteArray,
+        public val signature: CommitSignature? = null,
     ) : KeyedQuiltMessage<K> {
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
@@ -33,7 +57,8 @@ public sealed interface KeyedQuiltMessage<K> {
             return key == other.key &&
                 origin == other.origin &&
                 seq == other.seq &&
-                payload.contentEquals(other.payload)
+                payload.contentEquals(other.payload) &&
+                signature == other.signature
         }
 
         override fun hashCode(): Int {
@@ -41,6 +66,7 @@ public sealed interface KeyedQuiltMessage<K> {
             result = 31 * result + origin.hashCode()
             result = 31 * result + seq.hashCode()
             result = 31 * result + payload.contentHashCode()
+            result = 31 * result + (signature?.hashCode() ?: 0)
             return result
         }
     }
@@ -86,6 +112,7 @@ public sealed interface KeyedQuiltMessage<K> {
         public val priority: Int,
         public val payload: ByteArray,
         public val isFullState: Boolean,
+        public val signature: CommitSignature? = null,
     ) : KeyedQuiltMessage<K> {
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
@@ -93,7 +120,8 @@ public sealed interface KeyedQuiltMessage<K> {
             return key == other.key &&
                 priority == other.priority &&
                 payload.contentEquals(other.payload) &&
-                isFullState == other.isFullState
+                isFullState == other.isFullState &&
+                signature == other.signature
         }
 
         override fun hashCode(): Int {
@@ -101,6 +129,7 @@ public sealed interface KeyedQuiltMessage<K> {
             result = 31 * result + priority
             result = 31 * result + payload.contentHashCode()
             result = 31 * result + isFullState.hashCode()
+            result = 31 * result + (signature?.hashCode() ?: 0)
             return result
         }
     }

@@ -131,6 +131,21 @@ public interface DocumentStore {
         }
     }
 
+    /**
+     * Execute [block] with an acquired [DocumentLease] for [docId] marked as a remote merge so
+     * emitted [DocumentChangeEvent.ContentChanged] events preserve `isLocal = false`.
+     */
+    public suspend fun <T> withRemoteMerge(
+        docId: DocId,
+        docTypeId: DocTypeId? = null,
+        block: suspend (DocumentLease) -> T,
+    ): T =
+        withDocument(docId, docTypeId) { lease ->
+            val result = block(lease)
+            scheduleRemotePersistence(docId)
+            result
+        }
+
     /** Schedule debounced persistence for a remote merge on [docId]. */
     public fun scheduleRemotePersistence(docId: DocId) {}
 
@@ -329,6 +344,20 @@ public class LavaDocumentStore(
                 persister.flush(docId, force = true)
             }
             .await()
+
+    override suspend fun <T> withRemoteMerge(
+        docId: DocId,
+        docTypeId: DocTypeId?,
+        block: suspend (DocumentLease) -> T,
+    ): T =
+        withDocument(docId, docTypeId) { lease ->
+            persister.beginRemoteMerge(docId)
+            try {
+                block(lease)
+            } finally {
+                persister.endRemoteMerge(docId)
+            }
+        }
 
     override fun scheduleRemotePersistence(docId: DocId) {
         persister.scheduleDebouncedPersistence(docId, isRemote = true)

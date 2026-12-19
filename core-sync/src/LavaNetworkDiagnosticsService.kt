@@ -4,11 +4,14 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.access.AccessPolicyStore
+import io.github.ptitjes.lava.core.access.DelegatedScopeLevel
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.di.CoreConfig
 import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.identity.ContactStore
+import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.settings.HubSettings
 import io.github.ptitjes.lava.core.settings.SettingsStore
@@ -48,6 +51,8 @@ public class LavaNetworkDiagnosticsService(
     private val hubConnectionStatusTracker: HubConnectionStatusTracker =
         HubConnectionStatusTracker(),
     private val contactStore: ContactStore? = null,
+    private val accessPolicyStore: AccessPolicyStore? = null,
+    private val identityStore: IdentityStore? = null,
 ) : NetworkDiagnosticsService, AutoCloseable {
 
     @Inject
@@ -60,6 +65,8 @@ public class LavaNetworkDiagnosticsService(
         lifecycle: CoreLifecycle,
         hubConnectionStatusTracker: HubConnectionStatusTracker,
         contactStore: ContactStore,
+        accessPolicyStore: AccessPolicyStore,
+        identityStore: IdentityStore,
         @Suppress("UNUSED_PARAMETER") config: CoreConfig,
     ) : this(
         syncCoordinator = syncCoordinator,
@@ -70,6 +77,8 @@ public class LavaNetworkDiagnosticsService(
         lifecycle = lifecycle,
         hubConnectionStatusTracker = hubConnectionStatusTracker,
         contactStore = contactStore,
+        accessPolicyStore = accessPolicyStore,
+        identityStore = identityStore,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -119,13 +128,24 @@ public class LavaNetworkDiagnosticsService(
 
             val hubStateFlow = combine(hubSettingsFlow, hubConnectionStatusTracker.status, ::Pair)
 
+            val policyVersionFlow = MutableStateFlow(0L)
+            if (accessPolicyStore != null) {
+                scope.launch {
+                    accessPolicyStore.accessPolicyEvents.collect {
+                        policyVersionFlow.update { it + 1L }
+                    }
+                }
+            }
+            val hubAndPolicyFlow = combine(hubStateFlow, policyVersionFlow, ::Pair)
+
             combine(
                     syncCoordinator.syncState,
                     roomsWithRosters,
                     channelTrafficFlow,
                     _manualPeerMetrics,
-                    hubStateFlow,
-                ) { scState, rooms, traffic, manualPeers, (hubSettings, rawHubStatus) ->
+                    hubAndPolicyFlow,
+                ) { scState, rooms, traffic, manualPeers, hubAndPolicy ->
+                    val (hubSettings, rawHubStatus) = hubAndPolicy.first
                     val activeRoomIds = (rooms.keys + scState.activeRooms).distinct()
                     val isConnected = scState.isConnected || rooms.isNotEmpty()
                     val mode =
@@ -147,43 +167,7 @@ public class LavaNetworkDiagnosticsService(
                         }
                     }
 
-                    val peerEntriesByReplica =
-                        rooms.entries
-                            .flatMap { (channelId, pair) ->
-                                val (_, roster) = pair
-                                roster.map { member -> channelId to member }
-                            }
-                            .groupBy { (_, member) ->
-                                ReplicaId(member.persona?.value ?: member.key.value)
-                            }
-
-                    val derivedPeers = peerEntriesByReplica.mapValues { (replicaId, entries) ->
-                        val channels = entries.map { (channelId, _) -> channelId }.distinct()
-                        val isPeerConnected = entries.any { (_, member) ->
-                            member.liveness is Liveness.Connected
-                        }
-                        val memberPersonaId = entries.firstNotNullOfOrNull { (_, member) ->
-                            member.persona?.value
-                        }
-                        val contactDisplayName = memberPersonaId?.let { pId ->
-                            contactStore?.contacts?.value?.get(pId)?.displayName
-                        }
-                        val displayName =
-                            contactDisplayName?.takeIf { it.isNotBlank() }
-                                ?: entries.firstNotNullOfOrNull { (_, member) ->
-                                    member.identity.displayName.takeIf { it.isNotBlank() }
-                                }
-                                ?: memberPersonaId
-                                ?: replicaId.value
-                        PeerMetricsState(
-                            peerId = replicaId,
-                            displayName = displayName,
-                            isConnected = isPeerConnected,
-                            transportMode = NetworkTransportMode.DirectP2P,
-                            activeChannels = channels,
-                            personaId = memberPersonaId,
-                        )
-                    }
+                    val derivedPeers = buildDerivedPeerMetrics(rooms)
 
                     val mergedPeers = derivedPeers + manualPeers
                     _peerMetrics.value = mergedPeers
@@ -238,6 +222,81 @@ public class LavaNetworkDiagnosticsService(
                 }
                 .collect {}
         }
+    }
+
+    private suspend fun buildDerivedPeerMetrics(
+        rooms:
+            Map<String, Pair<us.tractat.kuilt.session.Room, Set<us.tractat.kuilt.session.Member>>>,
+    ): Map<ReplicaId, PeerMetricsState> {
+        val peerEntriesByReplica =
+            rooms.entries
+                .flatMap { (channelId, pair) -> pair.second.map { member -> channelId to member } }
+                .groupBy { (_, member) -> ReplicaId(member.persona?.value ?: member.key.value) }
+
+        return peerEntriesByReplica.mapValues { (replicaId, entries) ->
+            val channels = entries.map { (channelId, _) -> channelId }.distinct()
+            val isPeerConnected = entries.any { (_, member) ->
+                member.liveness is Liveness.Connected
+            }
+            val memberPersonaId = entries.firstNotNullOfOrNull { (_, member) ->
+                member.persona?.value
+            }
+            val displayName = resolvePeerDisplayName(replicaId, memberPersonaId, entries)
+            val delegation = resolvePeerDelegationDisplay(memberPersonaId, channels, rooms)
+            PeerMetricsState(
+                peerId = replicaId,
+                displayName = displayName,
+                isConnected = isPeerConnected,
+                transportMode = NetworkTransportMode.DirectP2P,
+                activeChannels = channels,
+                personaId = memberPersonaId,
+                actingForPersonaId = delegation?.issuerPersonaId,
+                actingForDisplayName = delegation?.issuerDisplayName,
+            )
+        }
+    }
+
+    private fun resolvePeerDisplayName(
+        replicaId: ReplicaId,
+        memberPersonaId: String?,
+        entries: List<Pair<String, us.tractat.kuilt.session.Member>>,
+    ): String {
+        val contactDisplayName = memberPersonaId?.let { pId ->
+            contactStore?.contacts?.value?.get(pId)?.displayName
+        }
+        return contactDisplayName?.takeIf { it.isNotBlank() }
+            ?: entries.firstNotNullOfOrNull { (_, member) ->
+                member.identity.displayName.takeIf { it.isNotBlank() }
+            }
+            ?: memberPersonaId
+            ?: replicaId.value
+    }
+
+    private suspend fun resolvePeerDelegationDisplay(
+        memberPersonaId: String?,
+        channels: List<String>,
+        rooms:
+            Map<String, Pair<us.tractat.kuilt.session.Room, Set<us.tractat.kuilt.session.Member>>>,
+    ): VerifiedDelegationDisplay? {
+        if (memberPersonaId == null || accessPolicyStore == null) return null
+        for (channelId in channels) {
+            if (!channelId.startsWith("lava:root:")) continue
+            val rootId = RootId(channelId.removePrefix("lava:root:"))
+            val roster = rooms[channelId]?.second?.toList().orEmpty()
+            val delegation =
+                SyncAttributionSupport.resolveVerifiedDelegationDisplay(
+                    rootId = rootId,
+                    personaId = memberPersonaId,
+                    requiredLevel = DelegatedScopeLevel.READ,
+                    accessPolicyStore = accessPolicyStore,
+                    identityStore = identityStore,
+                    contactStore = contactStore,
+                    settingsStore = settingsStore,
+                    roster = roster,
+                )
+            if (delegation != null) return delegation
+        }
+        return null
     }
 
     override suspend fun forceResync(rootId: RootId?): Unit =
