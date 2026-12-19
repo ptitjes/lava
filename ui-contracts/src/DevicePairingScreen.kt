@@ -53,6 +53,8 @@ public data class DevicePairingScreen(
 
         public data class RevokeDevice(val deviceId: String) : Event
 
+        public data class AcknowledgeAnomaly(val anomalyId: String) : Event
+
         public data object ToggleTorch : Event
 
         public data class TickTimer(val remainingSeconds: Int) : Event
@@ -128,6 +130,9 @@ public data class DevicePairingScreen(
         public val revocationFeedback: RevocationFeedback?
             get() = null
 
+        public val personaAnomalies: List<PersonaAnomalyBannerItem>
+            get() = emptyList()
+
         public val selectedTab: Tab
             get() = Tab.QR_CODE
 
@@ -180,6 +185,7 @@ public data class DevicePairingScreen(
             override val scrollable: Boolean = true,
             override val enrolledDevices: List<EnrolledDeviceState> = emptyList(),
             override val revocationFeedback: RevocationFeedback? = null,
+            override val personaAnomalies: List<PersonaAnomalyBannerItem> = emptyList(),
             override val isPairingSuccessful: Boolean = false,
             override val errorMessage: String? = null,
             override val eventSink: (Event) -> Unit,
@@ -212,6 +218,7 @@ public data class DevicePairingScreen(
                 isPairingSuccessful: Boolean = false,
                 enrolledDevices: List<EnrolledDeviceState> = emptyList(),
                 revocationFeedback: RevocationFeedback? = null,
+                personaAnomalies: List<PersonaAnomalyBannerItem> = emptyList(),
                 errorMessage: String? = null,
                 eventSink: (Event) -> Unit = {},
             ): State =
@@ -256,6 +263,7 @@ public data class DevicePairingScreen(
                             localUser = localUser,
                             enrolledDevices = enrolledDevices,
                             revocationFeedback = revocationFeedback,
+                            personaAnomalies = personaAnomalies,
                             isPairingSuccessful = isPairingSuccessful,
                             errorMessage = errorMessage,
                             eventSink = eventSink,

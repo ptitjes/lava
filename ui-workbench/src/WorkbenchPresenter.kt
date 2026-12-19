@@ -18,6 +18,7 @@ import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.toDocId
 import io.github.ptitjes.lava.core.foundation.toRootId
+import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.core.sync.NetworkTransportMode
 import io.github.ptitjes.lava.core.text.TextRope
@@ -30,6 +31,7 @@ import io.github.ptitjes.lava.ui.contracts.ActivityItem
 import io.github.ptitjes.lava.ui.contracts.CollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.contracts.CursorPosition
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
+import io.github.ptitjes.lava.ui.contracts.PersonaAnomalyBannerItem
 import io.github.ptitjes.lava.ui.contracts.SecondaryInspectorEvent
 import io.github.ptitjes.lava.ui.contracts.SyncStatus
 import io.github.ptitjes.lava.ui.contracts.WorkbenchOverlay
@@ -47,6 +49,7 @@ public class WorkbenchPresenter(
     private val secondaryInspectorPresenter: SecondaryInspectorPresenter,
     private val breadcrumbProducer: BreadcrumbStateProducer,
     private val defaultBootstrapper: DefaultWorkbenchBootstrapper,
+    private val identityStore: IdentityStore? = null,
     @Assisted private val screen: WorkbenchScreen,
 ) : Presenter<WorkbenchScreen.State> {
 
@@ -67,6 +70,7 @@ public class WorkbenchPresenter(
                 ): CollaboratorPresenceStateProducer.State =
                     CollaboratorPresenceStateProducer.State()
             },
+        identityStore: IdentityStore? = null,
     ) : this(
         treeStore = treeStore,
         documentStore = documentStore,
@@ -78,6 +82,7 @@ public class WorkbenchPresenter(
             ),
         breadcrumbProducer = BreadcrumbStateProducer(treeStore),
         defaultBootstrapper = DefaultWorkbenchBootstrapper(treeStore),
+        identityStore = identityStore,
         screen = screen,
     )
 
@@ -151,6 +156,23 @@ public class WorkbenchPresenter(
                 .collectAsRetainedState(initial = null)
 
         val syncState by networkDiagnosticsService.syncState.collectAsRetainedState(initial = null)
+        val rawAnomalies by
+            remember(identityStore) { identityStore?.personaAnomalies ?: flowOf(emptyList()) }
+                .collectAsRetainedState(initial = emptyList())
+        val personaAnomalies =
+            remember(rawAnomalies) {
+                rawAnomalies.map { record ->
+                    PersonaAnomalyBannerItem(
+                        id = record.id,
+                        kind = record.kind,
+                        deviceDidKey = record.deviceDidKey,
+                        proposerDidKey = record.proposerDidKey,
+                        statementHashHex = record.statementHashHex,
+                        secondStatementHashHex = record.secondStatementHashHex,
+                        detectedAtMillis = record.detectedAtMillis,
+                    )
+                }
+            }
 
         val activeTreeNodes by
             remember(navHistory.activeRootId) {
@@ -228,6 +250,7 @@ public class WorkbenchPresenter(
             inspectorState = inspectorState,
             isUsageTourPromptVisible = isUsageTourPromptVisible,
             isUsageTourActive = isUsageTourActive,
+            personaAnomalies = personaAnomalies,
             eventSink = { event ->
                 when (event) {
                     is WorkbenchScreen.Event.NavigateTo -> {
@@ -367,6 +390,14 @@ public class WorkbenchPresenter(
                     }
                     is WorkbenchScreen.Event.OpenSettings -> {
                         overlay = WorkbenchOverlay.Settings
+                    }
+                    is WorkbenchScreen.Event.OpenDeviceManagement -> {
+                        overlay = WorkbenchOverlay.DeviceManagement
+                    }
+                    is WorkbenchScreen.Event.AcknowledgePersonaAnomaly -> {
+                        scope.launch {
+                            identityStore?.acknowledgePersonaAnomaly(event.anomalyId)
+                        }
                     }
                     is WorkbenchScreen.Event.ShowOverlay -> {
                         overlay = event.overlay

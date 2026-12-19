@@ -32,6 +32,7 @@ import io.github.ptitjes.lava.core.settings.SettingsScope
 import io.github.ptitjes.lava.core.settings.SettingsStore
 import io.github.ptitjes.lava.core.settings.set
 import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
+import io.github.ptitjes.lava.ui.contracts.PersonaAnomalyBannerItem
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.util.defaultDeviceName
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
@@ -88,45 +89,23 @@ public class DevicePairingPresenter(
         val scope = rememberStableCoroutineScope()
         val state = retain { PairingScreenHolder(screen.initialMode) }
         val localUser by identityStore.identityState.collectAsRetainedState(null)
+        val personaGraph by identityStore.personaGraph.collectAsRetainedState(null)
+        val personaAnomalies = rememberPersonaAnomalies(identityStore)
         val enrolledDevices by
             deviceRegistryStore.enrolledDevices.collectAsRetainedState(emptyList())
         val (currentDeviceName, updateSyncedDeviceName) =
             rememberSyncedDeviceName(enrolledDevices, state.isEnrollCompleted)
 
-        LaunchedEffect(state.mode, localUser, enrolledDevices, state.deviceManagementRefresh) {
-            if (state.mode == DevicePairingScreen.Mode.DEVICE_MANAGEMENT) {
-                state.personaDevices =
-                    loadPersonaDevices(identityStore, enrolledDevices, currentDeviceName)
-            }
-        }
+        RefreshPersonaDevicesEffect(
+            state = state,
+            identityStore = identityStore,
+            localUser = localUser,
+            enrolledDevices = enrolledDevices,
+            personaGraph = personaGraph,
+            currentDeviceName = currentDeviceName,
+        )
 
         val effectiveDevices = state.personaDevices ?: enrolledDevices
-        val onSetMode: (DevicePairingScreen.Mode) -> Unit = { nextMode ->
-            if (!screen.enrollOnly) {
-                state.mode = nextMode
-                if (nextMode == DevicePairingScreen.Mode.DEVICE_MANAGEMENT) {
-                    state.deviceManagementRefresh++
-                }
-            }
-        }
-        val onUpdateName: (String) -> Unit = { name ->
-            updateSyncedDeviceName(name)
-            state.activeHostSession?.updateLocalDeviceName(name)
-        }
-        val onRevoke: (String) -> Unit = { deviceId ->
-            scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                revokeDeviceAndRefresh(
-                    identityStore,
-                    deviceRegistryStore,
-                    state,
-                    effectiveDevices,
-                    enrolledDevices,
-                    currentDeviceName,
-                    deviceId,
-                )
-            }
-        }
-
         return presentActiveMode(
             presenter = this,
             scope = scope,
@@ -134,9 +113,28 @@ public class DevicePairingPresenter(
             currentDeviceName = currentDeviceName,
             localUser = localUser,
             effectiveDevices = effectiveDevices,
-            onSetMode = onSetMode,
-            onUpdateName = onUpdateName,
-            onRevoke = onRevoke,
+            personaAnomalies = personaAnomalies,
+            onSetMode = { nextMode -> updateScreenMode(screen.enrollOnly, state, nextMode) },
+            onUpdateName = { name ->
+                updateSyncedDeviceName(name)
+                state.activeHostSession?.updateLocalDeviceName(name)
+            },
+            onRevoke = { deviceId ->
+                launchRevokeDevice(
+                    scope = scope,
+                    identityStore = identityStore,
+                    deviceRegistryStore = deviceRegistryStore,
+                    state = state,
+                    effectiveDevices = effectiveDevices,
+                    currentDeviceName = currentDeviceName,
+                    deviceId = deviceId,
+                )
+            },
+            onAcknowledgeAnomaly = { anomalyId ->
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    identityStore.acknowledgePersonaAnomaly(anomalyId)
+                }
+            },
         )
     }
 
@@ -469,10 +467,12 @@ public class DevicePairingPresenter(
         localUser: UserIdentityState?,
         enrolledDevices: List<EnrolledDeviceState>,
         revocationFeedback: DevicePairingScreen.RevocationFeedback?,
+        personaAnomalies: List<PersonaAnomalyBannerItem>,
         errorMessage: String?,
         onSetMode: (DevicePairingScreen.Mode) -> Unit,
         onUpdateCurrentDeviceName: (String) -> Unit,
         onRevokeDevice: (String) -> Unit,
+        onAcknowledgeAnomaly: (String) -> Unit,
     ): DevicePairingScreen.State.DeviceManagement {
         return DevicePairingScreen.State.DeviceManagement(
             currentDeviceName = currentDeviceName,
@@ -480,6 +480,7 @@ public class DevicePairingPresenter(
             scrollable = screen.scrollable,
             enrolledDevices = enrolledDevices,
             revocationFeedback = revocationFeedback,
+            personaAnomalies = personaAnomalies,
             errorMessage = errorMessage,
             eventSink = { event ->
                 when (event) {
@@ -487,6 +488,8 @@ public class DevicePairingPresenter(
                         onUpdateCurrentDeviceName(event.name)
                     is DevicePairingScreen.Event.SetMode -> onSetMode(event.mode)
                     is DevicePairingScreen.Event.RevokeDevice -> onRevokeDevice(event.deviceId)
+                    is DevicePairingScreen.Event.AcknowledgeAnomaly ->
+                        onAcknowledgeAnomaly(event.anomalyId)
                     is DevicePairingScreen.Event.CancelPairing ->
                         onSetMode(DevicePairingScreen.Mode.HOST_ENROLL)
                     else -> {}
@@ -566,6 +569,49 @@ public class DevicePairingPresenter(
 }
 
 @Composable
+private fun RefreshPersonaDevicesEffect(
+    state: DevicePairingPresenter.PairingScreenHolder,
+    identityStore: IdentityStore,
+    localUser: UserIdentityState?,
+    enrolledDevices: List<EnrolledDeviceState>,
+    personaGraph: us.tractat.kuilt.identity.PersonaGraph?,
+    currentDeviceName: String,
+) {
+    LaunchedEffect(
+        state.mode,
+        localUser,
+        enrolledDevices,
+        personaGraph,
+        state.deviceManagementRefresh,
+    ) {
+        if (state.mode == DevicePairingScreen.Mode.DEVICE_MANAGEMENT) {
+            state.personaDevices =
+                loadPersonaDevices(identityStore, enrolledDevices, currentDeviceName)
+        }
+    }
+}
+
+@Composable
+private fun rememberPersonaAnomalies(
+    identityStore: IdentityStore,
+): List<PersonaAnomalyBannerItem> {
+    val rawAnomalies by identityStore.personaAnomalies.collectAsRetainedState(emptyList())
+    return remember(rawAnomalies) {
+        rawAnomalies.map { record ->
+            PersonaAnomalyBannerItem(
+                id = record.id,
+                kind = record.kind,
+                deviceDidKey = record.deviceDidKey,
+                proposerDidKey = record.proposerDidKey,
+                statementHashHex = record.statementHashHex,
+                secondStatementHashHex = record.secondStatementHashHex,
+                detectedAtMillis = record.detectedAtMillis,
+            )
+        }
+    }
+}
+
+@Composable
 private fun presentActiveMode(
     presenter: DevicePairingPresenter,
     scope: CoroutineScope,
@@ -573,9 +619,11 @@ private fun presentActiveMode(
     currentDeviceName: String,
     localUser: UserIdentityState?,
     effectiveDevices: List<EnrolledDeviceState>,
+    personaAnomalies: List<PersonaAnomalyBannerItem>,
     onSetMode: (DevicePairingScreen.Mode) -> Unit,
     onUpdateName: (String) -> Unit,
     onRevoke: (String) -> Unit,
+    onAcknowledgeAnomaly: (String) -> Unit,
 ): DevicePairingScreen.State =
     when (state.mode) {
         DevicePairingScreen.Mode.HOST_ENROLL ->
@@ -604,10 +652,12 @@ private fun presentActiveMode(
                 localUser,
                 effectiveDevices,
                 state.revocationFeedback,
+                personaAnomalies,
                 state.managementErrorMessage,
                 onSetMode,
                 onUpdateName,
                 onRevoke,
+                onAcknowledgeAnomaly,
             )
     }
 
@@ -666,12 +716,45 @@ private fun handleConfirmAuthorization(
     }
 }
 
+private fun updateScreenMode(
+    enrollOnly: Boolean,
+    state: DevicePairingPresenter.PairingScreenHolder,
+    nextMode: DevicePairingScreen.Mode,
+) {
+    if (!enrollOnly) {
+        state.mode = nextMode
+        if (nextMode == DevicePairingScreen.Mode.DEVICE_MANAGEMENT) {
+            state.deviceManagementRefresh++
+        }
+    }
+}
+
+private fun launchRevokeDevice(
+    scope: CoroutineScope,
+    identityStore: IdentityStore,
+    deviceRegistryStore: DeviceRegistryStore,
+    state: DevicePairingPresenter.PairingScreenHolder,
+    effectiveDevices: List<EnrolledDeviceState>,
+    currentDeviceName: String,
+    deviceId: String,
+) {
+    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        revokeDeviceAndRefresh(
+            identityStore = identityStore,
+            deviceRegistryStore = deviceRegistryStore,
+            state = state,
+            effectiveDevices = effectiveDevices,
+            currentDeviceName = currentDeviceName,
+            deviceId = deviceId,
+        )
+    }
+}
+
 private suspend fun revokeDeviceAndRefresh(
     identityStore: IdentityStore,
     deviceRegistryStore: DeviceRegistryStore,
     state: DevicePairingPresenter.PairingScreenHolder,
     effectiveDevices: List<EnrolledDeviceState>,
-    enrolledDevices: List<EnrolledDeviceState>,
     currentDeviceName: String,
     deviceId: String,
 ) {

@@ -26,10 +26,13 @@ import io.github.ptitjes.lava.core.identity.DeviceRevocationResult
 import io.github.ptitjes.lava.core.identity.EnrolledDeviceState
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.identity.PairingPayloadState
+import io.github.ptitjes.lava.core.identity.PersonaAnomalyKind
+import io.github.ptitjes.lava.core.identity.PersonaAnomalyRecord
 import io.github.ptitjes.lava.core.identity.UserIdentityState
 import io.github.ptitjes.lava.core.settings.DeviceProfileSettings
 import io.github.ptitjes.lava.core.settings.SettingsScope
 import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
+import io.github.ptitjes.lava.ui.contracts.PersonaAnomalyBannerItem
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.identity.createTestCoreGraph
 import io.github.ptitjes.lava.ui.testing.composeUiTest
@@ -66,6 +69,8 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
             val identityFlow = MutableStateFlow<UserIdentityState?>(identity)
             return mock {
                 every { identityState } returns identityFlow
+                every { personaGraph } returns MutableStateFlow(null)
+                every { personaAnomalies } returns MutableStateFlow(emptyList())
                 everySuspend { getOrCreateIdentity() } returns identity
             }
         }
@@ -338,6 +343,54 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 assertEquals("did:key:zCompromised", feedback.revokedDeviceDidKey)
                 assertEquals("Compromised Tablet", feedback.revokedDeviceName)
                 assertEquals(listOf("did:key:zHostAlpha", "did:key:zHostBeta"), feedback.hostsToTell)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+        test("surfaces persona anomalies in DeviceManagement and clears them on AcknowledgeAnomaly.") {
+            val anomaliesFlow =
+                MutableStateFlow(
+                    listOf(
+                        PersonaAnomalyRecord(
+                            id = "endorse-1",
+                            personaId = "persona:alice",
+                            kind = PersonaAnomalyKind.UNEXPECTED_ENDORSEMENT,
+                            deviceDidKey = "did:key:zNewDevice",
+                            proposerDidKey = "did:key:zOtherDevice",
+                            statementHashHex = "1234abcd",
+                            detectedAtMillis = 2000L,
+                        ),
+                    ),
+                )
+            val identityStore = mockIdentityStore("peer-anomalies")
+            every { identityStore.personaAnomalies } returns anomaliesFlow
+            everySuspend { identityStore.acknowledgePersonaAnomaly(any()) } calls { (id: String) ->
+                anomaliesFlow.value = anomaliesFlow.value.filterNot { it.id == id }
+            }
+            val registryStore = mockDeviceRegistryStore()
+            val coordinator = mockCoordinator()
+
+            val presenter = DevicePairingPresenter(
+                identityStore = identityStore,
+                deviceRegistryStore = registryStore,
+                devicePairingCoordinator = coordinator,
+                screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.DEVICE_MANAGEMENT),
+            )
+
+            presenter.test(timeout = 15.seconds) {
+                var state = awaitItem()
+                while (state.personaAnomalies.isEmpty()) {
+                    state = awaitItem()
+                }
+                assertEquals(1, state.personaAnomalies.size)
+                assertEquals("endorse-1", state.personaAnomalies.first().id)
+
+                state.eventSink(DevicePairingScreen.Event.AcknowledgeAnomaly("endorse-1"))
+                var ackedState = awaitItem()
+                while (ackedState.personaAnomalies.isNotEmpty()) {
+                    ackedState = awaitItem()
+                }
+                assertTrue(ackedState.personaAnomalies.isEmpty())
                 cancelAndIgnoreRemainingEvents()
             }
         }
@@ -1164,6 +1217,57 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
             onNodeWithText("Revoked Compromised Tablet").assertExists()
             onNodeWithText("Hosts to notify (1):").assertExists()
             onNodeWithText("did:key:zSharedHost1").assertExists()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders persona anomalies with Revoke Key and Acknowledge actions in DeviceManagement.") {
+            val events = TestEventSink<DevicePairingScreen.Event>()
+            val state = DevicePairingScreen.State.DeviceManagement(
+                currentDeviceName = "Primary Laptop",
+                enrolledDevices = listOf(
+                    EnrolledDeviceState(
+                        deviceId = "did:key:zPrimary",
+                        deviceDidKey = "did:key:zPrimary",
+                        deviceName = "Primary Laptop",
+                        deviceEncryptionPublicKeyHex = "1122",
+                        isCurrentDevice = true,
+                    ),
+                    EnrolledDeviceState(
+                        deviceId = "did:key:zForked",
+                        deviceDidKey = "did:key:zForked",
+                        deviceName = "Suspect Tablet",
+                        deviceEncryptionPublicKeyHex = "3344",
+                        isCurrentDevice = false,
+                    ),
+                ),
+                personaAnomalies = listOf(
+                    PersonaAnomalyBannerItem(
+                        id = "fork-dm-1",
+                        kind = PersonaAnomalyKind.FORK,
+                        deviceDidKey = "did:key:zForked",
+                        proposerDidKey = "did:key:zForked",
+                        statementHashHex = "aaaa1111bbbb2222",
+                        secondStatementHashHex = "cccc3333dddd4444",
+                        detectedAtMillis = 9000L,
+                    ),
+                ),
+                eventSink = events::invoke,
+            )
+
+            setContent {
+                LavaTheme {
+                    DevicePairingUi(state = state)
+                }
+            }
+
+            onNodeWithText("Conflicting Chain Fork").assertExists()
+            onNodeWithText("Forked").assertExists()
+            onNodeWithText("Revoke Key").performClick()
+            onNodeWithText("Acknowledge").performClick()
+            events.assertEvents(
+                DevicePairingScreen.Event.RevokeDevice("did:key:zForked"),
+                DevicePairingScreen.Event.AcknowledgeAnomaly("fork-dm-1"),
+            )
         }
 
         @OptIn(ExperimentalTestApi::class)

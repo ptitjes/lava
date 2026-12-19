@@ -22,6 +22,10 @@ import dev.mokkery.everySuspend
 import dev.mokkery.matcher.any
 import dev.mokkery.mock
 import io.github.ptitjes.lava.core.document.DocumentStore
+import io.github.ptitjes.lava.core.identity.IdentityStore
+import io.github.ptitjes.lava.core.identity.PersonaAnomalyKind
+import io.github.ptitjes.lava.core.identity.PersonaAnomalyRecord
+import io.github.ptitjes.lava.core.identity.UserIdentityState
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
 import io.github.ptitjes.lava.core.presence.PresenceService
@@ -44,6 +48,7 @@ import io.github.ptitjes.lava.ui.contracts.CollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.contracts.CursorPosition
 import io.github.ptitjes.lava.ui.contracts.InspectorSection
 import io.github.ptitjes.lava.ui.contracts.InspectorTab
+import io.github.ptitjes.lava.ui.contracts.PersonaAnomalyBannerItem
 import io.github.ptitjes.lava.ui.contracts.SecondaryInspectorEvent
 import io.github.ptitjes.lava.ui.contracts.SecondaryInspectorState
 import io.github.ptitjes.lava.ui.contracts.SyncStatus
@@ -864,6 +869,134 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             assertTrue(events.contains(WorkbenchScreen.Event.StartUsageTour))
             assertTrue(events.contains(WorkbenchScreen.Event.SkipUsageTour))
         
+    }
+
+    test("surfaces persona anomalies from IdentityStore, navigates to DeviceManagement, and acknowledges anomaly") {
+        val anomaliesFlow =
+            MutableStateFlow(
+                listOf(
+                    PersonaAnomalyRecord(
+                        id = "fork-1",
+                        personaId = "persona:alice",
+                        kind = PersonaAnomalyKind.FORK,
+                        deviceDidKey = "did:key:zRogue",
+                        proposerDidKey = "did:key:zRogue",
+                        statementHashHex = "aaaa1111",
+                        secondStatementHashHex = "bbbb2222",
+                        detectedAtMillis = 1234L,
+                    ),
+                ),
+            )
+        val identityStore =
+            mock<IdentityStore> {
+                every { identityState } returns MutableStateFlow<UserIdentityState?>(null)
+                every { personaAnomalies } returns anomaliesFlow
+                everySuspend { acknowledgePersonaAnomaly(any()) } calls { (id: String) ->
+                    anomaliesFlow.value = anomaliesFlow.value.filterNot { it.id == id }
+                }
+            }
+
+        val presenter =
+            WorkbenchPresenter(
+                treeStore =
+                    mockTreeStore(
+                        initialRoots = listOf(RootItemState(RootId("personal"), "Personal")),
+                    ),
+                documentStore = mockDocumentStore(),
+                searchQueryService = mockSearchQueryService(),
+                networkDiagnosticsService = mockNetworkDiagnosticsService(),
+                screen = WorkbenchScreen(),
+                identityStore = identityStore,
+            )
+
+        presenter.test {
+            var state = awaitItem()
+            while (state.personaAnomalies.isEmpty()) {
+                state = awaitItem()
+            }
+            assertEquals(1, state.personaAnomalies.size)
+            assertEquals("fork-1", state.personaAnomalies.first().id)
+            assertEquals(PersonaAnomalyKind.FORK, state.personaAnomalies.first().kind)
+
+            state.eventSink(WorkbenchScreen.Event.OpenDeviceManagement)
+            state = awaitItem()
+            while (state.overlay !is WorkbenchOverlay.DeviceManagement) {
+                state = awaitItem()
+            }
+            assertTrue(state.isDeviceManagementOpen)
+
+            state.eventSink(WorkbenchScreen.Event.AcknowledgePersonaAnomaly("fork-1"))
+            state = awaitItem()
+            while (state.personaAnomalies.isNotEmpty()) {
+                state = awaitItem()
+            }
+            assertTrue(state.personaAnomalies.isEmpty())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    composeUiTest("renders persistent persona security alert banner and routes DeviceManagement overlay") {
+        val events = mutableListOf<WorkbenchScreen.Event>()
+        var renderedOverlayScreen: com.slack.circuit.runtime.screen.Screen? = null
+        var overlay by mutableStateOf<WorkbenchOverlay?>(null)
+        val anomaly =
+            PersonaAnomalyBannerItem(
+                id = "fork-ui-1",
+                kind = PersonaAnomalyKind.FORK,
+                deviceDidKey = "did:key:zForkedDevice",
+                proposerDidKey = "did:key:zForkedDevice",
+                statementHashHex = "abcd1234",
+                secondStatementHashHex = "ef567890",
+                detectedAtMillis = 5000L,
+            )
+
+        setContent {
+            LavaTheme {
+                androidx.compose.foundation.layout.Box(
+                    modifier = androidx.compose.ui.Modifier.size(width = 1024.dp, height = 768.dp),
+                ) {
+                    WorkbenchUi(
+                        state =
+                            WorkbenchScreen.State(
+                                activeRootId = "vault-1",
+                                personaAnomalies = listOf(anomaly),
+                                overlay = overlay,
+                                eventSink = { event ->
+                                    events.add(event)
+                                    if (event is WorkbenchScreen.Event.OpenDeviceManagement) {
+                                        overlay = WorkbenchOverlay.DeviceManagement
+                                    }
+                                },
+                            ),
+                        childContent = { screen, _, _ ->
+                            if (screen is io.github.ptitjes.lava.ui.contracts.DevicePairingScreen) {
+                                renderedOverlayScreen = screen
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        waitForIdle()
+        onNode(
+                androidx.compose.ui.test.hasText(
+                    "Security Alert: Conflicting Persona Chain Fork Detected",
+                ),
+            )
+            .assertExists()
+        onNode(androidx.compose.ui.test.hasText("Acknowledge")).performClick()
+        onNode(androidx.compose.ui.test.hasText("Inspect & Revoke")).performClick()
+        waitForIdle()
+
+        assertTrue(events.contains(WorkbenchScreen.Event.AcknowledgePersonaAnomaly("fork-ui-1")))
+        assertTrue(events.contains(WorkbenchScreen.Event.OpenDeviceManagement))
+        assertEquals(
+            io.github.ptitjes.lava.ui.contracts.DevicePairingScreen(
+                initialMode = io.github.ptitjes.lava.ui.contracts.DevicePairingScreen.Mode.DEVICE_MANAGEMENT,
+            ),
+            renderedOverlayScreen,
+        )
     }
 }
 
