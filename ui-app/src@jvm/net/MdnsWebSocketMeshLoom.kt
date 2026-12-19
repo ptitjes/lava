@@ -26,6 +26,7 @@ import io.ktor.server.websocket.DefaultWebSocketServerSession
 import io.ktor.server.websocket.WebSockets
 import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.CloseReason as KtorCloseReason
+import io.ktor.websocket.DefaultWebSocketSession
 import io.ktor.websocket.Frame
 import io.ktor.websocket.WebSocketSession
 import io.ktor.websocket.close
@@ -41,6 +42,7 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -60,6 +62,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import us.tractat.kuilt.core.CloseReason
 import us.tractat.kuilt.core.FabricAvailability
 import us.tractat.kuilt.core.Loom
@@ -121,6 +124,11 @@ public class MdnsWebSocketMeshLoom(
     internal val activeSeamsList: List<MdnsWebSocketMeshSeam>
         get() = activeSeams.toList()
 
+    internal val outgoingDialAttemptCount = AtomicLong(0L)
+    internal val incomingDialAttemptCount = AtomicLong(0L)
+    internal val reconnectDelayCount = AtomicLong(0L)
+    internal val linkPumpCancellationCount = AtomicLong(0L)
+
     private fun getPinnedClient(fingerprint: String): HttpClient =
         pinnedClients.computeIfAbsent(fingerprint) {
             pinnedTlsHttpClient(it)
@@ -150,6 +158,7 @@ public class MdnsWebSocketMeshLoom(
                                 )
                             }
                             webSocket(wsPath) {
+                                incomingDialAttemptCount.incrementAndGet()
                                 handleIncomingClient(this)
                             }
                         }
@@ -266,6 +275,9 @@ public class MdnsWebSocketMeshLoom(
                 jmdns = jmdnsLazy.value,
                 useLoopbackRegistry = useLoopbackRegistry,
                 onClosed = { activeSeams.remove(it) },
+                onOutgoingDialAttempt = { outgoingDialAttemptCount.incrementAndGet() },
+                onReconnectDelay = { reconnectDelayCount.incrementAndGet() },
+                onLinkPumpCancelled = { linkPumpCancellationCount.incrementAndGet() },
             )
         activeSeams.add(seam)
         seam.startDiscovery()
@@ -361,6 +373,9 @@ internal class MdnsWebSocketMeshSeam(
     private val jmdns: JmDNS?,
     private val useLoopbackRegistry: Boolean,
     private val onClosed: (MdnsWebSocketMeshSeam) -> Unit,
+    private val onOutgoingDialAttempt: () -> Unit = {},
+    private val onReconnectDelay: () -> Unit = {},
+    private val onLinkPumpCancelled: () -> Unit = {},
 ) : Seam {
 
     internal val isClosed = AtomicBoolean(false)
@@ -404,13 +419,6 @@ internal class MdnsWebSocketMeshSeam(
     private val incomingChannel = Channel<Swatch>(Channel.UNLIMITED)
     override val incoming: Flow<Swatch> = incomingChannel.receiveAsFlow()
 
-    private data class PeerLink(
-        val wsSession: WebSocketSession,
-        val sendMutex: Mutex = Mutex(),
-        val isOutgoing: Boolean,
-        val remoteInstanceId: String? = null,
-    )
-
     private val links = ConcurrentHashMap<PeerId, PeerLink>()
     internal val linksCount: Int
         get() = links.size
@@ -418,7 +426,10 @@ internal class MdnsWebSocketMeshSeam(
     private val latestAds = ConcurrentHashMap<PeerId, MDNSAdvertisement>()
     private val retiredInstances = ConcurrentHashMap.newKeySet<String>()
     private val inFlightConnects = ConcurrentHashMap.newKeySet<PeerId>()
+    private val outgoingConnectJobs = ConcurrentHashMap<PeerId, Job>()
     private val linkMutex = Mutex()
+
+    internal fun activeOutgoingConnectJob(peerId: PeerId): Job? = outgoingConnectJobs[peerId]
 
     private val advertisement =
         MDNSAdvertisement(
@@ -487,58 +498,55 @@ internal class MdnsWebSocketMeshSeam(
                             adInstance != null &&
                             existingLink.remoteInstanceId != null &&
                             existingLink.remoteInstanceId != adInstance
-                    if (
-                        (existingLink == null || isRestartedAd) &&
-                            inFlightConnects.add(ad.serverPeerId)
-                    ) {
-                        launch {
-                            try {
-                                while (!isClosed.get()) {
-                                    if (selfId.value < ad.serverPeerId.value) {
-                                        delay(50)
-                                    }
-                                    val latestAd = latestAds[ad.serverPeerId] ?: break
-                                    val latestInstance = latestAd.txtExtensions["instance"]
-                                    val currentLink = links[latestAd.serverPeerId]
-                                    val stillRestarted =
-                                        currentLink != null &&
-                                            latestInstance != null &&
-                                            currentLink.remoteInstanceId != null &&
-                                            currentLink.remoteInstanceId != latestInstance
-                                    if (currentLink == null || stillRestarted) {
-                                        connectToPeer(latestAd)
-                                        val afterAd = latestAds[ad.serverPeerId]
-                                        val afterInstance = afterAd?.txtExtensions?.get("instance")
-                                        val isNewerTarget =
-                                            afterAd != null &&
-                                                ((latestInstance != null &&
-                                                    afterInstance != null &&
-                                                    afterInstance != latestInstance) ||
-                                                    afterAd.port != latestAd.port)
-                                        if (isNewerTarget) {
-                                            continue
-                                        }
-                                    }
-                                    break
-                                }
-                            } finally {
-                                inFlightConnects.remove(ad.serverPeerId)
-                            }
-                        }
+                    if ((existingLink == null || isRestartedAd)) {
+                        launchOutgoingConnectJob(ad)
                     }
                 }
             }
         }
     }
 
-    private fun isSupersededAd(ad: MDNSAdvertisement): Boolean {
-        val latest = latestAds[ad.serverPeerId] ?: return false
-        val adInstance = ad.txtExtensions["instance"]
-        val latestInstance = latest.txtExtensions["instance"]
-        if (adInstance != null && latestInstance != null) {
-            return latestInstance != adInstance
+    private fun launchOutgoingConnectJob(ad: MDNSAdvertisement) {
+        if (isClosed.get()) return
+        if (!inFlightConnects.add(ad.serverPeerId)) return
+        val job =
+            scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                try {
+                    runConnectLoop(ad)
+                } catch (c: CancellationException) {
+                    onLinkPumpCancelled()
+                    throw c
+                } finally {
+                    inFlightConnects.remove(ad.serverPeerId)
+                    val selfJob = currentCoroutineContext()[Job]
+                    if (selfJob != null) {
+                        outgoingConnectJobs.remove(ad.serverPeerId, selfJob)
+                    } else {
+                        outgoingConnectJobs.remove(ad.serverPeerId)
+                    }
+                }
+            }
+        outgoingConnectJobs[ad.serverPeerId] = job
+        job.start()
+    }
+
+    private suspend fun runConnectLoop(ad: MDNSAdvertisement) {
+        while (!isClosed.get()) {
+            if (selfId.value < ad.serverPeerId.value) {
+                delay(50)
+            }
+            val latestAd = latestAds[ad.serverPeerId] ?: break
+            val latestInstance = latestAd.txtExtensions["instance"]
+            val currentLink = links[latestAd.serverPeerId]
+            val stillRestarted = isRestartedLink(currentLink, latestInstance)
+            if (currentLink == null || stillRestarted) {
+                connectToPeer(latestAd)
+                if (hasNewerAdTarget(latestAds, latestAd, latestInstance)) {
+                    continue
+                }
+            }
+            break
         }
-        return latest.port != ad.port || latest.host != ad.host
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod")
@@ -577,7 +585,7 @@ internal class MdnsWebSocketMeshSeam(
         var attempts = 0
         var backoffMs = 100L
         while (currentCoroutineContext().isActive && !isClosed.get() && attempts < 100) {
-            if (isSupersededAd(ad)) {
+            if (isSupersededAd(latestAds, ad)) {
                 break
             }
             val activeLink = links[ad.serverPeerId]
@@ -590,6 +598,7 @@ internal class MdnsWebSocketMeshSeam(
                 break
             }
             attempts++
+            onOutgoingDialAttempt()
             try {
                 val dialContext = dialer.dialContext(targetUrl)
                 val queryParams =
@@ -608,7 +617,8 @@ internal class MdnsWebSocketMeshSeam(
                     url(fullUrl)
                 }
                 if (!session.isActive || session.incoming.isClosedForReceive) {
-                    if (isSupersededAd(ad)) break
+                    if (isSupersededAd(latestAds, ad)) break
+                    onReconnectDelay()
                     delay(backoffMs)
                     backoffMs = (backoffMs * 2).coerceAtMost(1000L)
                     continue
@@ -619,17 +629,23 @@ internal class MdnsWebSocketMeshSeam(
                     isOutgoing = true,
                     remoteInstanceId = adInstance,
                 )
-                if (isClosed.get() || links[ad.serverPeerId] != null || isSupersededAd(ad)) {
+                if (
+                    isClosed.get() ||
+                        links[ad.serverPeerId] != null ||
+                        isSupersededAd(latestAds, ad)
+                ) {
                     break
                 }
+                onReconnectDelay()
                 delay(backoffMs)
                 backoffMs = (backoffMs * 2).coerceAtMost(1000L)
             } catch (c: CancellationException) {
                 throw c
             } catch (_: Exception) {
-                if (isSupersededAd(ad)) {
+                if (isSupersededAd(latestAds, ad)) {
                     break
                 }
+                onReconnectDelay()
                 delay(backoffMs)
                 backoffMs = (backoffMs * 2).coerceAtMost(1000L)
             }
@@ -665,6 +681,8 @@ internal class MdnsWebSocketMeshSeam(
 
         var shouldCloseSession = false
         var replacedRestartedRemote = false
+        var supersededSession: WebSocketSession? = null
+        var supersededReason: String? = null
         linkMutex.withLock {
             val existing = links[peerId]
             if (existing != null) {
@@ -685,14 +703,8 @@ internal class MdnsWebSocketMeshSeam(
                     if (!isClosed.get()) {
                         _state.value = if (links.isEmpty()) SeamState.Weaving else SeamState.Woven
                     }
-                    runSuspendCatching {
-                        existing.wsSession.close(
-                            KtorCloseReason(
-                                KtorCloseReason.Codes.NORMAL,
-                                "Superseded by new instance session",
-                            ),
-                        )
-                    }
+                    supersededSession = existing.wsSession
+                    supersededReason = "Superseded by new instance session"
                 } else if (existing.isOutgoing == isOutgoing) {
                     shouldCloseSession = true
                 } else {
@@ -708,14 +720,8 @@ internal class MdnsWebSocketMeshSeam(
                         if (!isClosed.get()) {
                             _state.value = SeamState.Woven
                         }
-                        runSuspendCatching {
-                            existing.wsSession.close(
-                                KtorCloseReason(
-                                    KtorCloseReason.Codes.NORMAL,
-                                    "Superseded by tie-break preferred connection",
-                                ),
-                            )
-                        }
+                        supersededSession = existing.wsSession
+                        supersededReason = "Superseded by tie-break preferred connection"
                     } else {
                         shouldCloseSession = true
                     }
@@ -731,6 +737,17 @@ internal class MdnsWebSocketMeshSeam(
                 if (!isClosed.get()) {
                     _state.value = SeamState.Woven
                 }
+            }
+        }
+
+        if (supersededSession != null) {
+            runSuspendCatching {
+                supersededSession.close(
+                    KtorCloseReason(
+                        KtorCloseReason.Codes.NORMAL,
+                        supersededReason.orEmpty(),
+                    ),
+                )
             }
         }
 
@@ -756,6 +773,7 @@ internal class MdnsWebSocketMeshSeam(
             }
         }
 
+        var cancelled = false
         try {
             for (frame in wsSession.incoming) {
                 if (frame is Frame.Binary) {
@@ -765,10 +783,12 @@ internal class MdnsWebSocketMeshSeam(
                 }
             }
         } catch (c: CancellationException) {
+            cancelled = true
             throw c
         } catch (_: Exception) {
             // Link dropped
         } finally {
+            var removedCurrent = false
             withContext(NonCancellable) {
                 linkMutex.withLock {
                     val current = links[peerId]
@@ -778,6 +798,29 @@ internal class MdnsWebSocketMeshSeam(
                         if (!isClosed.get() && links.isEmpty()) {
                             _state.value = SeamState.Weaving
                         }
+                        removedCurrent = true
+                    }
+                }
+                if (removedCurrent) {
+                    val remoteReason =
+                        (wsSession as? DefaultWebSocketSession)?.let { defaultSession ->
+                            runSuspendCatching {
+                                withTimeoutOrNull(50) { defaultSession.closeReason.await() }
+                            }
+                                .getOrNull()
+                        }
+                    runSuspendCatching {
+                        withTimeoutOrNull(200) {
+                            wsSession.close(
+                                KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Link pump stopped"),
+                            )
+                        }
+                    }
+                    val intentionalRemoteClose =
+                        remoteReason?.message == "Link pump stopped" ||
+                            remoteReason?.message == "Seam closed"
+                    if (!cancelled && !isClosed.get() && !intentionalRemoteClose) {
+                        latestAds[peerId]?.let(::launchOutgoingConnectJob)
                     }
                 }
             }
@@ -869,4 +912,42 @@ internal class MdnsWebSocketMeshSeam(
             onClosed(this)
         }
     }
+}
+
+private data class PeerLink(
+    val wsSession: WebSocketSession,
+    val sendMutex: Mutex = Mutex(),
+    val isOutgoing: Boolean,
+    val remoteInstanceId: String? = null,
+)
+
+private fun isRestartedLink(link: PeerLink?, instance: String?): Boolean =
+    link != null &&
+        instance != null &&
+        link.remoteInstanceId != null &&
+        link.remoteInstanceId != instance
+
+private fun hasNewerAdTarget(
+    latestAds: Map<PeerId, MDNSAdvertisement>,
+    previousAd: MDNSAdvertisement,
+    previousInstance: String?,
+): Boolean {
+    val afterAd = latestAds[previousAd.serverPeerId] ?: return false
+    val afterInstance = afterAd.txtExtensions["instance"]
+    val instanceChanged =
+        previousInstance != null && afterInstance != null && afterInstance != previousInstance
+    return instanceChanged || afterAd.port != previousAd.port
+}
+
+private fun isSupersededAd(
+    latestAds: Map<PeerId, MDNSAdvertisement>,
+    ad: MDNSAdvertisement,
+): Boolean {
+    val latest = latestAds[ad.serverPeerId] ?: return false
+    val adInstance = ad.txtExtensions["instance"]
+    val latestInstance = latest.txtExtensions["instance"]
+    if (adInstance != null && latestInstance != null) {
+        return latestInstance != adInstance
+    }
+    return latest.port != ad.port || latest.host != ad.host
 }
