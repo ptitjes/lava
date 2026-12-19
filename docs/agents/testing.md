@@ -96,10 +96,9 @@ To ensure sub-second execution and avoid socket flakiness or OS port conflicts, 
 3. **Step-Controlled Delivery**: Interleave message delivery explicitly to test worst-case causal races deterministically.
 
 ```kotlin
-// Multi-peer test harness: use TestLavaWorkspace (core/src/TestLavaWorkspace.kt) and InMemoryMeshLoom
-val network = InMemoryMeshNetwork()
-val peerA = TestLavaWorkspace(peerId = "peer-a", loom = network.createLoom(PeerId("peer-a")))
-val peerB = TestLavaWorkspace(peerId = "peer-b", loom = network.createLoom(PeerId("peer-b")))
+// Multi-peer test harness: use createTestCoreGraph (core-sync/test/di/TestSyncGraph.kt) and InMemoryMeshLoom
+val peerA = createTestCoreGraph(peerId = "peer-a", loom = InMemoryMeshLoom(selfPeerId = PeerId("peer-a")))
+val peerB = createTestCoreGraph(peerId = "peer-b", loom = InMemoryMeshLoom(selfPeerId = PeerId("peer-b")))
 ```
 
 ---

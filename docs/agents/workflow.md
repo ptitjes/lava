@@ -39,17 +39,18 @@ Every issue progresses through a deterministic pipeline on GitHub:
 1. Consult [`crdt-engineering.md`](crdt-engineering.md) for module boundaries and CRDT invariants.
 2. Consult [`coroutines.md`](coroutines.md) when injecting `CoroutineScope` / `CoroutineDispatcher`, writing `suspend` I/O or Domain Store mutations, handling `CancellationException`, exposing `Flow` state, or closing scoped resources.
 3. Consult [`ui-components.md`](ui-components.md) when authoring or modifying UI components, Circuit screens/presenters, theme tokens, or UI tests.
-4. Search candidate libraries or inspect external APIs and sources following [`libraries.md`](libraries.md).
+4. Search candidate libraries or inspect external APIs and sources following [`libraries.md`](libraries.md). Before adding custom retry loops, polling, or timeout wrappers around third-party protocols (such as Kuilt), inspect the library's actual implementation first.
 5. Maintain a tight feedback loop by running fast typechecks and targeted single-suite tests (see [`testing.md`](testing.md)):
    ```bash
    ./kotlin build -m <module> -p jvm
    TESTBALLOON_INCLUDE_PATTERNS='*<SuiteName>*' ./kotlin test -m <module> -p jvm
    ```
-6. Format modified sources with `ktfmt` before committing:
+6. **Scope & Bail-Out Rule**: If making tests pass appears to require weakening existing assertions, widening timeouts, or editing unrelated Domain Stores or admission policies, **stop and report the conflict** instead of patching around it.
+7. Format modified sources with `ktfmt` before committing:
    ```bash
    ./kotlin do ktfmtFormat -m <module>
    ```
-7. Commit progress atomically per completed acceptance criterion following [`git.md`](git.md).
+8. Commit progress atomically per completed acceptance criterion following [`git.md`](git.md).
 
 ### 4. Verify
 
@@ -57,8 +58,8 @@ Every issue progresses through a deterministic pipeline on GitHub:
    ```bash
    ./kotlin check
    ```
-4. Validate multi-peer convergence and persistence recovery per [`testing.md`](testing.md).
-5. Execute `/code-review` by spawning both the **Standards Reviewer** and **Spec Reviewer** subagents in parallel against the committed diff, and fix all hard violations and spec divergences before resolving the issue.
+2. Validate multi-peer convergence and persistence recovery per [`testing.md`](testing.md).
+3. Execute `/code-review` by spawning both the **Standards Reviewer** and **Spec Reviewer** subagents in parallel against the committed diff, and fix all hard violations and spec divergences before resolving the issue.
 
 ### 5. Document Resolution & Close Issue
 
