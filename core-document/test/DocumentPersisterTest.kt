@@ -154,6 +154,27 @@ val DocumentPersisterTest by testSuite {
 
                 job.cancel()
             }
+
+            test("preserves isLocal = true when a local edit follows a remote merge within the debounce window.") { f ->
+                val textDoc = Text(replicaId = ReplicaId("peer-test"))
+                f.persister.trackDocument(DocId("doc-mixed"), textDoc, DocTypeIds.Text)
+
+                val (events, job) = f.collectEvents(this)
+
+                textDoc.edit { insert(0, "Remote ") }
+                f.persister.scheduleDebouncedPersistence(DocId("doc-mixed"), isRemote = true)
+
+                textDoc.edit { insert(length, "Local") }
+                f.persister.scheduleDebouncedPersistence(DocId("doc-mixed"), isRemote = false)
+
+                until(2.seconds) { events.isNotEmpty() }
+
+                val event = events.single() as DocumentChangeEvent.ContentChanged
+                assertEquals("Remote Local", event.plainText)
+                assertTrue(event.isLocal)
+
+                job.cancel()
+            }
         }
     }
 

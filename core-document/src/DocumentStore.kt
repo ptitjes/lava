@@ -360,7 +360,7 @@ public class LavaDocumentStore(
         }
 
     override fun scheduleRemotePersistence(docId: DocId) {
-        persister.scheduleDebouncedPersistence(docId, isRemote = true)
+        persister.scheduleDebouncedPersistence(docId, isRemote = true, overrideLocal = true)
     }
 
     override suspend fun getSyncSummary(docId: DocId): DocSyncSummary? {

@@ -51,7 +51,7 @@ internal class DocumentPersister(
 
     private data class PersistenceState(
         val hasPendingPersistence: Boolean = false,
-        val hasPendingRemoteChange: Boolean = false,
+        val hasPendingLocalChange: Boolean = false,
         val lastPersistedLamportClock: Long = -1L,
         val pendingSeq: Long = 0L,
         val persistedSeq: Long = 0L,
@@ -66,27 +66,32 @@ internal class DocumentPersister(
         var debounceJob: Job? = null,
         val remoteMergeDepth: AtomicReference<Int> = AtomicReference(0),
     ) {
-        fun markPending(isRemote: Boolean): Long {
+        fun markPending(isRemote: Boolean, overrideLocal: Boolean = false): Long {
             var newSeq = 0L
             state.update { curr ->
                 newSeq = curr.pendingSeq + 1L
+                val nextLocal =
+                    when {
+                        overrideLocal -> !isRemote
+                        !isRemote -> true
+                        else -> curr.hasPendingLocalChange
+                    }
                 curr.copy(
                     hasPendingPersistence = true,
-                    hasPendingRemoteChange = curr.hasPendingRemoteChange || isRemote,
+                    hasPendingLocalChange = nextLocal,
                     pendingSeq = newSeq,
                 )
             }
             return newSeq
         }
 
-        fun consumeRemoteFlag(forceRemote: Boolean?): Boolean {
-            if (forceRemote != null) return forceRemote
-            var wasRemote = false
+        fun consumeIsLocalFlag(forceRemote: Boolean?): Boolean {
+            var wasLocal = false
             state.update { curr ->
-                wasRemote = curr.hasPendingRemoteChange
-                curr.copy(hasPendingRemoteChange = false)
+                wasLocal = curr.hasPendingLocalChange
+                curr.copy(hasPendingLocalChange = false)
             }
-            return wasRemote
+            return if (forceRemote != null) !forceRemote else wasLocal
         }
 
         fun shouldFlush(targetSeq: Long, force: Boolean, forceRemote: Boolean?): Boolean {
@@ -104,11 +109,11 @@ internal class DocumentPersister(
             }
         }
 
-        fun markFailed(isRemote: Boolean) {
+        fun markFailed(isLocal: Boolean) {
             state.update { curr ->
                 curr.copy(
                     hasPendingPersistence = true,
-                    hasPendingRemoteChange = curr.hasPendingRemoteChange || isRemote,
+                    hasPendingLocalChange = curr.hasPendingLocalChange || isLocal,
                 )
             }
         }
@@ -183,9 +188,13 @@ internal class DocumentPersister(
         (trackedDocuments.load()[docId]?.remoteMergeDepth?.load() ?: 0) > 0
 
     /** Schedule a debounced persistence task for [docId]. */
-    fun scheduleDebouncedPersistence(docId: DocId, isRemote: Boolean = false) {
+    fun scheduleDebouncedPersistence(
+        docId: DocId,
+        isRemote: Boolean = false,
+        overrideLocal: Boolean = false,
+    ) {
         val context = trackedDocuments.load()[docId] ?: return
-        context.markPending(isRemote)
+        context.markPending(isRemote, overrideLocal)
         if (debounceTimeoutMs <= 0L) {
             scope.launch(dispatcher) {
                 flushContext(context)
@@ -221,9 +230,9 @@ internal class DocumentPersister(
     fun hasPendingPersistence(docId: DocId): Boolean =
         trackedDocuments.load()[docId]?.state?.load()?.hasPendingPersistence ?: false
 
-    /** Check whether [docId] has pending remote changes. */
-    fun hasPendingRemoteChange(docId: DocId): Boolean =
-        trackedDocuments.load()[docId]?.state?.load()?.hasPendingRemoteChange ?: false
+    /** Check whether [docId] has un-persisted pending local changes. */
+    fun hasPendingLocalChange(docId: DocId): Boolean =
+        trackedDocuments.load()[docId]?.state?.load()?.hasPendingLocalChange ?: false
 
     /** Return the last persisted Lamport clock for [docId]. */
     fun lastPersistedLamportClock(docId: DocId): Long =
@@ -255,10 +264,10 @@ internal class DocumentPersister(
             }
             context.debounceJob = null
             val targetSeq = context.state.load().pendingSeq
-            val isRemote = context.consumeRemoteFlag(forceRemote)
             if (!context.shouldFlush(targetSeq, force, forceRemote)) {
                 return
             }
+            val isLocal = context.consumeIsLocalFlag(forceRemote)
             val doc = context.document
             val docId = context.docId
             val docTypeId = context.docTypeId
@@ -296,13 +305,13 @@ internal class DocumentPersister(
                         markdownText = snapshot.formattedText,
                         plainText = snapshot.plainText,
                         causalWatermark = doc.lamportClock.toInt(),
-                        isLocal = !isRemote,
+                        isLocal = isLocal,
                         docTypeId = docTypeId,
                         quads = quads,
                     )
                 _documentEvents.emit(event)
             } else {
-                context.markFailed(isRemote)
+                context.markFailed(isLocal)
             }
         }
     }
