@@ -143,7 +143,7 @@ internal fun AddCollaboratorDialog(
 }
 
 @Composable
-private fun EmptyKeyringGuidanceCallout() {
+internal fun EmptyKeyringGuidanceCallout() {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
@@ -166,7 +166,7 @@ private fun EmptyKeyringGuidanceCallout() {
 }
 
 @Composable
-private fun ContactPickerSection(
+internal fun ContactPickerSection(
     contacts: List<ContactCardItemState>,
     selectedContact: ContactCardItemState?,
     onSelectContact: (ContactCardItemState?) -> Unit,
@@ -338,7 +338,7 @@ internal fun RevocationConfirmationDialog(
 }
 
 @Composable
-private fun ForwardSecrecyCallout(explanation: String) {
+internal fun ForwardSecrecyCallout(explanation: String) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
@@ -378,7 +378,7 @@ private fun ForwardSecrecyCallout(explanation: String) {
 }
 
 @Composable
-private fun RevocationConfirmationActions(
+internal fun RevocationConfirmationActions(
     isRevoking: Boolean,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,

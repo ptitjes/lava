@@ -16,6 +16,8 @@ import dev.mokkery.matcher.any
 import dev.mokkery.mock
 import io.github.ptitjes.lava.core.access.AccessPolicyStore
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.access.AgentDelegationState
+import io.github.ptitjes.lava.core.access.DelegatedScopeLevel
 import io.github.ptitjes.lava.core.access.KeyRatchetState
 import io.github.ptitjes.lava.core.access.MemberPolicyState
 import io.github.ptitjes.lava.core.access.RootAccessPolicyState
@@ -24,18 +26,27 @@ import io.github.ptitjes.lava.core.identity.ContactCardState
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.identity.UserIdentityState
+import io.github.ptitjes.lava.ui.contracts.AgentDelegationItemState
+import io.github.ptitjes.lava.ui.contracts.DelegationLifetimePreset
 import io.github.ptitjes.lava.ui.contracts.MemberPolicyItemState
 import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.AddMember
+import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.ConfirmRevokeDelegation
 import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.ConfirmRevokeMember
 import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.CopyInviteUri
 import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.DismissAddMemberDialog
 import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.DismissRevokeConfirmation
 import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.GrantRole
+import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.IssueDelegation
 import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.OpenAddMemberDialog
+import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.OpenIssueDelegationDialog
+import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.RequestRevokeDelegation
 import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.RequestRevokeMember
 import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.SelectContactToAdd
+import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.SelectContactToDelegate
 import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.UpdateAddMemberRole
+import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.UpdateIssueDelegationLifetime
+import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen.Event.UpdateIssueDelegationScope
 import io.github.ptitjes.lava.ui.identity.access.RootAccessPolicyPresenter
 import io.github.ptitjes.lava.ui.identity.access.RootAccessPolicyUi
 import io.github.ptitjes.lava.ui.testing.composeUiTest
@@ -244,6 +255,149 @@ val RootAccessPolicyCircuitTest by testSuite(testConfig = TestConfig.composeUiTe
                     cancelAndIgnoreRemainingEvents()
                 }
         }
+
+        test("issues and revokes agent delegations with 24h/7d presets and enforces Viewer read-only scope ceiling.") {
+            val rootId = "vault-delegation"
+            val screen = RootAccessPolicyScreen(rootId)
+            val localIdentity = UserIdentityState(
+                userId = "persona:viewer-bob",
+                masterPublicKeyHex = "persona:viewer-bob",
+                deviceEncryptionPublicKeyHex = "00112233445566778899aabbccddeeff",
+            )
+            val agentContact = ContactCardState(
+                personaId = "persona:agent-bot",
+                compactInceptionHex = "beef",
+                displayName = "SummarizeBot",
+            )
+
+            val policyFlow = MutableStateFlow(
+                RootAccessPolicyState(
+                    rootId = RootId(rootId),
+                    epoch = 1L,
+                    members = listOf(
+                        MemberPolicyState(userId = "persona:owner", role = AccessRole.Owner, addedAt = 0L),
+                        MemberPolicyState(userId = localIdentity.userId, role = AccessRole.Viewer, addedAt = 1L),
+                    ),
+                ),
+            )
+
+            val identityStore = mock<IdentityStore> {
+                every { identityState } returns MutableStateFlow(localIdentity)
+                everySuspend { getInceptionBundle() } returns null
+                everySuspend { getDeviceSealAnnouncement() } returns null
+            }
+            val contactStore = mock<ContactStore> {
+                every { trustedContacts } returns MutableStateFlow(listOf(agentContact))
+            }
+            val accessPolicyStore = mock<AccessPolicyStore> {
+                every { observePolicy(RootId(rootId)) } returns policyFlow
+                everySuspend { getRootInviteUri(RootId(rootId)) } returns "lava:root?id=$rootId&key=k1"
+                everySuspend { issueAgentDelegation(RootId(rootId), any(), any(), any()) } calls { args ->
+                    val agentId = args.arg<String>(1)
+                    val scope = args.arg<DelegatedScopeLevel>(2)
+                    val lifetime = args.arg<Long>(3)
+                    val rec = AgentDelegationState(
+                        delegationId = "del-1",
+                        issuerPersonaId = localIdentity.userId,
+                        agentPersonaId = agentId,
+                        scopeLevel = scope,
+                        issuedAtMillis = 1_000L,
+                        notAfterMillis = 1_000L + lifetime,
+                        isRevoked = false,
+                    )
+                    policyFlow.value = policyFlow.value.copy(delegations = listOf(rec))
+                    rec
+                }
+                everySuspend { revokeAgentDelegation(RootId(rootId), any()) } calls { args ->
+                    val agentId = args.arg<String>(1)
+                    val current = policyFlow.value
+                    val newEpoch = current.epoch + 1L
+                    policyFlow.value = current.copy(
+                        epoch = newEpoch,
+                        delegations = current.delegations.map {
+                            if (it.agentPersonaId == agentId) it.copy(isRevoked = true) else it
+                        },
+                    )
+                    KeyRatchetState(
+                        newEpoch = newEpoch,
+                        previousEpoch = current.epoch,
+                        revokedUserId = agentId,
+                    )
+                }
+            }
+
+            val presenter = RootAccessPolicyPresenter(
+                accessPolicyStore = accessPolicyStore,
+                identityStore = identityStore,
+                contactStore = contactStore,
+                screen = screen,
+            )
+
+            presenter.test(timeout = 15.seconds) {
+                var initial = awaitItem()
+                while (initial.members.size < 2 || initial.availableContacts.isEmpty()) {
+                    initial = awaitItem()
+                }
+                assertFalse(initial.isOwner)
+                assertTrue(initial.canDelegateRead)
+                assertFalse(initial.canDelegateEdit)
+
+                initial.eventSink(OpenIssueDelegationDialog)
+                val openState = awaitItem()
+                val dialog = openState.dialog as RootAccessPolicyScreen.Dialog.IssueDelegation
+                assertEquals(DelegatedScopeLevel.READ, dialog.scopeLevel)
+                assertEquals(DelegationLifetimePreset.DAYS_7, dialog.lifetimePreset)
+
+                val botContactItem = openState.availableContacts.first { it.personaId == "persona:agent-bot" }
+                openState.eventSink(SelectContactToDelegate(botContactItem))
+                val selectedState = awaitItem()
+                val selectedDialog = selectedState.dialog as RootAccessPolicyScreen.Dialog.IssueDelegation
+                assertEquals("persona:agent-bot", selectedDialog.agentPersonaIdInput)
+
+                // Attempt to set EDIT scope as Viewer -> clamped to READ
+                selectedState.eventSink(UpdateIssueDelegationScope(DelegatedScopeLevel.EDIT))
+                selectedState.eventSink(UpdateIssueDelegationLifetime(DelegationLifetimePreset.HOURS_24))
+                val presetUpdated = awaitItem()
+                val updatedDialog = presetUpdated.dialog as RootAccessPolicyScreen.Dialog.IssueDelegation
+                assertEquals(DelegatedScopeLevel.READ, updatedDialog.scopeLevel)
+                assertEquals(DelegationLifetimePreset.HOURS_24, updatedDialog.lifetimePreset)
+
+                // Even submitting IssueDelegation(EDIT, HOURS_24) clamps to READ
+                presetUpdated.eventSink(
+                    IssueDelegation(
+                        agentPersonaId = "persona:agent-bot",
+                        scopeLevel = DelegatedScopeLevel.EDIT,
+                        preset = DelegationLifetimePreset.HOURS_24,
+                    ),
+                )
+                var issuedState = awaitItem()
+                while (issuedState.delegations.isEmpty() || issuedState.dialog != null) {
+                    issuedState = awaitItem()
+                }
+                val item = issuedState.delegations.single()
+                assertEquals("SummarizeBot", item.displayName)
+                assertEquals(DelegatedScopeLevel.READ, item.scopeLevel)
+                assertEquals(DelegationLifetimePreset.HOURS_24.durationMillis, item.notAfterMillis - item.issuedAtMillis)
+                assertTrue(item.canRevoke)
+
+                // Request and confirm revocation of the delegation -> rotates epoch
+                issuedState.eventSink(RequestRevokeDelegation(item))
+                val confirmOpen = awaitItem()
+                assertTrue(confirmOpen.dialog is RootAccessPolicyScreen.Dialog.ConfirmRevokeDelegation)
+
+                confirmOpen.eventSink(ConfirmRevokeDelegation("persona:agent-bot"))
+                var revokedState = awaitItem()
+                while (revokedState.activeEpoch < 2L || revokedState.dialog != null) {
+                    revokedState = awaitItem()
+                }
+                assertEquals(2L, revokedState.activeEpoch)
+                assertTrue(revokedState.delegations.single().isRevoked)
+                assertFalse(revokedState.delegations.single().canRevoke)
+                assertEquals("persona:agent-bot", revokedState.rotationFeedback?.revokedUserId)
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
     }
 
     testSuite("Stateless UI event sink") {
@@ -360,6 +514,114 @@ val RootAccessPolicyCircuitTest by testSuite(testConfig = TestConfig.composeUiTe
 
             onNodeWithText("Revoke & Rotate Keys").performClick()
             confirmRevokeEvents.assertEvent(ConfirmRevokeMember("user-bob"))
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders Agent Delegations section and dispatches IssueDelegation and ConfirmRevokeDelegation events.") {
+            val events = TestEventSink<RootAccessPolicyScreen.Event>()
+            val delegationItem = AgentDelegationItemState(
+                delegationId = "del-1",
+                agentPersonaId = "persona:agent-1",
+                displayName = "ReviewBot",
+                issuerPersonaId = "user-alice",
+                issuerDisplayName = "You",
+                scopeLevel = DelegatedScopeLevel.EDIT,
+                issuedAtMillis = 0L,
+                notAfterMillis = Long.MAX_VALUE / 2,
+                isRevoked = false,
+                isExpired = false,
+                canRevoke = true,
+            )
+            val state = RootAccessPolicyScreen.State(
+                rootId = "shared-vault",
+                delegations = listOf(delegationItem),
+                canDelegateRead = true,
+                canDelegateEdit = true,
+                eventSink = events::invoke,
+            )
+
+            setContent {
+                LavaTheme {
+                    RootAccessPolicyUi(state = state)
+                }
+            }
+
+            onNodeWithText("Agent Delegations (1)").assertExists()
+            onNodeWithText("ReviewBot").assertExists()
+            onNodeWithText("Edit").assertExists()
+            onNodeWithText("+ Delegate to Agent").performClick()
+            events.assertEvent(OpenIssueDelegationDialog)
+
+            onNodeWithContentDescription("Revoke delegation ReviewBot").performClick()
+            events.assertEvents(
+                OpenIssueDelegationDialog,
+                RequestRevokeDelegation(delegationItem),
+            )
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("dispatches IssueDelegation and ConfirmRevokeDelegation dialog events and shows Viewer ceiling note.") {
+            val issueEvents = TestEventSink<RootAccessPolicyScreen.Event>()
+            val issueState = RootAccessPolicyScreen.State(
+                rootId = "shared-vault",
+                canDelegateRead = true,
+                canDelegateEdit = false,
+                dialog = RootAccessPolicyScreen.Dialog.IssueDelegation(
+                    agentPersonaIdInput = "persona:agent-2",
+                    scopeLevel = DelegatedScopeLevel.READ,
+                    lifetimePreset = DelegationLifetimePreset.DAYS_7,
+                ),
+                eventSink = issueEvents::invoke,
+            )
+
+            setContent {
+                LavaTheme {
+                    RootAccessPolicyUi(state = issueState)
+                }
+            }
+
+            onNodeWithText("Viewer role can only delegate Read access.").assertExists()
+            onNodeWithText("24h").performClick()
+            onNodeWithText("Issue Delegation").performClick()
+            issueEvents.assertEvents(
+                UpdateIssueDelegationLifetime(DelegationLifetimePreset.HOURS_24),
+                IssueDelegation(
+                    agentPersonaId = "persona:agent-2",
+                    scopeLevel = DelegatedScopeLevel.READ,
+                    preset = DelegationLifetimePreset.DAYS_7,
+                ),
+            )
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("dispatches ConfirmRevokeDelegation confirmation event.") {
+            val revokeEvents = TestEventSink<RootAccessPolicyScreen.Event>()
+            val target = AgentDelegationItemState(
+                delegationId = "del-2",
+                agentPersonaId = "persona:agent-2",
+                displayName = "ReadBot",
+                issuerPersonaId = "user-alice",
+                issuerDisplayName = "You",
+                scopeLevel = DelegatedScopeLevel.READ,
+                issuedAtMillis = 0L,
+                notAfterMillis = Long.MAX_VALUE / 2,
+                canRevoke = true,
+            )
+            val revokeState = RootAccessPolicyScreen.State(
+                rootId = "shared-vault",
+                dialog = RootAccessPolicyScreen.Dialog.ConfirmRevokeDelegation(target = target),
+                eventSink = revokeEvents::invoke,
+            )
+
+            setContent {
+                LavaTheme {
+                    RootAccessPolicyUi(state = revokeState)
+                }
+            }
+
+            onNodeWithText("Revoke Agent Delegation").assertExists()
+            onNodeWithText("Revoke & Rotate Keys").performClick()
+            revokeEvents.assertEvent(ConfirmRevokeDelegation("persona:agent-2"))
         }
     }
 }

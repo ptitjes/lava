@@ -86,20 +86,28 @@ public fun RootAccessPolicyContent(
         ) {
             RootAccessPolicyHeader(rootId = state.rootId, activeEpoch = state.activeEpoch)
             Spacer(modifier = Modifier.height(spacing.md))
-            CollaboratorsListHeader(
-                memberCount = state.members.size,
-                isOwner = state.isOwner,
-                onAddMember = { state.eventSink(RootAccessPolicyScreen.Event.OpenAddMemberDialog) },
-            )
-            Spacer(modifier = Modifier.height(spacing.sm))
-            CollaboratorsList(
+            CollaboratorsSection(
                 members = state.members,
                 isOwner = state.isOwner,
+                onAddMember = { state.eventSink(RootAccessPolicyScreen.Event.OpenAddMemberDialog) },
                 onRoleChange = { userId, role ->
                     state.eventSink(RootAccessPolicyScreen.Event.GrantRole(userId, role))
                 },
                 onRevoke = { member ->
                     state.eventSink(RootAccessPolicyScreen.Event.RequestRevokeMember(member))
+                },
+            )
+            Spacer(modifier = Modifier.height(spacing.md))
+            AgentDelegationsSection(
+                delegations = state.delegations,
+                canDelegateRead = state.canDelegateRead,
+                onOpenIssueDialog = {
+                    state.eventSink(RootAccessPolicyScreen.Event.OpenIssueDelegationDialog)
+                },
+                onRequestRevoke = { delegation ->
+                    state.eventSink(
+                        RootAccessPolicyScreen.Event.RequestRevokeDelegation(delegation),
+                    )
                 },
             )
             Spacer(modifier = Modifier.height(spacing.lg))
@@ -111,16 +119,23 @@ public fun RootAccessPolicyContent(
                 onCopy = { state.eventSink(RootAccessPolicyScreen.Event.CopyInviteUri) },
             )
             Spacer(modifier = Modifier.height(spacing.lg))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                LavaButton(onClick = { state.eventSink(RootAccessPolicyScreen.Event.Dismiss) }) {
-                    LavaText(
-                        "Done",
-                        style = typography.bodyMedium.copy(color = colors.textOnAccent),
-                    )
-                }
-            }
+            DoneFooterButton(onDismiss = { state.eventSink(RootAccessPolicyScreen.Event.Dismiss) })
         }
         RootAccessPolicyDialogs(state = state)
+    }
+}
+
+@Composable
+private fun DoneFooterButton(onDismiss: () -> Unit) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        LavaButton(onClick = onDismiss) {
+            LavaText(
+                "Done",
+                style = typography.bodyMedium.copy(color = colors.textOnAccent),
+            )
+        }
     }
 }
 
@@ -229,12 +244,15 @@ private fun InviteUriSection(
 }
 
 @Composable
-private fun CollaboratorsListHeader(
-    memberCount: Int,
+private fun CollaboratorsSection(
+    members: List<MemberPolicyItemState>,
     isOwner: Boolean,
     onAddMember: () -> Unit,
+    onRoleChange: (String, AccessRole) -> Unit,
+    onRevoke: (MemberPolicyItemState) -> Unit,
 ) {
     val colors = LavaTheme.colors
+    val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
 
     Row(
@@ -243,14 +261,13 @@ private fun CollaboratorsListHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         LavaText(
-            text = "Collaborators ($memberCount)",
+            text = "Collaborators (${members.size})",
             style =
                 typography.bodySmall.copy(
                     fontWeight = FontWeight.SemiBold,
                     color = colors.textSecondary,
                 ),
         )
-
         if (isOwner) {
             LavaButton(onClick = onAddMember) {
                 LavaText(
@@ -260,19 +277,9 @@ private fun CollaboratorsListHeader(
             }
         }
     }
-}
-
-@Composable
-private fun CollaboratorsList(
-    members: List<MemberPolicyItemState>,
-    isOwner: Boolean,
-    onRoleChange: (String, AccessRole) -> Unit,
-    onRevoke: (MemberPolicyItemState) -> Unit,
-) {
-    val spacing = LavaTheme.spacing
-
+    Spacer(modifier = Modifier.height(spacing.sm))
     LazyColumn(
-        modifier = Modifier.fillMaxWidth().height(160.dp),
+        modifier = Modifier.fillMaxWidth().height(130.dp),
         verticalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
         items(members, key = { it.userId }) { member ->
@@ -326,6 +333,12 @@ private fun RootAccessPolicyDialogs(state: RootAccessPolicyScreen.State) {
                     state.eventSink(RootAccessPolicyScreen.Event.DismissRevokeConfirmation)
                 },
             )
+        }
+        is RootAccessPolicyScreen.Dialog.IssueDelegation -> {
+            IssueDelegationDialogFromState(state = state, dialog = dialog)
+        }
+        is RootAccessPolicyScreen.Dialog.ConfirmRevokeDelegation -> {
+            RevokeDelegationDialogFromState(state = state, dialog = dialog)
         }
         null -> {}
     }

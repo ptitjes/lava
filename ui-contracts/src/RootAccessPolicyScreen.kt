@@ -6,6 +6,7 @@ import com.slack.circuit.runtime.screen.Screen
 import com.slack.circuit.serialization.CircuitSerializable
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.access.DelegatedScopeLevel
 import io.github.ptitjes.lava.core.access.KeyRatchetState
 import io.github.ptitjes.lava.core.access.RootAccessPolicyState
 import io.github.ptitjes.lava.core.foundation.RootId
@@ -14,6 +15,19 @@ public const val DEFAULT_REVOCATION_EXPLANATION: String =
     "Revoking this collaborator will generate fresh security keys for this Shared Root. " +
         "They will immediately lose access to all future edits and additions, " +
         "while historical edits already synced will remain on their device."
+
+public const val DEFAULT_DELEGATION_REVOCATION_EXPLANATION: String =
+    "Revoking this agent delegation publishes a cryptographic PublishedRevocations record " +
+        "and rotates this Shared Root to a new Key Epoch. The agent will be ejected and " +
+        "blocked from all future epochs and updates."
+
+public enum class DelegationLifetimePreset(
+    public val label: String,
+    public val durationMillis: Long,
+) {
+    HOURS_24("24h", 24L * 60L * 60L * 1000L),
+    DAYS_7("7d", 7L * 24L * 60L * 60L * 1000L),
+}
 
 @CircuitSerializable(AppScope::class)
 public data class RootAccessPolicyScreen(
@@ -43,6 +57,31 @@ public data class RootAccessPolicyScreen(
 
         public data class ConfirmRevokeMember(val userId: String) : Event
 
+        public data object OpenIssueDelegationDialog : Event
+
+        public data object DismissIssueDelegationDialog : Event
+
+        public data class UpdateIssueDelegationInput(val agentPersonaId: String) : Event
+
+        public data class SelectContactToDelegate(val contact: ContactCardItemState?) : Event
+
+        public data class UpdateIssueDelegationScope(val scopeLevel: DelegatedScopeLevel) : Event
+
+        public data class UpdateIssueDelegationLifetime(val preset: DelegationLifetimePreset) :
+            Event
+
+        public data class IssueDelegation(
+            val agentPersonaId: String,
+            val scopeLevel: DelegatedScopeLevel,
+            val preset: DelegationLifetimePreset = DelegationLifetimePreset.DAYS_7,
+        ) : Event
+
+        public data class RequestRevokeDelegation(val delegation: AgentDelegationItemState) : Event
+
+        public data object DismissRevokeDelegationConfirmation : Event
+
+        public data class ConfirmRevokeDelegation(val agentPersonaId: String) : Event
+
         public data object DismissDialog : Event
 
         public data object Dismiss : Event
@@ -58,6 +97,21 @@ public data class RootAccessPolicyScreen(
         public data class ConfirmRevoke(
             val target: MemberPolicyItemState,
             val explanation: String = DEFAULT_REVOCATION_EXPLANATION,
+            val isRevoking: Boolean = false,
+        ) : Dialog
+
+        public data class IssueDelegation(
+            val agentPersonaIdInput: String = "",
+            val scopeLevel: DelegatedScopeLevel = DelegatedScopeLevel.READ,
+            val lifetimePreset: DelegationLifetimePreset = DelegationLifetimePreset.DAYS_7,
+            val selectedContact: ContactCardItemState? = null,
+            val isIssuing: Boolean = false,
+            val errorMessage: String? = null,
+        ) : Dialog
+
+        public data class ConfirmRevokeDelegation(
+            val target: AgentDelegationItemState,
+            val explanation: String = DEFAULT_DELEGATION_REVOCATION_EXPLANATION,
             val isRevoking: Boolean = false,
         ) : Dialog
     }
@@ -85,8 +139,11 @@ public data class RootAccessPolicyScreen(
         val isInviteCopied: Boolean = false,
         val policy: RootAccessPolicyState = RootAccessPolicyState(rootId = RootId("")),
         val members: List<MemberPolicyItemState> = emptyList(),
+        val delegations: List<AgentDelegationItemState> = emptyList(),
         val availableContacts: List<ContactCardItemState> = emptyList(),
         val isOwner: Boolean = true,
+        val canDelegateRead: Boolean = isOwner,
+        val canDelegateEdit: Boolean = isOwner,
         val activeEpoch: Long = 1L,
         val dialog: Dialog? = null,
         val rotationFeedback: EpochRotationFeedback? = null,
@@ -139,3 +196,17 @@ public data class MemberPolicyItemState(
     public val personaId: String
         get() = userId
 }
+
+public data class AgentDelegationItemState(
+    val delegationId: String,
+    val agentPersonaId: String,
+    val displayName: String,
+    val issuerPersonaId: String,
+    val issuerDisplayName: String,
+    val scopeLevel: DelegatedScopeLevel,
+    val issuedAtMillis: Long,
+    val notAfterMillis: Long,
+    val isRevoked: Boolean = false,
+    val isExpired: Boolean = false,
+    val canRevoke: Boolean = false,
+)
