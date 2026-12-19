@@ -176,15 +176,22 @@ private fun evaluateDelegationRecord(
         return DelegationAuthOutcome.REVOKED
     }
     if (issuerPolicy == null) return DelegationAuthOutcome.INVALID
-    val decoded = runCatching {
-        Delegation.decode(record.delegationWireHex.hexToByteArray())
-    }
-        .getOrNull()
+    val decoded =
+        if (record.delegationWireHex.isNotEmpty()) {
+            runCatching { Delegation.decode(record.delegationWireHex.hexToByteArray()) }.getOrNull()
+                ?: return DelegationAuthOutcome.INVALID
+        } else {
+            null
+        }
     if (!matchesDelegationRecord(decoded, record)) return DelegationAuthOutcome.INVALID
     if (!isWithinDelegationWindow(decoded, record, nowMillis)) return DelegationAuthOutcome.INVALID
     val effectiveScopeLevel =
-        decoded?.let { LavaDelegatedScopes.parseLevel(rootId, it.scopes) } ?: record.scopeLevel
-    if (effectiveScopeLevel == null) return DelegationAuthOutcome.INVALID
+        if (decoded != null) {
+            LavaDelegatedScopes.parseLevel(rootId, decoded.scopes)
+                ?: return DelegationAuthOutcome.INVALID
+        } else {
+            record.scopeLevel
+        }
     val canWrite =
         issuerPolicy.role != AccessRole.Viewer && effectiveScopeLevel == DelegatedScopeLevel.EDIT
     return if (canWrite) {
