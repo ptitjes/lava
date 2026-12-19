@@ -16,17 +16,18 @@ import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.access.AccessPolicyStore
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.access.DelegatedScopeLevel
 import io.github.ptitjes.lava.core.access.RootAccessPolicyState
 import io.github.ptitjes.lava.core.foundation.toRootId
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
-import io.github.ptitjes.lava.ui.contracts.ContactCardItemState
-import io.github.ptitjes.lava.ui.contracts.MemberPolicyItemState
+import io.github.ptitjes.lava.ui.contracts.DelegationLifetimePreset
 import io.github.ptitjes.lava.ui.contracts.RootAccessPolicyScreen
-import io.github.ptitjes.lava.ui.contracts.formatFingerprint
 import io.github.ptitjes.lava.ui.identity.keyring.ContactsStateProducer
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
+import kotlin.time.Clock
 import kotlinx.coroutines.launch
 
 @AssistedInject
@@ -68,31 +69,30 @@ public class RootAccessPolicyPresenter(
         var rotationFeedback by retain {
             mutableStateOf<RootAccessPolicyScreen.EpochRotationFeedback?>(null)
         }
-
         val contactsState = contactsProducer()
         val currentUserId = contactsState.localUser?.userId ?: "self"
         val contacts = contactsState.contactItems
-
+        val rootId = screen.rootId.toRootId()
         val policy by
             accessPolicyStore
-                .observePolicy(screen.rootId.toRootId())
-                .collectAsRetainedState(
-                    RootAccessPolicyState(rootId = screen.rootId.toRootId()),
-                )
+                .observePolicy(rootId)
+                .collectAsRetainedState(RootAccessPolicyState(rootId = rootId))
 
         LaunchedEffect(screen.rootId, policy.epoch) {
-            val uri =
-                accessPolicyStore.getRootInviteUri(screen.rootId.toRootId())
+            inviteUri =
+                accessPolicyStore.getRootInviteUri(rootId)
                     ?: "lava:root?id=${screen.rootId}&name=SharedRoot&addr=ws://127.0.0.1:8080&key=defaultKey"
-            inviteUri = uri
         }
 
-        val userMember = policy.members.firstOrNull { it.userId == currentUserId }
-        val isOwner = userMember?.role == AccessRole.Owner || policy.members.isEmpty()
-
+        val (isOwner, canDelegateRead, canDelegateEdit) = resolvePermissions(policy, currentUserId)
         val memberItems =
             remember(policy, contacts, currentUserId) {
                 buildMemberItems(policy, contacts, currentUserId)
+            }
+        val delegationItems =
+            remember(policy, contacts, currentUserId, isOwner) {
+                val now = Clock.System.now().toEpochMilliseconds()
+                buildDelegationItems(policy, contacts, currentUserId, isOwner, now)
             }
 
         return RootAccessPolicyScreen.State(
@@ -102,8 +102,11 @@ public class RootAccessPolicyPresenter(
             isInviteCopied = isInviteCopied,
             policy = policy,
             members = memberItems,
+            delegations = delegationItems,
             availableContacts = contacts,
             isOwner = isOwner,
+            canDelegateRead = canDelegateRead,
+            canDelegateEdit = canDelegateEdit,
             activeEpoch = policy.epoch,
             dialog = activeDialog,
             rotationFeedback = rotationFeedback,
@@ -111,6 +114,8 @@ public class RootAccessPolicyPresenter(
                 handleEvent(
                     event = event,
                     scope = scope,
+                    canDelegateRead = canDelegateRead,
+                    canDelegateEdit = canDelegateEdit,
                     getDialog = { activeDialog },
                     setDialog = { activeDialog = it },
                     setInviteCopied = { isInviteCopied = it },
@@ -120,32 +125,51 @@ public class RootAccessPolicyPresenter(
         )
     }
 
-    private fun buildMemberItems(
-        policy: RootAccessPolicyState,
-        contacts: List<ContactCardItemState>,
-        currentUserId: String,
-    ): List<MemberPolicyItemState> =
-        policy.members.map { member ->
-            val matchedContact = contacts.firstOrNull { it.personaId == member.userId }
-            MemberPolicyItemState(
-                userId = member.userId,
-                displayName = matchedContact?.displayName ?: member.userId,
-                role = member.role,
-                formattedFingerprint =
-                    matchedContact?.formattedFingerprint ?: formatFingerprint(member.userId),
-                addedAt = member.addedAt,
-                isRevoked = member.isRevoked,
-                isCurrentMember = member.userId == currentUserId,
-                verifiedDeviceCount = matchedContact?.activeDeviceSealAnnouncements?.size ?: 0,
-            )
-        }
-
     private fun handleEvent(
+        event: RootAccessPolicyScreen.Event,
+        scope: kotlinx.coroutines.CoroutineScope,
+        canDelegateRead: Boolean,
+        canDelegateEdit: Boolean,
+        getDialog: () -> RootAccessPolicyScreen.Dialog?,
+        setDialog: (RootAccessPolicyScreen.Dialog?) -> Unit,
+        setInviteCopied: (Boolean) -> Unit,
+        setRotationFeedback: (RootAccessPolicyScreen.EpochRotationFeedback?) -> Unit,
+    ) {
+        when (event) {
+            is RootAccessPolicyScreen.Event.DismissAddMemberDialog,
+            is RootAccessPolicyScreen.Event.DismissRevokeConfirmation,
+            is RootAccessPolicyScreen.Event.DismissIssueDelegationDialog,
+            is RootAccessPolicyScreen.Event.DismissRevokeDelegationConfirmation,
+            is RootAccessPolicyScreen.Event.DismissDialog -> setDialog(null)
+            is RootAccessPolicyScreen.Event.CopyInviteUri -> setInviteCopied(true)
+            is RootAccessPolicyScreen.Event.Dismiss -> navigator?.pop()
+            is RootAccessPolicyScreen.Event.GrantRole,
+            is RootAccessPolicyScreen.Event.AddMember,
+            is RootAccessPolicyScreen.Event.OpenAddMemberDialog,
+            is RootAccessPolicyScreen.Event.UpdateAddMemberInput,
+            is RootAccessPolicyScreen.Event.UpdateAddMemberRole,
+            is RootAccessPolicyScreen.Event.SelectContactToAdd,
+            is RootAccessPolicyScreen.Event.RequestRevokeMember,
+            is RootAccessPolicyScreen.Event.ConfirmRevokeMember ->
+                handleMemberEvent(event, scope, getDialog, setDialog, setRotationFeedback)
+            else ->
+                handleDelegationEvent(
+                    event = event,
+                    scope = scope,
+                    canDelegateRead = canDelegateRead,
+                    canDelegateEdit = canDelegateEdit,
+                    getDialog = getDialog,
+                    setDialog = setDialog,
+                    setRotationFeedback = setRotationFeedback,
+                )
+        }
+    }
+
+    private fun handleMemberEvent(
         event: RootAccessPolicyScreen.Event,
         scope: kotlinx.coroutines.CoroutineScope,
         getDialog: () -> RootAccessPolicyScreen.Dialog?,
         setDialog: (RootAccessPolicyScreen.Dialog?) -> Unit,
-        setInviteCopied: (Boolean) -> Unit,
         setRotationFeedback: (RootAccessPolicyScreen.EpochRotationFeedback?) -> Unit,
     ) {
         when (event) {
@@ -155,9 +179,6 @@ public class RootAccessPolicyPresenter(
                 grantAccessAndDismiss(scope, event.userId, event.role, getDialog, setDialog)
             is RootAccessPolicyScreen.Event.OpenAddMemberDialog ->
                 setDialog(RootAccessPolicyScreen.Dialog.AddMember())
-            is RootAccessPolicyScreen.Event.DismissAddMemberDialog,
-            is RootAccessPolicyScreen.Event.DismissRevokeConfirmation,
-            is RootAccessPolicyScreen.Event.DismissDialog -> setDialog(null)
             is RootAccessPolicyScreen.Event.UpdateAddMemberInput ->
                 updateAddMemberDialog(getDialog, setDialog) { it.copy(userIdInput = event.userId) }
             is RootAccessPolicyScreen.Event.UpdateAddMemberRole ->
@@ -169,12 +190,75 @@ public class RootAccessPolicyPresenter(
                         userIdInput = event.contact?.personaId ?: it.userIdInput,
                     )
                 }
-            is RootAccessPolicyScreen.Event.CopyInviteUri -> setInviteCopied(true)
             is RootAccessPolicyScreen.Event.RequestRevokeMember ->
                 setDialog(RootAccessPolicyScreen.Dialog.ConfirmRevoke(target = event.member))
             is RootAccessPolicyScreen.Event.ConfirmRevokeMember ->
                 confirmRevokeMember(scope, event.userId, getDialog, setDialog, setRotationFeedback)
-            is RootAccessPolicyScreen.Event.Dismiss -> navigator?.pop()
+            else -> Unit
+        }
+    }
+
+    private fun handleDelegationEvent(
+        event: RootAccessPolicyScreen.Event,
+        scope: kotlinx.coroutines.CoroutineScope,
+        canDelegateRead: Boolean,
+        canDelegateEdit: Boolean,
+        getDialog: () -> RootAccessPolicyScreen.Dialog?,
+        setDialog: (RootAccessPolicyScreen.Dialog?) -> Unit,
+        setRotationFeedback: (RootAccessPolicyScreen.EpochRotationFeedback?) -> Unit,
+    ) {
+        when (event) {
+            is RootAccessPolicyScreen.Event.OpenIssueDelegationDialog ->
+                if (canDelegateRead) {
+                    setDialog(RootAccessPolicyScreen.Dialog.IssueDelegation())
+                }
+            is RootAccessPolicyScreen.Event.UpdateIssueDelegationInput ->
+                updateIssueDelegationDialog(getDialog, setDialog) {
+                    it.copy(agentPersonaIdInput = event.agentPersonaId, errorMessage = null)
+                }
+            is RootAccessPolicyScreen.Event.SelectContactToDelegate ->
+                updateIssueDelegationDialog(getDialog, setDialog) {
+                    it.copy(
+                        selectedContact = event.contact,
+                        agentPersonaIdInput = event.contact?.personaId ?: it.agentPersonaIdInput,
+                        errorMessage = null,
+                    )
+                }
+            is RootAccessPolicyScreen.Event.UpdateIssueDelegationScope ->
+                updateIssueDelegationDialog(getDialog, setDialog) {
+                    val effectiveScope = clampScope(event.scopeLevel, canDelegateEdit)
+                    it.copy(scopeLevel = effectiveScope, errorMessage = null)
+                }
+            is RootAccessPolicyScreen.Event.UpdateIssueDelegationLifetime ->
+                updateIssueDelegationDialog(getDialog, setDialog) {
+                    it.copy(lifetimePreset = event.preset, errorMessage = null)
+                }
+            is RootAccessPolicyScreen.Event.IssueDelegation ->
+                issueAgentDelegation(
+                    scope = scope,
+                    agentPersonaId = event.agentPersonaId,
+                    requestedScope = event.scopeLevel,
+                    preset = event.preset,
+                    canDelegateRead = canDelegateRead,
+                    canDelegateEdit = canDelegateEdit,
+                    getDialog = getDialog,
+                    setDialog = setDialog,
+                )
+            is RootAccessPolicyScreen.Event.RequestRevokeDelegation ->
+                setDialog(
+                    RootAccessPolicyScreen.Dialog.ConfirmRevokeDelegation(
+                        target = event.delegation,
+                    ),
+                )
+            is RootAccessPolicyScreen.Event.ConfirmRevokeDelegation ->
+                confirmRevokeDelegation(
+                    scope = scope,
+                    agentPersonaId = event.agentPersonaId,
+                    getDialog = getDialog,
+                    setDialog = setDialog,
+                    setRotationFeedback = setRotationFeedback,
+                )
+            else -> Unit
         }
     }
 
@@ -201,6 +285,63 @@ public class RootAccessPolicyPresenter(
         setDialog(transform(current))
     }
 
+    private inline fun updateIssueDelegationDialog(
+        getDialog: () -> RootAccessPolicyScreen.Dialog?,
+        setDialog: (RootAccessPolicyScreen.Dialog?) -> Unit,
+        transform:
+            (
+                RootAccessPolicyScreen.Dialog.IssueDelegation,
+            ) -> RootAccessPolicyScreen.Dialog.IssueDelegation,
+    ) {
+        val current = getDialog() as? RootAccessPolicyScreen.Dialog.IssueDelegation ?: return
+        setDialog(transform(current))
+    }
+
+    private fun issueAgentDelegation(
+        scope: kotlinx.coroutines.CoroutineScope,
+        agentPersonaId: String,
+        requestedScope: DelegatedScopeLevel,
+        preset: DelegationLifetimePreset,
+        canDelegateRead: Boolean,
+        canDelegateEdit: Boolean,
+        getDialog: () -> RootAccessPolicyScreen.Dialog?,
+        setDialog: (RootAccessPolicyScreen.Dialog?) -> Unit,
+    ) {
+        if (!canDelegateRead) return
+        val effectiveScope =
+            if (!canDelegateEdit && requestedScope == DelegatedScopeLevel.EDIT) {
+                DelegatedScopeLevel.READ
+            } else {
+                requestedScope
+            }
+        val current = getDialog() as? RootAccessPolicyScreen.Dialog.IssueDelegation
+        if (current != null) {
+            setDialog(current.copy(isIssuing = true, errorMessage = null))
+        }
+        scope.launch {
+            runSuspendCatching {
+                accessPolicyStore.issueAgentDelegation(
+                    rootId = screen.rootId.toRootId(),
+                    agentPersonaId = agentPersonaId.trim(),
+                    scopeLevel = effectiveScope,
+                    lifetimeMillis = preset.durationMillis,
+                )
+            }
+                .onSuccess { setDialog(null) }
+                .onFailure { e ->
+                    val active = getDialog() as? RootAccessPolicyScreen.Dialog.IssueDelegation
+                    if (active != null) {
+                        setDialog(
+                            active.copy(
+                                isIssuing = false,
+                                errorMessage = e.message ?: "Failed to issue agent delegation",
+                            ),
+                        )
+                    }
+                }
+        }
+    }
+
     private fun confirmRevokeMember(
         scope: kotlinx.coroutines.CoroutineScope,
         userId: String,
@@ -221,6 +362,37 @@ public class RootAccessPolicyPresenter(
                 setDialog(null)
             } finally {
                 val active = getDialog() as? RootAccessPolicyScreen.Dialog.ConfirmRevoke
+                if (active != null) {
+                    setDialog(active.copy(isRevoking = false))
+                }
+            }
+        }
+    }
+
+    private fun confirmRevokeDelegation(
+        scope: kotlinx.coroutines.CoroutineScope,
+        agentPersonaId: String,
+        getDialog: () -> RootAccessPolicyScreen.Dialog?,
+        setDialog: (RootAccessPolicyScreen.Dialog?) -> Unit,
+        setRotationFeedback: (RootAccessPolicyScreen.EpochRotationFeedback?) -> Unit,
+    ) {
+        val current = getDialog() as? RootAccessPolicyScreen.Dialog.ConfirmRevokeDelegation
+        if (current != null) {
+            setDialog(current.copy(isRevoking = true))
+        }
+        scope.launch {
+            try {
+                val ratchet =
+                    accessPolicyStore.revokeAgentDelegation(
+                        rootId = screen.rootId.toRootId(),
+                        agentPersonaId = agentPersonaId,
+                    )
+                if (ratchet != null) {
+                    setRotationFeedback(RootAccessPolicyScreen.EpochRotationFeedback(ratchet))
+                }
+                setDialog(null)
+            } finally {
+                val active = getDialog() as? RootAccessPolicyScreen.Dialog.ConfirmRevokeDelegation
                 if (active != null) {
                     setDialog(active.copy(isRevoking = false))
                 }
