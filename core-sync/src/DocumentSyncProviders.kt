@@ -253,12 +253,15 @@ internal class PolicyEntityBinding(
             )
 
     override suspend fun encodeFullState(): ByteArray {
+        val ownerPersonaId =
+            identityStore.getActivePersona()?.id?.value
+                ?: identityStore.getOrCreateIdentity().userId
         val policy =
             accessPolicyStore.getAccessPolicy(rootId)
                 ?: RootAccessPolicy.create(
                     replicaId = ReplicaId("local"),
                     rootId = rootId,
-                    ownerId = identityStore.getLocalDeviceKeyPair().signingPublicKeyBytes,
+                    ownerId = ownerPersonaId,
                 )
         val bytes = RootAccessPolicy.serialize(policy)
         val s =
@@ -297,7 +300,9 @@ internal class PolicyEntityBinding(
     }
 
     private suspend fun maybeUnsealNewEpoch(policy: RootAccessPolicy) {
+        val announcement = runCatching { identityStore.getDeviceSealAnnouncement() }.getOrNull()
         val deviceKeyPair = runCatching { identityStore.getLocalDeviceKeyPair() }.getOrNull()
+        val myAnnouncementDidKey = announcement?.payload?.deviceDidKey
         val myDidKey = deviceKeyPair?.didKey?.value
         val myPubKeyHex =
             deviceKeyPair?.encryptionPublicKeyBytes?.joinToString("") { byte ->
@@ -307,7 +312,9 @@ internal class PolicyEntityBinding(
             }
 
         val myKeyBox =
-            (if (myDidKey != null) policy.keyDistribution[myDidKey] else null)
+            (if (myAnnouncementDidKey != null) policy.keyDistribution[myAnnouncementDidKey]
+            else null)
+                ?: (if (myDidKey != null) policy.keyDistribution[myDidKey] else null)
                 ?: (if (myPubKeyHex != null) policy.keyDistribution[myPubKeyHex] else null)
                 ?: return
 
@@ -320,18 +327,16 @@ internal class PolicyEntityBinding(
     }
 
     private suspend fun maybeSelfPublishDeviceSealAnnouncement(policy: RootAccessPolicy) {
-        val identity = identityStore.identityState.value ?: return
+        val localPersonaId =
+            identityStore.getActivePersona()?.id?.value
+                ?: identityStore.identityState.value?.userId
+                ?: return
         val announcement =
             runCatching { identityStore.getDeviceSealAnnouncement() }.getOrNull() ?: return
         val myDidKey = announcement.payload.deviceDidKey
         if (policy.deviceSealAnnouncements.containsKey(myDidKey)) return
 
-        val isMember =
-            policy.members.entries.any { (key, pol) ->
-                (key == identity.userId || key == identity.masterPublicKeyHex) &&
-                    pol.revokedAt == null
-            }
-        if (isMember) {
+        if (policy.isActiveMember(localPersonaId)) {
             accessPolicyStore.selfPublishDeviceSealAnnouncement(rootId, announcement)
         }
     }

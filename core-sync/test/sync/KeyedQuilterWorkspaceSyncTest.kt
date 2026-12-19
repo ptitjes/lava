@@ -151,19 +151,30 @@ val KeyedQuilterWorkspaceSyncTest by testSuite {
                     deviceEncryptionPublicKeyHex = "bb",
                 ),
             )
-            wsA.contactStore.addContact(
-                ContactCard(
-                    userId = "bob",
+            val bobPersonaStore =
+                us.tractat.kuilt.identity.PersonaStore.open(
+                    InMemoryDurableStore(),
+                    us.tractat.kuilt.identity.InMemoryDeviceKeyStore(),
+                )
+            val bobPersona = bobPersonaStore.mint(random = kotlin.random.Random(123))
+            val bobInception =
+                checkNotNull(bobPersonaStore.graph(bobPersona.id))
+                    .statements
+                    .filterIsInstance<us.tractat.kuilt.identity.Inception>()
+                    .first()
+            val bobCard =
+                ContactCard.of(
+                    personaId = bobPersona.id,
+                    inception = bobInception,
                     displayName = "Bob",
-                    masterPublicKey = byteArrayOf(1, 2, 3),
-                ),
-            )
+                )
+            wsA.contactStore.addContact(bobCard)
 
             withClue("Peer B converges catalog, devices, contacts, and personal tree") {
                 until(10.seconds) {
                     wsB.treeStore.roots.value.any { it.rootId == root.rootId } &&
                         wsB.deviceRegistryStore.devices.value["dev-a"] != null &&
-                        wsB.contactStore.contacts.value["bob"] != null &&
+                        wsB.contactStore.contacts.value[bobCard.personaId] != null &&
                         wsB.treeStore.docIdsForRoot(root.rootId).contains(DocId("doc-pers-1"))
                 }
             }
