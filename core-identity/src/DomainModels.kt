@@ -70,6 +70,25 @@ public sealed interface DeviceRevocationResult {
 }
 
 @Serializable
+public enum class PersonaAnomalyKind {
+    FORK,
+    UNEXPECTED_ENDORSEMENT,
+}
+
+@Serializable
+public data class PersonaAnomalyRecord(
+    public val id: String,
+    public val personaId: String,
+    public val kind: PersonaAnomalyKind,
+    public val deviceDidKey: String,
+    public val proposerDidKey: String? = null,
+    public val statementHashHex: String,
+    public val secondStatementHashHex: String? = null,
+    public val detectedAtMillis: Long,
+    public val acknowledged: Boolean = false,
+)
+
+@Serializable
 public data class PairingPayloadState(
     public val rendezvousToken: String,
     public val masterPublicKeyHex: String,
