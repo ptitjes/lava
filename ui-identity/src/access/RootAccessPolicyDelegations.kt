@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.access.DelegatedScopeLevel
+import io.github.ptitjes.lava.ui.components.StatusBadge
 import io.github.ptitjes.lava.ui.contracts.AgentDelegationItemState
 import io.github.ptitjes.lava.ui.contracts.ContactCardItemState
 import io.github.ptitjes.lava.ui.contracts.DelegationLifetimePreset
@@ -44,6 +45,7 @@ import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
 import io.github.ptitjes.lava.ui.screens.workbench.TrashIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.time.Clock
+import us.tractat.kuilt.identity.Grant
 
 @Composable
 internal fun AgentDelegationsSection(
@@ -153,6 +155,7 @@ private fun AgentDelegationRowItem(
             }
             AgentDelegationBadges(
                 scopeLabel = scopeLabel,
+                isLongLived = delegation.isLongLived,
                 canRevoke = delegation.canRevoke,
                 displayName = delegation.displayName,
                 onRevoke = onRevoke,
@@ -164,33 +167,40 @@ private fun AgentDelegationRowItem(
 @Composable
 private fun AgentDelegationBadges(
     scopeLabel: String,
+    isLongLived: Boolean,
     canRevoke: Boolean,
     displayName: String,
     onRevoke: () -> Unit,
 ) {
     val colors = LavaTheme.colors
+    val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
-        Box(
-            modifier =
-                Modifier.clip(RoundedCornerShape(4.dp))
-                    .background(colors.surfaceElevated)
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-        ) {
-            LavaText(
-                text = scopeLabel,
-                style =
-                    typography.bodySmall.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.accentPrimary,
-                        fontSize = 11.sp,
-                    ),
+        if (isLongLived) {
+            StatusBadge(
+                text = "Long-lived",
+                textColor = colors.warning,
+                backgroundColor = colors.warning.copy(alpha = 0.14f),
+                style = typography.labelSmall,
+                cornerRadius = 4.dp,
+                horizontalPadding = spacing.xs,
+                verticalPadding = 2.dp,
             )
         }
+        StatusBadge(
+            text = scopeLabel,
+            textColor = colors.accentPrimary,
+            backgroundColor = colors.surfaceElevated,
+            style = typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            cornerRadius = 4.dp,
+            horizontalPadding = spacing.sm,
+            verticalPadding = 2.dp,
+        )
         if (canRevoke) {
             Box(
                 modifier =
@@ -208,6 +218,7 @@ private fun AgentDelegationBadges(
 private fun formatDelegationStatus(delegation: AgentDelegationItemState): String {
     if (delegation.isRevoked) return "Revoked"
     if (delegation.isExpired) return "Expired"
+    if (delegation.notAfterMillis == Grant.NO_EXPIRY) return "Until revoked"
     val nowMillis = Clock.System.now().toEpochMilliseconds()
     val remainingMillis = (delegation.notAfterMillis - nowMillis).coerceAtLeast(0L)
     val remainingHours = remainingMillis / (60L * 60L * 1000L)
@@ -245,6 +256,7 @@ internal fun IssueDelegationDialog(
         onDismissRequest = { if (!isIssuing) onDismiss() },
         title = "Delegate to Agent",
         subtitle = "Grant root-scoped Read or Edit access to an agent Persona.",
+        width = 480.dp,
     ) {
         if (contacts.isNotEmpty()) {
             ContactPickerSection(
@@ -384,6 +396,10 @@ private fun DelegationScopeAndLifetimeControls(
         selected = lifetimePreset,
         onSelect = onLifetimeChange,
     )
+    if (lifetimePreset.isLongLived) {
+        Spacer(modifier = Modifier.height(spacing.xs))
+        LongLivedDelegationGuidanceCallout()
+    }
 }
 
 @Composable

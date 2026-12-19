@@ -8,6 +8,7 @@ import io.github.ptitjes.lava.ui.contracts.AgentDelegationItemState
 import io.github.ptitjes.lava.ui.contracts.ContactCardItemState
 import io.github.ptitjes.lava.ui.contracts.MemberPolicyItemState
 import io.github.ptitjes.lava.ui.contracts.formatFingerprint
+import us.tractat.kuilt.identity.Grant
 
 internal fun buildMemberItems(
     policy: RootAccessPolicyState,
@@ -45,6 +46,10 @@ internal fun buildDelegationItems(
             } else {
                 issuerContact?.displayName ?: delegation.issuerPersonaId
             }
+        val isExpired =
+            !delegation.isRevoked &&
+                delegation.notAfterMillis != Grant.NO_EXPIRY &&
+                nowMillis >= delegation.notAfterMillis
         AgentDelegationItemState(
             delegationId = delegation.delegationId,
             agentPersonaId = delegation.agentPersonaId,
@@ -55,7 +60,8 @@ internal fun buildDelegationItems(
             issuedAtMillis = delegation.issuedAtMillis,
             notAfterMillis = delegation.notAfterMillis,
             isRevoked = delegation.isRevoked,
-            isExpired = !delegation.isRevoked && nowMillis >= delegation.notAfterMillis,
+            isExpired = isExpired,
+            isLongLived = delegation.isLongLived,
             canRevoke =
                 !delegation.isRevoked && (isOwner || delegation.issuerPersonaId == currentUserId),
         )

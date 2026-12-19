@@ -377,9 +377,80 @@ val DocumentEditorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest
                     FollowCollaborator(ReplicaId("peer-bob")),
                     JumpToCollaborator(ReplicaId("peer-bob")),
                 )
-            
+
             } finally {
                 mdCtrl.close()
+            }
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders verified acting-for badge for delegated agents on PresenceOverlay carets and CollaboratorHeaderRoster.") {
+            val events = TestEventSink<DocumentEditorScreen.Event>()
+            val now = 10_000L
+            val agentCaret = PresenceCaret(
+                peerId = ReplicaId("peer-agent"),
+                displayName = "EditBot",
+                offset = 0,
+                colorIndex = 1,
+                lastActiveTimestamp = now,
+                personaId = "persona:agent-edit",
+                actingForPersonaId = "persona:alice",
+                actingForDisplayName = "Alice",
+            )
+            val humanCaret = PresenceCaret(
+                peerId = ReplicaId("peer-bob"),
+                displayName = "Bob",
+                offset = 4,
+                colorIndex = 2,
+                lastActiveTimestamp = now,
+                personaId = "persona:bob",
+            )
+            val agentRosterItem = CollaboratorRosterItem(
+                peerId = ReplicaId("peer-agent"),
+                displayName = "EditBot",
+                colorSlot = 1,
+                pingLatencyMs = 12L,
+                personaId = "persona:agent-edit",
+                actingForPersonaId = "persona:alice",
+                actingForDisplayName = "Alice",
+            )
+            val humanRosterItem = CollaboratorRosterItem(
+                peerId = ReplicaId("peer-bob"),
+                displayName = "Bob",
+                colorSlot = 2,
+                pingLatencyMs = 24L,
+                personaId = "persona:bob",
+            )
+
+            setContent {
+                LavaTheme {
+                    androidx.compose.foundation.layout.Column {
+                        CollaboratorHeaderRoster(
+                            collaborators = listOf(agentRosterItem, humanRosterItem),
+                            isPopoverOpen = true,
+                            eventSink = events::invoke,
+                        )
+                        PresenceOverlay(
+                            carets = listOf(agentCaret, humanCaret),
+                            caretPositions = mapOf(
+                                agentCaret.peerId to androidx.compose.ui.geometry.Offset(40f, 40f),
+                                humanCaret.peerId to androidx.compose.ui.geometry.Offset(120f, 40f),
+                            ),
+                            currentTimeProvider = { now },
+                        )
+                    }
+                }
+            }
+
+            waitForIdle()
+            onAllNodes(androidx.compose.ui.test.hasText("EditBot")).fetchSemanticsNodes().let { nodes ->
+                assertTrue(nodes.size >= 2, "Expected EditBot in both roster and presence caret")
+            }
+            onAllNodes(androidx.compose.ui.test.hasText("acting for Alice")).fetchSemanticsNodes().let { nodes ->
+                assertTrue(nodes.size >= 2, "Expected 'acting for Alice' badge in both roster and presence caret")
+            }
+            onAllNodes(androidx.compose.ui.test.hasText("Bob")).fetchSemanticsNodes().let { nodes ->
+                assertTrue(nodes.size >= 2, "Expected Bob in both roster and presence caret")
             }
         }
     }
@@ -517,6 +588,51 @@ val DocumentEditorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest
                 }
                 assertNull(state.followingPeerId)
 
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+        test("propagates actingForPersonaId and actingForDisplayName into CollaboratorRosterItem") {
+            val peerId = ReplicaId("peer-local")
+            val docId = DocId("doc-agent-prop")
+            val presenceFlow = MutableStateFlow(
+                PresenceState(
+                    docId = docId,
+                    localPeerId = peerId,
+                    remoteCarets = listOf(
+                        PresenceCaret(
+                            peerId = ReplicaId("peer-agent"),
+                            displayName = "EditBot",
+                            offset = 5,
+                            lastActiveTimestamp = Clock.System.now().toEpochMilliseconds(),
+                            personaId = "persona:agent-edit",
+                            actingForPersonaId = "persona:alice",
+                            actingForDisplayName = "Alice",
+                        ),
+                    ),
+                ),
+            )
+            val presenceService = mock<PresenceService> {
+                every { localPeerId } returns peerId
+                every { observePresenceState(docId) } returns presenceFlow
+            }
+            val producer = RealCollaboratorPresenceStateProducer(presenceService)
+            val testPresenter = object : Presenter<CollaboratorPresenceStateProducer.State> {
+                @Composable
+                override fun present(): CollaboratorPresenceStateProducer.State =
+                    producer.produce(docId = docId)
+            }
+
+            testPresenter.test {
+                var state = awaitItem()
+                while (state.collaborators.isEmpty()) {
+                    state = awaitItem()
+                }
+                val item = state.collaborators.single()
+                assertEquals("EditBot", item.displayName)
+                assertEquals("persona:agent-edit", item.personaId)
+                assertEquals("persona:alice", item.actingForPersonaId)
+                assertEquals("Alice", item.actingForDisplayName)
                 cancelAndIgnoreRemainingEvents()
             }
         }

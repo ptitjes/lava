@@ -7,6 +7,7 @@ import com.slack.circuit.serialization.CircuitSerializable
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.core.identity.PersonaAnomalyKind
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
+import io.github.ptitjes.lava.core.sync.CommitAttribution
 import io.github.ptitjes.lava.core.tree.BacklinkGroupState
 import io.github.ptitjes.lava.core.tree.OutgoingReferenceState
 import io.github.ptitjes.lava.core.tree.SemanticAssertionGroupState
@@ -112,6 +113,7 @@ public data class SecondaryInspectorState(
     val semanticAssertions: List<SemanticAssertionGroupState> = emptyList(),
     val unlinkedMentions: List<UnlinkedMentionItemState> = emptyList(),
     val collaborators: List<CollaboratorRosterItem> = emptyList(),
+    val latestCommitAttribution: CommitAttribution? = null,
     val eventSink: (SecondaryInspectorEvent) -> Unit = {},
 ) : CircuitUiState
 
@@ -219,6 +221,7 @@ public data class WorkbenchScreen(
             inspectorState.semanticAssertions,
         val unlinkedMentions: List<UnlinkedMentionItemState> = inspectorState.unlinkedMentions,
         val collaborators: List<CollaboratorRosterItem> = inspectorState.collaborators,
+        val latestCommitAttribution: CommitAttribution? = inspectorState.latestCommitAttribution,
         val isUsageTourPromptVisible: Boolean = false,
         val isUsageTourActive: Boolean = false,
         val personaAnomalies: List<PersonaAnomalyBannerItem> = emptyList(),

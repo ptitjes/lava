@@ -12,7 +12,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -23,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -40,6 +43,7 @@ import io.github.ptitjes.lava.core.presence.PresenceCaretMotion
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleCalculator
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
 import io.github.ptitjes.lava.core.sync.PresenceCaret
+import io.github.ptitjes.lava.ui.components.StatusBadge
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.CollaboratorThemeColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -109,7 +113,12 @@ private fun RemoteCaretItem(
     currentTime: Long,
 ) {
     val color = CollaboratorThemeColors.colorForSlot(caret.colorIndex, isDark)
+    val colors = LavaTheme.colors
+    val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
+    val actingForName =
+        caret.actingForDisplayName?.takeIf { it.isNotBlank() }
+            ?: caret.actingForPersonaId?.takeIf { it.isNotBlank() }
 
     val lifecycle = PresenceLifecycleCalculator.computeState(caret.lastActiveTimestamp, currentTime)
     if (lifecycle == PresenceLifecycleState.Disconnected) return
@@ -183,11 +192,27 @@ private fun RemoteCaretItem(
                     .padding(horizontal = (4 * badgeExpansion).dp, vertical = 1.dp),
         ) {
             if (badgeExpansion > 0.1f) {
-                LavaText(
-                    text = caret.displayName,
-                    style = typography.labelSmall.copy(color = Color.White),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                     modifier = Modifier.alpha(badgeExpansion),
-                )
+                ) {
+                    LavaText(
+                        text = caret.displayName,
+                        style = typography.labelSmall.copy(color = colors.textOnAccent),
+                    )
+                    if (actingForName != null) {
+                        StatusBadge(
+                            text = "acting for $actingForName",
+                            textColor = colors.textOnAccent,
+                            backgroundColor = colors.surface.copy(alpha = 0.25f),
+                            style = typography.labelSmall,
+                            cornerRadius = 3.dp,
+                            horizontalPadding = spacing.xs,
+                            verticalPadding = 0.dp,
+                        )
+                    }
+                }
             } else {
                 Box(modifier = Modifier.padding(2.dp))
             }

@@ -479,7 +479,38 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
                 }
 
                 onNodeWithText("Resync failed: peer unreachable").assertExists()
-            
+
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders acting-for badge on delegated agent PeerMetricCard.") {
+            val state = NetworkDiagnosticsScreen.State(
+                isOpen = true,
+                peerMetrics = mapOf(
+                    ReplicaId("peer-agent") to PeerMetricsState(
+                        peerId = ReplicaId("peer-agent"),
+                        displayName = "EditBot",
+                        rttMillis = 18L,
+                        isConnected = true,
+                        transportMode = NetworkTransportMode.DirectP2P,
+                        activeChannels = listOf("lava:root:team"),
+                        personaId = "persona:agent-edit",
+                        actingForPersonaId = "persona:alice",
+                        actingForDisplayName = "Alice",
+                    ),
+                ),
+                eventSink = {},
+            )
+
+            setContent {
+                LavaTheme {
+                    NetworkDiagnosticsUi(state = state)
+                }
+            }
+
+            onNodeWithText("EditBot").assertExists()
+            onNodeWithText("acting for Alice").assertExists()
+            onNodeWithText("Direct").assertExists()
         }
     }
 }

@@ -10,6 +10,8 @@ import io.github.ptitjes.lava.core.access.DelegatedScopeLevel
 import io.github.ptitjes.lava.core.access.KeyRatchetState
 import io.github.ptitjes.lava.core.access.RootAccessPolicyState
 import io.github.ptitjes.lava.core.foundation.RootId
+import us.tractat.kuilt.identity.Delegation
+import us.tractat.kuilt.identity.Grant
 
 public const val DEFAULT_REVOCATION_EXPLANATION: String =
     "Revoking this collaborator will generate fresh security keys for this Shared Root. " +
@@ -27,6 +29,13 @@ public enum class DelegationLifetimePreset(
 ) {
     HOURS_24("24h", 24L * 60L * 60L * 1000L),
     DAYS_7("7d", 7L * 24L * 60L * 60L * 1000L),
+    DAYS_30("30d", 30L * 24L * 60L * 60L * 1000L),
+    UNTIL_REVOKED("Until revoked", Grant.NO_EXPIRY);
+
+    public val isLongLived: Boolean
+        get() =
+            durationMillis == Grant.NO_EXPIRY ||
+                durationMillis > Delegation.MAX_UNHEARD_LIFETIME_MILLIS
 }
 
 @CircuitSerializable(AppScope::class)
@@ -208,5 +217,6 @@ public data class AgentDelegationItemState(
     val notAfterMillis: Long,
     val isRevoked: Boolean = false,
     val isExpired: Boolean = false,
+    val isLongLived: Boolean = false,
     val canRevoke: Boolean = false,
 )

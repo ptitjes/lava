@@ -21,6 +21,7 @@ import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.core.sync.NetworkTransportMode
+import io.github.ptitjes.lava.core.sync.SyncCoordinator
 import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.text.base.BlockId
 import io.github.ptitjes.lava.core.tree.TreeNodeItemState
@@ -71,6 +72,7 @@ public class WorkbenchPresenter(
                     CollaboratorPresenceStateProducer.State()
             },
         identityStore: IdentityStore? = null,
+        syncCoordinator: SyncCoordinator? = null,
     ) : this(
         treeStore = treeStore,
         documentStore = documentStore,
@@ -79,6 +81,7 @@ public class WorkbenchPresenter(
             SecondaryInspectorPresenter(
                 searchQueryService = searchQueryService,
                 collaboratorPresenceProducer = collaboratorPresenceProducer,
+                syncCoordinator = syncCoordinator,
             ),
         breadcrumbProducer = BreadcrumbStateProducer(treeStore),
         defaultBootstrapper = DefaultWorkbenchBootstrapper(treeStore),

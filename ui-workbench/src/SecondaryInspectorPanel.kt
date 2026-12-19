@@ -11,18 +11,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.core.tree.BacklinkGroupState
@@ -88,25 +84,7 @@ private fun DefaultInspectorContent(
         verticalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
         when (state.activeInspectorTab) {
-            InspectorTab.METADATA -> {
-                LavaText(
-                    text = "DOCUMENT METADATA",
-                    style = typography.labelSmall,
-                    color = colors.textMuted,
-                )
-                InspectorItem(label = "Title", value = state.activeDocumentTitle)
-                InspectorItem(label = "Document ID", value = state.activeDocId ?: "None")
-                InspectorItem(label = "Workspace Root", value = state.activeRootId ?: "None")
-                InspectorItem(label = "Sync State", value = state.syncStatus.name)
-                InspectorItem(label = "Lamport Epoch", value = "L: ${state.lamportEpoch}")
-                InspectorItem(label = "Word Count", value = "${state.wordCount} words")
-                state.cursorPosition?.let { cursor ->
-                    InspectorItem(
-                        label = "Cursor Offset",
-                        value = "Ln ${cursor.line}, Col ${cursor.column} (${cursor.offset})",
-                    )
-                }
-            }
+            InspectorTab.METADATA -> MetadataInspectorContent(state = state)
             InspectorTab.OUTLINE -> {
                 LavaText(
                     text = "DOCUMENT OUTLINE",
@@ -128,32 +106,7 @@ private fun DefaultInspectorContent(
                     )
                 }
             }
-            InspectorTab.ROSTER -> {
-                val totalCollaborators =
-                    maxOf(state.collaboratorCount, state.collaborators.size + 1)
-                LavaText(
-                    text = "ACTIVE COLLABORATORS ($totalCollaborators)",
-                    style = typography.labelSmall,
-                    color = colors.textMuted,
-                )
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
-                ) {
-                    CollaboratorItemRow(
-                        displayName = "Local User (You)",
-                        indicatorColor = colors.syncConnected,
-                    )
-
-                    for (collaborator in state.collaborators) {
-                        CollaboratorItemRow(
-                            displayName = collaborator.displayName,
-                            detail = "Peer: ${collaborator.peerId.value.take(8)}",
-                            indicatorColor = colors.accentPrimary,
-                        )
-                    }
-                }
-            }
+            InspectorTab.ROSTER -> RosterInspectorContent(state = state)
             InspectorTab.BACKLINKS -> {
                 BacklinksAndLinkedDataContent(state = state)
             }
@@ -661,76 +614,6 @@ private fun UnlinkedMentionItemView(
                 style = typography.bodySmall,
                 color = colors.textSecondary,
             )
-        }
-    }
-}
-
-@Composable
-private fun InspectorItem(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-    val spacing = LavaTheme.spacing
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(spacing.xxs),
-    ) {
-        LavaText(
-            text = label,
-            style = typography.labelSmall,
-            color = colors.textMuted,
-        )
-        LavaText(
-            text = value,
-            style = typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-            color = colors.textPrimary,
-        )
-    }
-}
-
-@Composable
-private fun CollaboratorItemRow(
-    displayName: String,
-    detail: String? = null,
-    indicatorColor: androidx.compose.ui.graphics.Color,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-    val spacing = LavaTheme.spacing
-    val avatarIndicatorSize = spacing.md + spacing.xxs
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(spacing.xs))
-                .background(colors.surfaceContainer)
-                .padding(spacing.sm),
-    ) {
-        Box(
-            modifier =
-                Modifier.size(avatarIndicatorSize).clip(CircleShape).background(indicatorColor),
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            LavaText(
-                text = displayName,
-                style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                color = colors.textPrimary,
-            )
-            if (!detail.isNullOrBlank()) {
-                LavaText(
-                    text = detail,
-                    style = typography.labelSmall,
-                    color = colors.textMuted,
-                )
-            }
         }
     }
 }

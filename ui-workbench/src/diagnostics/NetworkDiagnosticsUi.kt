@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -309,40 +311,10 @@ private fun PeerMetricCard(
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
-
     val isDirect = peer.transportMode == NetworkTransportMode.DirectP2P
-    val latencyColor =
-        when {
-            peer.rttMillis < 50 -> colors.syncConnected
-            peer.rttMillis < 120 -> colors.syncConnecting
-            else -> colors.syncOffline
-        }
 
     SectionCardItem(
-        trailing = {
-            Column(horizontalAlignment = Alignment.End) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Box(
-                        modifier = Modifier.size(8.dp).clip(CircleShape).background(latencyColor),
-                    )
-                    LavaText(
-                        text = "${peer.rttMillis} ms",
-                        style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = latencyColor,
-                    )
-                }
-                if (peer.packetLossRate > 0.0) {
-                    LavaText(
-                        text = "${(peer.packetLossRate * 100).toInt()}% loss",
-                        style = typography.labelSmall.copy(fontSize = 10.sp),
-                        color = colors.syncOffline,
-                    )
-                }
-            }
-        },
+        trailing = { PeerMetricLatency(peer = peer) },
     ) {
         AvatarCircle(
             text = peer.displayName,
@@ -352,33 +324,95 @@ private fun PeerMetricCard(
         )
 
         Column {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                LavaText(
-                    text = peer.displayName,
-                    style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                    color = colors.textPrimary,
-                )
-                StatusBadge(
-                    text = if (isDirect) "Direct" else "Relay",
-                    textColor = if (isDirect) colors.syncConnected else colors.syncConnecting,
-                    backgroundColor =
-                        if (isDirect) colors.syncConnected.copy(alpha = 0.12f)
-                        else colors.syncConnecting.copy(alpha = 0.12f),
-                    style = typography.labelSmall.copy(fontSize = 10.sp),
-                    cornerRadius = 4.dp,
-                    horizontalPadding = 5.dp,
-                    verticalPadding = 1.dp,
-                )
-            }
-
+            PeerMetricHeaderRow(peer = peer, isDirect = isDirect)
             LavaText(
                 text =
                     "${peer.peerId.value.take(12)}... • ${peer.activeChannels.size} channels active • Watermark: $watermark",
                 style = typography.labelSmall,
                 color = colors.textMuted,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PeerMetricHeaderRow(
+    peer: PeerMetricsState,
+    isDirect: Boolean,
+) {
+    val colors = LavaTheme.colors
+    val spacing = LavaTheme.spacing
+    val typography = LavaTheme.typography
+    val actingForName =
+        peer.actingForDisplayName?.takeIf { it.isNotBlank() }
+            ?: peer.actingForPersonaId?.takeIf { it.isNotBlank() }
+
+    FlowRow(
+        itemVerticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+    ) {
+        LavaText(
+            text = peer.displayName,
+            style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+            color = colors.textPrimary,
+        )
+        if (actingForName != null) {
+            StatusBadge(
+                text = "acting for $actingForName",
+                textColor = colors.accentPrimary,
+                backgroundColor = colors.accentSelected,
+                style = typography.labelSmall,
+                cornerRadius = 4.dp,
+                horizontalPadding = spacing.xs,
+                verticalPadding = 1.dp,
+            )
+        }
+        StatusBadge(
+            text = if (isDirect) "Direct" else "Relay",
+            textColor = if (isDirect) colors.syncConnected else colors.syncConnecting,
+            backgroundColor =
+                if (isDirect) colors.syncConnected.copy(alpha = 0.12f)
+                else colors.syncConnecting.copy(alpha = 0.12f),
+            style = typography.labelSmall.copy(fontSize = 10.sp),
+            cornerRadius = 4.dp,
+            horizontalPadding = 5.dp,
+            verticalPadding = 1.dp,
+        )
+    }
+}
+
+@Composable
+private fun PeerMetricLatency(peer: PeerMetricsState) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    val latencyColor =
+        when {
+            peer.rttMillis < 50 -> colors.syncConnected
+            peer.rttMillis < 120 -> colors.syncConnecting
+            else -> colors.syncOffline
+        }
+
+    Column(horizontalAlignment = Alignment.End) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Box(
+                modifier = Modifier.size(8.dp).clip(CircleShape).background(latencyColor),
+            )
+            LavaText(
+                text = "${peer.rttMillis} ms",
+                style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = latencyColor,
+            )
+        }
+        if (peer.packetLossRate > 0.0) {
+            LavaText(
+                text = "${(peer.packetLossRate * 100).toInt()}% loss",
+                style = typography.labelSmall.copy(fontSize = 10.sp),
+                color = colors.syncOffline,
             )
         }
     }
