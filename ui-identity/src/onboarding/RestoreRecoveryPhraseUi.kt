@@ -121,10 +121,21 @@ private fun RestorePhraseStep(state: RestoreRecoveryPhraseScreen.State) {
         },
     )
 
+    if (state.inceptionBundleInput.isBlank()) {
+        HubRecoveryLookupSection(state)
+    }
+
+    val nextLabel =
+        when {
+            state.isLookingUpHub -> "Looking up Hub..."
+            state.isValidatingPhrase -> "Validating..."
+            else -> "Continue"
+        }
+
     WizardNavigationRow(
         backLabel = "Back",
         onBack = { state.eventSink(RestoreRecoveryPhraseScreen.Event.Back) },
-        nextLabel = if (state.isValidatingPhrase) "Validating..." else "Continue",
+        nextLabel = nextLabel,
         nextEnabled = state.canAdvanceFromPhrase,
         onNext = { state.eventSink(RestoreRecoveryPhraseScreen.Event.NextFromPhrase) },
     )
@@ -138,7 +149,7 @@ private fun InceptionBundleInputField(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         BasicText(
-            text = "Inception Bundle (optional for legacy profiles, required for Persona identity)",
+            text = "Inception Bundle (optional if using Hub lookup or offline export)",
             style =
                 TextStyle(
                     color = LavaTheme.colors.textPrimary,

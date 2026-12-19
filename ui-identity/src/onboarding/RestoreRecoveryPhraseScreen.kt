@@ -20,6 +20,13 @@ public data object RestoreRecoveryPhraseScreen : Screen {
         val phraseError: String? = null,
         val inceptionBundleInput: String = "",
         val bundleError: String? = null,
+        val hubUrlInput: String = "",
+        val pinnedCaCertificateInput: String = "",
+        val supportsCustomCaPinning: Boolean = true,
+        val isLookingUpHub: Boolean = false,
+        val hubLookupStatus: String? = null,
+        val hubLookupError: String? = null,
+        val resolvedPersonaId: String? = null,
         val isValidatingPhrase: Boolean = false,
         val displayName: String = "",
         val deviceName: String = "",
@@ -30,7 +37,15 @@ public data object RestoreRecoveryPhraseScreen : Screen {
         val eventSink: (Event) -> Unit,
     ) : CircuitUiState {
         public val canAdvanceFromPhrase: Boolean
-            get() = phraseInput.isNotBlank() && !isValidatingPhrase
+            get() = phraseInput.isNotBlank() && !isValidatingPhrase && !isLookingUpHub
+
+        public val canLookupHub: Boolean
+            get() =
+                phraseInput.isNotBlank() &&
+                    hubUrlInput.isNotBlank() &&
+                    inceptionBundleInput.isBlank() &&
+                    !isValidatingPhrase &&
+                    !isLookingUpHub
 
         public val canAdvanceFromNames: Boolean
             get() = deviceName.isNotBlank() && deviceNameError == null
@@ -42,6 +57,12 @@ public data object RestoreRecoveryPhraseScreen : Screen {
         public data class UpdatePhraseInput(public val value: String) : Event
 
         public data class UpdateInceptionBundleInput(public val value: String) : Event
+
+        public data class UpdateHubUrlInput(public val value: String) : Event
+
+        public data class UpdatePinnedCaCertificateInput(public val value: String) : Event
+
+        public data object LookupHubInception : Event
 
         public data object NextFromPhrase : Event
 

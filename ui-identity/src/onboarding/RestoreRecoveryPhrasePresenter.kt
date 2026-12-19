@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.ui.identity.onboarding
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -15,11 +16,17 @@ import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
+import io.github.ptitjes.lava.core.identity.HubInceptionLookup
+import io.github.ptitjes.lava.core.identity.HubInceptionLookupException
+import io.github.ptitjes.lava.core.identity.HubInceptionVerifier
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.identity.InceptionBundle
+import io.github.ptitjes.lava.core.identity.RecoveryKeyMismatchException
 import io.github.ptitjes.lava.core.identity.RecoveryPhrase
+import io.github.ptitjes.lava.core.identity.VerifiedHubPersonaMatch
 import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.core.settings.DeviceProfileSettings
+import io.github.ptitjes.lava.core.settings.HubSettings
 import io.github.ptitjes.lava.core.settings.SecuritySettings
 import io.github.ptitjes.lava.core.settings.SettingsScope
 import io.github.ptitjes.lava.core.settings.SettingsStore
@@ -28,6 +35,8 @@ import io.github.ptitjes.lava.core.settings.set
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.util.defaultDeviceName
+import io.github.ptitjes.lava.ui.util.supportsCustomCaPinning as platformSupportsCustomCaPinning
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 public class RestoreRecoveryPhrasePresenter(
@@ -38,6 +47,8 @@ public class RestoreRecoveryPhrasePresenter(
     private val onStartCore: () -> Unit,
     private val defaultDeviceNameProvider: () -> String = ::defaultDeviceName,
     private val navigator: Navigator,
+    private val hubInceptionLookup: HubInceptionLookup = HubInceptionLookup.Unsupported,
+    private val supportsCustomCaPinning: Boolean = platformSupportsCustomCaPinning,
 ) : Presenter<RestoreRecoveryPhraseScreen.State> {
 
     @AssistedInject
@@ -51,6 +62,7 @@ public class RestoreRecoveryPhrasePresenter(
         treeStore = coreGraph.treeStore,
         onStartCore = { coreGraph.start() },
         navigator = navigator,
+        hubInceptionLookup = coreGraph.hubInceptionLookup,
     )
 
     @CircuitInject(RestoreRecoveryPhraseScreen::class, AppScope::class)
@@ -59,119 +71,325 @@ public class RestoreRecoveryPhrasePresenter(
         public fun create(navigator: Navigator): RestoreRecoveryPhrasePresenter
     }
 
-    private data class WizardDraft(
-        val step: RestoreRecoveryPhraseScreen.Step =
-            RestoreRecoveryPhraseScreen.Step.RECOVERY_PHRASE,
-        val phraseInput: String = "",
-        val validatedPhrase: String? = null,
-        val phraseError: String? = null,
-        val inceptionBundleInput: String = "",
-        val validatedBundle: String? = null,
-        val bundleError: String? = null,
-        val isValidatingPhrase: Boolean = false,
-        val displayName: String = "",
-        val deviceName: String = "",
-        val deviceNameError: String? = null,
-        val biometricLockEnabled: Boolean = false,
-        val isSubmitting: Boolean = false,
-        val errorMessage: String? = null,
-    )
-
     @Composable
     override fun present(): RestoreRecoveryPhraseScreen.State {
         val scope = rememberCoroutineScope()
+        val hubSlice = remember(settingsStore) { settingsStore.slice(HubSettings.Key) }
+        val initialHubSettings = remember(hubSlice) { hubSlice.state.value }
         var draft by remember {
-            mutableStateOf(WizardDraft(deviceName = defaultDeviceNameProvider()))
+            mutableStateOf(
+                RestoreRecoveryPhraseDraft(
+                    deviceName = defaultDeviceNameProvider(),
+                    hubUrlInput = initialHubSettings.hubUrl.orEmpty(),
+                    pinnedCaCertificateInput = initialHubSettings.pinnedCaCertificate.orEmpty(),
+                ),
+            )
         }
 
-        return RestoreRecoveryPhraseScreen.State(
-            step = draft.step,
-            phraseInput = draft.phraseInput,
-            phraseError = draft.phraseError,
-            inceptionBundleInput = draft.inceptionBundleInput,
-            bundleError = draft.bundleError,
-            isValidatingPhrase = draft.isValidatingPhrase,
-            displayName = draft.displayName,
-            deviceName = draft.deviceName,
-            deviceNameError = draft.deviceNameError,
-            biometricLockEnabled = draft.biometricLockEnabled,
-            isSubmitting = draft.isSubmitting,
-            errorMessage = draft.errorMessage,
-        ) { event ->
-            val prev = draft
-            val next = reduceEvent(draft = prev, event = event)
-            draft = next
-            if (!prev.isValidatingPhrase && next.isValidatingPhrase) {
-                scope.launch {
-                    validateAndAdvance(next.phraseInput, next.inceptionBundleInput) {
-                        draft = it(draft)
+        LaunchedEffect(hubSlice) {
+            hubSlice.state.collect { configured ->
+                if (!draft.hasEditedHubFields && draft.hubUrlInput.isBlank()) {
+                    val url = configured.hubUrl.orEmpty()
+                    val pin = configured.pinnedCaCertificate.orEmpty()
+                    if (url != draft.hubUrlInput || pin != draft.pinnedCaCertificateInput) {
+                        draft = draft.copy(hubUrlInput = url, pinnedCaCertificateInput = pin)
                     }
                 }
             }
-            if (!prev.isSubmitting && next.isSubmitting) {
-                val phrase = next.validatedPhrase
-                if (phrase != null) {
-                    scope.launch {
-                        submitRestoration(phrase, next.validatedBundle, next) { draft = it(draft) }
-                    }
-                }
+        }
+
+        return draft.toUiState(supportsCustomCaPinning) { event ->
+            val prev = draft
+            val next = reduceRestoreEvent(draft = prev, event = event, navigator = navigator)
+            draft = next
+            dispatchSideEffects(
+                scope = scope,
+                prev = prev,
+                next = next,
+                updateDraft = { transform -> draft = transform(draft) },
+            )
+        }
+    }
+
+    private fun dispatchSideEffects(
+        scope: CoroutineScope,
+        prev: RestoreRecoveryPhraseDraft,
+        next: RestoreRecoveryPhraseDraft,
+        updateDraft: ((RestoreRecoveryPhraseDraft) -> RestoreRecoveryPhraseDraft) -> Unit,
+    ) {
+        if (!prev.isValidatingPhrase && next.isValidatingPhrase) {
+            scope.launch { validateAndAdvance(next, updateDraft) }
+        } else if (!prev.isLookingUpHub && next.isLookingUpHub) {
+            scope.launch { performStandaloneHubLookup(next, updateDraft) }
+        }
+        if (!prev.isSubmitting && next.isSubmitting) {
+            val phrase = next.validatedPhrase ?: return
+            scope.launch {
+                submitRestoration(
+                    phrase = phrase,
+                    bundleText = next.validatedBundle,
+                    statementWiresHex = next.validatedStatementWiresHex,
+                    submitted = next,
+                    updateDraft = updateDraft,
+                )
             }
         }
     }
 
-    private suspend fun validateAndAdvance(
-        input: String,
-        bundleInput: String,
-        updateDraft: ((WizardDraft) -> WizardDraft) -> Unit,
+    private suspend fun performStandaloneHubLookup(
+        snapshot: RestoreRecoveryPhraseDraft,
+        updateDraft: ((RestoreRecoveryPhraseDraft) -> RestoreRecoveryPhraseDraft) -> Unit,
     ) {
-        val phraseResult = runSuspendCatching { RecoveryPhrase.parse(input) }
-        val bundleResult =
-            if (bundleInput.isNotBlank()) {
-                runSuspendCatching { InceptionBundle.parse(bundleInput) }
-            } else {
-                Result.success(null)
-            }
-
-        if (phraseResult.isSuccess && bundleResult.isSuccess) {
+        val phraseResult = runSuspendCatching { RecoveryPhrase.parse(snapshot.phraseInput) }
+        if (phraseResult.isFailure) {
             updateDraft {
                 it.copy(
-                    validatedPhrase = phraseResult.getOrThrow().phrase,
-                    phraseError = null,
-                    validatedBundle = bundleInput.takeIf { b -> b.isNotBlank() },
-                    bundleError = null,
-                    isValidatingPhrase = false,
-                    step = RestoreRecoveryPhraseScreen.Step.NAMES,
+                    isLookingUpHub = false,
+                    phraseError = phraseResult.exceptionOrNull()?.message,
                 )
             }
-        } else {
+            return
+        }
+        val parsedPhrase = phraseResult.getOrThrow()
+        val lookupResult =
+            lookupFromHub(
+                recoveryPhrase = parsedPhrase,
+                hubUrl = snapshot.hubUrlInput,
+                pinnedCaCertificate = snapshot.pinnedCaCertificateInput,
+            )
+        lookupResult
+            .onSuccess { match ->
+                updateDraft {
+                    it.copy(
+                        isLookingUpHub = false,
+                        resolvedHubBundle = match.bundle,
+                        resolvedStatementWiresHex = match.statementWiresHex,
+                        hubLookupStatus = "Matched Persona ${match.bundle.personaId} from Hub.",
+                        hubLookupError = null,
+                    )
+                }
+            }
+            .onFailure { error ->
+                updateDraft {
+                    it.copy(
+                        isLookingUpHub = false,
+                        resolvedHubBundle = null,
+                        resolvedStatementWiresHex = emptyList(),
+                        hubLookupStatus = null,
+                        hubLookupError = formatHubErrorMessage(error),
+                    )
+                }
+            }
+    }
+
+    private suspend fun validateAndAdvance(
+        snapshot: RestoreRecoveryPhraseDraft,
+        updateDraft: ((RestoreRecoveryPhraseDraft) -> RestoreRecoveryPhraseDraft) -> Unit,
+    ) {
+        val phraseResult = runSuspendCatching { RecoveryPhrase.parse(snapshot.phraseInput) }
+        val parsedPhrase = phraseResult.getOrElse { error ->
             updateDraft {
                 it.copy(
                     validatedPhrase = null,
-                    phraseError = phraseResult.exceptionOrNull()?.message,
-                    validatedBundle = null,
-                    bundleError =
-                        bundleResult.exceptionOrNull()?.message ?: "Invalid Inception bundle",
+                    phraseError = error.message,
                     isValidatingPhrase = false,
                 )
             }
+            return
         }
+
+        if (snapshot.inceptionBundleInput.isNotBlank()) {
+            advanceWithLocalBundle(parsedPhrase, snapshot.inceptionBundleInput, updateDraft)
+            return
+        }
+
+        val cachedMatch = snapshot.resolvedHubBundle
+        if (cachedMatch != null && matchesCommitment(parsedPhrase, cachedMatch)) {
+            advanceToNames(
+                updateDraft = updateDraft,
+                phrase = parsedPhrase.phrase,
+                bundleText = cachedMatch.toText(),
+                statementWiresHex = snapshot.resolvedStatementWiresHex,
+            )
+            return
+        }
+
+        if (snapshot.hubUrlInput.isNotBlank()) {
+            advanceWithHubLookup(parsedPhrase, snapshot, updateDraft)
+            return
+        }
+
+        advanceToNames(
+            updateDraft = updateDraft,
+            phrase = parsedPhrase.phrase,
+            bundleText = null,
+            statementWiresHex = emptyList(),
+        )
+    }
+
+    private suspend fun advanceWithLocalBundle(
+        parsedPhrase: RecoveryPhrase,
+        bundleInput: String,
+        updateDraft: ((RestoreRecoveryPhraseDraft) -> RestoreRecoveryPhraseDraft) -> Unit,
+    ) {
+        val bundleResult = runSuspendCatching { InceptionBundle.parse(bundleInput) }
+        val parsedBundle = bundleResult.getOrElse { error ->
+            updateDraft {
+                it.copy(
+                    validatedPhrase = null,
+                    validatedBundle = null,
+                    bundleError = error.message ?: "Invalid Inception bundle",
+                    isValidatingPhrase = false,
+                )
+            }
+            return
+        }
+        if (!matchesCommitment(parsedPhrase, parsedBundle)) {
+            updateDraft {
+                it.copy(
+                    validatedPhrase = null,
+                    validatedBundle = null,
+                    bundleError = "Recovery phrase does not match the provided Inception bundle.",
+                    isValidatingPhrase = false,
+                )
+            }
+            return
+        }
+        advanceToNames(
+            updateDraft = updateDraft,
+            phrase = parsedPhrase.phrase,
+            bundleText = bundleInput,
+            statementWiresHex = emptyList(),
+        )
+    }
+
+    private suspend fun advanceWithHubLookup(
+        parsedPhrase: RecoveryPhrase,
+        snapshot: RestoreRecoveryPhraseDraft,
+        updateDraft: ((RestoreRecoveryPhraseDraft) -> RestoreRecoveryPhraseDraft) -> Unit,
+    ) {
+        updateDraft {
+            it.copy(
+                isLookingUpHub = true,
+                hubLookupError = null,
+                hubLookupStatus = "Looking up public Inception on Hub...",
+            )
+        }
+        lookupFromHub(
+                recoveryPhrase = parsedPhrase,
+                hubUrl = snapshot.hubUrlInput,
+                pinnedCaCertificate = snapshot.pinnedCaCertificateInput,
+            )
+            .onSuccess { match ->
+                updateDraft {
+                    it.copy(
+                        validatedPhrase = parsedPhrase.phrase,
+                        phraseError = null,
+                        validatedBundle = match.bundle.toText(),
+                        validatedStatementWiresHex = match.statementWiresHex,
+                        resolvedHubBundle = match.bundle,
+                        resolvedStatementWiresHex = match.statementWiresHex,
+                        bundleError = null,
+                        hubLookupStatus = "Matched Persona ${match.bundle.personaId} from Hub.",
+                        hubLookupError = null,
+                        isLookingUpHub = false,
+                        isValidatingPhrase = false,
+                        step = RestoreRecoveryPhraseScreen.Step.NAMES,
+                    )
+                }
+            }
+            .onFailure { error ->
+                updateDraft {
+                    it.copy(
+                        validatedPhrase = null,
+                        validatedBundle = null,
+                        validatedStatementWiresHex = emptyList(),
+                        resolvedHubBundle = null,
+                        resolvedStatementWiresHex = emptyList(),
+                        hubLookupStatus = null,
+                        hubLookupError = formatHubErrorMessage(error),
+                        isLookingUpHub = false,
+                        isValidatingPhrase = false,
+                    )
+                }
+            }
+    }
+
+    private fun advanceToNames(
+        updateDraft: ((RestoreRecoveryPhraseDraft) -> RestoreRecoveryPhraseDraft) -> Unit,
+        phrase: String,
+        bundleText: String?,
+        statementWiresHex: List<String>,
+    ) {
+        updateDraft {
+            it.copy(
+                validatedPhrase = phrase,
+                phraseError = null,
+                validatedBundle = bundleText,
+                validatedStatementWiresHex = statementWiresHex,
+                bundleError = null,
+                hubLookupError = null,
+                isValidatingPhrase = false,
+                step = RestoreRecoveryPhraseScreen.Step.NAMES,
+            )
+        }
+    }
+
+    private suspend fun lookupFromHub(
+        recoveryPhrase: RecoveryPhrase,
+        hubUrl: String,
+        pinnedCaCertificate: String,
+    ): Result<VerifiedHubPersonaMatch> = runSuspendCatching {
+        val normalizedUrl = hubUrl.trim()
+        val normalizedPin = pinnedCaCertificate.trim().ifEmpty { null }
+        if (!supportsCustomCaPinning && normalizedPin != null) {
+            throw HubInceptionLookupException.UnsupportedPinning(
+                "Custom CA certificate pinning is not supported on this platform. " +
+                    "Clear the pinned CA certificate or use a system-trusted CA.",
+            )
+        }
+        val records =
+            hubInceptionLookup.fetchInceptions(
+                hubUrl = normalizedUrl,
+                pinnedCaCertificate = normalizedPin,
+            )
+        if (records.isEmpty()) {
+            throw RecoveryKeyMismatchException(
+                "No Persona Inception records were found on this Hub.",
+            )
+        }
+        HubInceptionVerifier.findMatchingPersona(recoveryPhrase, records)
+            ?: throw RecoveryKeyMismatchException(
+                "No matching Inception found on Hub for this recovery phrase.",
+            )
     }
 
     private suspend fun submitRestoration(
         phrase: String,
         bundleText: String?,
-        submitted: WizardDraft,
-        updateDraft: ((WizardDraft) -> WizardDraft) -> Unit,
+        statementWiresHex: List<String>,
+        submitted: RestoreRecoveryPhraseDraft,
+        updateDraft: ((RestoreRecoveryPhraseDraft) -> RestoreRecoveryPhraseDraft) -> Unit,
     ) {
+        val normalizedHubUrl = submitted.hubUrlInput.trim().ifEmpty { null }
+        val normalizedPin = submitted.pinnedCaCertificateInput.trim().ifEmpty { null }
+        val usedHubLookup =
+            submitted.inceptionBundleInput.isBlank() &&
+                normalizedHubUrl != null &&
+                submitted.resolvedHubBundle != null
         completeVaultRestoration(
                 phrase = phrase,
                 bundleText = bundleText,
+                statementWiresHex = statementWiresHex,
+                hubUrl = normalizedHubUrl,
+                pinnedCaCertificate = normalizedPin,
+                usedHubLookup = usedHubLookup,
                 displayName = submitted.displayName.trim(),
                 deviceName = submitted.deviceName.trim(),
                 biometricLockEnabled = submitted.biometricLockEnabled,
             )
             .onSuccess {
-                updateDraft { it.copy(isSubmitting = false) }
+                updateDraft { it.copy(isSubmitting = false, errorMessage = null) }
                 navigator.resetRoot(WorkbenchScreen(showUsageTourPrompt = true))
             }
             .onFailure { error ->
@@ -184,91 +402,23 @@ public class RestoreRecoveryPhrasePresenter(
             }
     }
 
-    private fun reduceEvent(
-        draft: WizardDraft,
-        event: RestoreRecoveryPhraseScreen.Event,
-    ): WizardDraft =
-        when (event) {
-            RestoreRecoveryPhraseScreen.Event.Back -> {
-                val prev = previousStep(draft.step)
-                if (prev != null) draft.copy(step = prev)
-                else {
-                    navigator.pop()
-                    draft
-                }
-            }
-            is RestoreRecoveryPhraseScreen.Event.UpdatePhraseInput ->
-                draft.copy(
-                    phraseInput = event.value,
-                    validatedPhrase = null,
-                    phraseError = null,
-                )
-            is RestoreRecoveryPhraseScreen.Event.UpdateInceptionBundleInput ->
-                draft.copy(
-                    inceptionBundleInput = event.value,
-                    validatedBundle = null,
-                    bundleError = null,
-                )
-            RestoreRecoveryPhraseScreen.Event.NextFromPhrase ->
-                if (!draft.isValidatingPhrase && draft.phraseInput.isNotBlank()) {
-                    draft.copy(isValidatingPhrase = true, phraseError = null, bundleError = null)
-                } else {
-                    draft
-                }
-            is RestoreRecoveryPhraseScreen.Event.UpdateDisplayName ->
-                draft.copy(displayName = event.value)
-            is RestoreRecoveryPhraseScreen.Event.UpdateDeviceName ->
-                draft.copy(
-                    deviceName = event.value,
-                    deviceNameError = validateDeviceName(event.value),
-                )
-            RestoreRecoveryPhraseScreen.Event.NextFromNames -> nextFromNames(draft)
-            is RestoreRecoveryPhraseScreen.Event.ToggleBiometricLock ->
-                draft.copy(biometricLockEnabled = event.enabled)
-            RestoreRecoveryPhraseScreen.Event.Complete -> completeIfReady(draft)
-        }
-
-    private fun nextFromNames(draft: WizardDraft): WizardDraft {
-        val error = validateDeviceName(draft.deviceName)
-        return if (error == null) {
-            draft.copy(
-                deviceNameError = null,
-                step = RestoreRecoveryPhraseScreen.Step.BIOMETRIC_PREFERENCE,
-            )
-        } else {
-            draft.copy(deviceNameError = error)
-        }
-    }
-
-    private fun completeIfReady(draft: WizardDraft): WizardDraft =
-        if (!draft.isSubmitting && draft.validatedPhrase != null && draft.deviceName.isNotBlank()) {
-            draft.copy(isSubmitting = true, errorMessage = null)
-        } else {
-            draft
-        }
-
-    private fun previousStep(
-        step: RestoreRecoveryPhraseScreen.Step,
-    ): RestoreRecoveryPhraseScreen.Step? =
-        when (step) {
-            RestoreRecoveryPhraseScreen.Step.RECOVERY_PHRASE -> null
-            RestoreRecoveryPhraseScreen.Step.NAMES ->
-                RestoreRecoveryPhraseScreen.Step.RECOVERY_PHRASE
-            RestoreRecoveryPhraseScreen.Step.BIOMETRIC_PREFERENCE ->
-                RestoreRecoveryPhraseScreen.Step.NAMES
-        }
-
-    private fun validateDeviceName(value: String): String? =
-        if (value.isBlank()) "Device name cannot be empty" else null
-
+    @Suppress("LongParameterList")
     private suspend fun completeVaultRestoration(
         phrase: String,
         bundleText: String?,
+        statementWiresHex: List<String>,
+        hubUrl: String?,
+        pinnedCaCertificate: String?,
+        usedHubLookup: Boolean,
         displayName: String,
         deviceName: String,
         biometricLockEnabled: Boolean,
     ): Result<Unit> = runSuspendCatching {
-        identityStore.restoreFromRecoveryPhrase(phrase, bundleText)
+        identityStore.restoreFromRecoveryPhrase(
+            phrase = phrase,
+            bundleText = bundleText,
+            accompanyingStatementWiresHex = statementWiresHex,
+        )
 
         settingsStore
             .slice(UserProfileSettings.Key, SettingsScope.User)
@@ -283,9 +433,29 @@ public class RestoreRecoveryPhrasePresenter(
             .slice(SecuritySettings.Key, SettingsScope.LocalOnly)
             .set(SecuritySettings(biometricLockEnabled = biometricLockEnabled))
 
+        if (usedHubLookup && hubUrl != null) {
+            settingsStore
+                .slice(HubSettings.Key, SettingsScope.User)
+                .set(
+                    HubSettings(
+                        hubUrl = hubUrl,
+                        pinnedCaCertificate = pinnedCaCertificate,
+                    ),
+                )
+        }
+
         onStartCore()
         if (treeStore.roots.value.isEmpty()) {
             treeStore.createRoot("Personal")
         }
     }
+}
+
+private suspend fun matchesCommitment(
+    phrase: RecoveryPhrase,
+    bundle: InceptionBundle,
+): Boolean {
+    val inception = runSuspendCatching { bundle.toInception() }.getOrNull() ?: return false
+    if (inception.persona.value != bundle.personaId) return false
+    return HubInceptionVerifier.verifyRecoveryCommitment(phrase, inception)
 }
