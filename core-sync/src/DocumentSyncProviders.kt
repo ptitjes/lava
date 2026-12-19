@@ -41,7 +41,6 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.cbor.Cbor
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.LWWMap
-import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.quilter.CutFrontier
 
 /**
@@ -254,16 +253,7 @@ internal class PolicyEntityBinding(
             )
 
     override suspend fun encodeFullState(): ByteArray {
-        val ownerPersonaId =
-            identityStore.getActivePersona()?.id?.value
-                ?: identityStore.getOrCreateIdentity().userId
-        val policy =
-            accessPolicyStore.getAccessPolicy(rootId)
-                ?: RootAccessPolicy.create(
-                    replicaId = ReplicaId("local"),
-                    rootId = rootId,
-                    ownerId = ownerPersonaId,
-                )
+        val policy = accessPolicyStore.getAccessPolicy(rootId) ?: return ByteArray(0)
         val bytes = RootAccessPolicy.serialize(policy)
         val s =
             EntitySyncSummary(
@@ -278,14 +268,18 @@ internal class PolicyEntityBinding(
     override suspend fun encodeSliceSince(watermark: CausalWatermark): ByteArray? = null
 
     override suspend fun decodeAndMerge(bytes: ByteArray): MergeOutcome {
+        if (bytes.isEmpty()) {
+            return MergeOutcome(changed = false, summary = summary())
+        }
         val prevHash =
             accessPolicyStore.getAccessPolicy(rootId)?.let {
                 RootAccessPolicy.serialize(it).contentHashCode().toLong()
             } ?: 0L
         accessPolicyStore.mergeRemotePolicy(rootId, bytes)
         val incoming = RootAccessPolicy.deserialize(bytes)
-        maybeUnsealNewEpoch(incoming)
-        maybeSelfPublishDeviceSealAnnouncement(incoming)
+        val effectivePolicy = accessPolicyStore.getAccessPolicy(rootId) ?: incoming
+        maybeUnsealNewEpoch(effectivePolicy)
+        maybeSelfPublishDeviceSealAnnouncement(effectivePolicy)
         val newHash =
             accessPolicyStore.getAccessPolicy(rootId)?.let {
                 RootAccessPolicy.serialize(it).contentHashCode().toLong()
@@ -322,11 +316,10 @@ internal class PolicyEntityBinding(
                 ?: (if (myPubKeyHex != null) policy.keyDistribution[myPubKeyHex] else null)
                 ?: return
 
-        if (keyManagementService.getRootContentKey(rootId, myKeyBox.epoch) == null) {
-            val unsealedKey = keyManagementService.unsealKeyBox(rootId, myKeyBox)
-            if (unsealedKey != null) {
-                keyManagementService.storeRootContentKey(rootId, myKeyBox.epoch, unsealedKey)
-            }
+        val existingKey = keyManagementService.getRootContentKey(rootId, myKeyBox.epoch)
+        val unsealedKey = keyManagementService.unsealKeyBox(rootId, myKeyBox) ?: return
+        if (existingKey == null || !existingKey.contentEquals(unsealedKey)) {
+            keyManagementService.storeRootContentKey(rootId, myKeyBox.epoch, unsealedKey)
         }
     }
 
@@ -340,7 +333,9 @@ internal class PolicyEntityBinding(
         val myDidKey = announcement.payload.deviceDidKey
         if (policy.deviceSealAnnouncements.containsKey(myDidKey)) return
 
-        if (policy.isActiveMember(localPersonaId)) {
+        if (
+            policy.isActiveMember(localPersonaId) || policy.isActiveDelegatedAgent(localPersonaId)
+        ) {
             accessPolicyStore.selfPublishDeviceSealAnnouncement(rootId, announcement)
         }
     }

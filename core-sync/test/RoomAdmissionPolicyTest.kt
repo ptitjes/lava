@@ -2,18 +2,29 @@ package io.github.ptitjes.lava.core.net
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.access.AgentDelegationRecord
+import io.github.ptitjes.lava.core.access.DelegatedScopeLevel
 import io.github.ptitjes.lava.core.access.LavaAccessPolicyStore
+import io.github.ptitjes.lava.core.access.LavaDelegatedScopes
 import io.github.ptitjes.lava.core.access.LavaInviteService
 import io.github.ptitjes.lava.core.access.LavaKeyManagementService
+import io.github.ptitjes.lava.core.access.RootAccessPolicy
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.identity.Delegation
+import us.tractat.kuilt.identity.DelegationAnswer
+import us.tractat.kuilt.identity.DelegationApprover
+import us.tractat.kuilt.identity.DelegationOutcome
+import us.tractat.kuilt.identity.DelegationRequest
 import us.tractat.kuilt.identity.DeviceRank
 import us.tractat.kuilt.identity.GrantSubject
 import us.tractat.kuilt.identity.PersonaStore
+import us.tractat.kuilt.identity.RequestOrigin
 import us.tractat.kuilt.identity.RevocationList
 import us.tractat.kuilt.identity.test.FakeKeyScheme
 import us.tractat.kuilt.identity.test.TestOnlyKeyScheme
@@ -411,6 +422,234 @@ val RoomAdmissionPolicyTest by testSuite {
             assertIs<AdmissionDecision.Admit>(
                 policy.createHostAdmission("lava:root:root-a").policy.decide(req),
             )
+
+            accessStore.close()
+            idStore.close()
+        }
+    }
+
+    testSuite("Agent delegation admission (DelegationTrust)") {
+        fun ByteArray.toHexString(): String =
+            joinToString("") { byte ->
+                val hexChars = "0123456789abcdef"
+                hexChars[(byte.toInt() ushr 4) and 0xF].toString() +
+                    hexChars[byte.toInt() and 0xF].toString()
+            }
+
+        suspend fun issueTestDelegation(
+            issuerStore: PersonaStore,
+            issuer: us.tractat.kuilt.identity.StoredPersona,
+            agent: us.tractat.kuilt.identity.StoredPersona,
+            agentStore: PersonaStore,
+            rootId: RootId,
+            level: DelegatedScopeLevel,
+            notAfterMillis: Long,
+        ): AgentDelegationRecord {
+            val req =
+                DelegationRequest(
+                    person = issuer.id,
+                    agent = agent.id,
+                    scopes = LavaDelegatedScopes.scopesFor(rootId, level),
+                    notAfter = notAfterMillis,
+                    origin =
+                        object : RequestOrigin {
+                            override val description: String = "AdmissionTest"
+                        },
+                )
+            val outcome =
+                issuerStore.delegate(
+                    by = issuer.key,
+                    request = req,
+                    approver =
+                        DelegationApprover { r -> DelegationAnswer(r.scopes, r.notAfter) },
+                )
+            val delegation = (outcome as DelegationOutcome.Delegated).delegation
+            val issuerStatements = checkNotNull(issuerStore.graph(issuer.id)).statements
+            val agentStatements = checkNotNull(agentStore.graph(agent.id)).statements
+            return AgentDelegationRecord(
+                delegationId = delegation.id.toHexString(),
+                issuerPersonaId = issuer.id.value,
+                agentPersonaId = agent.id.value,
+                delegationWireHex = delegation.wire.toHexString(),
+                issuerStatementsWireHex = issuerStatements.map { it.wire.toHexString() },
+                agentStatementsWireHex = agentStatements.map { it.wire.toHexString() },
+                issuedAtMillis = delegation.issuedAt,
+                notAfterMillis = delegation.notAfter,
+                scopeLevel = level,
+            )
+        }
+
+        test("admits Valid :read and :edit delegated agents and rejects wrong-root and expired delegations") {
+            val scheme = FakeKeyScheme(Random(20))
+            val hostKeyStore = fakePersonaKeyStore(scheme)
+            val ownerKeyStore = fakePersonaKeyStore(scheme)
+            val agentKeyStore = fakePersonaKeyStore(scheme)
+            val ownerStore = PersonaStore.open(InMemoryDurableStore(), ownerKeyStore)
+            val agentStore = PersonaStore.open(InMemoryDurableStore(), agentKeyStore)
+            val owner = ownerStore.mint(random = Random(21))
+            val agent = agentStore.mint(random = Random(22))
+
+            val hostStore = InMemoryDurableStore()
+            val idStore = LavaIdentityStore(hostStore, hostKeyStore)
+            val revList = RevocationList.inMemory()
+            val accessStore = createAccessStore(hostStore, idStore, revList)
+            val rootA = RootId("root-agent-a")
+            val rootB = RootId("root-agent-b")
+
+            val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+            val recordA =
+                issueTestDelegation(
+                    issuerStore = ownerStore,
+                    issuer = owner,
+                    agent = agent,
+                    agentStore = agentStore,
+                    rootId = rootA,
+                    level = DelegatedScopeLevel.READ,
+                    notAfterMillis = now + 60_000L,
+                )
+            val policyA =
+                RootAccessPolicy.create(ReplicaId("host"), rootA, owner.id).apply {
+                    addAgentDelegation(recordA, ByteArray(0))
+                }
+            val policyB =
+                RootAccessPolicy.create(ReplicaId("host"), rootB, owner.id).apply {
+                    addAgentDelegation(recordA, ByteArray(0))
+                }
+            accessStore.setAccessPolicy(rootA, policyA)
+            accessStore.setAccessPolicy(rootB, policyB)
+
+            var fakeNow = now
+            val admissionPolicy =
+                RoomAdmissionPolicy.create(
+                    accessPolicyStore = accessStore,
+                    revocations = revList,
+                    deviceKeyStore = hostKeyStore,
+                    personas = fakePersonaCache(scheme = scheme),
+                    clockMillis = { fakeNow },
+                )
+
+            val req = admissionRequest(key = agent.key.id, displayName = "Agent", persona = agent.id)
+            assertIs<AdmissionDecision.Admit>(
+                admissionPolicy.createHostAdmission("lava:root:${rootA.value}").policy.decide(req),
+            )
+            val wrongRoot =
+                admissionPolicy.createHostAdmission("lava:root:${rootB.value}").policy.decide(req)
+            assertIs<AdmissionDecision.Reject>(wrongRoot)
+            assertEquals("unauthorized", (wrongRoot.code as RejectCode.Unknown).id)
+
+            fakeNow = recordA.notAfterMillis + 1L
+            val expired =
+                admissionPolicy.createHostAdmission("lava:root:${rootA.value}").policy.decide(req)
+            assertIs<AdmissionDecision.Reject>(expired)
+            assertEquals("unauthorized", (expired.code as RejectCode.Unknown).id)
+
+            accessStore.close()
+            idStore.close()
+        }
+
+        test("rejects forged/bad-signature, PublishedRevocations-revoked, and revoked-issuer delegations") {
+            val scheme = FakeKeyScheme(Random(30))
+            val hostKeyStore = fakePersonaKeyStore(scheme)
+            val ownerKeyStore = fakePersonaKeyStore(scheme)
+            val editorKeyStore = fakePersonaKeyStore(scheme)
+            val agentKeyStore = fakePersonaKeyStore(scheme)
+            val ownerStore = PersonaStore.open(InMemoryDurableStore(), ownerKeyStore)
+            val editorStore = PersonaStore.open(InMemoryDurableStore(), editorKeyStore)
+            val agentStore = PersonaStore.open(InMemoryDurableStore(), agentKeyStore)
+            val owner = ownerStore.mint(random = Random(31))
+            val editor = editorStore.mint(random = Random(32))
+            val agent = agentStore.mint(random = Random(33))
+
+            val hostStore = InMemoryDurableStore()
+            val idStore = LavaIdentityStore(hostStore, hostKeyStore)
+            val revList = RevocationList.inMemory()
+            val accessStore = createAccessStore(hostStore, idStore, revList)
+            val rootId = RootId("root-agent-sec")
+            val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+
+            val validRecord =
+                issueTestDelegation(
+                    issuerStore = editorStore,
+                    issuer = editor,
+                    agent = agent,
+                    agentStore = agentStore,
+                    rootId = rootId,
+                    level = DelegatedScopeLevel.EDIT,
+                    notAfterMillis = now + 120_000L,
+                )
+
+            val wireBytes =
+                Delegation.decode(
+                        validRecord.delegationWireHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray(),
+                    )!!
+                    .wire
+            wireBytes[wireBytes.size - 1] = (wireBytes[wireBytes.size - 1].toInt() xor 0xFF).toByte()
+            val forgedRecord = validRecord.copy(delegationWireHex = wireBytes.toHexString())
+
+            val forgedPolicy = RootAccessPolicy.create(ReplicaId("host"), rootId, owner.id)
+            forgedPolicy.addMember(ReplicaId("host"), editor.id, AccessRole.Editor, ByteArray(0))
+            forgedPolicy.addAgentDelegation(forgedRecord, ByteArray(0))
+            accessStore.setAccessPolicy(rootId, forgedPolicy)
+
+            val cache = fakePersonaCache(scheme = scheme)
+            val admissionPolicy =
+                RoomAdmissionPolicy.create(
+                    accessPolicyStore = accessStore,
+                    revocations = revList,
+                    deviceKeyStore = hostKeyStore,
+                    personas = cache,
+                    clockMillis = { now },
+                )
+            val req = admissionRequest(key = agent.key.id, displayName = "Agent", persona = agent.id)
+            val forgedDecision =
+                admissionPolicy.createHostAdmission("lava:root:${rootId.value}").policy.decide(req)
+            assertIs<AdmissionDecision.Reject>(forgedDecision)
+            assertEquals("unauthorized", (forgedDecision.code as RejectCode.Unknown).id)
+
+            val pubRevPolicy = RootAccessPolicy.create(ReplicaId("host"), rootId, owner.id)
+            pubRevPolicy.addMember(ReplicaId("host"), editor.id, AccessRole.Editor, ByteArray(0))
+            pubRevPolicy.addAgentDelegation(validRecord, ByteArray(0))
+            editorStore.revokeAgent(editor.id, agent.id)
+            val published = editorStore.publishRevocations(editor.id, editor.key)
+            pubRevPolicy.publishedRevocations = mapOf(editor.id.value to published.wire.toHexString())
+            accessStore.setAccessPolicy(rootId, pubRevPolicy)
+
+            val revDecision =
+                admissionPolicy.createHostAdmission("lava:root:${rootId.value}").policy.decide(req)
+            assertIs<AdmissionDecision.Reject>(revDecision)
+            assertEquals("revoked", (revDecision.code as RejectCode.Unknown).id)
+
+            val freshAgent = agentStore.mint(random = Random(34))
+            val freshRecord =
+                issueTestDelegation(
+                    issuerStore = editorStore,
+                    issuer = editor,
+                    agent = freshAgent,
+                    agentStore = agentStore,
+                    rootId = rootId,
+                    level = DelegatedScopeLevel.READ,
+                    notAfterMillis = now + 120_000L,
+                )
+            val revokedIssuerPolicy = RootAccessPolicy.create(ReplicaId("host"), rootId, owner.id)
+            revokedIssuerPolicy.addMember(ReplicaId("host"), editor.id, AccessRole.Editor, ByteArray(0))
+            revokedIssuerPolicy.addAgentDelegation(freshRecord, ByteArray(0))
+            revokedIssuerPolicy.revokeMemberWithRatchet(
+                replicaId = ReplicaId("host"),
+                memberPersonaId = editor.id.value,
+                newRootContentKey = ByteArray(32) { 1 },
+            )
+            accessStore.setAccessPolicy(rootId, revokedIssuerPolicy)
+
+            val reqFresh =
+                admissionRequest(
+                    key = freshAgent.key.id,
+                    displayName = "FreshAgent",
+                    persona = freshAgent.id,
+                )
+            val issuerRevDecision =
+                admissionPolicy.createHostAdmission("lava:root:${rootId.value}").policy.decide(reqFresh)
+            assertIs<AdmissionDecision.Reject>(issuerRevDecision)
+            assertEquals("revoked", (issuerRevDecision.code as RejectCode.Unknown).id)
 
             accessStore.close()
             idStore.close()

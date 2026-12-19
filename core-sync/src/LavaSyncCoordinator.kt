@@ -330,18 +330,27 @@ public class LavaSyncCoordinator(
     }
 
     @OptIn(ExperimentalSerializationApi::class)
-    private suspend fun createRootQuilterAndPresenceLocked(rootId: RootId) {
+    private suspend fun createRootQuilterAndPresenceLocked(
+        rootId: RootId,
+        overrideRoomKey: String? = null,
+    ) {
         val sharedRootId = rootId.value
         val channelId = NetworkRoomManager.rootChannelId(sharedRootId)
-        val policy = runSuspendCatching { accessPolicyStore.getAccessPolicy(rootId) }.getOrNull()
-        val currentEpoch = policy?.activeEpoch ?: 1L
-        val contentKey = runSuspendCatching {
-            keyManagementService.getRootContentKey(rootId, currentEpoch)
-        }
-            .getOrNull()
-        if (contentKey != null) {
-            val roomKey = LavaRendezvous.deriveSharedRootRoomKey(rootId, contentKey, currentEpoch)
-            networkRoomManager.setChannelRoomKey(channelId, roomKey)
+        if (overrideRoomKey == null) {
+            val policy = runSuspendCatching {
+                accessPolicyStore.getAccessPolicy(rootId)
+            }
+                .getOrNull()
+            val currentEpoch = policy?.activeEpoch ?: 1L
+            val contentKey = runSuspendCatching {
+                keyManagementService.getRootContentKey(rootId, currentEpoch)
+            }
+                .getOrNull()
+            if (contentKey != null) {
+                val roomKey =
+                    LavaRendezvous.deriveSharedRootRoomKey(rootId, contentKey, currentEpoch)
+                networkRoomManager.setChannelRoomKey(channelId, roomKey)
+            }
         }
         val muxSeam = networkRoomManager.getOrCreateMuxSeam(channelId)
         val provider =
@@ -371,6 +380,35 @@ public class LavaSyncCoordinator(
                 localDeltas = deltaFlow,
                 scope = scope,
                 dispatcher = dispatcher,
+                canMergeInbound = { sender, key ->
+                    val roster =
+                        networkRoomManager.activeRooms.value[channelId]?.roster?.value.orEmpty()
+                    val senderPersonaId = roster.firstOrNull { it.id == sender }?.persona?.value
+                    when (key) {
+                        is RootSyncKey.Tree,
+                        is RootSyncKey.Doc -> {
+                            val currentPolicy = accessPolicyStore.getAccessPolicy(rootId)
+                            if (currentPolicy == null) {
+                                true
+                            } else if (senderPersonaId == null) {
+                                false
+                            } else {
+                                accessPolicyStore.canWrite(rootId, senderPersonaId)
+                            }
+                        }
+                        is RootSyncKey.Policy -> {
+                            val currentPolicy = accessPolicyStore.getAccessPolicy(rootId)
+                            if (currentPolicy == null) {
+                                true
+                            } else if (senderPersonaId == null) {
+                                false
+                            } else {
+                                currentPolicy.isActiveMember(senderPersonaId) ||
+                                    currentPolicy.isActiveDelegatedAgent(senderPersonaId)
+                            }
+                        }
+                    }
+                },
             )
         val activePersonaId = runSuspendCatching {
             identityStore.getActivePersona()?.id
@@ -553,7 +591,8 @@ public class LavaSyncCoordinator(
     private fun handleEpochRotation(event: AccessPolicyEvent.EpochRotated) {
         scope.launch {
             val rootId = event.rootId
-            val (rootQuilter, deltaFlow, provider) =
+            val channelId = NetworkRoomManager.rootChannelId(rootId)
+            val (rootQuilter, _, provider) =
                 mutex.withLock {
                     Triple(
                         rootKeyedQuilters[rootId.value],
@@ -562,29 +601,56 @@ public class LavaSyncCoordinator(
                     )
                 }
 
-            // Broadcast new epoch policy
+            // Broadcast new epoch policy and wait for authorized connected peers to acknowledge
             val currentPolicy = accessPolicyStore.getAccessPolicy(rootId)
-            if (currentPolicy != null && deltaFlow != null) {
-                deltaFlow.emit(
-                    KeyedDelta(RootSyncKey.Policy, RootAccessPolicy.serialize(currentPolicy)),
-                )
-                provider?.refreshSummaries()
-            }
+            if (currentPolicy != null && rootQuilter != null) {
+                val expectedPeerIds =
+                    networkRoomManager.activeRooms.value[channelId]
+                        ?.roster
+                        ?.value
+                        .orEmpty()
+                        .filter { member ->
+                            member.id.value != presenceService.localPeerId.value &&
+                                member.persona?.value?.let { personaId ->
+                                    currentPolicy.isActiveMember(personaId) ||
+                                        currentPolicy.isActiveDelegatedAgent(personaId)
+                                } == true
+                        }
+                        .map { it.id }
+                        .toSet()
 
-            // Drain previous epoch channel/room once acknowledged on KeyedQuilter<RootSyncKey> or
-            // timed out
-            if (rootQuilter != null) {
-                withTimeoutOrNull(2.seconds) {
-                    runSuspendCatching {
-                        rootQuilter.ackFlowForKey(RootSyncKey.Policy).first()
+                val targetSeq =
+                    rootQuilter.applyAndTrackSeq(
+                        RootSyncKey.Policy,
+                        RootAccessPolicy.serialize(currentPolicy),
+                    )
+                provider?.refreshSummaries()
+
+                if (expectedPeerIds.isNotEmpty()) {
+                    val ackedPeers = mutableSetOf<us.tractat.kuilt.core.PeerId>()
+                    withTimeoutOrNull(2.seconds) {
+                        runSuspendCatching {
+                            rootQuilter.peerAckFlowForKey(RootSyncKey.Policy).first { (peer, seq) ->
+                                if (seq >= targetSeq && peer in expectedPeerIds) {
+                                    ackedPeers.add(peer)
+                                }
+                                ackedPeers.containsAll(expectedPeerIds)
+                            }
+                        }
                     }
                 }
             }
 
-            val contentKey = keyManagementService.getOrCreateRootContentKey(rootId, event.newEpoch)
-            val newRoomKey =
-                LavaRendezvous.deriveSharedRootRoomKey(rootId, contentKey, event.newEpoch)
-            rotateSharedRootEpoch(rootId, newRoomKey)
+            val stillSameQuilter = mutex.withLock {
+                rootKeyedQuilters[rootId.value] === rootQuilter
+            }
+            if (stillSameQuilter) {
+                val contentKey =
+                    keyManagementService.getOrCreateRootContentKey(rootId, event.newEpoch)
+                val newRoomKey =
+                    LavaRendezvous.deriveSharedRootRoomKey(rootId, contentKey, event.newEpoch)
+                rotateSharedRootEpoch(rootId, newRoomKey)
+            }
         }
     }
 
@@ -626,7 +692,7 @@ public class LavaSyncCoordinator(
             rootProviders.remove(rootId.value)
             rootLocalDeltaFlows.remove(rootId.value)
 
-            createRootQuilterAndPresenceLocked(rootId)
+            createRootQuilterAndPresenceLocked(rootId, overrideRoomKey = roomKey)
             updateSyncState()
             rootProviders[rootId.value]
         }
