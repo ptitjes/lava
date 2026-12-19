@@ -4,30 +4,165 @@ import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.di.CoreConfig
 import io.github.ptitjes.lava.core.foundation.di.PlatformPriority
+import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
+import io.github.ptitjes.lava.core.sync.DefaultKeyedQuiltCbor
+import io.github.ptitjes.lava.core.sync.EntityBinding
+import io.github.ptitjes.lava.core.sync.EntitySyncSummary
+import io.github.ptitjes.lava.core.sync.KeyedEntityProvider
+import io.github.ptitjes.lava.core.sync.KeyedQuilter
+import io.github.ptitjes.lava.core.sync.KeyedQuilterConfig
+import io.github.ptitjes.lava.core.sync.TypedEntityBinding
 import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.launch
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.fetchAndIncrement
+import kotlin.concurrent.atomics.update
 import kotlin.random.Random
-import us.tractat.kuilt.core.PeerId
-import us.tractat.kuilt.crdt.ReplicaId
-import us.tractat.kuilt.identity.DeviceRank
-import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
-import us.tractat.kuilt.identity.PersonaStore
-import us.tractat.kuilt.identity.test.FakeKeyScheme
-import us.tractat.kuilt.identity.test.TestOnlyKeyScheme
-import us.tractat.kuilt.identity.test.fakePersonaKeyStore
-import us.tractat.kuilt.session.ActAs
-import us.tractat.kuilt.session.SessionRole
-import us.tractat.kuilt.store.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
+import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.crdt.Quilted
+import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.crdt.VersionVector
+import us.tractat.kuilt.identity.DeviceRank
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.PersonaCache
+import us.tractat.kuilt.identity.PersonaStore
+import us.tractat.kuilt.identity.RevocationList
+import us.tractat.kuilt.identity.test.FakeKeyScheme
+import us.tractat.kuilt.identity.test.TestOnlyKeyScheme
+import us.tractat.kuilt.identity.test.fakePersonaKeyStore
+import us.tractat.kuilt.session.ActAs
+import us.tractat.kuilt.session.SessionRole
+import us.tractat.kuilt.store.DurableStore
+import us.tractat.kuilt.store.InMemoryDurableStore
+import us.tractat.kuilt.store.StoreKey
 
-@OptIn(TestOnlyKeyScheme::class)
+@OptIn(ExperimentalAtomicApi::class)
+private class RecordingDurableStore(
+    private val delegate: DurableStore = InMemoryDurableStore(),
+) : DurableStore {
+    private val _writeCount = AtomicInt(0)
+    private val _deleteCount = AtomicInt(0)
+    private val _writtenKeys = AtomicReference<List<StoreKey>>(emptyList())
+
+    val writeCount: Int
+        get() = _writeCount.load()
+
+    val deleteCount: Int
+        get() = _deleteCount.load()
+
+    val writtenKeys: List<StoreKey>
+        get() = _writtenKeys.load()
+
+    override suspend fun read(key: StoreKey): ByteArray? = delegate.read(key)
+
+    override suspend fun write(key: StoreKey, bytes: ByteArray) {
+        val _ = _writeCount.fetchAndIncrement()
+        _writtenKeys.update { it + key }
+        delegate.write(key, bytes)
+    }
+
+    override suspend fun delete(key: StoreKey) {
+        val _ = _deleteCount.fetchAndIncrement()
+        delegate.delete(key)
+    }
+}
+
+@Serializable
+private data class HandoffSetState(
+    val items: Set<String> = emptySet(),
+    val delivered: Map<String, Long> = emptyMap(),
+) : Quilted<HandoffSetState> {
+    override fun piece(other: HandoffSetState): HandoffSetState {
+        val mergedItems = items + other.items
+        val mergedDelivered = delivered.toMutableMap()
+        for ((k, v) in other.delivered) {
+            val prev = mergedDelivered[k] ?: 0L
+            if (v > prev) mergedDelivered[k] = v
+        }
+        return HandoffSetState(mergedItems, mergedDelivered)
+    }
+
+    fun toWatermark(): CausalWatermark =
+        CausalWatermark(
+            delivered = VersionVector(delivered.mapKeys { ReplicaId(it.key) }),
+        )
+
+    fun stateRoot(): Long {
+        var h = 0L
+        for (item in items) {
+            h = h xor item.hashCode().toLong()
+        }
+        return h
+    }
+}
+
+@OptIn(ExperimentalAtomicApi::class, ExperimentalSerializationApi::class)
+private class HandoffEntityStore : KeyedEntityProvider<String> {
+    private val states = AtomicReference<Map<String, HandoffSetState>>(emptyMap())
+
+    fun get(key: String): HandoffSetState = states.load()[key] ?: HandoffSetState()
+
+    fun putLocal(key: String, item: String, replica: ReplicaId, seq: Long): ByteArray {
+        val delta = HandoffSetState(setOf(item), mapOf(replica.value to seq))
+        states.update { current ->
+            val prev = current[key] ?: HandoffSetState()
+            current + (key to prev.piece(delta))
+        }
+        return DefaultKeyedQuiltCbor.encodeToByteArray(HandoffSetState.serializer(), delta)
+    }
+
+    override fun listSummaries(): Map<String, EntitySyncSummary> =
+        states.load().mapValues { (_, s) ->
+            EntitySyncSummary(
+                priority = 2,
+                watermark = s.toWatermark(),
+                stateRoot = s.stateRoot(),
+            )
+        }
+
+    override suspend fun openBinding(key: String): EntityBinding =
+        TypedEntityBinding(
+            serializer = HandoffSetState.serializer(),
+            getState = { get(key) },
+            mergeState = { incoming ->
+                var changed = false
+                states.update { current ->
+                    val prev = current[key] ?: HandoffSetState()
+                    val merged = prev.piece(incoming)
+                    changed = merged != prev
+                    if (changed) current + (key to merged) else current
+                }
+                changed
+            },
+            computeSummary = { s ->
+                EntitySyncSummary(
+                    priority = 2,
+                    watermark = s.toWatermark(),
+                    stateRoot = s.stateRoot(),
+                )
+            },
+        )
+}
+
+@OptIn(TestOnlyKeyScheme::class, ExperimentalSerializationApi::class)
 val NetworkRoomManagerTest by testSuite {
 
     testSuite("Channel URI formatting") {
@@ -67,7 +202,8 @@ val NetworkRoomManagerTest by testSuite {
             }
         }
 
-        test("elects Desktop peer as host over Mobile and Web peers in electLobby") {
+        test("elects Desktop peer as host over Mobile and Web peers in electLobby.") {
+            InMemoryMeshLoom.reset()
             val mgrDesktop = LavaNetworkRoomManager(
                 loom = InMemoryMeshLoom(PeerId("peer-desktop")),
                 peerId = "peer-desktop",
@@ -80,22 +216,68 @@ val NetworkRoomManagerTest by testSuite {
                 deviceKeyStore = InMemoryDeviceKeyStore(),
                 config = CoreConfig(electionPriority = PlatformPriority.MOBILE, joinAttemptTimeoutMs = 300L),
             )
+            val mgrWeb = LavaNetworkRoomManager(
+                loom = InMemoryMeshLoom(PeerId("peer-web")),
+                peerId = "peer-web",
+                deviceKeyStore = InMemoryDeviceKeyStore(),
+                config = CoreConfig(electionPriority = PlatformPriority.WEB, joinAttemptTimeoutMs = 300L),
+            )
 
             try {
                 val roomKey = "test-priority-room-key"
                 val handleDesktop = mgrDesktop.openUserRoom("alice", roomKey)
                 val handleMobile = mgrMobile.openUserRoom("alice", roomKey)
+                val handleWeb = mgrWeb.openUserRoom("alice", roomKey)
 
                 until(5.seconds) {
                     handleDesktop.room.role.value == SessionRole.Host &&
-                        handleMobile.room.role.value == SessionRole.Joiner
+                        handleMobile.room.role.value == SessionRole.Joiner &&
+                        handleWeb.room.role.value == SessionRole.Joiner
                 }
 
                 assertEquals(SessionRole.Host, handleDesktop.room.role.value)
                 assertEquals(SessionRole.Joiner, handleMobile.room.role.value)
+                assertEquals(SessionRole.Joiner, handleWeb.room.role.value)
             } finally {
                 mgrDesktop.closeSuspending()
                 mgrMobile.closeSuspending()
+                mgrWeb.closeSuspending()
+                InMemoryMeshLoom.reset()
+            }
+        }
+
+        test("elects Mobile peer as host over Web peer in electLobby.") {
+            InMemoryMeshLoom.reset()
+            assertTrue(PlatformPriority.MOBILE > PlatformPriority.WEB)
+            val mgrMobile = LavaNetworkRoomManager(
+                loom = InMemoryMeshLoom(PeerId("peer-mobile-tier")),
+                peerId = "peer-mobile-tier",
+                deviceKeyStore = InMemoryDeviceKeyStore(),
+                config = CoreConfig(electionPriority = PlatformPriority.MOBILE, joinAttemptTimeoutMs = 300L),
+            )
+            val mgrWeb = LavaNetworkRoomManager(
+                loom = InMemoryMeshLoom(PeerId("peer-web-tier")),
+                peerId = "peer-web-tier",
+                deviceKeyStore = InMemoryDeviceKeyStore(),
+                config = CoreConfig(electionPriority = PlatformPriority.WEB, joinAttemptTimeoutMs = 300L),
+            )
+
+            try {
+                val roomKey = "test-mobile-web-room-key"
+                val handleMobile = mgrMobile.openUserRoom("alice-mobile-web", roomKey)
+                val handleWeb = mgrWeb.openUserRoom("alice-mobile-web", roomKey)
+
+                until(5.seconds) {
+                    handleMobile.room.role.value == SessionRole.Host &&
+                        handleWeb.room.role.value == SessionRole.Joiner
+                }
+
+                assertEquals(SessionRole.Host, handleMobile.room.role.value)
+                assertEquals(SessionRole.Joiner, handleWeb.room.role.value)
+            } finally {
+                mgrMobile.closeSuspending()
+                mgrWeb.closeSuspending()
+                InMemoryMeshLoom.reset()
             }
         }
 
@@ -154,6 +336,128 @@ val NetworkRoomManagerTest by testSuite {
             } finally {
                 mgrDesktop.closeSuspending()
                 mgrMobile.closeSuspending()
+            }
+        }
+
+        test("preserves KeyedQuilter state and pending frames with zero data loss across preemptive handoff.") {
+            InMemoryMeshLoom.reset()
+            val mgrMobile = LavaNetworkRoomManager(
+                loom = InMemoryMeshLoom(PeerId("peer-quilt-mobile")),
+                peerId = "peer-quilt-mobile",
+                deviceKeyStore = InMemoryDeviceKeyStore(),
+                config = CoreConfig(electionPriority = PlatformPriority.MOBILE, joinAttemptTimeoutMs = 300L),
+            )
+            val mgrDesktop = LavaNetworkRoomManager(
+                loom = InMemoryMeshLoom(PeerId("peer-quilt-desktop")),
+                peerId = "peer-quilt-desktop",
+                deviceKeyStore = InMemoryDeviceKeyStore(),
+                config = CoreConfig(electionPriority = PlatformPriority.DESKTOP, joinAttemptTimeoutMs = 300L),
+            )
+            val quiltScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val storeMobile = HandoffEntityStore()
+            val storeDesktop = HandoffEntityStore()
+            var qMobile: KeyedQuilter<String>? = null
+            var qDesktop: KeyedQuilter<String>? = null
+
+            try {
+                val rootId = RootId("root-handoff-quilt")
+                val roomKey = "handoff-quilt-key"
+                val handleMobile = mgrMobile.openSharedRootRoom(rootId, roomKey)
+                val initialMuxMobile = handleMobile.muxSeam
+
+                until(5.seconds) {
+                    handleMobile.room.role.value == SessionRole.Host
+                }
+
+                val mobileQuilter = KeyedQuilter(
+                    selfReplicaId = ReplicaId("mobile"),
+                    muxSeam = handleMobile.muxSeam,
+                    keySerializer = String.serializer(),
+                    provider = storeMobile,
+                    scope = quiltScope,
+                    config = KeyedQuilterConfig(antiEntropyInterval = 100.milliseconds),
+                ).also { qMobile = it }
+
+                mobileQuilter.apply(
+                    "doc:1",
+                    storeMobile.putLocal("doc:1", "before-handoff-1", ReplicaId("mobile"), 1L),
+                )
+                mobileQuilter.apply(
+                    "doc:2",
+                    storeMobile.putLocal("doc:2", "before-handoff-2", ReplicaId("mobile"), 1L),
+                )
+
+                // Desktop joins and triggers preemptive handoff while Mobile emits frames across the boundary
+                val handleDesktop = mgrDesktop.openSharedRootRoom(rootId, roomKey)
+                val initialMuxDesktop = handleDesktop.muxSeam
+                val desktopQuilter = KeyedQuilter(
+                    selfReplicaId = ReplicaId("desktop"),
+                    muxSeam = handleDesktop.muxSeam,
+                    keySerializer = String.serializer(),
+                    provider = storeDesktop,
+                    scope = quiltScope,
+                    config = KeyedQuilterConfig(antiEntropyInterval = 100.milliseconds),
+                ).also { qDesktop = it }
+
+                val duringHandoffJob = launch {
+                    mobileQuilter.apply(
+                        "doc:1",
+                        storeMobile.putLocal("doc:1", "during-handoff-1", ReplicaId("mobile"), 2L),
+                    )
+                    mobileQuilter.apply(
+                        "doc:1",
+                        storeMobile.putLocal("doc:1", "during-handoff-2", ReplicaId("mobile"), 3L),
+                    )
+                }
+
+                withClue("Desktop takes over hosting while Mobile transitions to Joiner") {
+                    until(15.seconds) {
+                        val mobileRoom = mgrMobile.activeRooms.value[handleMobile.channelId]
+                        val desktopRoom = mgrDesktop.activeRooms.value[handleDesktop.channelId]
+                        desktopRoom?.role?.value == SessionRole.Host &&
+                            mobileRoom?.role?.value == SessionRole.Joiner
+                    }
+                }
+                duringHandoffJob.join()
+
+                assertSame(initialMuxMobile, mgrMobile.getOrCreateMuxSeam(handleMobile.channelId))
+                assertSame(initialMuxDesktop, mgrDesktop.getOrCreateMuxSeam(handleDesktop.channelId))
+
+                // Continue replicating after Desktop takes over hosting
+                desktopQuilter.apply(
+                    "doc:1",
+                    storeDesktop.putLocal("doc:1", "after-handoff-desktop", ReplicaId("desktop"), 1L),
+                )
+                mobileQuilter.apply(
+                    "doc:1",
+                    storeMobile.putLocal("doc:1", "after-handoff-mobile", ReplicaId("mobile"), 4L),
+                )
+
+                val expectedDoc1 = setOf(
+                    "before-handoff-1",
+                    "during-handoff-1",
+                    "during-handoff-2",
+                    "after-handoff-desktop",
+                    "after-handoff-mobile",
+                )
+                val expectedDoc2 = setOf("before-handoff-2")
+
+                withClue("KeyedQuilter converges both peers with zero data loss after handoff") {
+                    until(15.seconds) {
+                        storeMobile.get("doc:1").items == expectedDoc1 &&
+                            storeDesktop.get("doc:1").items == expectedDoc1 &&
+                            storeMobile.get("doc:2").items == expectedDoc2 &&
+                            storeDesktop.get("doc:2").items == expectedDoc2
+                    }
+                }
+                assertEquals(mobileQuilter.currentCollectionRoot(), desktopQuilter.currentCollectionRoot())
+            } finally {
+                qMobile?.close()
+                qDesktop?.close()
+                quiltScope.cancel()
+                mgrDesktop.closeSuspending()
+                mgrMobile.closeSuspending()
+                InMemoryMeshLoom.reset()
             }
         }
 
@@ -224,18 +528,45 @@ val NetworkRoomManagerTest by testSuite {
             }
         }
 
-        test("openEphemeralRoom creates throwaway in-memory room with unlinkable derived PeerId and zero durable writes") {
+        test("openEphemeralRoom creates throwaway in-memory room with unlinkable derived PeerId and zero durable writes.") {
+            InMemoryMeshLoom.reset()
+            val durableStore1 = RecordingDurableStore(InMemoryDurableStore())
+            val durableStore2 = RecordingDurableStore(InMemoryDurableStore())
+            val keyStore1 = InMemoryDeviceKeyStore()
+            val keyStore2 = InMemoryDeviceKeyStore()
+            val revocations1 = RevocationList.open(durableStore1)
+            val revocations2 = RevocationList.open(durableStore2)
+            val personaCache1 = PersonaCache.open(durableStore1, bound = 1024, keys = keyStore1)
+            val personaCache2 = PersonaCache.open(durableStore2, bound = 1024, keys = keyStore2)
+            PersonaStore.open(durableStore1, keyStore1)
+            PersonaStore.open(durableStore2, keyStore2)
+
+            assertEquals(0, durableStore1.writeCount)
+            assertEquals(0, durableStore2.writeCount)
+
             val mgr1 = LavaNetworkRoomManager(
                 loom = InMemoryMeshLoom(PeerId("peer-eph-1")),
                 peerId = "peer-eph-1",
-                deviceKeyStore = InMemoryDeviceKeyStore(),
+                deviceKeyStore = keyStore1,
+                roomAdmissionPolicy = RoomAdmissionPolicy.open(
+                    revocations = revocations1,
+                    deviceKeyStore = keyStore1,
+                    personas = personaCache1,
+                ),
                 config = CoreConfig(joinAttemptTimeoutMs = 100L),
+                actAsProvider = ActAsProvider { error("openEphemeralRoom must not resolve durable actAsProvider") },
             )
             val mgr2 = LavaNetworkRoomManager(
                 loom = InMemoryMeshLoom(PeerId("peer-eph-2")),
                 peerId = "peer-eph-2",
-                deviceKeyStore = InMemoryDeviceKeyStore(),
+                deviceKeyStore = keyStore2,
+                roomAdmissionPolicy = RoomAdmissionPolicy.open(
+                    revocations = revocations2,
+                    deviceKeyStore = keyStore2,
+                    personas = personaCache2,
+                ),
                 config = CoreConfig(joinAttemptTimeoutMs = 100L),
+                actAsProvider = ActAsProvider { error("openEphemeralRoom must not resolve durable actAsProvider") },
             )
 
             try {
@@ -255,8 +586,10 @@ val NetworkRoomManagerTest by testSuite {
                 mgr1.closeRoom(otherChannel)
 
                 until(5.seconds) {
-                    handle1.room.roster.value.isNotEmpty() || handle2.room.roster.value.isNotEmpty()
+                    handle1.room.roster.value.isNotEmpty() && handle2.room.roster.value.isNotEmpty()
                 }
+                assertEquals(0, durableStore1.writeCount)
+                assertEquals(0, durableStore2.writeCount)
 
                 val ch1 = handle1.muxSeam.channel(0x00)
                 val ch2 = handle2.muxSeam.channel(0x00)
@@ -271,9 +604,23 @@ val NetworkRoomManagerTest by testSuite {
                     receivedText == "ephemeral-payload"
                 }
                 collectJob.cancelAndJoin()
+                assertEquals(0, durableStore1.writeCount)
+                assertEquals(0, durableStore2.writeCount)
+
+                mgr1.closeRoom(ephemeralChannel)
+                mgr2.closeRoom(ephemeralChannel)
+                assertEquals(0, durableStore1.writeCount)
+                assertEquals(0, durableStore2.writeCount)
             } finally {
                 mgr1.closeSuspending()
                 mgr2.closeSuspending()
+                assertEquals(0, durableStore1.writeCount)
+                assertEquals(0, durableStore2.writeCount)
+                assertEquals(0, durableStore1.deleteCount)
+                assertEquals(0, durableStore2.deleteCount)
+                assertTrue(durableStore1.writtenKeys.isEmpty())
+                assertTrue(durableStore2.writtenKeys.isEmpty())
+                InMemoryMeshLoom.reset()
             }
         }
 
