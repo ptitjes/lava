@@ -16,6 +16,7 @@ import io.github.ptitjes.lava.core.foundation.storage.PrefixedDurableStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.core.settings.ThemeMode
+import io.github.ptitjes.lava.net.KtorHubInceptionLookup
 import io.github.ptitjes.lava.ui.di.AppGraph
 import io.github.ptitjes.lava.ui.identity.onboarding.SplashScreen
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -74,6 +75,7 @@ public fun AppPreview(
                         personaStore = personaStore,
                         personaCache = personaCache,
                         dispatcher = Dispatchers.Default,
+                        hubInceptionLookup = KtorHubInceptionLookup(),
                     )
             val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
             coreGraph.start()

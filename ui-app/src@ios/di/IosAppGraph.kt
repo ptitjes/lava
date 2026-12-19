@@ -15,6 +15,7 @@ import io.github.ptitjes.lava.core.settings.LavaSettingsStore
 import io.github.ptitjes.lava.core.settings.SettingsStore
 import io.github.ptitjes.lava.net.DynamicCompositeLoom
 import io.github.ptitjes.lava.net.HubPlyController
+import io.github.ptitjes.lava.net.KtorHubInceptionLookup
 import io.github.ptitjes.lava.net.NwPlatformLoom
 import io.ktor.client.*
 import kotlinx.coroutines.CoroutineDispatcher
@@ -141,6 +142,7 @@ public object IosAppGraphs {
                         personaCache = personaCache,
                         dispatcher = dispatcher,
                         config = CoreConfig(electionPriority = PlatformPriority.MOBILE),
+                        hubInceptionLookup = KtorHubInceptionLookup(dispatcher = dispatcher),
                     )
             val appGraph =
                 createGraphFactory<AppGraph.Factory>()
@@ -184,6 +186,7 @@ public object IosAppGraphs {
                         personaCache = personaCache,
                         dispatcher = dispatcher,
                         config = CoreConfig(electionPriority = PlatformPriority.MOBILE),
+                        hubInceptionLookup = KtorHubInceptionLookup(dispatcher = dispatcher),
                     )
             val appGraph =
                 createGraphFactory<AppGraph.Factory>()
