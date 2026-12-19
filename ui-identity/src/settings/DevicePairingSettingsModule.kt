@@ -34,4 +34,14 @@ public object DevicePairingSettingsModule {
             order = 10,
             screen = DevicePairingScreen(scrollable = false),
         )
+
+    @Provides
+    @IntoSet
+    public fun providePersonaBackupSettingsPanel(): SettingsPanel =
+        SettingsPanel(
+            id = SettingsPanelId("devices.backup"),
+            nodeId = SettingsNodeId("devices"),
+            order = 20,
+            screen = PersonaBackupSettingsScreen,
+        )
 }

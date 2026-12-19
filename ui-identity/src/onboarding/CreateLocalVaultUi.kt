@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
+import io.github.ptitjes.lava.ui.identity.keyring.savePublicPersonaFile
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaCheckbox
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
@@ -52,6 +53,18 @@ import kotlinx.coroutines.launch
 public fun CreateLocalVaultUi(
     state: CreateLocalVaultScreen.State,
     modifier: Modifier = Modifier,
+) {
+    CreateLocalVaultContent(
+        state = state,
+        modifier = modifier,
+    )
+}
+
+@Composable
+internal fun CreateLocalVaultContent(
+    state: CreateLocalVaultScreen.State,
+    modifier: Modifier = Modifier,
+    onSaveFile: (suggestedFileName: String, content: String) -> String? = ::savePublicPersonaFile,
 ) {
     Box(
         modifier = modifier.fillMaxSize().background(LavaTheme.colors.surface).padding(24.dp),
@@ -71,6 +84,8 @@ public fun CreateLocalVaultUi(
                     CreateLocalVaultScreen.Step.RECOVERY_PHRASE -> RecoveryPhraseStep(state)
                     CreateLocalVaultScreen.Step.NAMES -> NamesStep(state)
                     CreateLocalVaultScreen.Step.BIOMETRIC_PREFERENCE -> BiometricStep(state)
+                    CreateLocalVaultScreen.Step.INCEPTION_BUNDLE ->
+                        InceptionBundleStep(state = state, onSaveFile = onSaveFile)
                 }
 
                 if (state.errorMessage != null) {
@@ -81,32 +96,7 @@ public fun CreateLocalVaultUi(
                 }
             }
 
-            when (state.step) {
-                CreateLocalVaultScreen.Step.RECOVERY_PHRASE ->
-                    WizardNavigationRow(
-                        backLabel = "Back",
-                        onBack = { state.eventSink(CreateLocalVaultScreen.Event.Back) },
-                        nextLabel = "Continue",
-                        nextEnabled = state.canAdvanceFromPhrase,
-                        onNext = { state.eventSink(CreateLocalVaultScreen.Event.NextFromPhrase) },
-                    )
-                CreateLocalVaultScreen.Step.NAMES ->
-                    WizardNavigationRow(
-                        backLabel = "Back",
-                        onBack = { state.eventSink(CreateLocalVaultScreen.Event.Back) },
-                        nextLabel = "Continue",
-                        nextEnabled = state.canAdvanceFromNames,
-                        onNext = { state.eventSink(CreateLocalVaultScreen.Event.NextFromNames) },
-                    )
-                CreateLocalVaultScreen.Step.BIOMETRIC_PREFERENCE ->
-                    WizardNavigationRow(
-                        backLabel = "Back",
-                        onBack = { state.eventSink(CreateLocalVaultScreen.Event.Back) },
-                        nextLabel = if (state.isSubmitting) "Creating..." else "Create Vault",
-                        nextEnabled = !state.isSubmitting,
-                        onNext = { state.eventSink(CreateLocalVaultScreen.Event.Complete) },
-                    )
-            }
+            WizardBottomBar(state = state)
         }
     }
 }
@@ -118,16 +108,18 @@ private fun StepHeader(step: CreateLocalVaultScreen.Step) {
             CreateLocalVaultScreen.Step.RECOVERY_PHRASE -> 1
             CreateLocalVaultScreen.Step.NAMES -> 2
             CreateLocalVaultScreen.Step.BIOMETRIC_PREFERENCE -> 3
+            CreateLocalVaultScreen.Step.INCEPTION_BUNDLE -> 4
         }
     val title =
         when (step) {
             CreateLocalVaultScreen.Step.RECOVERY_PHRASE -> "Save your recovery phrase"
             CreateLocalVaultScreen.Step.NAMES -> "Name your profile and device"
             CreateLocalVaultScreen.Step.BIOMETRIC_PREFERENCE -> "Biometric lock"
+            CreateLocalVaultScreen.Step.INCEPTION_BUNDLE -> "Back up your public Inception bundle"
         }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         BasicText(
-            text = "Step $stepNumber of 3",
+            text = "Step $stepNumber of 4",
             style =
                 TextStyle(
                     color = LavaTheme.colors.accentPrimary,
@@ -173,23 +165,6 @@ private fun RecoveryPhraseStep(state: CreateLocalVaultScreen.State) {
         enabled = state.recoveryWords.isNotEmpty(),
     ) {
         LavaText(if (state.isPhraseCopied) "Copied!" else "Copy recovery phrase")
-    }
-
-    if (state.inceptionBundleText != null) {
-        LavaOutlinedButton(
-            onClick = {
-                coroutineScope.launch {
-                    val _ = runSuspendCatching {
-                        clipboard.setClipEntry(createClipEntry(state.inceptionBundleText))
-                    }
-                }
-                state.eventSink(CreateLocalVaultScreen.Event.CopyInceptionBundle)
-            },
-        ) {
-            LavaText(
-                if (state.isBundleCopied) "Copied Inception Bundle!" else "Copy Inception Bundle",
-            )
-        }
     }
 
     SavedPhraseCheckbox(

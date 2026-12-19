@@ -11,24 +11,25 @@ import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.ui.identity.createTestCoreGraph
+import io.github.ptitjes.lava.core.identity.InceptionBundle
 import io.github.ptitjes.lava.core.settings.DeviceProfileSettings
 import io.github.ptitjes.lava.core.settings.SecuritySettings
 import io.github.ptitjes.lava.core.settings.SettingsScope
 import io.github.ptitjes.lava.core.settings.UserProfileSettings
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
+import io.github.ptitjes.lava.ui.identity.createTestCoreGraph
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import us.tractat.kuilt.store.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import us.tractat.kuilt.store.InMemoryDurableStore
 
 @OptIn(ExperimentalTestApi::class)
 val CreateLocalVaultTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
-    test("CreateLocalVaultPresenter gates Step 1 on checkbox, persists all state on Complete, starts CoreGraph, ensures personal Root, and opens Workbench") {
+    test("CreateLocalVaultPresenter gates Step 1 on checkbox, persists all state on Complete, surfaces InceptionBundle step, and opens Workbench") {
         val store = InMemoryDurableStore()
         val coreGraph = createTestCoreGraph(store = store, autoStart = false)
         val navigator = FakeNavigator(CreateLocalVaultScreen)
@@ -97,17 +98,47 @@ val CreateLocalVaultTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             // Submitting state
             val submittingState = awaitItem()
             assertTrue(submittingState.isSubmitting)
-            // Completion state
-            val doneState = awaitItem()
-            assertFalse(doneState.isSubmitting)
-
-            val resetEvent = navigator.awaitResetRoot()
-            assertEquals(WorkbenchScreen(showUsageTourPrompt = true), resetEvent.newRoot)
+            // Post-mint Inception Bundle export step
+            val bundleStepState = awaitItem()
+            assertFalse(bundleStepState.isSubmitting)
+            assertEquals(CreateLocalVaultScreen.Step.INCEPTION_BUNDLE, bundleStepState.step)
             assertTrue(coreStarted)
 
-            // Verify persisted identity
             val identityState = coreGraph.identityStore.identityState.value
             assertNotNull(identityState)
+            assertEquals(identityState.userId, bundleStepState.personaId)
+
+            val bundleText = assertNotNull(bundleStepState.inceptionBundleText)
+            val parsedTextBundle = InceptionBundle.parse(bundleText)
+            assertEquals(identityState.userId, parsedTextBundle.personaId)
+
+            val qrPayload = assertNotNull(bundleStepState.inceptionBundleQrPayload)
+            val parsedQrBundle = InceptionBundle.parse(qrPayload)
+            assertEquals(identityState.userId, parsedQrBundle.personaId)
+
+            // Verify export feedback events
+            bundleStepState.eventSink(CreateLocalVaultScreen.Event.CopyInceptionBundle)
+            val copiedBundleState = awaitItem()
+            assertTrue(copiedBundleState.isBundleCopied)
+
+            copiedBundleState.eventSink(CreateLocalVaultScreen.Event.CopyInceptionBundleQr)
+            val copiedQrState = awaitItem()
+            assertTrue(copiedQrState.isBundleQrCopied)
+
+            copiedQrState.eventSink(
+                CreateLocalVaultScreen.Event.SavedInceptionBundleFile("/tmp/persona-backup.json"),
+            )
+            val savedFileState = awaitItem()
+            assertEquals("/tmp/persona-backup.json", savedFileState.savedBundleFilePath)
+
+            // Back on INCEPTION_BUNDLE must not re-mint or pop
+            savedFileState.eventSink(CreateLocalVaultScreen.Event.Back)
+            expectNoEvents()
+
+            // Finish onboarding -> opens Workbench
+            savedFileState.eventSink(CreateLocalVaultScreen.Event.FinishOnboarding)
+            val resetEvent = navigator.awaitResetRoot()
+            assertEquals(WorkbenchScreen(showUsageTourPrompt = true), resetEvent.newRoot)
 
             // Verify User Settings (Display Name)
             val userProfile =
@@ -148,35 +179,33 @@ val CreateLocalVaultTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         val events = mutableListOf<CreateLocalVaultScreen.Event>()
         val words = List(24) { "word${it + 1}" }
 
-        
-            setContent {
-                LavaTheme {
-                    CreateLocalVaultUi(
-                        state =
-                            CreateLocalVaultScreen.State(
-                                step = CreateLocalVaultScreen.Step.RECOVERY_PHRASE,
-                                recoveryWords = words,
-                                hasSavedPhrase = false,
-                                eventSink = { events.add(it) },
-                            ),
-                    )
-                }
+        setContent {
+            LavaTheme {
+                CreateLocalVaultUi(
+                    state =
+                        CreateLocalVaultScreen.State(
+                            step = CreateLocalVaultScreen.Step.RECOVERY_PHRASE,
+                            recoveryWords = words,
+                            hasSavedPhrase = false,
+                            eventSink = { events.add(it) },
+                        ),
+                )
             }
+        }
 
-            onNodeWithText("Step 1 of 3").assertIsDisplayed()
-            onNodeWithText("1. word1").assertIsDisplayed()
-            onNodeWithText("24. word24").assertIsDisplayed()
+        onNodeWithText("Step 1 of 4").assertIsDisplayed()
+        onNodeWithText("1. word1").assertIsDisplayed()
+        onNodeWithText("24. word24").assertIsDisplayed()
 
-            // Continue is disabled when checkbox is unchecked
-            onNodeWithText("Continue").performClick()
-            assertFalse(events.contains(CreateLocalVaultScreen.Event.NextFromPhrase))
+        // Continue is disabled when checkbox is unchecked
+        onNodeWithText("Continue").performClick()
+        assertFalse(events.contains(CreateLocalVaultScreen.Event.NextFromPhrase))
 
-            onNodeWithText("Copy recovery phrase").performClick()
-            onNodeWithText("I have saved my recovery phrase").performClick()
+        onNodeWithText("Copy recovery phrase").performClick()
+        onNodeWithText("I have saved my recovery phrase").performClick()
 
-            assertTrue(events.contains(CreateLocalVaultScreen.Event.CopyPhrase))
-            assertTrue(events.contains(CreateLocalVaultScreen.Event.ToggleSavedPhrase(true)))
-        
+        assertTrue(events.contains(CreateLocalVaultScreen.Event.CopyPhrase))
+        assertTrue(events.contains(CreateLocalVaultScreen.Event.ToggleSavedPhrase(true)))
     }
 
     composeUiTest("CreateLocalVaultUi renders Step 2 and dispatches input events") {
@@ -196,7 +225,7 @@ val CreateLocalVaultTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             }
         }
 
-        onNodeWithText("Step 2 of 3").assertIsDisplayed()
+        onNodeWithText("Step 2 of 4").assertIsDisplayed()
         val textFields = onAllNodes(hasSetTextAction())
         textFields[0].performTextInput("Bob")
         textFields[1].performTextReplacement("Bob Desktop")
@@ -225,11 +254,54 @@ val CreateLocalVaultTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             }
         }
 
-        onNodeWithText("Step 3 of 3").assertIsDisplayed()
+        onNodeWithText("Step 3 of 4").assertIsDisplayed()
         onNodeWithText("Enable biometric lock").performClick()
         onNodeWithText("Create Vault").performClick()
 
         assertTrue(events.contains(CreateLocalVaultScreen.Event.ToggleBiometricLock(true)))
         assertTrue(events.contains(CreateLocalVaultScreen.Event.Complete))
+    }
+
+    composeUiTest("CreateLocalVaultUi renders Step 4 Inception bundle export and dispatches copy, save, and finish events") {
+        val events = mutableListOf<CreateLocalVaultScreen.Event>()
+        val bundleJson = """{"personaId":"persona:alice","wireHex":"abcd"}"""
+
+        setContent {
+            LavaTheme {
+                CreateLocalVaultContent(
+                    state =
+                        CreateLocalVaultScreen.State(
+                            step = CreateLocalVaultScreen.Step.INCEPTION_BUNDLE,
+                            personaId = "persona:alice",
+                            inceptionBundleText = bundleJson,
+                            inceptionBundleQrPayload = "lava-inception-v1:abcd",
+                            eventSink = { events.add(it) },
+                        ),
+                    onSaveFile = { suggestedName, content ->
+                        assertEquals("persona-alice.json", suggestedName)
+                        assertEquals(bundleJson, content)
+                        "/tmp/persona-alice.json"
+                    },
+                )
+            }
+        }
+
+        onNodeWithText("Step 4 of 4").assertIsDisplayed()
+        onNodeWithText("Back up your public Inception bundle").assertIsDisplayed()
+        onNodeWithText("persona:alice").assertIsDisplayed()
+
+        onNodeWithText("Copy QR").performClick()
+        onNodeWithText("Save File").performClick()
+        onNodeWithText("Copy Bundle").performClick()
+        onNodeWithText("Open Workspace").performClick()
+
+        assertTrue(events.contains(CreateLocalVaultScreen.Event.CopyInceptionBundleQr))
+        assertTrue(
+            events.contains(
+                CreateLocalVaultScreen.Event.SavedInceptionBundleFile("/tmp/persona-alice.json"),
+            ),
+        )
+        assertTrue(events.contains(CreateLocalVaultScreen.Event.CopyInceptionBundle))
+        assertTrue(events.contains(CreateLocalVaultScreen.Event.FinishOnboarding))
     }
 }
