@@ -924,6 +924,7 @@ private constructor(
                         }
 
                         val graph = checkNotNull(personaStore.graph(persona.id))
+                        identityStore.refreshPersonaGraph()
                         val statementsWireHex = graph.statements.map { it.wire.toHexString() }
                         val personalSecret = identityStore.getPersonalSyncSecret()
 
