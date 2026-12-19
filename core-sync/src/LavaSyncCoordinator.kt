@@ -13,6 +13,7 @@ import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.access.AccessPolicyEvent
 import io.github.ptitjes.lava.core.access.AccessPolicyStore
+import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.access.KeyManagementService
 import io.github.ptitjes.lava.core.access.RootAccessPolicy
 import io.github.ptitjes.lava.core.document.DocumentChangeEvent
@@ -41,8 +42,10 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,11 +59,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.builtins.serializer
 import us.tractat.kuilt.crdt.LWWMap
-import us.tractat.kuilt.session.Liveness
 import us.tractat.kuilt.session.Member
 import us.tractat.kuilt.session.Room
 
@@ -88,7 +91,8 @@ public class LavaSyncCoordinator(
     lifecycle: CoreLifecycle = CoreLifecycle(),
 ) : SyncCoordinator, AutoCloseable {
 
-    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val scopeJob = SupervisorJob()
+    private val scope = CoroutineScope(scopeJob + dispatcher)
     private val mutex = Mutex()
     private var isStarted = false
 
@@ -111,7 +115,7 @@ public class LavaSyncCoordinator(
         mutableMapOf<String, MutableSharedFlow<KeyedDelta<RootSyncKey>>>()
 
     init {
-        lifecycle.registerCloseable { close() }
+        lifecycle.registerCloseable { closeSuspending() }
         start()
     }
 
@@ -150,21 +154,30 @@ public class LavaSyncCoordinator(
     }
 
     private fun updateSyncState(
-        roomsWithRosters: Map<String, Pair<Room, Set<Member>>> =
-            networkRoomManager.activeRooms.value.mapValues { (_, room) ->
-                room to room.roster.value
-            },
+        roomsWithRosters: Map<String, Pair<Room, Set<Member>>>? = null,
     ) {
         val rootRooms = rootKeyedQuilters.keys.map { NetworkRoomManager.rootChannelId(it) }
         val userRooms = userKeyedQuilters.keys.map { NetworkRoomManager.userChannelId(it) }
-        val allActive = (roomsWithRosters.keys + rootRooms + userRooms).distinct()
+        val effectiveRoomKeys = roomsWithRosters?.keys ?: networkRoomManager.activeRooms.value.keys
+        val allActive = (effectiveRoomKeys + rootRooms + userRooms).distinct()
+
         val remotePeerCount =
-            roomsWithRosters.values
-                .flatMap { (_, roster) ->
-                    roster.filter { it.liveness is Liveness.Connected }.map { it.id }
-                }
-                .distinct()
-                .size
+            if (roomsWithRosters != null) {
+                roomsWithRosters.values
+                    .flatMap { (room, roster) ->
+                        (roster + room.roster.value).map { it.id.value }
+                    }
+                    .distinct()
+                    .size
+            } else {
+                val liveRoster =
+                    networkRoomManager.activeRooms.value.values
+                        .flatMap { it.roster.value.map { m -> m.id.value } }
+                        .distinct()
+                        .size
+                maxOf(_syncState.value.connectedPeerCount, liveRoster)
+            }
+
         _syncState.value =
             _syncState.value.copy(
                 activeRooms = allActive,
@@ -177,7 +190,8 @@ public class LavaSyncCoordinator(
     private fun observeIdentityAndUserCatalog() {
         scope.launch {
             identityStore.identityState.collect { identity ->
-                if (identity != null) {
+                try {
+                    if (identity == null) return@collect
                     val userId = identity.userId
                     val syncSecret = runSuspendCatching {
                         identityStore.getPersonalSyncSecret()
@@ -197,6 +211,12 @@ public class LavaSyncCoordinator(
                             userPresenceReplicators.remove(oldUserId)?.close()
                             userProviders.remove(oldUserId)
                         }
+                        stale
+                    }
+                    for (oldUserId in staleUserIds) {
+                        networkRoomManager.closeRoom(NetworkRoomManager.userChannelId(oldUserId))
+                    }
+                    mutex.withLock {
                         if (!userKeyedQuilters.containsKey(userId)) {
                             val muxSeam =
                                 networkRoomManager.getOrCreateMuxSeam(
@@ -231,13 +251,11 @@ public class LavaSyncCoordinator(
                                     scope = scope,
                                 )
                         }
-                        stale
-                    }
-                    for (oldUserId in staleUserIds) {
-                        networkRoomManager.closeRoom(NetworkRoomManager.userChannelId(oldUserId))
                     }
                     updateSyncState()
-                }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {}
             }
         }
     }
@@ -267,6 +285,7 @@ public class LavaSyncCoordinator(
                 identityStore = identityStore,
                 typeRegistry = typeRegistry,
             )
+        provider.refreshSummaries()
         val deltaFlow =
             MutableSharedFlow<KeyedDelta<RootSyncKey>>(
                 extraBufferCapacity = 256,
@@ -306,14 +325,6 @@ public class LavaSyncCoordinator(
                             createRootQuilterAndPresenceLocked(sharedRootId.toRootId())
                             rootProviders[sharedRootId]?.let { newProviders.add(it) }
                         }
-                    }
-
-                    val removedSharedRoots = rootKeyedQuilters.keys - sharedRootIds
-                    for (removedId in removedSharedRoots) {
-                        rootKeyedQuilters.remove(removedId)?.close()
-                        rootPresenceReplicators.remove(removedId)?.close()
-                        rootProviders.remove(removedId)
-                        rootLocalDeltaFlows.remove(removedId)
                     }
                 }
 
@@ -366,9 +377,10 @@ public class LavaSyncCoordinator(
         scope.launch {
             treeStore.treeEvents.collect { event ->
                 val bytes = treeStore.encodeTreeState(event.rootId) ?: return@collect
-                val root =
-                    treeStore.roots.value.find { it.rootId == event.rootId } ?: return@collect
-                if (root.isShared) {
+                val isShared =
+                    mutex.withLock { rootKeyedQuilters.containsKey(event.rootId.value) } ||
+                        (treeStore.roots.value.find { it.rootId == event.rootId }?.isShared == true)
+                if (isShared) {
                     rootLocalDeltaFlows[event.rootId.value]?.emit(
                         KeyedDelta(RootSyncKey.Tree, bytes),
                     )
@@ -403,10 +415,12 @@ public class LavaSyncCoordinator(
                             .getOrNull() ?: return@collect
 
                     val roots = treeStore.roots.value
+                    val allSharedIds = mutex.withLock { rootKeyedQuilters.keys.toSet() }
                     for (root in roots) {
                         val docIds = treeStore.docIdsForRoot(root.rootId)
                         if (event.docId in docIds) {
-                            if (root.isShared) {
+                            val isSharedRoot = root.isShared || root.rootId.value in allSharedIds
+                            if (isSharedRoot) {
                                 rootLocalDeltaFlows[root.rootId.value]?.emit(
                                     KeyedDelta(
                                         key =
@@ -508,6 +522,11 @@ public class LavaSyncCoordinator(
     }
 
     override suspend fun joinSharedRoot(invite: LavaRendezvous.ParsedRootInviteUri): RootItemState {
+        accessPolicyStore.grantAccess(
+            invite.rootId,
+            presenceService.localPeerId.value,
+            AccessRole.Editor,
+        )
         rotateSharedRootEpoch(invite.rootId, invite.roomKey)
         val root = treeStore.createRoot(invite.name, invite.rootId)
         treeStore.setRootShared(root.rootId, true)
@@ -517,7 +536,6 @@ public class LavaSyncCoordinator(
     override suspend fun rotateSharedRootEpoch(rootId: RootId, roomKey: String) {
         val channelId = NetworkRoomManager.rootChannelId(rootId)
         networkRoomManager.setChannelRoomKey(channelId, roomKey)
-        networkRoomManager.closeRoom(channelId)
 
         val newProvider = mutex.withLock {
             rootKeyedQuilters.remove(rootId.value)?.close()
@@ -543,6 +561,15 @@ public class LavaSyncCoordinator(
         if (state != null) {
             treeStore.mergeRemoteTreeState(rootId, state)
         }
+    }
+
+    public suspend fun closeSuspending() {
+        withContext(NonCancellable) {
+            withTimeoutOrNull(1.seconds) {
+                scopeJob.cancelAndJoin()
+            }
+        }
+        close()
     }
 
     override fun close() {

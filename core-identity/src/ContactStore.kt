@@ -4,16 +4,20 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -80,6 +85,7 @@ public class LavaContactStore(
     private val store: DurableStore,
     private val identityStore: IdentityStore,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    lifecycle: CoreLifecycle = CoreLifecycle(),
 ) : ContactStore, AutoCloseable {
 
     public constructor(
@@ -91,7 +97,8 @@ public class LavaContactStore(
         dispatcher = dispatcher,
     )
 
-    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val scopeJob = SupervisorJob()
+    private val scope = CoroutineScope(scopeJob + dispatcher)
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
     private var lamportClock = 0L
@@ -106,6 +113,14 @@ public class LavaContactStore(
     private var cachedLocalDeviceId: String? = null
 
     init {
+        lifecycle.registerCloseable {
+            withContext(NonCancellable) {
+                withTimeoutOrNull(1.seconds) {
+                    scopeJob.cancelAndJoin()
+                }
+            }
+            scope.cancel()
+        }
         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             runSuspendCatching {
                 ensureContactsLoaded()

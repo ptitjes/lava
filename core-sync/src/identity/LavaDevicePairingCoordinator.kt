@@ -272,6 +272,7 @@ public class LavaDevicePairingCoordinator(
                                 deviceFingerprint = payload.deviceFingerprint,
                                 sasCode = payload.sasCode,
                                 deviceName = currentDeviceName,
+                                transportDeviceDidKey = deviceIdentity.didKey.value,
                             )
                         val helloBytes =
                             json
@@ -545,7 +546,8 @@ public class LavaDevicePairingCoordinator(
 
                             deviceRegistryStore.enrollDevice(
                                 deviceName = effectiveDeviceName,
-                                signingPubKeyHex = hello.deviceSigningPublicKeyHex,
+                                signingPubKeyHex =
+                                    hello.transportDeviceDidKey ?: hello.deviceSigningPublicKeyHex,
                                 encryptionPubKeyHex = hello.deviceEncryptionPublicKeyHex,
                             )
 

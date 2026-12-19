@@ -414,25 +414,29 @@ public class UserSyncEntityProvider(
     }
 
     private suspend fun refreshRootSummaries(map: MutableMap<UserSyncKey, EntitySyncSummary>) {
-        val roots = treeStore.roots.value
-        for (root in roots) {
-            if (root.isShared) continue
+        val catalog = treeStore.getRootCatalog()
+        val allRoots =
+            (treeStore.roots.value.map { it.rootId to it.isShared } +
+                    catalog.entries.values.map { it.rootId to it.isShared })
+                .toMap()
+        for ((rootId, isShared) in allRoots) {
+            if (isShared) continue
 
-            val treeBytes = treeStore.encodeTreeState(root.rootId)
-            map[UserSyncKey.Root.Tree(root.rootId)] =
+            val treeBytes = treeStore.encodeTreeState(rootId)
+            map[UserSyncKey.Root.Tree(rootId)] =
                 EntitySyncSummary(
                     priority = 1,
                     watermark = CausalWatermark(),
                     stateRoot = treeBytes?.contentHashCode()?.toLong() ?: 0L,
                 )
 
-            val docIds = treeStore.docIdsForRoot(root.rootId)
+            val docIds = treeStore.docIdsForRoot(rootId)
             val docSummaries = documentStore.listSyncSummaries(docIds)
             for (docId in docIds) {
                 val docSummary = docSummaries[docId] ?: continue
                 val key =
                     UserSyncKey.Root.Doc(
-                        rootId = root.rootId,
+                        rootId = rootId,
                         docId = docId,
                         docTypeId = docSummary.docTypeId,
                     )
@@ -492,7 +496,8 @@ public class UserSyncEntityProvider(
                 }
             is UserSyncKey.Root.Tree -> {
                 val isShared =
-                    treeStore.roots.value.find { it.rootId == key.rootId }?.isShared == true
+                    treeStore.roots.value.find { it.rootId == key.rootId }?.isShared == true ||
+                        treeStore.getRootCatalog().get(key.rootId.value)?.isShared == true
                 if (isShared) null
                 else
                     TreeEntityBinding(
@@ -505,7 +510,8 @@ public class UserSyncEntityProvider(
             }
             is UserSyncKey.Root.Doc -> {
                 val isShared =
-                    treeStore.roots.value.find { it.rootId == key.rootId }?.isShared == true
+                    treeStore.roots.value.find { it.rootId == key.rootId }?.isShared == true ||
+                        treeStore.getRootCatalog().get(key.rootId.value)?.isShared == true
                 if (isShared) null
                 else
                     DocumentStoreEntityBinding(

@@ -26,6 +26,8 @@ import io.ktor.websocket.readBytes
 import java.io.File
 import java.net.InetAddress
 import java.security.KeyStore
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
@@ -145,21 +147,29 @@ val HubPlySyncTest by testSuite {
 
     test("End-to-end multi-peer room and CRDT sync over Ktor WebSocket Hub relay") {
         val hubSessions = CopyOnWriteArrayList<io.ktor.websocket.WebSocketSession>()
-        val history = CopyOnWriteArrayList<ByteArray>()
+        val activeSessionFrames =
+            ConcurrentHashMap<io.ktor.websocket.WebSocketSession, MutableList<ByteArray>>()
         val server =
             embeddedServer(CIO, host = "127.0.0.1", port = 0) {
                 install(ServerWebSockets)
                 routing {
                     webSocket("/ws") {
+                        val ownFrames = Collections.synchronizedList(mutableListOf<ByteArray>())
+                        activeSessionFrames[this] = ownFrames
                         hubSessions.add(this)
                         try {
-                            for (past in history) {
-                                send(Frame.Binary(fin = true, data = past))
+                            for ((other, frames) in activeSessionFrames) {
+                                if (other != this) {
+                                    val snapshot = synchronized(frames) { frames.toList() }
+                                    for (past in snapshot) {
+                                        send(Frame.Binary(fin = true, data = past))
+                                    }
+                                }
                             }
                             for (frame in incoming) {
                                 if (frame is Frame.Binary) {
                                     val data = frame.readBytes()
-                                    history.add(data)
+                                    ownFrames.add(data)
                                     for (other in hubSessions) {
                                         if (other != this) {
                                             val _ = runCatching {
@@ -171,6 +181,7 @@ val HubPlySyncTest by testSuite {
                             }
                         } finally {
                             hubSessions.remove(this)
+                            activeSessionFrames.remove(this)
                         }
                     }
                 }
@@ -199,13 +210,13 @@ val HubPlySyncTest by testSuite {
             val roomA =
                 LavaNetworkRoomManager(
                     loom = loomA,
-                    peerId = us.tractat.kuilt.crdt.ReplicaId("peer-a"),
+                    peerId = "peer-a",
                     deviceKeyStore = InMemoryDeviceKeyStore(),
                 )
             val roomB =
                 LavaNetworkRoomManager(
                     loom = loomB,
-                    peerId = us.tractat.kuilt.crdt.ReplicaId("peer-b"),
+                    peerId = "peer-b",
                     deviceKeyStore = InMemoryDeviceKeyStore(),
                 )
 
@@ -219,8 +230,8 @@ val HubPlySyncTest by testSuite {
             assertNotNull(roomInstanceA)
             assertNotNull(roomInstanceB)
 
-            roomA.close()
-            roomB.close()
+            roomA.closeSuspending()
+            roomB.closeSuspending()
             loomA.close()
             loomB.close()
         } finally {

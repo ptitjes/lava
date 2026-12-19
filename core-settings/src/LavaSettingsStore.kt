@@ -4,21 +4,26 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.foundation.sync.DefaultKeyedQuiltCbor
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +34,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.piece
@@ -44,9 +51,11 @@ public class LavaSettingsStore(
     private val identityStore: IdentityStore,
     private val deviceRegistryStore: DeviceRegistryStore? = null,
     private val clock: Clock = Clock.System,
+    lifecycle: CoreLifecycle = CoreLifecycle(),
 ) : SettingsStore {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scopeJob = SupervisorJob()
+    private val scope = CoroutineScope(scopeJob + Dispatchers.Default)
     private val mutex = Mutex()
 
     private val _patches =
@@ -122,24 +131,29 @@ public class LavaSettingsStore(
     }
 
     init {
+        lifecycle.registerCloseable { closeSuspending() }
         scope.launch {
-            mutex.withLock {
-                ensureLoadedLocked()
-                resolvePersistedLocalDeviceIdOrNull()
-                notifyListeners()
+            runSuspendCatching {
+                mutex.withLock {
+                    ensureLoadedLocked()
+                    resolvePersistedLocalDeviceIdOrNull()
+                    notifyListeners()
+                }
             }
         }
         scope.launch {
-            identityStore.identityState.collect { identity ->
-                val deviceDidKey = identity?.deviceDidKey
-                if (deviceDidKey != null) {
-                    mutex.withLock {
-                        ensureLoadedLocked()
-                        if (cachedLocalDeviceId.load() != deviceDidKey) {
-                            cachedLocalDeviceId.store(deviceDidKey)
-                            cachedReplicaId = ReplicaId(deviceDidKey)
-                            coalesceCurrentDeviceCache(deviceDidKey)
-                            notifyListeners()
+            runSuspendCatching {
+                identityStore.identityState.collect { identity ->
+                    val deviceDidKey = identity?.deviceDidKey
+                    if (deviceDidKey != null) {
+                        mutex.withLock {
+                            ensureLoadedLocked()
+                            if (cachedLocalDeviceId.load() != deviceDidKey) {
+                                cachedLocalDeviceId.store(deviceDidKey)
+                                cachedReplicaId = ReplicaId(deviceDidKey)
+                                coalesceCurrentDeviceCache(deviceDidKey)
+                                notifyListeners()
+                            }
                         }
                     }
                 }
@@ -147,15 +161,26 @@ public class LavaSettingsStore(
         }
         if (deviceRegistryStore != null) {
             scope.launch {
-                deviceRegistryStore.devices.collect { devices ->
-                    for ((deviceId, device) in devices.entries) {
-                        if (device.isRevoked) {
-                            pruneDevice(deviceId)
+                runSuspendCatching {
+                    deviceRegistryStore.devices.collect { devices ->
+                        for ((deviceId, device) in devices.entries) {
+                            if (device.isRevoked) {
+                                pruneDevice(deviceId)
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    public suspend fun closeSuspending() {
+        withContext(NonCancellable) {
+            withTimeoutOrNull(1.seconds) {
+                scopeJob.cancelAndJoin()
+            }
+        }
+        scope.cancel()
     }
 
     override fun close() {

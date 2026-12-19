@@ -183,6 +183,14 @@ public class KeyedQuilter<K>(
         }
 
         engineScope.launch {
+            seam.peers.collect { peers ->
+                if (peers.isNotEmpty()) {
+                    runSuspendCatching { broadcastCollectionDigest() }
+                }
+            }
+        }
+
+        engineScope.launch {
             while (isActive) {
                 delay(config.antiEntropyInterval)
                 runSuspendCatching { broadcastCollectionDigest() }
@@ -476,6 +484,29 @@ public class KeyedQuilter<K>(
             }
         }
 
+        val inlineKeysByPriority =
+            localInline.keys
+                .filter { (localInline[it]?.priority ?: 0) <= 1 }
+                .sortedBy { localInline[it]?.priority ?: 0 }
+        for (key in inlineKeysByPriority) {
+            if (key !in msg.inlineSummaries) {
+                val binding = provider.openBinding(key)
+                if (binding != null) {
+                    val payload = binding.use { it.encodeFullState() }
+                    val summary = binding.summary()
+                    sendMessage(
+                        sender,
+                        KeyedQuiltMessage.SyncResponse(
+                            key = key,
+                            payload = payload,
+                            isFullState = true,
+                            priority = summary.priority,
+                        ),
+                    )
+                }
+            }
+        }
+
         if (msg.collectionRoot != localRoot) {
             sendMessage(sender, KeyedQuiltMessage.KeyDigestRequest(keys = null))
         }
@@ -486,6 +517,7 @@ public class KeyedQuilter<K>(
         msg: KeyedQuiltMessage.KeyDigestRequest<K>,
     ) {
         val summaries = stateMutex.withLock {
+            refreshAllSummariesLockedSync()
             val filter = msg.keys?.toSet()
             localSummaries.filter { (k, v) ->
                 v.priority >= 2 && (filter == null || k in filter)

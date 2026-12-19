@@ -2,6 +2,8 @@ package io.github.ptitjes.lava.ui.di
 
 import android.content.Context
 import dev.zacsweers.metro.createGraphFactory
+import io.github.ptitjes.lava.core.foundation.di.CoreConfig
+import io.github.ptitjes.lava.core.foundation.di.PlatformPriority
 import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.foundation.storage.PrefixedDurableStore
 import io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore
@@ -162,6 +164,7 @@ public object AndroidAppGraphs {
                         personaStore = personaStore,
                         personaCache = personaCache,
                         dispatcher = dispatcher,
+                        config = CoreConfig(electionPriority = PlatformPriority.MOBILE),
                     )
             val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
             succeeded = true
@@ -204,6 +207,7 @@ public object AndroidAppGraphs {
                         personaStore = personaStore,
                         personaCache = personaCache,
                         dispatcher = dispatcher,
+                        config = CoreConfig(electionPriority = PlatformPriority.MOBILE),
                     )
             val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
             succeeded = true

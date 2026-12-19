@@ -84,6 +84,7 @@ public interface TestSyncGraph {
 
     public fun start() {
         syncCoordinator
+        networkDiagnosticsService
         projectionPipeline.scope.launch {
             projectionPipeline.catchUp()
         }
@@ -92,7 +93,6 @@ public interface TestSyncGraph {
     public suspend fun close() {
         lifecycle.close {
             val _ = runCatching { (loom as? AutoCloseable)?.close() }
-            val _ = runCatching { (store as? AutoCloseable)?.close() }
             val _ = runCatching { database.close() }
         }
     }
@@ -127,6 +127,7 @@ internal class FastTestBindings(
             documentEvictionTimeoutMs = documentEvictionTimeoutMs,
             documentDebounceTimeoutMs = documentDebounceTimeoutMs,
             userId = userId,
+            joinAttemptTimeoutMs = 300L,
         )
 }
 
@@ -174,6 +175,7 @@ internal suspend fun createTestCoreGraph(
                         documentEvictionTimeoutMs = documentEvictionTimeoutMs,
                         documentDebounceTimeoutMs = documentDebounceTimeoutMs,
                         userId = userId,
+                        joinAttemptTimeoutMs = 300L,
                     ),
             )
     if (autoStart) {

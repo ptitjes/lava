@@ -129,7 +129,9 @@ public class LavaNetworkDiagnosticsService(
                                 val (_, roster) = pair
                                 roster.map { member -> channelId to member }
                             }
-                            .groupBy { (_, member) -> ReplicaId(member.id.value) }
+                            .groupBy { (_, member) ->
+                                ReplicaId(member.identity.displayName.ifBlank { member.id.value })
+                            }
 
                     val derivedPeers = peerEntriesByReplica.mapValues { (replicaId, entries) ->
                         val channels = entries.map { (channelId, _) -> channelId }.distinct()
@@ -167,7 +169,7 @@ public class LavaNetworkDiagnosticsService(
                                     channelId.startsWith("lava:root:") -> "Root"
                                     else -> "Document"
                                 }
-                            val peerCount = roster.count { it.liveness is Liveness.Connected }
+                            val peerCount = roster.size
                             val status =
                                 if (peerCount > 0) {
                                     val suffix = if (peerCount == 1) "peer" else "peers"

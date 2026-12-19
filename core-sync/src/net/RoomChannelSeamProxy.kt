@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.core.net
 
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -12,30 +13,39 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import us.tractat.kuilt.core.CloseReason
+import us.tractat.kuilt.core.FabricAvailability
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.core.SeamState
 import us.tractat.kuilt.core.Swatch
 import us.tractat.kuilt.core.TransportCapability
+import us.tractat.kuilt.core.TransportRole
 import us.tractat.kuilt.session.Room
 
 /**
  * A [Seam] proxy backed by an admitted [Room] that preserves [us.tractat.kuilt.core.MuxSeam]
- * channels (`0x00` quilt, `0x01` presence) across `min(PeerId)` host-election re-adoptions.
+ * channels (`0x00` quilt, `0x01` presence) across priority election re-adoptions and preemptive
+ * handoffs.
  *
  * When [attachRoom] is called with a newly adopted [Room], incoming frames from the new room are
  * seamlessly forwarded into the proxy's persistent [incoming] channel without closing the
  * [us.tractat.kuilt.core.MuxSeam].
  */
 public class RoomChannelSeamProxy(
-    private val rawSeam: Seam,
+    public val fallbackSelfId: PeerId,
     private val scope: CoroutineScope,
+    private val onControlMessage: ((sender: PeerId, payload: ByteArray) -> Boolean)? = null,
 ) : Seam {
+    public constructor(rawSeam: Seam, scope: CoroutineScope) : this(rawSeam.selfId, scope, null)
+
     private val currentRoom = MutableStateFlow<Room?>(null)
     private val _peers = MutableStateFlow<Set<PeerId>>(emptySet())
+    private val _state = MutableStateFlow<SeamState>(SeamState.Weaving)
     private val _messagesSent = MutableStateFlow(0L)
     private val _messagesReceived = MutableStateFlow(0L)
+    private val _inFlightSends = MutableStateFlow(0)
     private val incomingChannel = Channel<Swatch>(Channel.UNLIMITED)
     private var forwardJob: Job? = null
     private var rosterJob: Job? = null
@@ -45,20 +55,23 @@ public class RoomChannelSeamProxy(
     private var isClosed = false
 
     override val selfId: PeerId
-        get() = rawSeam.selfId
+        get() = currentRoom.value?.selfId ?: fallbackSelfId
 
     override val peers: StateFlow<Set<PeerId>> = _peers.asStateFlow()
 
-    override val state: StateFlow<SeamState>
-        get() = rawSeam.state
+    override val state: StateFlow<SeamState> = _state.asStateFlow()
 
     override val incoming: Flow<Swatch> = incomingChannel.receiveAsFlow()
 
-    override val maxPayloadBytes: Int?
-        get() = rawSeam.maxPayloadBytes
+    override val maxPayloadBytes: Int? = null
 
-    override val capability: StateFlow<TransportCapability>
-        get() = rawSeam.capability
+    override val capability: StateFlow<TransportCapability> =
+        MutableStateFlow(
+            TransportCapability(
+                roles = setOf(TransportRole.Data),
+                availability = FabricAvailability.Available,
+            ),
+        )
 
     public fun attachRoom(room: Room) {
         if (isClosed) return
@@ -66,6 +79,7 @@ public class RoomChannelSeamProxy(
         rosterJob?.cancel()
         currentRoom.value = room
         _peers.value = room.roster.value.map { it.id }.toSet()
+        _state.value = SeamState.Woven
         rosterJob = scope.launch {
             room.roster.collect { roster ->
                 _peers.value = roster.map { it.id }.toSet()
@@ -73,6 +87,9 @@ public class RoomChannelSeamProxy(
         }
         forwardJob = scope.launch {
             room.incoming.collect { frame ->
+                if (onControlMessage?.invoke(frame.sender, frame.payload) == true) {
+                    return@collect
+                }
                 _messagesReceived.update { it + 1L }
                 incomingChannel.trySend(Swatch(sender = frame.sender, payload = frame.payload))
             }
@@ -86,27 +103,47 @@ public class RoomChannelSeamProxy(
         rosterJob = null
         currentRoom.value = null
         _peers.value = emptySet()
+        if (!isClosed) {
+            _state.value = SeamState.Weaving
+        }
+    }
+
+    public suspend fun flush() {
+        withTimeoutOrNull(500.milliseconds) {
+            _inFlightSends.first { it == 0 }
+        }
     }
 
     override suspend fun broadcast(payload: ByteArray) {
         if (isClosed) throw IllegalStateException("Seam is closed")
         val room = currentRoom.value ?: currentRoom.first { it != null }!!
         if (isClosed) throw IllegalStateException("Seam is closed")
-        runSuspendCatching { room.broadcast(payload) }
-            .onSuccess { _messagesSent.update { it + 1L } }
+        _inFlightSends.update { it + 1 }
+        try {
+            runSuspendCatching { room.broadcast(payload) }
+                .onSuccess { _messagesSent.update { it + 1L } }
+        } finally {
+            _inFlightSends.update { it - 1 }
+        }
     }
 
     override suspend fun sendTo(peer: PeerId, payload: ByteArray) {
         if (isClosed) throw IllegalStateException("Seam is closed")
         val room = currentRoom.value ?: currentRoom.first { it != null }!!
         if (isClosed) throw IllegalStateException("Seam is closed")
-        runSuspendCatching { room.sendTo(peer, payload) }
-            .onSuccess { _messagesSent.update { it + 1L } }
+        _inFlightSends.update { it + 1 }
+        try {
+            runSuspendCatching { room.sendTo(peer, payload) }
+                .onSuccess { _messagesSent.update { it + 1L } }
+        } finally {
+            _inFlightSends.update { it - 1 }
+        }
     }
 
     override suspend fun close(reason: CloseReason) {
         isClosed = true
         detachRoom()
+        _state.value = SeamState.Torn(reason)
         incomingChannel.close()
     }
 }

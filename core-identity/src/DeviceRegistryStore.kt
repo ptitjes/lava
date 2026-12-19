@@ -6,18 +6,22 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,6 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -122,6 +127,7 @@ public class LavaDeviceRegistryStore(
     private val identityStore: IdentityStore,
     private val revocationList: RevocationList? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    lifecycle: CoreLifecycle = CoreLifecycle(),
 ) : DeviceRegistryStore, AutoCloseable {
 
     public constructor(
@@ -167,7 +173,8 @@ public class LavaDeviceRegistryStore(
         dispatcher = dispatcher,
     )
 
-    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val scopeJob = SupervisorJob()
+    private val scope = CoroutineScope(scopeJob + dispatcher)
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
     private var lamportClock = 0L
@@ -182,6 +189,7 @@ public class LavaDeviceRegistryStore(
     private var devicesLoaded = false
 
     init {
+        lifecycle.registerCloseable { closeSuspending() }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             runSuspendCatching {
                 if (identityStore.hasPersistedIdentity()) {
@@ -299,6 +307,19 @@ public class LavaDeviceRegistryStore(
         val persona = identityStore.getActivePersona()
         val graph = persona?.let { identityStore.getPersonaStore().graph(it.id) }
         val validDidKeys = graph?.validKeys
+        val personaTrackedKeys =
+            graph
+                ?.statements
+                ?.mapNotNull { stmt ->
+                    when (stmt) {
+                        is us.tractat.kuilt.identity.Inception -> stmt.firstKey
+                        is us.tractat.kuilt.identity.Endorsement -> stmt.key
+                        is us.tractat.kuilt.identity.Revocation -> stmt.key
+                        else -> null
+                    }
+                }
+                ?.toSet()
+                .orEmpty()
 
         val list =
             map.entries.values
@@ -311,9 +332,13 @@ public class LavaDeviceRegistryStore(
                                 DidKey.parse(dev.deviceDidKey.ifBlank { dev.deviceId })
                             }
                                 .getOrNull()
-                            parsedKey != null && parsedKey !in validDidKeys
+                            if (parsedKey != null && parsedKey in personaTrackedKeys) {
+                                parsedKey !in validDidKeys
+                            } else {
+                                dev.isRevoked
+                            }
                         } else {
-                            false
+                            dev.isRevoked
                         }
                     EnrolledDeviceState(
                         deviceId = dev.deviceId,
@@ -387,13 +412,23 @@ public class LavaDeviceRegistryStore(
                 ensureDevicesLoadedLocked()
                 val localDeviceId = resolveLocalDeviceId()
                 if (deviceId == localDeviceId) return@withLock false
-                if (_devices.value.get(deviceId) == null) return@withLock false
+                val existing = _devices.value.get(deviceId) ?: return@withLock false
 
-                val revoked = identityStore.revokeDevice(deviceId)
-                if (revoked) {
-                    updateEnrolledDevicesState(localDeviceId, _devices.value)
-                }
-                revoked
+                identityStore.revokeDevice(deviceId)
+                val revokedDevice = existing.copy(isRevoked = true)
+                lamportClock++
+                val patch =
+                    _devices.value.set(
+                        ReplicaId(localDeviceId),
+                        lamportClock,
+                        deviceId,
+                        revokedDevice,
+                    )
+                val updated = _devices.value.piece(patch.delta)
+                _devices.value = updated
+                updateEnrolledDevicesState(localDeviceId, updated)
+                saveDevicesInternal(updated)
+                true
             }
         }
 
@@ -445,6 +480,15 @@ public class LavaDeviceRegistryStore(
                 saveDevicesInternal(merged)
             }
         }
+
+    public suspend fun closeSuspending() {
+        withContext(NonCancellable) {
+            withTimeoutOrNull(1.seconds) {
+                scopeJob.cancelAndJoin()
+            }
+        }
+        scope.cancel()
+    }
 
     override fun close() {
         scope.cancel()

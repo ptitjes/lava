@@ -1,6 +1,8 @@
 package io.github.ptitjes.lava.ui.di
 
 import dev.zacsweers.metro.createGraphFactory
+import io.github.ptitjes.lava.core.foundation.di.CoreConfig
+import io.github.ptitjes.lava.core.foundation.di.PlatformPriority
 import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.foundation.storage.PrefixedDurableStore
 import io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore
@@ -150,6 +152,7 @@ public object JvmAppGraphs {
                         personaStore = personaStore,
                         personaCache = personaCache,
                         dispatcher = dispatcher,
+                        config = CoreConfig(electionPriority = PlatformPriority.DESKTOP),
                     )
             val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
             (activeLoom as? DynamicCompositeLoom)
@@ -157,9 +160,6 @@ public object JvmAppGraphs {
                 ?.attachStatusTracker(
                     coreGraph.hubConnectionStatusTracker,
                 )
-            (createdDefaultLoom as? AutoCloseable)?.let { closeable ->
-                appGraph.lifecycle.registerCloseable { closeable.close() }
-            }
             succeeded = true
             return coreGraph to appGraph
         } finally {
@@ -204,6 +204,7 @@ public object JvmAppGraphs {
                         personaStore = personaStore,
                         personaCache = personaCache,
                         dispatcher = dispatcher,
+                        config = CoreConfig(electionPriority = PlatformPriority.DESKTOP),
                     )
             val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
             succeeded = true

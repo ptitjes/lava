@@ -48,17 +48,21 @@ import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
 import kotlin.jvm.JvmName
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.store.DurableStore
@@ -133,7 +137,7 @@ public class ProjectionPipeline(
     private val json = Json { ignoreUnknownKeys = true }
 
     init {
-        lifecycle.registerCloseable { close() }
+        lifecycle.registerCloseable { closeSuspending() }
         scope.launch(sqliteDispatcher) {
             runSuspendCatching {
                 TreeProjection.createTables(database, sqliteDispatcher)
@@ -1318,6 +1322,16 @@ public class ProjectionPipeline(
         graph: String? = null,
         docId: String? = null,
     ): List<Quad> = queryQuads(subject, predicate, `object`, graph, docId?.toDocId())
+
+    public suspend fun closeSuspending() {
+        val job = scope.coroutineContext[Job]
+        close()
+        withContext(NonCancellable) {
+            withTimeoutOrNull(1.seconds) {
+                job?.cancelAndJoin()
+            }
+        }
+    }
 
     override fun close() {
         if (isClosed) return

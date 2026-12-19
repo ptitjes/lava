@@ -3,6 +3,8 @@
 package io.github.ptitjes.lava.ui.di
 
 import dev.zacsweers.metro.createGraphFactory
+import io.github.ptitjes.lava.core.foundation.di.CoreConfig
+import io.github.ptitjes.lava.core.foundation.di.PlatformPriority
 import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.foundation.storage.PrefixedDurableStore
 import io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore
@@ -105,6 +107,7 @@ public object WasmJsAppGraphs {
                     personaStore = personaStore,
                     personaCache = personaCache,
                     dispatcher = dispatcher,
+                    config = CoreConfig(electionPriority = PlatformPriority.WEB),
                 )
         val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
         (activeLoom as? DynamicCompositeLoom)?.hubPlyController?.attachStatusTracker(

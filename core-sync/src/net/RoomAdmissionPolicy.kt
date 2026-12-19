@@ -65,40 +65,8 @@ public class DefaultRoomAdmissionPolicy(
         val policy =
             when {
                 channelId.startsWith("lava:user:") ->
-                    AdmissionPolicy { request ->
-                        val personaIdStr = channelId.removePrefix("lava:user:")
-                        val pId = us.tractat.kuilt.identity.PersonaId.parse(personaIdStr)
-                        if (pId != null) {
-                            val graph = personas.graph(pId)
-                            if (graph != null && graph.isValid(request.key)) {
-                                return@AdmissionPolicy AdmissionDecision.Admit(GrantTerms(1.hours))
-                            }
-                        }
-                        val devices = deviceRegistryStore.loadDevices()
-                        val enrolled =
-                            devices.entries.values.firstOrNull { dev ->
-                                dev.deviceDidKey == request.key.value ||
-                                    dev.deviceId == request.key.value ||
-                                    dev.deviceSigningPublicKeyHex == request.key.value
-                            }
-                        if (enrolled != null && !enrolled.isRevoked) {
-                            AdmissionDecision.Admit(GrantTerms(1.hours))
-                        } else {
-                            AdmissionDecision.Reject(
-                                RejectCode.Unknown("unauthorized", retryable = false),
-                            )
-                        }
-                    }
-                channelId.startsWith("lava:root:") ->
-                    AdmissionPolicy { request ->
-                        if (revocations.notBefore(request.key) != null) {
-                            AdmissionDecision.Reject(
-                                RejectCode.Unknown("revoked", retryable = false),
-                            )
-                        } else {
-                            AdmissionDecision.Admit(GrantTerms(1.hours))
-                        }
-                    }
+                    createUserAdmissionPolicy(channelId.removePrefix("lava:user:"))
+                channelId.startsWith("lava:root:") -> createRootAdmissionPolicy()
                 else -> AdmissionPolicy.open()
             }
         return HostAdmission(
@@ -106,5 +74,41 @@ public class DefaultRoomAdmissionPolicy(
             revocations = revocations,
             personas = personas,
         )
+    }
+
+    private fun createUserAdmissionPolicy(personaIdStr: String): AdmissionPolicy =
+        AdmissionPolicy { request ->
+            val pId = us.tractat.kuilt.identity.PersonaId.parse(personaIdStr)
+            val graph = if (pId != null) personas.graph(pId) else null
+            if (graph != null && graph.isValid(request.key)) {
+                return@AdmissionPolicy AdmissionDecision.Admit(GrantTerms(1.hours))
+            }
+            if (isEnrolledAndActive(request.key)) {
+                AdmissionDecision.Admit(GrantTerms(1.hours))
+            } else {
+                AdmissionDecision.Reject(RejectCode.Unknown("unauthorized", retryable = false))
+            }
+        }
+
+    private suspend fun isEnrolledAndActive(key: us.tractat.kuilt.identity.DidKey): Boolean {
+        val devices = deviceRegistryStore.loadDevices()
+        val reqVal = key.value
+        val enrolled =
+            devices.entries.values.firstOrNull { dev ->
+                dev.deviceDidKey == reqVal ||
+                    dev.deviceId == reqVal ||
+                    dev.deviceSigningPublicKeyHex == reqVal ||
+                    (dev.deviceDidKey.isNotBlank() &&
+                        reqVal.contains(dev.deviceDidKey, ignoreCase = true))
+            }
+        return enrolled != null && !enrolled.isRevoked && revocations.notBefore(key) == null
+    }
+
+    private fun createRootAdmissionPolicy(): AdmissionPolicy = AdmissionPolicy { request ->
+        if (revocations.notBefore(request.key) != null) {
+            AdmissionDecision.Reject(RejectCode.Unknown("revoked", retryable = false))
+        } else {
+            AdmissionDecision.Admit(GrantTerms(1.hours))
+        }
     }
 }

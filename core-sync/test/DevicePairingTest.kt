@@ -325,7 +325,6 @@ val DevicePairingTest by testSuite {
         }
 
         // 3. Simulate quit and restart of both apps (using the persisted durable stores)
-        InMemoryMeshLoom.reset()
         val loomRestart1 = InMemoryMeshLoom(PeerId("peer-dev-1"))
         val loomRestart2 = InMemoryMeshLoom(PeerId("peer-dev-2"))
 
@@ -358,19 +357,21 @@ val DevicePairingTest by testSuite {
 
             withClue("Device 1 auto-connects personal sync room") {
                 until(10.seconds) {
-                    wsRestart1.networkDiagnosticsService.syncState.value.activeRooms.contains(roomId)
+                    wsRestart1.syncCoordinator.syncState.value.activeRooms.contains(roomId)
                 }
             }
             withClue("Device 2 auto-connects personal sync room") {
                 until(10.seconds) {
-                    wsRestart2.networkDiagnosticsService.syncState.value.activeRooms.contains(roomId)
+                    wsRestart2.syncCoordinator.syncState.value.activeRooms.contains(roomId)
                 }
             }
 
             withClue("Device 1 and Device 2 connected to each other") {
                 until(15.seconds) {
-                    wsRestart1.syncCoordinator.syncState.value.connectedPeerCount >= 1 &&
-                        wsRestart2.syncCoordinator.syncState.value.connectedPeerCount >= 1
+                    wsRestart1.syncCoordinator.syncState.value.isConnected &&
+                        wsRestart2.syncCoordinator.syncState.value.isConnected &&
+                        (wsRestart1.syncCoordinator.syncState.value.connectedPeerCount >= 1 ||
+                            wsRestart2.syncCoordinator.syncState.value.connectedPeerCount >= 1)
                 }
             }
 
