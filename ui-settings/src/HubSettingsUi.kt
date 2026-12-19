@@ -58,12 +58,18 @@ public fun HubSettingsUi(
                 hubUrl = state.hubUrl,
                 onUpdate = { state.eventSink(HubSettingsScreen.Event.UpdateHubUrl(it)) },
             )
-            PinnedCaCertificateSetting(
-                pinnedCa = state.pinnedCaCertificate,
-                onUpdate = {
-                    state.eventSink(HubSettingsScreen.Event.UpdatePinnedCaCertificate(it))
-                },
-            )
+            if (state.supportsCustomCaPinning) {
+                PinnedCaCertificateSetting(
+                    pinnedCa = state.pinnedCaCertificate,
+                    onUpdate = {
+                        state.eventSink(HubSettingsScreen.Event.UpdatePinnedCaCertificate(it))
+                    },
+                )
+            } else {
+                UnsupportedCustomCaPinningNotice(
+                    hasPinnedCa = !state.pinnedCaCertificate.isNullOrBlank(),
+                )
+            }
             if (state.isConfigured) {
                 ClearHubSettingsAction(
                     onClear = { state.eventSink(HubSettingsScreen.Event.ClearHubSettings) },
@@ -134,6 +140,31 @@ private fun PinnedCaCertificateSetting(
                 )
             },
         )
+    }
+}
+
+@Composable
+private fun UnsupportedCustomCaPinningNotice(
+    hasPinnedCa: Boolean,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+
+    SettingBox(
+        labelKey = "Pinned CA Certificate",
+        descriptionKey =
+            "Custom CA certificate pinning is not supported on this platform. " +
+                "Only system-trusted CAs can be used for Hub connections.",
+    ) {
+        if (hasPinnedCa) {
+            LavaText(
+                text =
+                    "A pinned CA certificate is currently configured; " +
+                        "Hub connections will refuse to dial until it is cleared.",
+                color = colors.textMuted,
+                style = typography.bodySmall,
+            )
+        }
     }
 }
 

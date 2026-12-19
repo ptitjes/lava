@@ -28,6 +28,7 @@ public data object HubSettingsScreen : Screen {
         val hubUrl: String?,
         val pinnedCaCertificate: String?,
         val isConfigured: Boolean,
+        val supportsCustomCaPinning: Boolean = true,
         val eventSink: (Event) -> Unit,
     ) : CircuitUiState
 }
