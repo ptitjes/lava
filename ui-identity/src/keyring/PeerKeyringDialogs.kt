@@ -1,25 +1,36 @@
 package io.github.ptitjes.lava.ui.identity.keyring
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
+import io.github.ptitjes.lava.ui.identity.pairing.QrMatrixCanvas
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaDialog
 import io.github.ptitjes.lava.ui.kit.LavaInputOutline
@@ -30,6 +41,7 @@ import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.util.createClipEntry
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -37,6 +49,7 @@ import kotlinx.coroutines.launch
 internal fun ShareContactCardDialog(
     uri: String,
     fingerprint: String,
+    personaId: String = "",
     onDismiss: () -> Unit,
 ) {
     val colors = LavaTheme.colors
@@ -51,12 +64,21 @@ internal fun ShareContactCardDialog(
     LavaDialog(
         onDismissRequest = onDismiss,
         title = "Your Contact Card",
-        subtitle = "Share this link with peers to establish end-to-end cryptographic trust.",
+        subtitle = "Share this self-contained Persona card or QR code with collaborators.",
     ) {
+        if (personaId.isNotBlank()) {
+            PersonaIdSection(personaId = personaId)
+            Spacer(modifier = Modifier.height(spacing.sm))
+        }
+
         FingerprintSection(fingerprint = fingerprint)
 
-        Spacer(modifier = Modifier.height(spacing.md))
+        if (uri.isNotBlank()) {
+            Spacer(modifier = Modifier.height(spacing.md))
+            ContactCardQrBox(payload = uri, size = 136.dp)
+        }
 
+        Spacer(modifier = Modifier.height(spacing.md))
         LavaText(
             text = "Contact Card Link",
             style =
@@ -66,27 +88,70 @@ internal fun ShareContactCardDialog(
                 ),
         )
         Spacer(modifier = Modifier.height(spacing.xs))
-        LavaTextField(
-            state = uriState,
-            readOnly = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
+        LavaTextField(state = uriState, readOnly = true, modifier = Modifier.fillMaxWidth())
         Spacer(modifier = Modifier.height(spacing.lg))
 
         ShareDialogActions(
             isCopied = isCopied,
             onDismiss = onDismiss,
             onCopy = {
-                if (uri.isNotBlank()) {
-                    coroutineScope.launch {
-                        val _ = runSuspendCatching { clipboard.setClipEntry(createClipEntry(uri)) }
-                    }
-                }
+                if (uri.isNotBlank()) copyTextAsync(clipboard, coroutineScope, uri)
                 isCopied = true
             },
         )
     }
+}
+
+@Composable
+internal fun ContactCardQrBox(payload: String, size: Dp) {
+    val colors = LavaTheme.colors
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(
+            modifier =
+                Modifier.clip(RoundedCornerShape(8.dp))
+                    .background(Color.White)
+                    .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
+                    .padding(8.dp),
+        ) {
+            QrMatrixCanvas(payload = payload, modifier = Modifier.size(size))
+        }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+internal fun copyTextAsync(
+    clipboard: androidx.compose.ui.platform.Clipboard,
+    scope: CoroutineScope,
+    text: String,
+) {
+    scope.launch {
+        val _ = runSuspendCatching { clipboard.setClipEntry(createClipEntry(text)) }
+    }
+}
+
+@Composable
+internal fun PersonaIdSection(personaId: String) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+
+    LavaText(
+        text = "Persona ID",
+        style =
+            typography.bodySmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textSecondary,
+            ),
+    )
+    Spacer(modifier = Modifier.height(2.dp))
+    LavaText(
+        text = personaId,
+        style =
+            typography.bodySmall.copy(
+                fontFamily = FontFamily.Monospace,
+                color = colors.textPrimary,
+                fontSize = 11.sp,
+            ),
+    )
 }
 
 @Composable
@@ -168,13 +233,13 @@ internal fun ImportContactCardDialog(
         onDismissRequest = onDismiss,
         title = "Import Contact Card",
         subtitle =
-            "Paste a 'lava:user?...' contact link or JSON payload to verify and add peer keys.",
+            "Paste a 'lava:user?...' contact link or JSON payload to verify its Inception and device keys.",
     ) {
         LavaTextArea(
             state = importState,
             placeholder = {
                 LavaText(
-                    "lava:user?id=...&name=...&key=...",
+                    "lava:user?p=persona:...&i=...&n=...",
                     style = typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 )
             },

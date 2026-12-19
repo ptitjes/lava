@@ -126,7 +126,7 @@ public class RootAccessPolicyPresenter(
         currentUserId: String,
     ): List<MemberPolicyItemState> =
         policy.members.map { member ->
-            val matchedContact = contacts.firstOrNull { it.userId == member.userId }
+            val matchedContact = contacts.firstOrNull { it.personaId == member.userId }
             MemberPolicyItemState(
                 userId = member.userId,
                 displayName = matchedContact?.displayName ?: member.userId,
@@ -136,6 +136,7 @@ public class RootAccessPolicyPresenter(
                 addedAt = member.addedAt,
                 isRevoked = member.isRevoked,
                 isCurrentMember = member.userId == currentUserId,
+                verifiedDeviceCount = matchedContact?.activeDeviceSealAnnouncements?.size ?: 0,
             )
         }
 
@@ -165,7 +166,7 @@ public class RootAccessPolicyPresenter(
                 updateAddMemberDialog(getDialog, setDialog) {
                     it.copy(
                         selectedContact = event.contact,
-                        userIdInput = event.contact?.userId ?: it.userIdInput,
+                        userIdInput = event.contact?.personaId ?: it.userIdInput,
                     )
                 }
             is RootAccessPolicyScreen.Event.CopyInviteUri -> setInviteCopied(true)

@@ -494,7 +494,7 @@ private fun SasCopySection(sasCode: String) {
 }
 
 @Composable
-private fun QrMatrixCanvas(
+internal fun QrMatrixCanvas(
     payload: String,
     modifier: Modifier = Modifier,
 ) {

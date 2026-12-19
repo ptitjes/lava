@@ -103,6 +103,9 @@ public fun PeerKeyringUi(
                 contacts = state.filteredContacts,
                 selectedContact = state.selectedContact,
                 onSelect = { state.eventSink(PeerKeyringScreen.Event.SelectContact(it)) },
+                onExportPublicPersona = {
+                    state.eventSink(PeerKeyringScreen.Event.ExportContactPublicPersona(it))
+                },
                 onRemove = { state.eventSink(PeerKeyringScreen.Event.RemoveContact(it)) },
                 modifier = Modifier.fillMaxWidth().weight(1f),
             )
@@ -117,6 +120,7 @@ private fun ContactsList(
     contacts: List<ContactCardItemState>,
     selectedContact: ContactCardItemState?,
     onSelect: (ContactCardItemState) -> Unit,
+    onExportPublicPersona: (String) -> Unit,
     onRemove: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -126,12 +130,13 @@ private fun ContactsList(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
-        items(contacts, key = { it.userId }) { contact ->
+        items(contacts, key = { it.personaId }) { contact ->
             ContactRowItem(
                 contact = contact,
-                isSelected = selectedContact?.userId == contact.userId,
+                isSelected = selectedContact?.personaId == contact.personaId,
                 onSelect = { onSelect(contact) },
-                onRemove = { onRemove(contact.userId) },
+                onExportPublicPersona = { onExportPublicPersona(contact.personaId) },
+                onRemove = { onRemove(contact.personaId) },
             )
         }
     }
@@ -144,6 +149,7 @@ private fun PeerKeyringDialogHost(state: PeerKeyringScreen.State) {
             ShareContactCardDialog(
                 uri = dialog.uri.ifEmpty { state.localContactCardUri },
                 fingerprint = dialog.fingerprint.ifEmpty { state.localFingerprint },
+                personaId = dialog.personaId.ifEmpty { state.localUser?.userId ?: "" },
                 onDismiss = { state.eventSink(PeerKeyringScreen.Event.DismissShareDialog) },
             )
         }
@@ -154,6 +160,14 @@ private fun PeerKeyringDialogHost(state: PeerKeyringScreen.State) {
                 onInputChange = { state.eventSink(PeerKeyringScreen.Event.UpdateImportInput(it)) },
                 onImport = { state.eventSink(PeerKeyringScreen.Event.ImportContact(it)) },
                 onDismiss = { state.eventSink(PeerKeyringScreen.Event.DismissImportDialog) },
+            )
+        }
+        is PeerKeyringScreen.Dialog.ExportPublicPersona -> {
+            ExportPublicPersonaDialog(
+                dialog = dialog,
+                onDismiss = {
+                    state.eventSink(PeerKeyringScreen.Event.DismissExportPublicPersonaDialog)
+                },
             )
         }
         null -> {}
@@ -346,10 +360,12 @@ private fun ContactRowItem(
     contact: ContactCardItemState,
     isSelected: Boolean,
     onSelect: () -> Unit,
+    onExportPublicPersona: () -> Unit,
     onRemove: () -> Unit,
 ) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
+    val typography = LavaTheme.typography
 
     Box(
         modifier =
@@ -375,12 +391,31 @@ private fun ContactRowItem(
                 ContactDetails(contact = contact)
             }
 
-            LavaIconButton(
-                onClick = onRemove,
-                modifier =
-                    Modifier.semantics { contentDescription = "Remove ${contact.displayName}" },
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
-                TrashIcon(tint = colors.textSecondary, size = 16.dp)
+                LavaOutlinedButton(
+                    onClick = onExportPublicPersona,
+                    modifier =
+                        Modifier.semantics {
+                            contentDescription = "Export ${contact.displayName}'s Public Persona"
+                        },
+                ) {
+                    LavaText(
+                        text = "Export Public Persona",
+                        style =
+                            typography.bodySmall.copy(color = colors.textPrimary, fontSize = 11.sp),
+                    )
+                }
+
+                LavaIconButton(
+                    onClick = onRemove,
+                    modifier =
+                        Modifier.semantics { contentDescription = "Remove ${contact.displayName}" },
+                ) {
+                    TrashIcon(tint = colors.textSecondary, size = 16.dp)
+                }
             }
         }
     }
@@ -432,6 +467,16 @@ private fun ContactDetails(contact: ContactCardItemState) {
         }
 
         LavaText(
+            text = contact.personaId,
+            style =
+                typography.bodySmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    color = colors.textMuted,
+                    fontSize = 10.sp,
+                ),
+        )
+
+        LavaText(
             text = contact.formattedFingerprint,
             style =
                 typography.bodySmall.copy(
@@ -440,6 +485,14 @@ private fun ContactDetails(contact: ContactCardItemState) {
                     fontSize = 11.sp,
                 ),
         )
+
+        if (contact.activeDeviceSealAnnouncements.isNotEmpty()) {
+            val count = contact.activeDeviceSealAnnouncements.size
+            LavaText(
+                text = "$count verified device${if (count == 1) "" else "s"}",
+                style = typography.bodySmall.copy(color = colors.accentPrimary, fontSize = 10.sp),
+            )
+        }
 
         if (!contact.rendezvousHint.isNullOrBlank()) {
             LavaText(

@@ -74,10 +74,7 @@ public fun RootAccessPolicyContent(
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
 
-    Box(
-        modifier = modifier,
-        contentAlignment = Alignment.Center,
-    ) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Column(
             modifier =
                 Modifier.width(520.dp)
@@ -88,25 +85,13 @@ public fun RootAccessPolicyContent(
                     .padding(spacing.xl),
         ) {
             RootAccessPolicyHeader(rootId = state.rootId, activeEpoch = state.activeEpoch)
-
             Spacer(modifier = Modifier.height(spacing.md))
-
-            InviteUriSection(
-                inviteUri = state.inviteUri,
-                isInviteCopied = state.isInviteCopied,
-                onCopy = { state.eventSink(RootAccessPolicyScreen.Event.CopyInviteUri) },
-            )
-
-            Spacer(modifier = Modifier.height(spacing.lg))
-
             CollaboratorsListHeader(
                 memberCount = state.members.size,
                 isOwner = state.isOwner,
                 onAddMember = { state.eventSink(RootAccessPolicyScreen.Event.OpenAddMemberDialog) },
             )
-
             Spacer(modifier = Modifier.height(spacing.sm))
-
             CollaboratorsList(
                 members = state.members,
                 isOwner = state.isOwner,
@@ -117,24 +102,24 @@ public fun RootAccessPolicyContent(
                     state.eventSink(RootAccessPolicyScreen.Event.RequestRevokeMember(member))
                 },
             )
-
             Spacer(modifier = Modifier.height(spacing.lg))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                LavaButton(
-                    onClick = { state.eventSink(RootAccessPolicyScreen.Event.Dismiss) },
-                ) {
+            InviteUriSection(
+                inviteUri = state.inviteUri,
+                isInviteCopied = state.isInviteCopied,
+                isOwner = state.isOwner,
+                hasCollaborators = state.members.any { !it.isCurrentMember && !it.isRevoked },
+                onCopy = { state.eventSink(RootAccessPolicyScreen.Event.CopyInviteUri) },
+            )
+            Spacer(modifier = Modifier.height(spacing.lg))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                LavaButton(onClick = { state.eventSink(RootAccessPolicyScreen.Event.Dismiss) }) {
                     LavaText(
-                        text = "Done",
+                        "Done",
                         style = typography.bodyMedium.copy(color = colors.textOnAccent),
                     )
                 }
             }
         }
-
         RootAccessPolicyDialogs(state = state)
     }
 }
@@ -191,6 +176,8 @@ private fun RootAccessPolicyHeader(
 private fun InviteUriSection(
     inviteUri: String,
     isInviteCopied: Boolean,
+    isOwner: Boolean,
+    hasCollaborators: Boolean,
     onCopy: () -> Unit,
 ) {
     val colors = LavaTheme.colors
@@ -199,13 +186,21 @@ private fun InviteUriSection(
     val clipboard = LocalClipboard.current
     val coroutineScope = rememberCoroutineScope()
 
+    if (isOwner) {
+        OwnerSharingGuidanceBanner(hasCollaborators = hasCollaborators)
+        Spacer(modifier = Modifier.height(spacing.sm))
+    }
     LavaText(
-        text = "Root Invite Link",
+        "Root Invite Link",
         style =
             typography.bodySmall.copy(
                 fontWeight = FontWeight.SemiBold,
                 color = colors.textSecondary,
             ),
+    )
+    LavaText(
+        "Share after adding each collaborator from Peer Keyring.",
+        style = typography.bodySmall.copy(color = colors.textMuted, fontSize = 11.sp),
     )
     Spacer(modifier = Modifier.height(spacing.xs))
     Row(
@@ -214,26 +209,19 @@ private fun InviteUriSection(
         horizontalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
         val inviteUriState = rememberSyncedTextFieldState(value = inviteUri, onValueChange = {})
-        LavaTextField(
-            state = inviteUriState,
-            readOnly = true,
-            modifier = Modifier.weight(1f),
-        )
-
+        LavaTextField(state = inviteUriState, readOnly = true, modifier = Modifier.weight(1f))
         LavaButton(
             onClick = {
                 if (inviteUri.isNotBlank()) {
                     coroutineScope.launch {
-                        val _ = runSuspendCatching {
-                            clipboard.setClipEntry(createClipEntry(inviteUri))
-                        }
+                        runSuspendCatching { clipboard.setClipEntry(createClipEntry(inviteUri)) }
                     }
                 }
                 onCopy()
             },
         ) {
             LavaText(
-                text = if (isInviteCopied) "Copied!" else "Copy",
+                if (isInviteCopied) "Copied!" else "Copy",
                 style = typography.bodyMedium.copy(color = colors.textOnAccent),
             )
         }
@@ -427,7 +415,12 @@ private fun MemberIdentityInfo(
                 }
             }
             LavaText(
-                text = member.formattedFingerprint,
+                text =
+                    if (member.verifiedDeviceCount > 0) {
+                        "${member.formattedFingerprint} · ${member.verifiedDeviceCount} verified device(s)"
+                    } else {
+                        member.formattedFingerprint
+                    },
                 style =
                     typography.bodySmall.copy(
                         fontFamily = FontFamily.Monospace,
