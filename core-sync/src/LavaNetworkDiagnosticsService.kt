@@ -5,8 +5,10 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.foundation.di.CoreConfig
 import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
+import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.settings.HubSettings
 import io.github.ptitjes.lava.core.settings.SettingsStore
@@ -36,7 +38,6 @@ import us.tractat.kuilt.session.Liveness
  */
 @SingleIn(CoreScope::class)
 @ContributesBinding(CoreScope::class, binding = binding<NetworkDiagnosticsService>())
-@Inject
 public class LavaNetworkDiagnosticsService(
     private val syncCoordinator: SyncCoordinator,
     private val networkRoomManager: NetworkRoomManager,
@@ -46,7 +47,30 @@ public class LavaNetworkDiagnosticsService(
     lifecycle: CoreLifecycle = CoreLifecycle(),
     private val hubConnectionStatusTracker: HubConnectionStatusTracker =
         HubConnectionStatusTracker(),
+    private val contactStore: ContactStore? = null,
 ) : NetworkDiagnosticsService, AutoCloseable {
+
+    @Inject
+    public constructor(
+        syncCoordinator: SyncCoordinator,
+        networkRoomManager: NetworkRoomManager,
+        treeStore: TreeStore,
+        settingsStore: SettingsStore,
+        dispatcher: CoroutineDispatcher,
+        lifecycle: CoreLifecycle,
+        hubConnectionStatusTracker: HubConnectionStatusTracker,
+        contactStore: ContactStore,
+        @Suppress("UNUSED_PARAMETER") config: CoreConfig,
+    ) : this(
+        syncCoordinator = syncCoordinator,
+        networkRoomManager = networkRoomManager,
+        treeStore = treeStore,
+        settingsStore = settingsStore,
+        dispatcher = dispatcher,
+        lifecycle = lifecycle,
+        hubConnectionStatusTracker = hubConnectionStatusTracker,
+        contactStore = contactStore,
+    )
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
@@ -130,7 +154,7 @@ public class LavaNetworkDiagnosticsService(
                                 roster.map { member -> channelId to member }
                             }
                             .groupBy { (_, member) ->
-                                ReplicaId(member.identity.displayName.ifBlank { member.id.value })
+                                ReplicaId(member.persona?.value ?: member.key.value)
                             }
 
                     val derivedPeers = peerEntriesByReplica.mapValues { (replicaId, entries) ->
@@ -138,16 +162,26 @@ public class LavaNetworkDiagnosticsService(
                         val isPeerConnected = entries.any { (_, member) ->
                             member.liveness is Liveness.Connected
                         }
+                        val memberPersonaId = entries.firstNotNullOfOrNull { (_, member) ->
+                            member.persona?.value
+                        }
+                        val contactDisplayName = memberPersonaId?.let { pId ->
+                            contactStore?.contacts?.value?.get(pId)?.displayName
+                        }
                         val displayName =
-                            entries.firstNotNullOfOrNull { (_, member) ->
-                                member.identity.displayName.takeIf { it.isNotBlank() }
-                            } ?: replicaId.value
+                            contactDisplayName?.takeIf { it.isNotBlank() }
+                                ?: entries.firstNotNullOfOrNull { (_, member) ->
+                                    member.identity.displayName.takeIf { it.isNotBlank() }
+                                }
+                                ?: memberPersonaId
+                                ?: replicaId.value
                         PeerMetricsState(
                             peerId = replicaId,
                             displayName = displayName,
                             isConnected = isPeerConnected,
                             transportMode = NetworkTransportMode.DirectP2P,
                             activeChannels = channels,
+                            personaId = memberPersonaId,
                         )
                     }
 

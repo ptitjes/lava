@@ -18,10 +18,13 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.cbor.Cbor
+import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.crdt.EphemeralMap
 import us.tractat.kuilt.crdt.EphemeralMapTracker
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.identity.PersonaId
+import us.tractat.kuilt.session.Member
 
 /** Tag `0x01` wire frame for room-level ephemeral presence replication. */
 @Serializable
@@ -48,6 +51,9 @@ public class RoomPresenceReplicator(
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     bootEpoch: Long = clock(),
     private val docFilter: suspend (DocId) -> Boolean = { true },
+    private val localPersonaId: PersonaId? = null,
+    private val memberLookup: (PeerId) -> Member? = { null },
+    private val displayNameResolver: (PersonaId) -> String? = { null },
 ) : AutoCloseable {
 
     private val replicatorJob = SupervisorJob(scope.coroutineContext[Job])
@@ -56,6 +62,7 @@ public class RoomPresenceReplicator(
 
     private val trackers = mutableMapOf<DocId, EphemeralMapTracker<PeerPresence>>()
     private val knownRemotePeers = mutableMapOf<DocId, Set<ReplicaId>>()
+    private val memberByReplica = mutableMapOf<ReplicaId, Member>()
 
     // Per-boot-epoch monotonic clock: shifting bootEpoch ensures a restarted peer's
     // clock strictly dominates any prior leave tombstones from earlier sessions.
@@ -84,7 +91,7 @@ public class RoomPresenceReplicator(
                             RoomPresenceFrame.serializer(),
                             swatch.toByteArray(),
                         )
-                    handleIncomingFrame(frame)
+                    handleIncomingFrame(swatch.sender, frame)
                 }
             }
         }
@@ -143,7 +150,11 @@ public class RoomPresenceReplicator(
         val frame = mutex.withLock {
             localClock++
             val tracker = getOrCreateTrackerLocked(docId)
-            val updated = presence.copy(updatedAt = localClock)
+            val updated =
+                presence.copy(
+                    updatedAt = localClock,
+                    personaId = presence.personaId ?: localPersonaId?.value,
+                )
             val update = EphemeralMap.empty<PeerPresence>().put(localPeerId, updated, localClock)
             tracker.received(update)
             RoomPresenceFrame(docId = docId, update = update)
@@ -162,27 +173,29 @@ public class RoomPresenceReplicator(
         broadcastFrame(frame)
     }
 
-    private suspend fun handleIncomingFrame(frame: RoomPresenceFrame) {
+    private suspend fun handleIncomingFrame(sender: PeerId?, frame: RoomPresenceFrame) {
         val toUpdate = mutableListOf<PeerPresence>()
         val toRemove = mutableListOf<ReplicaId>()
         var hasNewRemotePeer = false
 
+        val senderMember = sender?.let(memberLookup)
         mutex.withLock {
             val tracker = getOrCreateTrackerLocked(frame.docId)
             val prevPeers = knownRemotePeers[frame.docId].orEmpty()
+            recordSenderMembersLocked(senderMember, frame)
             tracker.received(frame.update)
-            val live = tracker.live()
-            val currentRemote = live.filterKeys { it != localPeerId }
+            val currentRemote = tracker.live().filterKeys { it != localPeerId }
             knownRemotePeers[frame.docId] = currentRemote.keys
 
             for ((peerId, presence) in currentRemote) {
-                toUpdate.add(presence)
+                toUpdate.add(attributeRemotePresenceLocked(peerId, presence, senderMember, frame))
                 if (peerId !in prevPeers) {
                     hasNewRemotePeer = true
                 }
             }
             for (oldPeer in prevPeers) {
                 if (oldPeer !in currentRemote) {
+                    memberByReplica.remove(oldPeer)
                     toRemove.add(oldPeer)
                 }
             }
@@ -201,6 +214,36 @@ public class RoomPresenceReplicator(
                 publishLocalUpdate(frame.docId, localPresence)
             }
         }
+    }
+
+    private fun recordSenderMembersLocked(senderMember: Member?, frame: RoomPresenceFrame) {
+        if (senderMember == null) return
+        for ((replicaId, entry) in frame.update.entries) {
+            if (entry.value != null) {
+                memberByReplica[replicaId] = senderMember
+            } else {
+                memberByReplica.remove(replicaId)
+            }
+        }
+    }
+
+    private fun attributeRemotePresenceLocked(
+        peerId: ReplicaId,
+        presence: PeerPresence,
+        senderMember: Member?,
+        frame: RoomPresenceFrame,
+    ): PeerPresence {
+        val member =
+            memberByReplica[peerId] ?: senderMember?.takeIf { peerId in frame.update.entries }
+        val attributedPersona = member?.persona ?: presence.personaId?.let { PersonaId.parse(it) }
+        val attributedDisplayName =
+            attributedPersona?.let { displayNameResolver(it) }?.takeIf { it.isNotBlank() }
+                ?: presence.displayName?.takeIf { it.isNotBlank() }
+                ?: member?.identity?.displayName?.takeIf { it.isNotBlank() }
+        return presence.copy(
+            personaId = attributedPersona?.value ?: presence.personaId,
+            displayName = attributedDisplayName,
+        )
     }
 
     public suspend fun sweepExpiredRemotePeers() {

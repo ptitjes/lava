@@ -110,6 +110,7 @@ public class RealCollaboratorPresenceStateProducer(
                             lastActiveTimestamp = caret.lastActiveTimestamp,
                             lifecycleState = lifecycle,
                             isFollowed = caret.peerId == currentFollowingPeerId,
+                            personaId = caret.personaId,
                         )
                     }
                 val scrollbarMarkers =

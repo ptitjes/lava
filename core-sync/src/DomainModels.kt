@@ -20,6 +20,7 @@ public data class PresenceCaret(
     val caretAnchor: CaretAnchor? = null,
     val selectionStartAnchor: CaretAnchor? = null,
     val selectionEndAnchor: CaretAnchor? = null,
+    val personaId: String? = null,
 ) {
     public fun resolveOffset(rope: TextRope<*>): Int =
         caretAnchor?.let { rope.resolveCaretAnchor(it) } ?: offset.coerceIn(0, rope.length)
@@ -55,6 +56,7 @@ public data class PeerMetricsState(
     val isConnected: Boolean = true,
     val transportMode: NetworkTransportMode = NetworkTransportMode.DirectP2P,
     val activeChannels: List<String> = emptyList(),
+    val personaId: String? = null,
 )
 
 @Serializable

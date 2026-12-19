@@ -92,6 +92,8 @@ public data class PeerPresence(
     val cursor: CursorPosition,
     val selection: SelectionRange? = null,
     val updatedAt: Long = 0L,
+    val personaId: String? = null,
+    val displayName: String? = null,
 )
 
 /**
