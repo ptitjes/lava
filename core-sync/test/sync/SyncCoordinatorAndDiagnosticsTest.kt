@@ -301,12 +301,12 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                             peersB.containsKey(ReplicaId("peer-diag-traffic-a")) &&
                             peersB[ReplicaId("peer-diag-traffic-a")]?.isConnected == true &&
                             peersB[ReplicaId("peer-diag-traffic-a")]?.activeChannels?.contains(channelId) == true &&
-                            stateA.connectedPeerCount >= 1 &&
-                            stateB.connectedPeerCount >= 1 &&
+                            stateA.connectedPeerCount == 1 &&
+                            stateB.connectedPeerCount == 1 &&
                             chanA != null &&
                             chanB != null &&
-                            chanA.syncStatus.startsWith("Synced") &&
-                            chanB.syncStatus.startsWith("Synced") &&
+                            chanA.syncStatus == "Synced (1 peer)" &&
+                            chanB.syncStatus == "Synced (1 peer)" &&
                             chanA.messagesSent > 0L &&
                             chanA.messagesReceived > 0L &&
                             chanB.messagesSent > 0L &&

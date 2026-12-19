@@ -370,8 +370,8 @@ val DevicePairingTest by testSuite {
                 until(15.seconds) {
                     wsRestart1.syncCoordinator.syncState.value.isConnected &&
                         wsRestart2.syncCoordinator.syncState.value.isConnected &&
-                        (wsRestart1.syncCoordinator.syncState.value.connectedPeerCount >= 1 ||
-                            wsRestart2.syncCoordinator.syncState.value.connectedPeerCount >= 1)
+                        wsRestart1.syncCoordinator.syncState.value.connectedPeerCount >= 1 &&
+                        wsRestart2.syncCoordinator.syncState.value.connectedPeerCount >= 1
                 }
             }
 

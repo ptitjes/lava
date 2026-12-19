@@ -104,13 +104,14 @@ public class LavaNetworkRoomManager(
         lifecycle.registerCloseable { closeSuspending() }
     }
 
-    private val roomJobs = mutableMapOf<String, Job>()
-    private val roomRuntimes = mutableMapOf<String, RoomRuntime>()
-    private val roomFlows = mutableMapOf<String, MutableStateFlow<Room?>>()
-    private val roomSessionExits = mutableMapOf<String, CompletableDeferred<Unit>>()
-    private val muxSeams = mutableMapOf<String, MuxSeam>()
-    private val channelRoomKeys = mutableMapOf<String, String>()
-    private val channelActAs = mutableMapOf<String, ActAs>()
+    private val roomJobs = AtomicReference<Map<String, Job>>(emptyMap())
+    private val roomRuntimes = AtomicReference<Map<String, RoomRuntime>>(emptyMap())
+    private val roomFlows = AtomicReference<Map<String, MutableStateFlow<Room?>>>(emptyMap())
+    private val roomSessionExits =
+        AtomicReference<Map<String, CompletableDeferred<Unit>>>(emptyMap())
+    private val muxSeams = AtomicReference<Map<String, MuxSeam>>(emptyMap())
+    private val channelRoomKeys = AtomicReference<Map<String, String>>(emptyMap())
+    private val channelActAs = AtomicReference<Map<String, ActAs>>(emptyMap())
 
     private val _activeRoomsState = MutableStateFlow<Map<String, Room>>(emptyMap())
     override val activeRooms: StateFlow<Map<String, Room>> = _activeRoomsState.asStateFlow()
@@ -120,20 +121,19 @@ public class LavaNetworkRoomManager(
         _channelTraffic.asStateFlow()
 
     private fun updateActiveRoomsState() {
-        val mapped = roomFlows.mapNotNull { (k, v) -> v.value?.let { k to it } }.toMap()
+        val mapped = roomFlows.load().mapNotNull { (k, v) -> v.value?.let { k to it } }.toMap()
         _activeRoomsState.value = mapped
     }
 
     override fun setChannelRoomKey(channelId: String, roomKey: String?) {
-        val old =
-            if (roomKey != null) {
-                channelRoomKeys.put(channelId, roomKey)
-            } else {
-                channelRoomKeys.remove(channelId)
-            }
-        val shouldRestart = old != roomKey && roomSessionExits.containsKey(channelId)
+        var old: String? = null
+        channelRoomKeys.update { current ->
+            old = current[channelId]
+            if (roomKey != null) current + (channelId to roomKey) else current - channelId
+        }
+        val shouldRestart = old != roomKey && roomSessionExits.load().containsKey(channelId)
         if (shouldRestart) {
-            roomSessionExits[channelId]?.complete(Unit)
+            roomSessionExits.load()[channelId]?.complete(Unit)
         }
     }
 
@@ -170,9 +170,9 @@ public class LavaNetworkRoomManager(
         val persona = ephemeralPersona ?: EphemeralPersona.mint(Random.Default)
         val actAs = ActAs.Ephemeral(persona)
         mutex.withLock {
-            channelActAs[channelId] = actAs
+            channelActAs.update { it + (channelId to actAs) }
             if (roomKey != null) {
-                channelRoomKeys[channelId] = roomKey
+                channelRoomKeys.update { it + (channelId to roomKey) }
             }
         }
         val room = getOrCreateRoom(channelId)
@@ -183,9 +183,9 @@ public class LavaNetworkRoomManager(
     override suspend fun getOrCreateRoom(channelId: String): Room =
         withContext(dispatcher) {
             val roomFlow = mutex.withLock {
-                roomFlows[channelId]
+                roomFlows.load()[channelId]
                     ?: MutableStateFlow<Room?>(null).also { flow ->
-                        roomFlows[channelId] = flow
+                        roomFlows.update { it + (channelId to flow) }
                         startRoomLifecycle(channelId, flow)
                     }
             }
@@ -194,24 +194,29 @@ public class LavaNetworkRoomManager(
 
     override suspend fun getOrCreateMuxSeam(channelId: String): MuxSeam =
         withContext(dispatcher) {
-            val existing = mutex.withLock { muxSeams[channelId] }
+            val existing = mutex.withLock { muxSeams.load()[channelId] }
             if (existing != null) return@withContext existing
 
             getOrCreateRoom(channelId)
-            mutex.withLock { muxSeams[channelId] }
+            mutex.withLock { muxSeams.load()[channelId] }
                 ?: throw kotlinx.coroutines.CancellationException("Room $channelId was closed")
         }
 
     override suspend fun closeRoom(channelId: String): Unit =
         withContext(dispatcher) {
             val resources = mutex.withLock {
-                val j = roomJobs.remove(channelId)
-                val rt = roomRuntimes.remove(channelId)
-                val flow = roomFlows.remove(channelId)
+                val j = roomJobs.load()[channelId]
+                roomJobs.update { it - channelId }
+                val rt = roomRuntimes.load()[channelId]
+                roomRuntimes.update { it - channelId }
+                val flow = roomFlows.load()[channelId]
+                roomFlows.update { it - channelId }
+                roomSessionExits.update { it - channelId }
                 val activeRoom = flow?.value
-                val mux = muxSeams.remove(channelId)
-                channelActAs.remove(channelId)
-                channelRoomKeys.remove(channelId)
+                val mux = muxSeams.load()[channelId]
+                muxSeams.update { it - channelId }
+                channelActAs.update { it - channelId }
+                channelRoomKeys.update { it - channelId }
                 _channelTraffic.update { it - channelId }
                 updateActiveRoomsState()
                 ClosedRoomResources(j, rt, activeRoom, mux)
@@ -242,20 +247,28 @@ public class LavaNetworkRoomManager(
     private fun startRoomLifecycle(channelId: String, roomFlow: MutableStateFlow<Room?>) {
         val sessionName = channelId
         val roomJob = SupervisorJob(scope.coroutineContext[Job])
-        @Suppress("ForbiddenUnconfinedDispatcher")
-        val roomScope = CoroutineScope(scope.coroutineContext + Dispatchers.Unconfined + roomJob)
+        val roomScope = CoroutineScope(scope.coroutineContext + roomJob)
 
-        roomJobs[channelId] = roomJob
+        roomJobs.update { it + (channelId to roomJob) }
 
         val peerPriorities = AtomicReference<Map<PeerId, Int>>(emptyMap())
         val handoffTriggered = AtomicBoolean(false)
         val steppedDownForHandoff = AtomicBoolean(false)
+        val fastReelectForHandoff = AtomicBoolean(false)
+        val lostHostForSession = AtomicBoolean(false)
         var lastHandoffAt: TimeSource.Monotonic.ValueTimeMark? = null
         var currentSessionExit: CompletableDeferred<Unit>? = null
 
+        val initialFallbackId =
+            if (channelActAs.load()[channelId] is ActAs.Ephemeral) {
+                PeerId("ephemeral-pending")
+            } else {
+                PeerId(peerId)
+            }
+
         val proxy =
             RoomChannelSeamProxy(
-                fallbackSelfId = PeerId(peerId),
+                fallbackSelfId = initialFallbackId,
                 scope = roomScope,
                 onControlMessage = { sender: PeerId, payload: ByteArray ->
                     val controlMsg = RoomControlMessage.decode(payload)
@@ -298,7 +311,8 @@ public class LavaNetworkRoomManager(
                                                 if (peerStillPresent && stillShouldStepDown) {
                                                     lastHandoffAt = TimeSource.Monotonic.markNow()
                                                     steppedDownForHandoff.store(true)
-                                                    val activeProxy = roomRuntimes[channelId]?.proxy
+                                                    val activeProxy =
+                                                        roomRuntimes.load()[channelId]?.proxy
                                                     activeProxy?.flush()
                                                     runSuspendCatching {
                                                         activeRoom.broadcast(
@@ -325,6 +339,9 @@ public class LavaNetworkRoomManager(
                                     currentRoom != null &&
                                         currentRoom.role.value == SessionRole.Joiner
                                 ) {
+                                    if (controlMsg.higherPriority >= electionPriority) {
+                                        fastReelectForHandoff.store(true)
+                                    }
                                     currentSessionExit?.complete(Unit)
                                 }
                             }
@@ -337,8 +354,8 @@ public class LavaNetworkRoomManager(
             )
 
         val mux = MuxSeam(proxy, scope)
-        roomRuntimes[channelId] = RoomRuntime(roomJob, proxy)
-        muxSeams[channelId] = mux
+        roomRuntimes.update { it + (channelId to RoomRuntime(roomJob, proxy)) }
+        muxSeams.update { it + (channelId to mux) }
 
         roomScope.launch {
             combine(proxy.messagesSent, proxy.messagesReceived) { sent, recv ->
@@ -351,10 +368,12 @@ public class LavaNetworkRoomManager(
             suspend fun runActiveRoomSession(room: Room) {
                 handoffTriggered.store(false)
                 steppedDownForHandoff.store(false)
+                fastReelectForHandoff.store(false)
+                lostHostForSession.store(false)
                 peerPriorities.store(emptyMap())
                 val sessionExit = CompletableDeferred<Unit>()
                 currentSessionExit = sessionExit
-                roomSessionExits[channelId] = sessionExit
+                roomSessionExits.update { it + (channelId to sessionExit) }
                 proxy.attachRoom(room)
                 roomFlow.value = room
                 updateActiveRoomsState()
@@ -372,6 +391,7 @@ public class LavaNetworkRoomManager(
                     room.events.collect { event ->
                         when (event) {
                             is MembershipEvent.HostLost -> {
+                                lostHostForSession.store(true)
                                 sessionExit.complete(Unit)
                             }
                             is MembershipEvent.AdmissionFailed -> {
@@ -431,15 +451,17 @@ public class LavaNetworkRoomManager(
 
             try {
                 var justSteppedDown = false
-                var silentPeerBackoff = false
+                var justFastReelect = false
+                var justLostHost = false
+                var silentPeerBackoffMs: Long? = null
                 while (isActive) {
                     if (justSteppedDown) {
                         delay(150.milliseconds)
-                    } else if (silentPeerBackoff) {
-                        delay(Random.nextLong(50L, 150L).milliseconds)
+                    } else if (silentPeerBackoffMs != null) {
+                        delay(50.milliseconds)
                     }
-                    val rKey = channelRoomKeys[channelId]
-                    val customActAs = channelActAs[channelId]
+                    val rKey = channelRoomKeys.load()[channelId]
+                    val customActAs = channelActAs.load()[channelId]
                     val pattern =
                         Pattern(
                             sessionName = sessionName,
@@ -456,11 +478,15 @@ public class LavaNetworkRoomManager(
                     val joinTimeout =
                         when {
                             justSteppedDown -> maxOf(candidateTimeout, 1.seconds)
-                            silentPeerBackoff -> Random.nextLong(250L, 600L).milliseconds
+                            silentPeerBackoffMs != null -> silentPeerBackoffMs.milliseconds
+                            justFastReelect -> minOf(candidateTimeout, 100.milliseconds)
+                            justLostHost -> minOf(candidateTimeout, 300.milliseconds)
                             else -> candidateTimeout
                         }
                     justSteppedDown = false
-                    silentPeerBackoff = false
+                    justFastReelect = false
+                    justLostHost = false
+                    silentPeerBackoffMs = null
                     val roomFactory =
                         SeamRoomFactory.systemClock(
                             loom = loom,
@@ -521,6 +547,8 @@ public class LavaNetworkRoomManager(
                     if (joinedRoom != null) {
                         runActiveRoomSession(joinedRoom)
                         justSteppedDown = steppedDownForHandoff.exchange(false)
+                        justFastReelect = fastReelectForHandoff.exchange(false)
+                        justLostHost = lostHostForSession.exchange(false)
                         continue
                     }
 
@@ -539,7 +567,7 @@ public class LavaNetworkRoomManager(
                     try {
                         delay(50.milliseconds)
                         if (lobby.peers.value.size > 1) {
-                            withTimeoutOrNull(300.milliseconds) {
+                            withTimeoutOrNull(550.milliseconds) {
                                 combine(lobby.peers, lobby.priorities) { peers, priorities ->
                                         priorities.keys.containsAll(peers)
                                     }
@@ -552,7 +580,8 @@ public class LavaNetworkRoomManager(
                             peersAfterSettle.size > 1 &&
                                 !prioritiesAfterSettle.keys.containsAll(peersAfterSettle)
                         ) {
-                            silentPeerBackoff = true
+                            val minPeer = peersAfterSettle.minByOrNull { it.value }
+                            silentPeerBackoffMs = if (lobby.selfId == minPeer) 150L else 450L
                             continue
                         }
                         val hostAdmission = roomAdmissionPolicy.createHostAdmission(channelId)
@@ -561,7 +590,7 @@ public class LavaNetworkRoomManager(
                                 try {
                                     adoptedRoom =
                                         withTimeoutOrNull(
-                                            2.seconds,
+                                            1500.milliseconds,
                                         ) {
                                             lobby.start(
                                                 memberName = effectiveMemberName,
@@ -579,7 +608,7 @@ public class LavaNetworkRoomManager(
                             } else {
                                 val outcome =
                                     withTimeoutOrNull(
-                                        2.seconds,
+                                        1500.milliseconds,
                                     ) {
                                         lobby.awaitRoom(memberName = effectiveMemberName)
                                     } ?: ElectionOutcome.Torn(CloseReason.Normal)
@@ -605,6 +634,8 @@ public class LavaNetworkRoomManager(
                     if (adoptedRoom != null) {
                         runActiveRoomSession(adoptedRoom)
                         justSteppedDown = steppedDownForHandoff.exchange(false)
+                        justFastReelect = fastReelectForHandoff.exchange(false)
+                        justLostHost = lostHostForSession.exchange(false)
                     }
                 }
             } finally {
@@ -621,15 +652,13 @@ public class LavaNetworkRoomManager(
 
     public suspend fun closeSuspending() {
         val resources = mutex.withLock {
-            val jobs = roomJobs.values.toList()
-            val muxes = muxSeams.values.toList()
-            val rts = roomRuntimes.values.toList()
-            muxSeams.clear()
-            roomRuntimes.clear()
-            roomJobs.clear()
-            roomFlows.clear()
-            channelActAs.clear()
-            channelRoomKeys.clear()
+            val jobs = roomJobs.exchange(emptyMap()).values.toList()
+            val muxes = muxSeams.exchange(emptyMap()).values.toList()
+            val rts = roomRuntimes.exchange(emptyMap()).values.toList()
+            roomFlows.store(emptyMap())
+            roomSessionExits.store(emptyMap())
+            channelActAs.store(emptyMap())
+            channelRoomKeys.store(emptyMap())
             updateActiveRoomsState()
             ClosedAllResources(jobs, muxes, rts)
         }
@@ -656,18 +685,16 @@ public class LavaNetworkRoomManager(
     )
 
     override fun close() {
-        val muxList = muxSeams.values.toList()
-        val runtimeList = roomRuntimes.values.toList()
-        val roomList = roomFlows.values.mapNotNull { it.value }
-        muxSeams.clear()
-        roomRuntimes.clear()
-        roomJobs.clear()
-        roomFlows.clear()
-        channelActAs.clear()
-        channelRoomKeys.clear()
+        val muxList = muxSeams.exchange(emptyMap()).values.toList()
+        val runtimeList = roomRuntimes.exchange(emptyMap()).values.toList()
+        val roomList = roomFlows.exchange(emptyMap()).values.mapNotNull { it.value }
+        roomJobs.store(emptyMap())
+        roomSessionExits.store(emptyMap())
+        channelActAs.store(emptyMap())
+        channelRoomKeys.store(emptyMap())
         updateActiveRoomsState()
         scope.cancel()
-        val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val cleanupScope = CoroutineScope(SupervisorJob() + dispatcher)
         for (room in roomList) {
             cleanupScope.launch { runSuspendCatching { room.leave(LeaveReason.Normal) } }
         }

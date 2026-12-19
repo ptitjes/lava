@@ -18,6 +18,7 @@ import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.ContactCard
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
@@ -300,8 +301,11 @@ internal class PolicyEntityBinding(
     }
 
     private suspend fun maybeUnsealNewEpoch(policy: RootAccessPolicy) {
-        val announcement = runCatching { identityStore.getDeviceSealAnnouncement() }.getOrNull()
-        val deviceKeyPair = runCatching { identityStore.getLocalDeviceKeyPair() }.getOrNull()
+        val announcement = runSuspendCatching {
+            identityStore.getDeviceSealAnnouncement()
+        }
+            .getOrNull()
+        val deviceKeyPair = runSuspendCatching { identityStore.getLocalDeviceKeyPair() }.getOrNull()
         val myAnnouncementDidKey = announcement?.payload?.deviceDidKey
         val myDidKey = deviceKeyPair?.didKey?.value
         val myPubKeyHex =
@@ -332,7 +336,7 @@ internal class PolicyEntityBinding(
                 ?: identityStore.identityState.value?.userId
                 ?: return
         val announcement =
-            runCatching { identityStore.getDeviceSealAnnouncement() }.getOrNull() ?: return
+            runSuspendCatching { identityStore.getDeviceSealAnnouncement() }.getOrNull() ?: return
         val myDidKey = announcement.payload.deviceDidKey
         if (policy.deviceSealAnnouncements.containsKey(myDidKey)) return
 
