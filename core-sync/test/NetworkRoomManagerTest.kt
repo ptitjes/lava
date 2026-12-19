@@ -8,10 +8,18 @@ import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.identity.DeviceRank
 import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.PersonaStore
+import us.tractat.kuilt.identity.test.FakeKeyScheme
+import us.tractat.kuilt.identity.test.TestOnlyKeyScheme
+import us.tractat.kuilt.identity.test.fakePersonaKeyStore
+import us.tractat.kuilt.session.ActAs
 import us.tractat.kuilt.session.SessionRole
+import us.tractat.kuilt.store.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -19,6 +27,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
+@OptIn(TestOnlyKeyScheme::class)
 val NetworkRoomManagerTest by testSuite {
 
     testSuite("Channel URI formatting") {
@@ -259,6 +268,64 @@ val NetworkRoomManagerTest by testSuite {
                     receivedText == "ephemeral-payload"
                 }
                 collectJob.cancelAndJoin()
+            } finally {
+                mgr1.closeSuspending()
+                mgr2.closeSuspending()
+            }
+        }
+
+        test("ActAs.Persona authenticates user and root rooms with unlinkable derived PeerIds and Member.persona attribution") {
+            val scheme = FakeKeyScheme(Random(77))
+            val keyStore1 = fakePersonaKeyStore(scheme)
+            val keyStore2 = fakePersonaKeyStore(scheme)
+            val personaStore1 = PersonaStore.open(InMemoryDurableStore(), keyStore1)
+            val personaStore2 = PersonaStore.open(InMemoryDurableStore(), keyStore2)
+
+            val alice1 = personaStore1.mint(random = Random.Default)
+            val dev2Key = keyStore2.newPersonaKey()
+            personaStore1.endorse(
+                alice1.id,
+                by = alice1.key,
+                key = dev2Key.id,
+                sealingKey = dev2Key.sealingKey,
+                rank = DeviceRank.Trusted,
+            )
+            val alice2 = checkNotNull(personaStore2.adopt(dev2Key, checkNotNull(personaStore1.graph(alice1.id))))
+
+            val mgr1 = LavaNetworkRoomManager(
+                loom = InMemoryMeshLoom(PeerId("peer-persona-1")),
+                peerId = "peer-persona-1",
+                deviceKeyStore = keyStore1,
+                roomAdmissionPolicy = RoomAdmissionPolicy.open(deviceKeyStore = keyStore1),
+                config = CoreConfig(electionPriority = PlatformPriority.DESKTOP, joinAttemptTimeoutMs = 300L),
+                actAsProvider = ActAsProvider { ActAs.Persona(alice1, personaStore1) },
+            )
+            val mgr2 = LavaNetworkRoomManager(
+                loom = InMemoryMeshLoom(PeerId("peer-persona-2")),
+                peerId = "peer-persona-2",
+                deviceKeyStore = keyStore2,
+                roomAdmissionPolicy = RoomAdmissionPolicy.open(deviceKeyStore = keyStore2),
+                config = CoreConfig(electionPriority = PlatformPriority.MOBILE, joinAttemptTimeoutMs = 300L),
+                actAsProvider = ActAsProvider { ActAs.Persona(alice2, personaStore2) },
+            )
+
+            try {
+                val roomKey = LavaRendezvous.derivePersonalRoomKey(alice1.id, byteArrayOf(1, 2, 3, 4))
+                val userHandle1 = mgr1.openUserRoom(alice1.id.value, roomKey)
+                val userHandle2 = mgr2.openUserRoom(alice1.id.value, roomKey)
+                val rootHandle1 = mgr1.openSharedRootRoom(RootId("root-persona-test"), "root-secret")
+
+                assertTrue(userHandle1.room.selfId.value.startsWith("kp-"))
+                assertTrue(userHandle2.room.selfId.value.startsWith("kp-"))
+                assertTrue(rootHandle1.room.selfId.value.startsWith("kp-"))
+                assertNotEquals(userHandle1.room.selfId, rootHandle1.room.selfId)
+
+                until(5.seconds) {
+                    userHandle1.room.roster.value.any { it.persona == alice1.id } &&
+                        userHandle2.room.roster.value.any { it.persona == alice1.id }
+                }
+                assertEquals(alice1.id, userHandle1.room.roster.value.first().persona)
+                assertEquals(alice1.id, userHandle2.room.roster.value.first().persona)
             } finally {
                 mgr1.closeSuspending()
                 mgr2.closeSuspending()

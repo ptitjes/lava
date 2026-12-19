@@ -48,7 +48,19 @@ val PlatformWasmJsTest by testSuite {
                 rootId = hostRoot.rootId,
             )
 
-            // 2. Host shares the Root via SyncCoordinator.hostSharedRoot
+            // 2. Host authorizes Joiner's PersonaId and shares the Root via SyncCoordinator.hostSharedRoot
+            val hostIdent = graphHost.identityStore.getOrCreateIdentity()
+            val joinerIdent = graphJoiner.identityStore.getOrCreateIdentity()
+            graphHost.accessPolicyStore.grantAccess(
+                hostRoot.rootId,
+                hostIdent.userId,
+                io.github.ptitjes.lava.core.access.AccessRole.Owner,
+            )
+            graphHost.accessPolicyStore.grantAccess(
+                hostRoot.rootId,
+                joinerIdent.userId,
+                io.github.ptitjes.lava.core.access.AccessRole.Editor,
+            )
             val inviteUri = graphHost.syncCoordinator.hostSharedRoot(hostRoot.rootId)
             val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
             assertEquals(RootId("root-team-e2e"), parsedInvite.rootId)

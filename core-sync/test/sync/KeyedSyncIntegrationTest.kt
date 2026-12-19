@@ -2,9 +2,11 @@ package io.github.ptitjes.lava.core.sync
 import io.github.ptitjes.lava.core.text.Document
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.di.createTestCoreGraph
 import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
+import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.kotest.assertions.nondeterministic.until
@@ -13,6 +15,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
 import us.tractat.kuilt.store.InMemoryDurableStore
 
 val KeyedSyncIntegrationTest by testSuite {
@@ -34,9 +37,12 @@ val KeyedSyncIntegrationTest by testSuite {
                 )
 
             try {
+                val identA = wsA.identityStore.getOrCreateIdentity()
+                val identB = wsB.identityStore.getOrCreateIdentity()
                 val rootId = RootId("root-conv-1")
                 wsA.treeStore.createRoot("Shared", rootId = rootId)
-                wsA.treeStore.setRootShared(rootId, true)
+                wsA.accessPolicyStore.grantAccess(rootId, identA.userId, AccessRole.Owner)
+                wsA.accessPolicyStore.grantAccess(rootId, identB.userId, AccessRole.Editor)
 
                 val coldDocId = DocId("doc-cold-1")
                 val hotDocId = DocId("doc-hot-1")
@@ -52,8 +58,9 @@ val KeyedSyncIntegrationTest by testSuite {
                 val hotLeaseA = wsA.documentStore.acquireLease(hotDocId)
                 wsA.documentStore.insertText(hotDocId, 0, "Hot Content")
 
-                wsB.treeStore.createRoot("Shared", rootId = rootId)
-                wsB.treeStore.setRootShared(rootId, true)
+                val inviteUri = wsA.syncCoordinator.hostSharedRoot(rootId)
+                val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
+                wsB.syncCoordinator.joinSharedRoot(parsedInvite)
                 wsB.treeStore.createDocRef(rootId = rootId, docId = coldDocId, name = "Cold Doc")
                 wsB.treeStore.createDocRef(rootId = rootId, docId = hotDocId, name = "Hot Doc")
 
@@ -80,6 +87,7 @@ val KeyedSyncIntegrationTest by testSuite {
     testSuite("Layer 5 reconnect catch-up") {
         test("catches up missed edits after peer reconnects on durable store.") {
             val storeB = InMemoryDurableStore()
+            val deviceKeyStoreB = InMemoryDeviceKeyStore()
             val loomA = InMemoryMeshLoom(PeerId("peer-rc-a"))
             val loomB1 = InMemoryMeshLoom(PeerId("peer-rc-b"))
             val wsA =
@@ -93,24 +101,29 @@ val KeyedSyncIntegrationTest by testSuite {
                     store = storeB,
                     peerId = "peer-rc-b",
                     loom = loomB1,
+                    deviceKeyStore = deviceKeyStoreB,
                 )
 
             val rootId = RootId("root-rc-1")
             val docId = DocId("doc-rc-1")
             try {
+                val identA = wsA.identityStore.getOrCreateIdentity()
+                val identB = wsB1.identityStore.getOrCreateIdentity()
                 wsA.treeStore.createRoot("Shared", rootId = rootId)
-                wsA.treeStore.setRootShared(rootId, true)
+                wsA.accessPolicyStore.grantAccess(rootId, identA.userId, AccessRole.Owner)
+                wsA.accessPolicyStore.grantAccess(rootId, identB.userId, AccessRole.Editor)
                 wsA.treeStore.createDocRef(rootId = rootId, docId = docId, name = "Reconnect Doc")
+                val inviteUri = wsA.syncCoordinator.hostSharedRoot(rootId)
+                val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
 
-                wsB1.treeStore.createRoot("Shared", rootId = rootId)
-                wsB1.treeStore.setRootShared(rootId, true)
+                wsB1.syncCoordinator.joinSharedRoot(parsedInvite)
                 wsB1.treeStore.createDocRef(rootId = rootId, docId = docId, name = "Reconnect Doc")
 
                 wsA.documentStore.insertText(docId, 0, "Before")
                 until(20.seconds) {
                     wsB1.documentStore.withDocument(docId) { lease ->
                         (lease.document.currentView as TextRope<*>).text() == "Before"
-                    }
+                    } && wsB1.keyManagementService.getRootContentKey(rootId, 1L) != null
                 }
             } finally {
                 wsB1.close()
@@ -129,6 +142,7 @@ val KeyedSyncIntegrationTest by testSuite {
                     store = storeB,
                     peerId = "peer-rc-b",
                     loom = loomB2,
+                    deviceKeyStore = deviceKeyStoreB,
                 )
             try {
                 until(30.seconds) {
@@ -163,18 +177,23 @@ val KeyedSyncIntegrationTest by testSuite {
                 )
 
             try {
+                val identA = wsA.identityStore.getOrCreateIdentity()
+                val identB = wsB.identityStore.getOrCreateIdentity()
                 val sharedRootId = RootId("root-pr-shared")
                 val personalRootId = RootId("root-pr-personal")
                 val sharedDocId = DocId("doc-pr-shared")
                 val personalDocId = DocId("doc-pr-personal")
 
                 wsA.treeStore.createRoot("Shared", rootId = sharedRootId)
-                wsA.treeStore.setRootShared(sharedRootId, true)
+                wsA.accessPolicyStore.grantAccess(sharedRootId, identA.userId, AccessRole.Owner)
+                wsA.accessPolicyStore.grantAccess(sharedRootId, identB.userId, AccessRole.Editor)
                 wsA.treeStore.createDocRef(
                     rootId = sharedRootId,
                     docId = sharedDocId,
                     name = "Shared",
                 )
+                val inviteUri = wsA.syncCoordinator.hostSharedRoot(sharedRootId)
+                val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
 
                 wsA.treeStore.createRoot("Personal", rootId = personalRootId)
                 wsA.treeStore.createDocRef(
@@ -183,8 +202,7 @@ val KeyedSyncIntegrationTest by testSuite {
                     name = "Personal",
                 )
 
-                wsB.treeStore.createRoot("Shared", rootId = sharedRootId)
-                wsB.treeStore.setRootShared(sharedRootId, true)
+                wsB.syncCoordinator.joinSharedRoot(parsedInvite)
                 wsB.treeStore.createDocRef(
                     rootId = sharedRootId,
                     docId = sharedDocId,

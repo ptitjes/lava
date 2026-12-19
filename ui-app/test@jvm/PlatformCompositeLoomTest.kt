@@ -557,6 +557,7 @@ val PlatformCompositeLoomTest by testSuite {
     }
 
     test("End-to-end two-instance shared editing over localhost WebSockets: Share Root -> Join Shared Root -> Open Document -> Concurrent Fugue Editing, FTS5/Backlinks Projection, & Live Presence Carets") {
+        io.github.ptitjes.lava.net.LoopbackDiscoveryRegistry.clear()
         val dirHost = java.nio.file.Files.createTempDirectory("lava-e2e-host").toFile().absolutePath
         val dirJoiner = java.nio.file.Files.createTempDirectory("lava-e2e-joiner").toFile().absolutePath
 
@@ -578,7 +579,19 @@ val PlatformCompositeLoomTest by testSuite {
                 rootId = hostRoot.rootId,
             )
 
-            // 2. Host shares the Root via SyncCoordinator.hostSharedRoot
+            // 2. Host authorizes Joiner's PersonaId and shares the Root via SyncCoordinator.hostSharedRoot
+            val hostIdent = graphHost.identityStore.getOrCreateIdentity()
+            val joinerIdent = graphJoiner.identityStore.getOrCreateIdentity()
+            graphHost.accessPolicyStore.grantAccess(
+                hostRoot.rootId,
+                hostIdent.userId,
+                io.github.ptitjes.lava.core.access.AccessRole.Owner,
+            )
+            graphHost.accessPolicyStore.grantAccess(
+                hostRoot.rootId,
+                joinerIdent.userId,
+                io.github.ptitjes.lava.core.access.AccessRole.Editor,
+            )
             val inviteUri = graphHost.syncCoordinator.hostSharedRoot(hostRoot.rootId)
             val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
             assertEquals(RootId("root-team-e2e"), parsedInvite.rootId)
@@ -591,7 +604,16 @@ val PlatformCompositeLoomTest by testSuite {
 
             // 4. Verify DesignDoc.md replicates to Joiner's TreeStore and its initial content converges
             val joinerTreeFlow = graphJoiner.treeStore.observeTree(hostRoot.rootId)
-            withClue("Step 4 DesignDoc in tree") { until(15.seconds) { joinerTreeFlow.value.any { it.name == "DesignDoc.md" } } }
+            withClue({
+                val ch = "lava:root:root-team-e2e"
+                val hr = graphHost.networkRoomManager.activeRooms.value[ch]
+                val jr = graphJoiner.networkRoomManager.activeRooms.value[ch]
+                "Step 4 DesignDoc in tree: hostRole=${hr?.role?.value}, joinerRole=${jr?.role?.value}, " +
+                    "hostRoster=${hr?.roster?.value?.map { it.id.value to it.persona?.value }}, " +
+                    "joinerRoster=${jr?.roster?.value?.map { it.id.value to it.persona?.value }}, " +
+                    "hostSync=${graphHost.syncCoordinator.syncState.value}, " +
+                    "joinerSync=${graphJoiner.syncCoordinator.syncState.value}"
+            }) { until(15.seconds) { joinerTreeFlow.value.any { it.name == "DesignDoc.md" } } }
 
             // 5. Both Host and Joiner open DesignDoc.md in DocumentStore / DocumentEditorPresenter
             val handleHost = graphHost.documentStore.acquireLease(DocId("doc-collab-1"))
@@ -817,6 +839,7 @@ val PlatformCompositeLoomTest by testSuite {
     }
 
     test("Paired JvmAppGraphs continue syncing via DocumentEditorPresenter after closing and reopening device 2") {
+        io.github.ptitjes.lava.net.LoopbackDiscoveryRegistry.clear()
         val dir1 = java.nio.file.Files.createTempDirectory("lava-pres-reopen-1").toFile().absolutePath
         val dir2 = java.nio.file.Files.createTempDirectory("lava-pres-reopen-2").toFile().absolutePath
 
@@ -965,8 +988,10 @@ val PlatformCompositeLoomTest by testSuite {
 
             withClue("Peers reconnect after reopen") {
                 until(15.seconds) {
-                    loom1.activeSeamsList.any { it.peers.value.contains(PeerId(id2Stored.peerId.value)) } &&
-                        loom2.activeSeamsList.any { it.peers.value.contains(PeerId(id1Stored.peerId.value)) }
+                    graph1.syncCoordinator.syncState.value.connectedPeerCount >= 1 &&
+                        reopenedGraph2.syncCoordinator.syncState.value.connectedPeerCount >= 1 &&
+                        loom1.activeSeamsList.any { it.peers.value.size >= 2 } &&
+                        loom2.activeSeamsList.any { it.peers.value.size >= 2 }
                 }
             }
 
@@ -1109,10 +1134,12 @@ val PlatformCompositeLoomTest by testSuite {
 
                 withClue("p1Smaller=$p1Smaller: Peers reconnect after reopen") {
                     until(15.seconds) {
-                        loom1.activeSeamsList.isNotEmpty() &&
+                        graph1.syncCoordinator.syncState.value.connectedPeerCount >= 1 &&
+                            reopenedGraph2.syncCoordinator.syncState.value.connectedPeerCount >= 1 &&
+                            loom1.activeSeamsList.isNotEmpty() &&
                             loom2.activeSeamsList.isNotEmpty() &&
-                            loom1.activeSeamsList.all { it.peers.value.contains(PeerId(peer2)) } &&
-                            loom2.activeSeamsList.all { it.peers.value.contains(PeerId(peer1)) }
+                            loom1.activeSeamsList.all { it.peers.value.size >= 2 } &&
+                            loom2.activeSeamsList.all { it.peers.value.size >= 2 }
                     }
                 }
 
@@ -1149,6 +1176,7 @@ val PlatformCompositeLoomTest by testSuite {
     }
 
     test("Default JvmAppGraphs paired via DevicePairingCoordinator continue syncing via DocumentEditorPresenter after reopening device 2.") {
+        io.github.ptitjes.lava.net.LoopbackDiscoveryRegistry.clear()
         val dir1 = java.nio.file.Files.createTempDirectory("lava-default-reopen-1").toFile().absolutePath
         val dir2 = java.nio.file.Files.createTempDirectory("lava-default-reopen-2").toFile().absolutePath
 
@@ -1310,6 +1338,7 @@ val PlatformCompositeLoomTest by testSuite {
 
     test("JvmAppGraphs with createDefaultLoom continue syncing after reopening device 2 for both peer orderings and high sequence counts.") {
         for (p1Smaller in listOf(true, false)) {
+            io.github.ptitjes.lava.net.LoopbackDiscoveryRegistry.clear()
             val peer1 = if (p1Smaller) "peer-comp-aaa-1" else "peer-comp-zzz-1"
             val peer2 = if (p1Smaller) "peer-comp-zzz-2" else "peer-comp-aaa-2"
 
