@@ -60,6 +60,7 @@ public class KeyedQuilter<K>(
     public val config: KeyedQuilterConfig = KeyedQuilterConfig(),
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val cbor: Cbor = DefaultKeyedQuiltCbor,
+    private val canMergeInbound: suspend (sender: PeerId, key: K) -> Boolean = { _, _ -> true },
 ) : AutoCloseable {
 
     private val seam: Seam = muxSeam.channel(config.channelTag)
@@ -110,8 +111,17 @@ public class KeyedQuilter<K>(
     public val cutFrontierUpdates: SharedFlow<Pair<K, CutFrontier>> =
         _cutFrontierUpdates.asSharedFlow()
 
+    private val _keySeqAcks =
+        MutableSharedFlow<Triple<PeerId, K, Long>>(
+            extraBufferCapacity = 256,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
+
     public fun ackFlowForKey(key: K): Flow<CutFrontier> =
         cutFrontierUpdates.filter { it.first == key }.map { it.second }
+
+    public fun peerAckFlowForKey(key: K): Flow<Pair<PeerId, Long>> =
+        _keySeqAcks.filter { it.second == key }.map { it.first to it.third }
 
     // Priority-ordered (0 -> 1 -> 2) bounded sync queues
     private data class PrioritizedTask(
@@ -210,6 +220,10 @@ public class KeyedQuilter<K>(
     }
 
     public suspend fun apply(key: K, bytes: ByteArray) {
+        applyAndTrackSeq(key, bytes)
+    }
+
+    internal suspend fun applyAndTrackSeq(key: K, bytes: ByteArray): Long {
         val msg = stateMutex.withLock {
             val seq = (outboundSeqs[key] ?: 0L) + 1L
             outboundSeqs[key] = seq
@@ -219,6 +233,7 @@ public class KeyedQuilter<K>(
             KeyedQuiltMessage.Delta(key, selfReplicaId, seq, bytes)
         }
         broadcastMessage(msg)
+        return msg.seq
     }
 
     public suspend fun currentCollectionRoot(): Long = stateMutex.withLock { collectionRoot }
@@ -291,19 +306,20 @@ public class KeyedQuilter<K>(
     private suspend fun handleMessage(sender: PeerId, msg: KeyedQuiltMessage<K>) {
         when (msg) {
             is KeyedQuiltMessage.Delta -> handleDelta(sender, msg)
-            is KeyedQuiltMessage.AckBatch -> handleAckBatch(msg)
+            is KeyedQuiltMessage.AckBatch -> handleAckBatch(sender, msg)
             is KeyedQuiltMessage.Resend -> handleResend(sender, msg)
             is KeyedQuiltMessage.CollectionDigest -> handleCollectionDigest(sender, msg)
             is KeyedQuiltMessage.KeyDigestRequest -> handleKeyDigestRequest(sender, msg)
             is KeyedQuiltMessage.KeyDigest -> handleKeyDigest(sender, msg)
             is KeyedQuiltMessage.SyncRequest -> handleSyncRequest(sender, msg)
-            is KeyedQuiltMessage.SyncResponse -> handleSyncResponse(msg)
+            is KeyedQuiltMessage.SyncResponse -> handleSyncResponse(sender, msg)
             is KeyedQuiltMessage.Delivered -> handleDelivered(sender, msg)
             is KeyedQuiltMessage.DeliveredRequest -> handleDeliveredRequest(sender, msg)
         }
     }
 
     private suspend fun handleDelta(sender: PeerId, msg: KeyedQuiltMessage.Delta<K>) {
+        if (!canMergeInbound(sender, msg.key)) return
         val ok = OriginKey(msg.origin, msg.key)
         var resendFrom: Long? = null
         val toDeliver = mutableListOf<ByteArray>()
@@ -378,10 +394,12 @@ public class KeyedQuilter<K>(
         }
     }
 
-    private suspend fun handleAckBatch(msg: KeyedQuiltMessage.AckBatch<K>) {
-        // Acknowledgements are advisory; pendingDeltas is bounded by entry/byte caps.
-        // We can still prune if there's only 1 remote peer or track per-peer acks in the future.
-        @Suppress("UNUSED_VARIABLE") val acks = msg.acks
+    private suspend fun handleAckBatch(sender: PeerId, msg: KeyedQuiltMessage.AckBatch<K>) {
+        for (ack in msg.acks) {
+            if (ack.origin == selfReplicaId) {
+                _keySeqAcks.tryEmit(Triple(sender, ack.key, ack.ackedSeq))
+            }
+        }
     }
 
     private suspend fun handleResend(sender: PeerId, msg: KeyedQuiltMessage.Resend<K>) {
@@ -570,7 +588,11 @@ public class KeyedQuilter<K>(
         }
     }
 
-    private suspend fun handleSyncResponse(msg: KeyedQuiltMessage.SyncResponse<K>) {
+    private suspend fun handleSyncResponse(
+        sender: PeerId,
+        msg: KeyedQuiltMessage.SyncResponse<K>,
+    ) {
+        if (!canMergeInbound(sender, msg.key)) return
         val binding = provider.openBinding(msg.key) ?: return
         val outcome = binding.use { it.decodeAndMerge(msg.payload) }
         stateMutex.withLock {
