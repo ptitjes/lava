@@ -3,8 +3,12 @@ package io.github.ptitjes.lava
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.net.LavaNetworkRoomManager
+import io.github.ptitjes.lava.core.settings.HubEndpoint
 import io.github.ptitjes.lava.core.settings.HubSettings
 import io.github.ptitjes.lava.core.settings.LavaSettingsStore
+import io.github.ptitjes.lava.core.sync.HubConnectionStatus
+import io.github.ptitjes.lava.core.sync.HubConnectionStatusTracker
+import io.github.ptitjes.lava.net.HubPlyController
 import io.github.ptitjes.lava.net.LavaHubLinkLoom
 import io.github.ptitjes.lava.net.createHubHttpClient
 import io.github.ptitjes.lava.ui.di.JvmAppGraphs
@@ -181,13 +185,13 @@ val HubPlySyncTest by testSuite {
 
             val loomA =
                 LavaHubLinkLoom(
-                    hubUrl = hubUrl,
+                    endpoint = HubEndpoint(url = hubUrl),
                     httpClient = clientA,
                     selfPeerId = PeerId("hub-peer-a"),
                 )
             val loomB =
                 LavaHubLinkLoom(
-                    hubUrl = hubUrl,
+                    endpoint = HubEndpoint(url = hubUrl),
                     httpClient = clientB,
                     selfPeerId = PeerId("hub-peer-b"),
                 )
@@ -333,6 +337,84 @@ val HubPlySyncTest by testSuite {
             }
         } finally {
             keystoreFile.delete()
+        }
+    }
+
+    test("HubPlyController transitions HubConnectionStatus on reconfiguration and teardown") {
+        val store = InMemoryDurableStore()
+        val identityStore = LavaIdentityStore(store)
+        val settingsStore = LavaSettingsStore(store, identityStore)
+        val tracker = HubConnectionStatusTracker()
+        val controller =
+            HubPlyController(
+                basePlies = emptyList(),
+                selfPeerId = PeerId("controller-test"),
+                settingsStore = settingsStore,
+                dispatcher = kotlinx.coroutines.Dispatchers.Default,
+                statusTracker = tracker,
+            )
+        controller.start()
+        try {
+            val initial =
+                withTimeout(3.seconds) {
+                    tracker.status.first { it is HubConnectionStatus.Unconfigured }
+                }
+            assertEquals(HubConnectionStatus.Unconfigured, initial)
+
+            settingsStore.slice(HubSettings.Key).update {
+                it.copy(hubUrl = "wss://hub.test.local/ws")
+            }
+            val idle =
+                withTimeout(3.seconds) {
+                    tracker.status.first { it is HubConnectionStatus.Idle }
+                }
+            assertEquals(HubConnectionStatus.Idle, idle)
+            assertTrue(controller.pliesFlow.value.any { (id, _) -> id.value == "hub" })
+
+            settingsStore.slice(HubSettings.Key).update { HubSettings() }
+            val cleared =
+                withTimeout(3.seconds) {
+                    tracker.status.first { it is HubConnectionStatus.Unconfigured }
+                }
+            assertEquals(HubConnectionStatus.Unconfigured, cleared)
+            assertTrue(controller.pliesFlow.value.none { (id, _) -> id.value == "hub" })
+        } finally {
+            controller.close()
+        }
+        assertEquals(HubConnectionStatus.Unconfigured, tracker.status.value)
+    }
+
+    test("LavaHubLinkLoom reports Connecting and Error on unreachable hub") {
+        val statuses = CopyOnWriteArrayList<HubConnectionStatus>()
+        val client = HttpClient { install(WebSockets) }
+        val loom =
+            LavaHubLinkLoom(
+                endpoint = HubEndpoint(url = "ws://127.0.0.1:1/ws"),
+                httpClient = client,
+                selfPeerId = PeerId("error-test"),
+                onStatusChange = { statuses.add(it) },
+            )
+        try {
+            val result =
+                runCatching {
+                    loom.weave(
+                        us.tractat.kuilt.core.Rendezvous.Existing(
+                            tag =
+                                us.tractat.kuilt.websocket.WebSocketAdvertisement(
+                                    url = "ws://127.0.0.1:1/ws",
+                                    serverPeerId = PeerId("hub"),
+                                    sessionName = "test",
+                                    roomKey = "test-room-key",
+                                ),
+                            selfId = PeerId("error-test"),
+                        ),
+                    )
+                }
+            assertTrue(result.isFailure)
+            assertTrue(statuses.any { it is HubConnectionStatus.Connecting })
+            assertTrue(statuses.any { it is HubConnectionStatus.Error })
+        } finally {
+            loom.close()
         }
     }
 }

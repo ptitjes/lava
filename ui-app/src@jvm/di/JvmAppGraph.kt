@@ -8,24 +8,17 @@ import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.runtime.CoreGraph
-import io.github.ptitjes.lava.core.settings.HubSettings
 import io.github.ptitjes.lava.core.settings.LavaSettingsStore
 import io.github.ptitjes.lava.core.settings.SettingsStore
-import io.github.ptitjes.lava.net.LavaHubLinkLoom
+import io.github.ptitjes.lava.net.DynamicCompositeLoom
+import io.github.ptitjes.lava.net.HubPlyController
 import io.github.ptitjes.lava.net.MdnsWebSocketMeshLoom
 import io.github.ptitjes.lava.net.NwPlatformLoom
-import io.github.ptitjes.lava.net.createHubHttpClient
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.WebSockets
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
@@ -56,27 +49,11 @@ private class CloseableCompositeLoom(
     }
 }
 
-private class DynamicCompositeLoom(
-    private val pliesFlow: StateFlow<List<Pair<PlyId, Loom>>>,
-    private val closeableResources: List<AutoCloseable> = emptyList(),
-) : Loom by CompositeLoom(plies = pliesFlow), AutoCloseable {
-    override fun close() {
-        for ((_, ply) in pliesFlow.value) {
-            if (ply is AutoCloseable) {
-                val _ = runCatching { ply.close() }
-            }
-        }
-        for (resource in closeableResources) {
-            val _ = runCatching { resource.close() }
-        }
-    }
-}
-
 public object JvmAppGraphs {
     public fun createDefaultLoom(
         peerId: String,
         settingsStore: SettingsStore? = null,
-        coroutineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
         httpClient: HttpClient = HttpClient {
             install(WebSockets)
         },
@@ -100,49 +77,23 @@ public object JvmAppGraphs {
             return CloseableCompositeLoom(plies = lanPlies, httpClient = httpClient)
         }
 
-        val pliesState = MutableStateFlow<List<Pair<PlyId, Loom>>>(lanPlies)
-        var currentHubLoom: LavaHubLinkLoom? = null
-        var currentHubSettings: HubSettings? = null
-
-        coroutineScope.launch {
-            settingsStore.slice(HubSettings.Key).state.collect { hubSettings ->
-                if (hubSettings == currentHubSettings) return@collect
-                currentHubSettings = hubSettings
-
-                currentHubLoom?.let { old ->
-                    val _ = runCatching { old.close() }
-                }
-                currentHubLoom = null
-
-                val newPlies = lanPlies.toMutableList()
-                if (hubSettings.isConfigured) {
-                    val hubClient = createHubHttpClient(hubSettings.pinnedCaCertificate)
-                    val hubLoom =
-                        LavaHubLinkLoom(
-                            hubUrl = hubSettings.hubUrl!!,
-                            httpClient = hubClient,
-                            selfPeerId = selfPeerId,
-                        )
-                    currentHubLoom = hubLoom
-                    newPlies.add(PlyId("hub") to hubLoom)
-                }
-                pliesState.value = newPlies
-            }
-        }
+        val controller =
+            HubPlyController(
+                basePlies = lanPlies,
+                selfPeerId = selfPeerId,
+                settingsStore = settingsStore,
+                dispatcher = dispatcher,
+            )
+        controller.start()
 
         return DynamicCompositeLoom(
-            pliesFlow = pliesState,
-            closeableResources =
-                listOf(
-                    AutoCloseable {
-                        currentHubLoom?.close()
-                        httpClient.close()
-                        coroutineScope.cancel()
-                    },
-                ),
+            pliesFlow = controller.pliesFlow,
+            closeableResources = listOf(controller, httpClient),
+            hubPlyController = controller,
         )
     }
 
+    @Suppress("LongMethod")
     public suspend fun create(
         dataDir: String,
         database: LavaDatabase? = null,
@@ -174,6 +125,7 @@ public object JvmAppGraphs {
                     ?: createDefaultLoom(
                             peerId,
                             settingsStore = settingsStore,
+                            dispatcher = dispatcher,
                             deviceKeyStore = activeDeviceKeyStore,
                         )
                         .also { createdDefaultLoom = it }
@@ -200,6 +152,14 @@ public object JvmAppGraphs {
                         dispatcher = dispatcher,
                     )
             val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
+            (activeLoom as? DynamicCompositeLoom)
+                ?.hubPlyController
+                ?.attachStatusTracker(
+                    coreGraph.hubConnectionStatusTracker,
+                )
+            (createdDefaultLoom as? AutoCloseable)?.let { closeable ->
+                appGraph.lifecycle.registerCloseable { closeable.close() }
+            }
             succeeded = true
             return coreGraph to appGraph
         } finally {

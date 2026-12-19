@@ -11,9 +11,9 @@ import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.core.settings.HubSettings
 import io.github.ptitjes.lava.core.settings.LavaSettingsStore
 import io.github.ptitjes.lava.core.settings.SettingsStore
-import io.github.ptitjes.lava.net.LavaHubLinkLoom
+import io.github.ptitjes.lava.net.DynamicCompositeLoom
+import io.github.ptitjes.lava.net.HubPlyController
 import io.github.ptitjes.lava.net.NwPlatformLoom
-import io.github.ptitjes.lava.net.createHubHttpClient
 import io.ktor.client.*
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -57,27 +57,11 @@ private class CloseableCompositeLoom(
     }
 }
 
-private class DynamicCompositeLoom(
-    private val pliesFlow: StateFlow<List<Pair<PlyId, Loom>>>,
-    private val closeableResources: List<AutoCloseable> = emptyList(),
-) : Loom by CompositeLoom(plies = pliesFlow), AutoCloseable {
-    override fun close() {
-        for ((_, ply) in pliesFlow.value) {
-            if (ply is AutoCloseable) {
-                val _ = runCatching { ply.close() }
-            }
-        }
-        for (resource in closeableResources) {
-            val _ = runCatching { resource.close() }
-        }
-    }
-}
-
 public object IosAppGraphs {
     public fun createDefaultLoom(
         peerId: String,
         settingsStore: SettingsStore? = null,
-        coroutineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
         httpClient: HttpClient = HttpClient(),
     ): Loom {
         val selfPeerId = PeerId(peerId)
@@ -89,46 +73,19 @@ public object IosAppGraphs {
             return CloseableCompositeLoom(plies = lanPlies, httpClient = httpClient)
         }
 
-        val pliesState = MutableStateFlow<List<Pair<PlyId, Loom>>>(lanPlies)
-        var currentHubLoom: LavaHubLinkLoom? = null
-        var currentHubSettings: HubSettings? = null
-
-        coroutineScope.launch {
-            settingsStore.slice(HubSettings.Key).state.collect { hubSettings ->
-                if (hubSettings == currentHubSettings) return@collect
-                currentHubSettings = hubSettings
-
-                currentHubLoom?.let { old ->
-                    val _ = runCatching { old.close() }
-                }
-                currentHubLoom = null
-
-                val newPlies = lanPlies.toMutableList()
-                if (hubSettings.isConfigured) {
-                    val hubClient = createHubHttpClient(hubSettings.pinnedCaCertificate)
-                    val hubLoom =
-                        LavaHubLinkLoom(
-                            hubUrl = hubSettings.hubUrl!!,
-                            httpClient = hubClient,
-                            selfPeerId = selfPeerId,
-                        )
-                    currentHubLoom = hubLoom
-                    newPlies.add(PlyId("hub") to hubLoom)
-                }
-                pliesState.value = newPlies
-            }
-        }
+        val controller =
+            HubPlyController(
+                basePlies = lanPlies,
+                selfPeerId = selfPeerId,
+                settingsStore = settingsStore,
+                dispatcher = dispatcher,
+            )
+        controller.start()
 
         return DynamicCompositeLoom(
-            pliesFlow = pliesState,
-            closeableResources =
-                listOf(
-                    AutoCloseable {
-                        currentHubLoom?.close()
-                        httpClient.close()
-                        coroutineScope.cancel()
-                    },
-                ),
+            pliesFlow = controller.pliesFlow,
+            closeableResources = listOf(controller, httpClient),
+            hubPlyController = controller,
         )
     }
 

@@ -44,6 +44,8 @@ public class LavaNetworkDiagnosticsService(
     private val settingsStore: SettingsStore,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     lifecycle: CoreLifecycle = CoreLifecycle(),
+    private val hubConnectionStatusTracker: HubConnectionStatusTracker =
+        HubConnectionStatusTracker(),
 ) : NetworkDiagnosticsService, AutoCloseable {
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -91,13 +93,15 @@ public class LavaNetworkDiagnosticsService(
 
             val hubSettingsFlow = settingsStore.slice(HubSettings.Key).state
 
+            val hubStateFlow = combine(hubSettingsFlow, hubConnectionStatusTracker.status, ::Pair)
+
             combine(
                     syncCoordinator.syncState,
                     roomsWithRosters,
                     channelTrafficFlow,
                     _manualPeerMetrics,
-                    hubSettingsFlow,
-                ) { scState, rooms, traffic, manualPeers, hubSettings ->
+                    hubStateFlow,
+                ) { scState, rooms, traffic, manualPeers, (hubSettings, rawHubStatus) ->
                     val activeRoomIds = (rooms.keys + scState.activeRooms).distinct()
                     val isConnected = scState.isConnected || rooms.isNotEmpty()
                     val mode =
@@ -105,6 +109,13 @@ public class LavaNetworkDiagnosticsService(
                         else NetworkTransportMode.Offline
 
                     val isHubConfigured = hubSettings.isConfigured
+                    val hubConnectionStatus =
+                        when {
+                            !isHubConfigured -> HubConnectionStatus.Unconfigured
+                            rawHubStatus is HubConnectionStatus.Unconfigured ->
+                                HubConnectionStatus.Idle
+                            else -> rawHubStatus
+                        }
                     val activePlies = buildList {
                         add("mdns")
                         if (isHubConfigured) {
@@ -182,6 +193,7 @@ public class LavaNetworkDiagnosticsService(
                             transportMode = mode,
                             activePlies = activePlies,
                             isHubConfigured = isHubConfigured,
+                            hubConnectionStatus = hubConnectionStatus,
                             channelMetrics =
                                 if (rooms.isNotEmpty()) derivedChannelMetrics
                                 else current.channelMetrics,
