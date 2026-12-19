@@ -133,6 +133,7 @@ public class LavaSyncCoordinator(
 
     private val userKeyedQuilters = mutableMapOf<String, KeyedQuilter<UserSyncKey>>()
     private val userPresenceReplicators = mutableMapOf<String, RoomPresenceReplicator>()
+    private val userPersonaGraphReplicators = mutableMapOf<String, PersonaGraphReplicator>()
     private val userProviders = mutableMapOf<String, UserSyncEntityProvider>()
     private val userLocalDeltaFlow =
         MutableSharedFlow<KeyedDelta<UserSyncKey>>(
@@ -258,6 +259,7 @@ public class LavaSyncCoordinator(
                         for (oldUserId in stale) {
                             userKeyedQuilters.remove(oldUserId)?.close()
                             userPresenceReplicators.remove(oldUserId)?.close()
+                            userPersonaGraphReplicators.remove(oldUserId)?.close()
                             userProviders.remove(oldUserId)
                         }
                         stale
@@ -308,6 +310,14 @@ public class LavaSyncCoordinator(
                                     displayNameResolver = { pId ->
                                         contactStore.contacts.value[pId.value]?.displayName
                                     },
+                                )
+                            userPersonaGraphReplicators[userId] =
+                                PersonaGraphReplicator(
+                                    seam =
+                                        muxSeam.channel(PersonaGraphReplicator.TAG_PERSONA_GRAPH),
+                                    identityStore = identityStore,
+                                    scope = scope,
+                                    dispatcher = dispatcher,
                                 )
                         }
                     }
@@ -653,6 +663,9 @@ public class LavaSyncCoordinator(
         for ((_, replicator) in userPresenceReplicators) {
             replicator.close()
         }
+        for ((_, replicator) in userPersonaGraphReplicators) {
+            replicator.close()
+        }
         for ((_, quilter) in rootKeyedQuilters) {
             quilter.close()
         }
@@ -661,6 +674,7 @@ public class LavaSyncCoordinator(
         }
         userKeyedQuilters.clear()
         userPresenceReplicators.clear()
+        userPersonaGraphReplicators.clear()
         userProviders.clear()
         rootKeyedQuilters.clear()
         rootPresenceReplicators.clear()
