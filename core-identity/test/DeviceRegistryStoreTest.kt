@@ -12,7 +12,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import us.tractat.kuilt.identity.DidKey
-import us.tractat.kuilt.identity.RevocationList
 import us.tractat.kuilt.store.InMemoryDurableStore
 import us.tractat.kuilt.store.StoreKey
 
@@ -175,7 +174,8 @@ val DeviceRegistryStoreTest by testSuite {
 
         test("restores device registry state across store restart") {
             val store = InMemoryDurableStore()
-            val idStore1 = LavaIdentityStore(store)
+            val deviceKeyStore = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
+            val idStore1 = LavaIdentityStore(store, deviceKeyStore)
             val reg1 = LavaDeviceRegistryStore(store, idStore1)
             reg1.loadDevices()
 
@@ -184,7 +184,7 @@ val DeviceRegistryStoreTest by testSuite {
             reg1.close()
             idStore1.close()
 
-            val idStore2 = LavaIdentityStore(store)
+            val idStore2 = LavaIdentityStore(store, deviceKeyStore)
             val reg2 = LavaDeviceRegistryStore(store, idStore2)
             reg2.loadDevices()
 

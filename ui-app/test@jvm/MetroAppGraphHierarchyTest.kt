@@ -95,7 +95,7 @@ val MetroAppGraphHierarchyTest by testSuite {
         val (initialGraph, initialApp) = JvmAppGraphs.create(dataDir = dir)
         initialGraph.start()
         try {
-            initialGraph.identityStore.getOrLoadIdentity()
+            initialGraph.identityStore.getOrCreateIdentity()
             originalPeerId = initialGraph.identityStore.getPeerId()
             assertTrue(originalPeerId.isNotBlank())
 

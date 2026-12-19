@@ -1,6 +1,5 @@
 package io.github.ptitjes.lava.core.net
 
-import io.github.ptitjes.lava.core.identity.DeviceCertificate
 import io.github.ptitjes.lava.core.identity.EnrolledDeviceState
 import kotlinx.serialization.Serializable
 
@@ -26,14 +25,13 @@ public sealed interface PairingMessage {
     ) : PairingMessage
 
     /**
-     * Transmitted by the authorizing device after user confirmation, carrying the signed
-     * [DeviceCertificate] and master identity delegation back to the enrolling device.
+     * Transmitted by the authorizing device after user confirmation, carrying the endorsed
+     * PersonaGraph statements back to the enrolling device.
      */
     @Serializable
     public data class AuthorizeDelegation(
         val userId: String,
-        val masterPublicKeyHex: String,
-        val deviceCertificate: DeviceCertificate,
+        val personaStatementsWireHex: List<String>,
         val deviceName: String,
         val personalSyncSecretHex: String? = null,
         val enrolledDevices: List<EnrolledDeviceState> = emptyList(),

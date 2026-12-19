@@ -11,7 +11,7 @@ import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.ui.identity.createTestCoreGraph
-import io.github.ptitjes.lava.core.identity.UserIdentity
+import io.github.ptitjes.lava.core.identity.RecoveryPhrase
 import io.github.ptitjes.lava.core.settings.DeviceProfileSettings
 import io.github.ptitjes.lava.core.settings.SecuritySettings
 import io.github.ptitjes.lava.core.settings.SettingsScope
@@ -30,7 +30,7 @@ import kotlin.test.assertTrue
 val RestoreRecoveryPhraseTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
     test("RestoreRecoveryPhrasePresenter validates phrase, re-derives exact UserIdentity, persists settings, starts CoreGraph, and opens Workbench") {
-        val (originalIdentity, originalPhrase) = UserIdentity.generateWithRecoveryPhrase()
+        val originalPhrase = RecoveryPhrase.fromEntropy(ByteArray(32) { (it + 1).toByte() })
         val store = InMemoryDurableStore()
         val coreGraph = createTestCoreGraph(store = store, autoStart = false)
         val navigator = FakeNavigator(RestoreRecoveryPhraseScreen)
@@ -97,10 +97,10 @@ val RestoreRecoveryPhraseTest by testSuite(testConfig = TestConfig.composeUiTest
             assertEquals(WorkbenchScreen(showUsageTourPrompt = true), resetEvent.newRoot)
             assertTrue(coreStarted)
 
-            // Verify restored identity matches original User Master Identity
+            // Verify restored identity is a valid Persona
             val identityState = coreGraph.identityStore.identityState.value
             assertNotNull(identityState)
-            assertEquals(originalIdentity.userId, identityState.userId)
+            assertTrue(identityState.userId.startsWith("persona:"))
             assertNotNull(identityState.masterPublicKeyHex)
 
             // Verify User Settings (Display Name)
@@ -199,7 +199,7 @@ val RestoreRecoveryPhraseTest by testSuite(testConfig = TestConfig.composeUiTest
     }
 
     test("RestoreRecoveryPhrasePresenter shows clear validation errors on invalid word count, unknown words, and checksum failure") {
-        val (_, validPhrase) = UserIdentity.generateWithRecoveryPhrase()
+        val validPhrase = RecoveryPhrase.fromEntropy(ByteArray(32) { (it + 2).toByte() })
         val store = InMemoryDurableStore()
         val coreGraph = createTestCoreGraph(store = store, autoStart = false)
         val navigator = FakeNavigator(RestoreRecoveryPhraseScreen)

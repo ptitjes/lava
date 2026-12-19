@@ -112,19 +112,21 @@ val KeyedQuilterWorkspaceSyncTest by testSuite {
         val wsA = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-user-a", loom = loomA)
         val wsB = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-user-b", loom = loomB)
         try {
-            val idA = wsA.identityStore.getOrCreateIdentity()
+            wsA.identityStore.getOrCreateIdentity()
             val idB = wsB.identityStore.getOrCreateIdentity()
             val kpB = wsB.identityStore.getLocalDeviceKeyPair()
-            val certB =
-                wsA.identityStore.issueCertificateForDevice(
-                    signingPubKeyHex = kpB.didKey.value,
-                    encryptionPubKeyHex = idB.deviceEncryptionPublicKeyHex!!,
-                )
-            wsB.identityStore.setPersonalSyncSecret(wsA.identityStore.getPersonalSyncSecret())
-            wsB.identityStore.importDelegatedIdentity(
-                masterPublicKeyHex = idA.masterPublicKeyHex,
-                deviceCertificate = certB,
+            val personaA = checkNotNull(wsA.identityStore.getActivePersona())
+            val personaStoreA = wsA.identityStore.getPersonaStore()
+            personaStoreA.endorse(
+                persona = personaA.id,
+                by = personaA.key,
+                key = kpB.didKey,
+                sealingKey = us.tractat.kuilt.identity.PersonaSealingKey(kpB.didKey.compressedPoint()),
+                rank = us.tractat.kuilt.identity.DeviceRank.Trusted,
             )
+            val statementsWireHex = checkNotNull(personaStoreA.graph(personaA.id)).statements.map { it.wire.toHexString() }
+            wsB.identityStore.setPersonalSyncSecret(wsA.identityStore.getPersonalSyncSecret())
+            wsB.identityStore.adoptPersonaStatements(statementsWireHex)
             wsA.deviceRegistryStore.enrollDevice(
                 deviceName = "Peer B",
                 signingPubKeyHex = kpB.didKey.value,
@@ -170,19 +172,21 @@ val KeyedQuilterWorkspaceSyncTest by testSuite {
         val wsA = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-md-a", loom = loomA)
         val wsB = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-md-b", loom = loomB)
         try {
-            val idA = wsA.identityStore.getOrCreateIdentity()
+            wsA.identityStore.getOrCreateIdentity()
             val idB = wsB.identityStore.getOrCreateIdentity()
             val kpB = wsB.identityStore.getLocalDeviceKeyPair()
-            val certB =
-                wsA.identityStore.issueCertificateForDevice(
-                    signingPubKeyHex = kpB.didKey.value,
-                    encryptionPubKeyHex = idB.deviceEncryptionPublicKeyHex!!,
-                )
-            wsB.identityStore.setPersonalSyncSecret(wsA.identityStore.getPersonalSyncSecret())
-            wsB.identityStore.importDelegatedIdentity(
-                masterPublicKeyHex = idA.masterPublicKeyHex,
-                deviceCertificate = certB,
+            val personaA = checkNotNull(wsA.identityStore.getActivePersona())
+            val personaStoreA = wsA.identityStore.getPersonaStore()
+            personaStoreA.endorse(
+                persona = personaA.id,
+                by = personaA.key,
+                key = kpB.didKey,
+                sealingKey = us.tractat.kuilt.identity.PersonaSealingKey(kpB.didKey.compressedPoint()),
+                rank = us.tractat.kuilt.identity.DeviceRank.Trusted,
             )
+            val statementsWireHex = checkNotNull(personaStoreA.graph(personaA.id)).statements.map { it.wire.toHexString() }
+            wsB.identityStore.setPersonalSyncSecret(wsA.identityStore.getPersonalSyncSecret())
+            wsB.identityStore.adoptPersonaStatements(statementsWireHex)
             wsA.deviceRegistryStore.enrollDevice(
                 deviceName = "Peer B",
                 signingPubKeyHex = kpB.didKey.value,

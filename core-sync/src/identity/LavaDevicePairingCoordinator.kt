@@ -262,10 +262,11 @@ public class LavaDevicePairingCoordinator(
                         val localIdentity = identityStore.getOrCreateIdentity()
                         val deviceIdentity = identityStore.getDeviceIdentity()
                         val sealPubKey = identityStore.getDeviceSealPublicKey()
+                        val pairingDeviceKey = identityStore.getOrCreatePairingDeviceKey()
                         val currentDeviceName = deviceRegistryStore.getCurrentDeviceName()
                         val hello =
                             PairingMessage.EnrollingHello(
-                                deviceSigningPublicKeyHex = deviceIdentity.didKey.value,
+                                deviceSigningPublicKeyHex = pairingDeviceKey.id.value,
                                 deviceEncryptionPublicKeyHex = sealPubKey.encoded().toHexString(),
                                 ephemeralPublicKeyHex = payload.ephemeralPublicKeyHex,
                                 deviceFingerprint = payload.deviceFingerprint,
@@ -328,26 +329,19 @@ public class LavaDevicePairingCoordinator(
                                             identityStore.setPersonalSyncSecret(secretBytes)
                                         }
 
-                                        val imported =
-                                            identityStore.importDelegatedIdentity(
-                                                masterPublicKeyHex = msg.masterPublicKeyHex,
-                                                deviceCertificate = msg.deviceCertificate,
+                                        val adopted =
+                                            identityStore.adoptPersonaStatements(
+                                                msg.personaStatementsWireHex,
                                             )
 
-                                        if (imported) {
-                                            val cert = identityStore.getDeviceCertificate()
+                                        if (adopted) {
                                             val didKey =
-                                                cert?.deviceDidKey
-                                                    ?: identityStore
-                                                        .getDeviceIdentity()
-                                                        .didKey
-                                                        .value
+                                                identityStore.getDeviceIdentity().didKey.value
                                             val sealPubHex =
-                                                cert?.deviceSealPublicKeyBytes?.toHexString()
-                                                    ?: identityStore
-                                                        .getDeviceSealPublicKey()
-                                                        .encoded()
-                                                        .toHexString()
+                                                identityStore
+                                                    .getDeviceSealPublicKey()
+                                                    .encoded()
+                                                    .toHexString()
                                             if (msg.deviceName.isNotBlank()) {
                                                 deviceRegistryStore.enrollDevice(
                                                     deviceName = msg.deviceName,
@@ -379,7 +373,7 @@ public class LavaDevicePairingCoordinator(
                                                 )
                                         }
 
-                                        val ack = PairingMessage.DelegationAck(success = imported)
+                                        val ack = PairingMessage.DelegationAck(success = adopted)
                                         val ackBytes =
                                             json
                                                 .encodeToString(PairingMessage.serializer(), ack)
@@ -522,13 +516,32 @@ public class LavaDevicePairingCoordinator(
 
                             _sessionState.value = DevicePairingState.Delegating(token)
 
-                            val cert =
-                                identityStore.issueCertificateForDevice(
-                                    signingPubKeyHex = hello.deviceSigningPublicKeyHex,
-                                    encryptionPubKeyHex = hello.deviceEncryptionPublicKeyHex,
-                                )
                             val identity = identityStore.getOrCreateIdentity()
                             val personalSecret = identityStore.getPersonalSyncSecret()
+                            val persona = identityStore.getActivePersona()
+                            val personaStore = identityStore.getPersonaStore()
+                            val statementsWireHex =
+                                if (persona != null) {
+                                    val targetDidKey =
+                                        us.tractat.kuilt.identity.DidKey.parse(
+                                            hello.deviceSigningPublicKeyHex,
+                                        )
+                                    val sealingKey =
+                                        us.tractat.kuilt.identity.PersonaSealingKey(
+                                            targetDidKey.compressedPoint(),
+                                        )
+                                    personaStore.endorse(
+                                        persona = persona.id,
+                                        by = persona.key,
+                                        key = targetDidKey,
+                                        sealingKey = sealingKey,
+                                        rank = us.tractat.kuilt.identity.DeviceRank.Trusted,
+                                    )
+                                    val graph = checkNotNull(personaStore.graph(persona.id))
+                                    graph.statements.map { it.wire.toHexString() }
+                                } else {
+                                    emptyList<String>()
+                                }
 
                             deviceRegistryStore.enrollDevice(
                                 deviceName = effectiveDeviceName,
@@ -541,8 +554,7 @@ public class LavaDevicePairingCoordinator(
                             val authMsg =
                                 PairingMessage.AuthorizeDelegation(
                                     userId = identity.userId,
-                                    masterPublicKeyHex = identity.masterPublicKeyHex,
-                                    deviceCertificate = cert,
+                                    personaStatementsWireHex = statementsWireHex,
                                     deviceName = effectiveDeviceName,
                                     personalSyncSecretHex = personalSecret.toHexString(),
                                     enrolledDevices = enrolledList,

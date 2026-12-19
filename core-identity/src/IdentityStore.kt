@@ -67,9 +67,6 @@ public interface IdentityStore : AutoCloseable {
     /** Retrieve or bootstrap the local user identity state. */
     public suspend fun getOrCreateIdentity(): UserIdentityState
 
-    /** Retrieve or load the local [UserIdentity] and [DeviceKeyPair]. */
-    public suspend fun getOrLoadIdentity(): Pair<UserIdentity, DeviceKeyPair>
-
     /** Retrieve the local [DeviceIdentity]. */
     public suspend fun getDeviceIdentity(): DeviceIdentity
 
@@ -82,25 +79,6 @@ public interface IdentityStore : AutoCloseable {
     /** Retrieve the local peer identifier. */
     public suspend fun getPeerId(): String
 
-    /** Retrieve the local device certificate, if available. */
-    public suspend fun getDeviceCertificate(): DeviceCertificate?
-
-    /** Issue a self-signed [DeviceCertificate] for the local device. */
-    public suspend fun issueDeviceCertificate(): DeviceCertificate
-
-    /** Issue a [DeviceCertificate] for a remote device by its hex-encoded public keys. */
-    public suspend fun issueCertificateForDevice(
-        signingPubKeyHex: String,
-        encryptionPubKeyHex: String,
-    ): DeviceCertificate
-
-    /** Create a [DeviceCertificateState] snapshot for the local device. */
-    public suspend fun createDeviceCertificate(
-        deviceSigningPubKeyHex: String,
-        deviceEncryptionPubKeyHex: String,
-        deviceName: String? = null,
-    ): DeviceCertificateState
-
     /** Retrieve the local device's cryptographic keypair. */
     public suspend fun getLocalDeviceKeyPair(): DeviceKeyPair
 
@@ -111,17 +89,8 @@ public interface IdentityStore : AutoCloseable {
     public suspend fun setPersonalSyncSecret(secret: ByteArray)
 
     /**
-     * Import a delegated identity (e.g. following secondary device pairing) and persist it to the
-     * store.
-     */
-    public suspend fun importDelegatedIdentity(
-        masterPublicKeyHex: String,
-        deviceCertificate: DeviceCertificate,
-    ): Boolean
-
-    /**
-     * Restore a User Master Identity from a 24-word recovery phrase, issue a fresh Device Key and
-     * Device Certificate, and persist the restored state to the store.
+     * Restore a User Master Identity from a 24-word recovery phrase, issue a fresh Device Key, and
+     * persist the restored state to the store.
      *
      * @throws RecoveryPhraseException if the recovery phrase is invalid.
      */
@@ -168,6 +137,12 @@ public interface IdentityStore : AutoCloseable {
         inceptionBundle: InceptionBundle,
         deviceName: String? = null,
     ): StoredPersona
+
+    /** Get or create a [PersonaDeviceKey] for an in-progress device pairing session. */
+    public suspend fun getOrCreatePairingDeviceKey(): us.tractat.kuilt.identity.PersonaDeviceKey
+
+    /** Adopt a Persona from serialized [PersonaStatement] wire hex strings. */
+    public suspend fun adoptPersonaStatements(statementsWireHex: List<String>): Boolean
 
     public companion object {
         public object SelfIdentityKey :
@@ -229,19 +204,18 @@ public class LavaIdentityStore(
     private val _identityState = MutableStateFlow<UserIdentityState?>(null)
     override val identityState: StateFlow<UserIdentityState?> = _identityState.asStateFlow()
 
-    private var localUserIdentity: UserIdentity? = null
     private var localDeviceKeyPair: DeviceKeyPair? = null
-    private var localDeviceCertificate: DeviceCertificate? = null
     private var localPeerId: String? = null
     private var activePersona: StoredPersona? = null
     private var activeInceptionBundle: InceptionBundle? = null
     private var activeAnnouncement: DeviceSealAnnouncement? = null
+    private var pendingPairingDeviceKey: us.tractat.kuilt.identity.PersonaDeviceKey? = null
 
     init {
         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             runSuspendCatching {
                 if (store.read(SelfIdentityKey) != null) {
-                    getOrLoadIdentity()
+                    ensureLoaded()
                 }
             }
         }
@@ -256,74 +230,37 @@ public class LavaIdentityStore(
     }
 
     override suspend fun getActivePersona(): StoredPersona? {
-        getOrLoadIdentity()
+        getOrCreateIdentity()
         return activePersona
     }
 
     override suspend fun getInceptionBundle(): InceptionBundle? {
-        getOrLoadIdentity()
+        getOrCreateIdentity()
         return activeInceptionBundle
     }
 
     override suspend fun getDeviceSealAnnouncement(): DeviceSealAnnouncement? {
-        getOrLoadIdentity()
+        getOrCreateIdentity()
         return activeAnnouncement
     }
 
     override suspend fun hasPersistedIdentity(): Boolean = identityMutex.withLock {
-        localUserIdentity != null ||
+        localDeviceKeyPair != null ||
             runSuspendCatching { store.read(SelfIdentityKey) }.getOrNull() != null
     }
 
     override suspend fun getPeerId(): String {
-        getOrLoadIdentity()
+        getOrCreateIdentity()
         return localPeerId ?: "peer-default"
     }
 
-    override suspend fun getDeviceCertificate(): DeviceCertificate? {
-        getOrLoadIdentity()
-        return localDeviceCertificate
-    }
+    override suspend fun getLocalDeviceKeyPair(): DeviceKeyPair = ensureLoaded()
 
-    override suspend fun issueDeviceCertificate(): DeviceCertificate {
-        val (userIdentity, deviceKeyPair) = getOrLoadIdentity()
-        return userIdentity.issueDeviceCertificate(
-            deviceDidKey = deviceKeyPair.didKey,
-            deviceSealPublicKey = deviceKeyPair.sealPublicKey,
-        )
-    }
+    override suspend fun getDeviceIdentity(): DeviceIdentity = ensureLoaded().deviceIdentity
 
-    override suspend fun issueCertificateForDevice(
-        signingPubKeyHex: String,
-        encryptionPubKeyHex: String,
-    ): DeviceCertificate {
-        val (userIdentity, _) = getOrLoadIdentity()
-        val sealPublicKeyBytes = encryptionPubKeyHex.hexToByteArray()
-        return userIdentity.issueDeviceCertificate(
-            deviceDidKey = signingPubKeyHex,
-            deviceSealPublicKey = sealPublicKeyBytes,
-        )
-    }
+    override suspend fun getDeviceSealPrivateKey(): SealPrivateKey = ensureLoaded().sealPrivateKey
 
-    override suspend fun getLocalDeviceKeyPair(): DeviceKeyPair {
-        val (_, deviceKeyPair) = getOrLoadIdentity()
-        return deviceKeyPair
-    }
-
-    override suspend fun getDeviceIdentity(): DeviceIdentity {
-        val (_, deviceKeyPair) = getOrLoadIdentity()
-        return deviceKeyPair.deviceIdentity
-    }
-
-    override suspend fun getDeviceSealPrivateKey(): SealPrivateKey {
-        val (_, deviceKeyPair) = getOrLoadIdentity()
-        return deviceKeyPair.sealPrivateKey
-    }
-
-    override suspend fun getDeviceSealPublicKey(): SealPublicKey {
-        val (_, deviceKeyPair) = getOrLoadIdentity()
-        return deviceKeyPair.sealPublicKey
-    }
+    override suspend fun getDeviceSealPublicKey(): SealPublicKey = ensureLoaded().sealPublicKey
 
     @OptIn(IdentityInternalApi::class)
     override suspend fun mintPersona(
@@ -362,16 +299,14 @@ public class LavaIdentityStore(
                 val peerId =
                     "peer-${persona.id.value.take(8)}-${deviceIdentity.didKey.value.takeLast(4)}"
 
-                val compatUserIdentity = UserIdentity.generate()
                 val stored =
                     StoredProfileIdentity(
                         peerId = ReplicaId(peerId),
-                        masterPrivateKeyHex = compatUserIdentity.privateKeyBytes?.toHexString(),
-                        masterPublicKeyHex = compatUserIdentity.publicKeyBytes.toHexString(),
+                        masterPrivateKeyHex = null,
+                        masterPublicKeyHex = persona.id.value,
                         deviceDidKey = deviceIdentity.didKey.value,
                         deviceEncryptionPrivateKeyHex = sealPriv.encodePkcs8().toHexString(),
                         deviceEncryptionPublicKeyHex = sealPub.encoded().toHexString(),
-                        deviceCertificate = null,
                         personaId = persona.id.value,
                         inceptionWireHex = bundle.wireHex,
                         deviceSealAnnouncementJson =
@@ -379,7 +314,6 @@ public class LavaIdentityStore(
                     )
                 store.write(SelfIdentityKey, stored)
 
-                localUserIdentity = compatUserIdentity
                 localDeviceKeyPair = deviceKeyPair
                 localPeerId = peerId
                 activePersona = persona
@@ -454,16 +388,14 @@ public class LavaIdentityStore(
                 val peerId =
                     "peer-${personaId.value.take(8)}-${deviceIdentity.didKey.value.takeLast(4)}"
 
-                val compatUserIdentity = UserIdentity.generate()
                 val stored =
                     StoredProfileIdentity(
                         peerId = ReplicaId(peerId),
-                        masterPrivateKeyHex = compatUserIdentity.privateKeyBytes?.toHexString(),
-                        masterPublicKeyHex = compatUserIdentity.publicKeyBytes.toHexString(),
+                        masterPrivateKeyHex = null,
+                        masterPublicKeyHex = personaId.value,
                         deviceDidKey = deviceIdentity.didKey.value,
                         deviceEncryptionPrivateKeyHex = sealPriv.encodePkcs8().toHexString(),
                         deviceEncryptionPublicKeyHex = sealPub.encoded().toHexString(),
-                        deviceCertificate = null,
                         personaId = personaId.value,
                         inceptionWireHex = inceptionBundle.wireHex,
                         deviceSealAnnouncementJson =
@@ -471,7 +403,6 @@ public class LavaIdentityStore(
                     )
                 store.write(SelfIdentityKey, stored)
 
-                localUserIdentity = compatUserIdentity
                 localDeviceKeyPair = deviceKeyPair
                 localPeerId = peerId
                 activePersona = storedPersona
@@ -488,6 +419,65 @@ public class LavaIdentityStore(
                     )
 
                 storedPersona
+            }
+        }
+
+    override suspend fun getOrCreatePairingDeviceKey(): us.tractat.kuilt.identity.PersonaDeviceKey =
+        withContext(dispatcher) {
+            identityMutex.withLock {
+                pendingPairingDeviceKey
+                    ?: deviceKeyStore.newPersonaKey().also { pendingPairingDeviceKey = it }
+            }
+        }
+
+    @OptIn(IdentityInternalApi::class)
+    override suspend fun adoptPersonaStatements(statementsWireHex: List<String>): Boolean =
+        withContext(dispatcher) {
+            identityMutex.withLock {
+                runCatching {
+                        val statements = statementsWireHex.mapNotNull { hex ->
+                            us.tractat.kuilt.identity.PersonaStatement.decode(hex.hexToByteArray())
+                        }
+                        val inception = statements.filterIsInstance<Inception>().first()
+                        val baseGraph = checkNotNull(PersonaGraph.of(inception, KeyScheme.P256))
+                        val rest = statements.filter { it != inception }
+                        val graph =
+                            if (rest.isEmpty()) baseGraph
+                            else baseGraph.merge(rest, KeyScheme.P256).graph
+                        val personaStore = getPersonaStoreLocked()
+                        val deviceKey =
+                            pendingPairingDeviceKey
+                                ?: deviceKeyStore.newPersonaKey().also {
+                                    pendingPairingDeviceKey = it
+                                }
+                        val adopted = personaStore.adopt(deviceKey, graph)
+                        if (adopted != null) {
+                            val bundle = InceptionBundle.of(inception)
+                            activePersona = adopted
+                            activeInceptionBundle = bundle
+                            pendingPairingDeviceKey = null
+                            val existing = store.read(SelfIdentityKey)
+                            if (existing != null) {
+                                store.write(
+                                    SelfIdentityKey,
+                                    existing.copy(
+                                        masterPublicKeyHex = inception.persona.value,
+                                        personaId = inception.persona.value,
+                                        inceptionWireHex = bundle.wireHex,
+                                    ),
+                                )
+                            }
+                            _identityState.value =
+                                _identityState.value?.copy(
+                                    userId = inception.persona.value,
+                                    masterPublicKeyHex = inception.persona.value,
+                                )
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    .getOrDefault(false)
             }
         }
 
@@ -526,298 +516,127 @@ public class LavaIdentityStore(
         }
     }
 
-    override suspend fun getOrLoadIdentity(): Pair<UserIdentity, DeviceKeyPair> =
-        identityMutex.withLock {
-            val currentIdentity = localUserIdentity
-            val currentDevice = localDeviceKeyPair
-            if (currentIdentity != null && currentDevice != null) {
-                return@withLock currentIdentity to currentDevice
-            }
+    private suspend fun ensureLoaded(): DeviceKeyPair = identityMutex.withLock {
+        val currentDevice = localDeviceKeyPair
+        if (currentDevice != null) {
+            return@withLock currentDevice
+        }
 
-            val existing = runCatching { store.read(SelfIdentityKey) }.getOrNull()
-            if (existing != null) {
-                try {
-                    val pId = existing.personaId?.let { PersonaId.parse(it) }
-                    if (pId != null && existing.inceptionWireHex != null) {
-                        val pStore = getPersonaStoreLocked()
-                        activePersona = pStore.personas().firstOrNull { it.id == pId }
-                        activeInceptionBundle =
-                            InceptionBundle(existing.personaId, existing.inceptionWireHex)
-                        if (existing.deviceSealAnnouncementJson != null) {
-                            activeAnnouncement =
-                                runCatching {
-                                    Json.decodeFromString(
-                                        DeviceSealAnnouncement.serializer(),
-                                        existing.deviceSealAnnouncementJson,
-                                    )
-                                }
-                                    .getOrNull()
-                        }
-                    } else {
-                        activePersona = null
-                        activeInceptionBundle = null
-                        activeAnnouncement = null
+        val existing = runCatching { store.read(SelfIdentityKey) }.getOrNull()
+        if (existing != null) {
+            try {
+                val pId = existing.personaId?.let { PersonaId.parse(it) }
+                if (pId != null && existing.inceptionWireHex != null) {
+                    val pStore = getPersonaStoreLocked()
+                    activePersona = pStore.personas().firstOrNull { it.id == pId }
+                    activeInceptionBundle =
+                        InceptionBundle(existing.personaId, existing.inceptionWireHex)
+                    if (existing.deviceSealAnnouncementJson != null) {
+                        activeAnnouncement =
+                            runCatching {
+                                Json.decodeFromString(
+                                    DeviceSealAnnouncement.serializer(),
+                                    existing.deviceSealAnnouncementJson,
+                                )
+                            }
+                                .getOrNull()
                     }
-
-                    val masterPriv =
-                        existing.masterPrivateKeyHex?.takeIf { it.isNotBlank() }?.hexToByteArray()
-                    val masterPub = existing.masterPublicKeyHex.hexToByteArray()
-                    val userIdentity = UserIdentity.fromKeyBytes(masterPriv, masterPub)
-
-                    val deviceIdentity = DeviceIdentity(deviceKeyStore.deviceKey())
-                    val sealPriv =
-                        SealPrivateKey.decodePkcs8(
-                            existing.deviceEncryptionPrivateKeyHex.hexToByteArray(),
-                        )
-                    val sealPub =
-                        SealPublicKey.decode(
-                            existing.deviceEncryptionPublicKeyHex.hexToByteArray(),
-                        )
-                    val deviceKeyPair = DeviceKeyPair(deviceIdentity, sealPriv, sealPub)
-
-                    localUserIdentity = userIdentity
-                    localDeviceKeyPair = deviceKeyPair
-                    localDeviceCertificate = existing.deviceCertificate
-                    localPeerId = existing.peerId.value
-
-                    _identityState.value =
-                        UserIdentityState(
-                            userId = userIdentity.userId,
-                            masterPublicKeyHex = existing.masterPublicKeyHex,
-                            deviceDidKey = deviceIdentity.didKey.value,
-                            deviceSigningPublicKeyHex = deviceIdentity.didKey.value,
-                            deviceEncryptionPublicKeyHex = existing.deviceEncryptionPublicKeyHex,
-                        )
-
-                    return@withLock userIdentity to deviceKeyPair
-                } catch (_: Exception) {
-                    // Fall through to bootstrap below
+                } else {
+                    activePersona = null
+                    activeInceptionBundle = null
+                    activeAnnouncement = null
                 }
+
+                val deviceIdentity = DeviceIdentity(deviceKeyStore.deviceKey())
+                val sealPriv =
+                    SealPrivateKey.decodePkcs8(
+                        existing.deviceEncryptionPrivateKeyHex.hexToByteArray(),
+                    )
+                val sealPub =
+                    SealPublicKey.decode(
+                        existing.deviceEncryptionPublicKeyHex.hexToByteArray(),
+                    )
+                val deviceKeyPair = DeviceKeyPair(deviceIdentity, sealPriv, sealPub)
+
+                localDeviceKeyPair = deviceKeyPair
+                localPeerId = existing.peerId.value
+
+                val userId = existing.personaId ?: existing.masterPublicKeyHex
+                _identityState.value =
+                    UserIdentityState(
+                        userId = userId,
+                        masterPublicKeyHex = userId,
+                        deviceDidKey = deviceIdentity.didKey.value,
+                        deviceSigningPublicKeyHex = deviceIdentity.didKey.value,
+                        deviceEncryptionPublicKeyHex = existing.deviceEncryptionPublicKeyHex,
+                    )
+
+                return@withLock deviceKeyPair
+            } catch (_: Exception) {
+                // Fall through to bootstrap below
             }
-
-            val bootstrapped = bootstrap(store, deviceKeyStore, dispatcher)
-            val pId = bootstrapped.personaId?.let { PersonaId.parse(it) }
-            if (pId != null && bootstrapped.inceptionWireHex != null) {
-                val pStore = getPersonaStoreLocked()
-                activePersona = pStore.personas().firstOrNull { it.id == pId }
-                activeInceptionBundle =
-                    InceptionBundle(bootstrapped.personaId, bootstrapped.inceptionWireHex)
-                if (bootstrapped.deviceSealAnnouncementJson != null) {
-                    activeAnnouncement =
-                        runCatching {
-                            Json.decodeFromString(
-                                DeviceSealAnnouncement.serializer(),
-                                bootstrapped.deviceSealAnnouncementJson,
-                            )
-                        }
-                            .getOrNull()
-                }
-            } else {
-                activePersona = null
-                activeInceptionBundle = null
-                activeAnnouncement = null
-            }
-
-            val masterPriv =
-                bootstrapped.masterPrivateKeyHex?.takeIf { it.isNotBlank() }?.hexToByteArray()
-            val masterPub = bootstrapped.masterPublicKeyHex.hexToByteArray()
-            val userIdentity = UserIdentity.fromKeyBytes(masterPriv, masterPub)
-
-            val deviceIdentity = DeviceIdentity(deviceKeyStore.deviceKey())
-            val sealPriv =
-                SealPrivateKey.decodePkcs8(
-                    bootstrapped.deviceEncryptionPrivateKeyHex.hexToByteArray(),
-                )
-            val sealPub =
-                SealPublicKey.decode(
-                    bootstrapped.deviceEncryptionPublicKeyHex.hexToByteArray(),
-                )
-            val deviceKeyPair = DeviceKeyPair(deviceIdentity, sealPriv, sealPub)
-
-            localUserIdentity = userIdentity
-            localDeviceKeyPair = deviceKeyPair
-            localDeviceCertificate = bootstrapped.deviceCertificate
-            localPeerId = bootstrapped.peerId.value
-
-            _identityState.value =
-                UserIdentityState(
-                    userId = userIdentity.userId,
-                    masterPublicKeyHex = bootstrapped.masterPublicKeyHex,
-                    deviceDidKey = deviceIdentity.didKey.value,
-                    deviceSigningPublicKeyHex = deviceIdentity.didKey.value,
-                    deviceEncryptionPublicKeyHex = bootstrapped.deviceEncryptionPublicKeyHex,
-                )
-
-            userIdentity to deviceKeyPair
         }
 
-    override suspend fun getOrCreateIdentity(): UserIdentityState {
-        val (userIdentity, deviceKeyPair) = getOrLoadIdentity()
-        return UserIdentityState(
-            userId = userIdentity.userId,
-            masterPublicKeyHex = userIdentity.publicKeyBytes.toHexString(),
-            deviceDidKey = deviceKeyPair.didKey.value,
-            deviceSigningPublicKeyHex = deviceKeyPair.didKey.value,
-            deviceEncryptionPublicKeyHex = deviceKeyPair.encryptionPublicKeyBytes.toHexString(),
-        )
-    }
-
-    override suspend fun createDeviceCertificate(
-        deviceSigningPubKeyHex: String,
-        deviceEncryptionPubKeyHex: String,
-        deviceName: String?,
-    ): DeviceCertificateState =
-        withContext(dispatcher) {
-            val (userIdentity, _) = getOrLoadIdentity()
-            val cert =
-                issueCertificateForDevice(
-                    signingPubKeyHex = deviceSigningPubKeyHex,
-                    encryptionPubKeyHex = deviceEncryptionPubKeyHex,
-                )
-            DeviceCertificateState(
-                userId = userIdentity.userId,
-                deviceDidKey = deviceSigningPubKeyHex,
-                deviceSigningPublicKeyHex = deviceSigningPubKeyHex,
-                deviceEncryptionPublicKeyHex = deviceEncryptionPubKeyHex,
-                signatureHex = cert.signature.toHexString(),
-                issuedAt = cert.issuedAt,
-                deviceName = deviceName,
-            )
-        }
-
-    override suspend fun importDelegatedIdentity(
-        masterPublicKeyHex: String,
-        deviceCertificate: DeviceCertificate,
-    ): Boolean = identityMutex.withLock {
-        withContext(dispatcher) {
-            val masterPubKeyBytes = masterPublicKeyHex.hexToByteArray()
-
-            val isValid =
-                UserIdentity.verifyCertificateSignature(
-                    masterPublicKeyBytes = masterPubKeyBytes,
-                    certificate = deviceCertificate,
-                )
-            if (!isValid) return@withContext false
-
-            val localDeviceIdentity =
-                localDeviceKeyPair?.deviceIdentity ?: DeviceIdentity(deviceKeyStore.deviceKey())
-            val localSealPrivateKey =
-                localDeviceKeyPair?.sealPrivateKey
-                    ?: runCatching {
-                        store.read(SelfIdentityKey)?.deviceEncryptionPrivateKeyHex?.let {
-                            SealPrivateKey.decodePkcs8(it.hexToByteArray())
-                        }
+        val bootstrapped = bootstrap(store, deviceKeyStore, dispatcher)
+        val pId = bootstrapped.personaId?.let { PersonaId.parse(it) }
+        if (pId != null && bootstrapped.inceptionWireHex != null) {
+            val pStore = getPersonaStoreLocked()
+            activePersona = pStore.personas().firstOrNull { it.id == pId }
+            activeInceptionBundle =
+                InceptionBundle(bootstrapped.personaId, bootstrapped.inceptionWireHex)
+            if (bootstrapped.deviceSealAnnouncementJson != null) {
+                activeAnnouncement =
+                    runCatching {
+                        Json.decodeFromString(
+                            DeviceSealAnnouncement.serializer(),
+                            bootstrapped.deviceSealAnnouncementJson,
+                        )
                     }
                         .getOrNull()
-                    ?: SealPrivateKey.generate()
-            val localSealPublicKey = localSealPrivateKey.publicKey
-
-            if (deviceCertificate.payload.deviceDidKey != localDeviceIdentity.didKey.value) {
-                return@withContext false
             }
-            if (
-                !deviceCertificate.payload.deviceSealPublicKey.contentEquals(
-                    localSealPublicKey.encoded(),
-                )
-            ) {
-                return@withContext false
-            }
-
-            val peerId =
-                "peer-${deviceCertificate.payload.userId.take(8)}-${localDeviceIdentity.didKey.value.takeLast(4)}"
-
-            val stored =
-                StoredProfileIdentity(
-                    peerId = ReplicaId(peerId),
-                    masterPrivateKeyHex = null,
-                    masterPublicKeyHex = masterPublicKeyHex,
-                    deviceDidKey = localDeviceIdentity.didKey.value,
-                    deviceEncryptionPrivateKeyHex = localSealPrivateKey.encodePkcs8().toHexString(),
-                    deviceEncryptionPublicKeyHex = localSealPublicKey.encoded().toHexString(),
-                    deviceCertificate = deviceCertificate,
-                    personalSyncSecretHex = store.read(SelfIdentityKey)?.personalSyncSecretHex,
-                )
-
-            store.write(SelfIdentityKey, stored)
-
-            val userIdentity = UserIdentity.fromPublicKeyBytes(masterPubKeyBytes)
-            val deviceKeyPair =
-                DeviceKeyPair(localDeviceIdentity, localSealPrivateKey, localSealPublicKey)
-
-            localUserIdentity = userIdentity
-            localDeviceKeyPair = deviceKeyPair
-            localDeviceCertificate = deviceCertificate
-            localPeerId = peerId
+        } else {
             activePersona = null
             activeInceptionBundle = null
             activeAnnouncement = null
-
-            _identityState.value =
-                UserIdentityState(
-                    userId = deviceCertificate.payload.userId,
-                    masterPublicKeyHex = masterPublicKeyHex,
-                    deviceDidKey = localDeviceIdentity.didKey.value,
-                    deviceSigningPublicKeyHex = localDeviceIdentity.didKey.value,
-                    deviceEncryptionPublicKeyHex = localSealPublicKey.encoded().toHexString(),
-                )
-            true
         }
+
+        val deviceIdentity = DeviceIdentity(deviceKeyStore.deviceKey())
+        val sealPriv =
+            SealPrivateKey.decodePkcs8(
+                bootstrapped.deviceEncryptionPrivateKeyHex.hexToByteArray(),
+            )
+        val sealPub =
+            SealPublicKey.decode(
+                bootstrapped.deviceEncryptionPublicKeyHex.hexToByteArray(),
+            )
+        val deviceKeyPair = DeviceKeyPair(deviceIdentity, sealPriv, sealPub)
+
+        localDeviceKeyPair = deviceKeyPair
+        localPeerId = bootstrapped.peerId.value
+
+        val userId = bootstrapped.personaId ?: bootstrapped.masterPublicKeyHex
+        _identityState.value =
+            UserIdentityState(
+                userId = userId,
+                masterPublicKeyHex = userId,
+                deviceDidKey = deviceIdentity.didKey.value,
+                deviceSigningPublicKeyHex = deviceIdentity.didKey.value,
+                deviceEncryptionPublicKeyHex = bootstrapped.deviceEncryptionPublicKeyHex,
+            )
+
+        deviceKeyPair
     }
 
-    override suspend fun restoreFromRecoveryPhrase(phrase: String): UserIdentityState =
-        withContext(dispatcher) {
-            val recoveryPhrase = RecoveryPhrase.parse(phrase)
-            val userIdentity = UserIdentity.fromRecoveryPhrase(recoveryPhrase)
+    override suspend fun getOrCreateIdentity(): UserIdentityState {
+        ensureLoaded()
+        return checkNotNull(_identityState.value)
+    }
 
-            identityMutex.withLock {
-                val deviceIdentity = DeviceIdentity(deviceKeyStore.deviceKey())
-                val sealPrivateKey = SealPrivateKey.generate()
-                val sealPublicKey = sealPrivateKey.publicKey
-                val deviceKeyPair = DeviceKeyPair(deviceIdentity, sealPrivateKey, sealPublicKey)
-
-                val cert =
-                    userIdentity.issueDeviceCertificate(
-                        deviceDidKey = deviceIdentity.didKey,
-                        deviceSealPublicKey = sealPublicKey,
-                    )
-                val peerId =
-                    "peer-${userIdentity.userId.take(8)}-${(1..4).map { ('a'..'z').random() }.joinToString("")}"
-
-                val stored =
-                    StoredProfileIdentity(
-                        peerId = ReplicaId(peerId),
-                        masterPrivateKeyHex = userIdentity.privateKeyBytes?.toHexString(),
-                        masterPublicKeyHex = userIdentity.publicKeyBytes.toHexString(),
-                        deviceDidKey = deviceIdentity.didKey.value,
-                        deviceEncryptionPrivateKeyHex = sealPrivateKey.encodePkcs8().toHexString(),
-                        deviceEncryptionPublicKeyHex = sealPublicKey.encoded().toHexString(),
-                        deviceCertificate = cert,
-                        personaId = activePersona?.id?.value,
-                        inceptionWireHex = activeInceptionBundle?.wireHex,
-                        deviceSealAnnouncementJson =
-                            activeAnnouncement?.let {
-                                Json.encodeToString(DeviceSealAnnouncement.serializer(), it)
-                            },
-                    )
-                store.write(SelfIdentityKey, stored)
-
-                localUserIdentity = userIdentity
-                localDeviceKeyPair = deviceKeyPair
-                localDeviceCertificate = cert
-                localPeerId = peerId
-
-                val state =
-                    UserIdentityState(
-                        userId = userIdentity.userId,
-                        masterPublicKeyHex = userIdentity.publicKeyBytes.toHexString(),
-                        deviceDidKey = deviceIdentity.didKey.value,
-                        deviceSigningPublicKeyHex = deviceIdentity.didKey.value,
-                        deviceEncryptionPublicKeyHex = sealPublicKey.encoded().toHexString(),
-                    )
-                _identityState.value = state
-                state
-            }
-        }
+    override suspend fun restoreFromRecoveryPhrase(phrase: String): UserIdentityState {
+        val recoveryPhrase = RecoveryPhrase.parse(phrase)
+        mintPersona(recoveryPhrase)
+        return getOrCreateIdentity()
+    }
 
     override suspend fun getPersonalSyncSecret(): ByteArray = identityMutex.withLock {
         val existing = store.read(PersonalSyncSecretKey)
@@ -880,16 +699,9 @@ public class LavaIdentityStore(
                 val inceptionStatement = graph.statements.filterIsInstance<Inception>().first()
                 val bundle = InceptionBundle.of(inceptionStatement)
 
-                val userIdentity = UserIdentity.generate()
                 val deviceIdentity = DeviceIdentity(deviceKeyStore.deviceKey())
                 val sealPrivateKey = SealPrivateKey.generate()
                 val sealPublicKey = sealPrivateKey.publicKey
-
-                val cert =
-                    userIdentity.issueDeviceCertificate(
-                        deviceDidKey = deviceIdentity.didKey,
-                        deviceSealPublicKey = sealPublicKey,
-                    )
 
                 val announcement =
                     DeviceSealAnnouncement.create(
@@ -900,17 +712,16 @@ public class LavaIdentityStore(
                     )
 
                 val peerId =
-                    "peer-${userIdentity.userId.take(8)}-${(1..4).map { ('a'..'z').random() }.joinToString("")}"
+                    "peer-${persona.id.value.take(8)}-${deviceIdentity.didKey.value.takeLast(4)}"
 
                 val stored =
                     StoredProfileIdentity(
                         peerId = ReplicaId(peerId),
-                        masterPrivateKeyHex = userIdentity.privateKeyBytes?.toHexString(),
-                        masterPublicKeyHex = userIdentity.publicKeyBytes.toHexString(),
+                        masterPrivateKeyHex = null,
+                        masterPublicKeyHex = persona.id.value,
                         deviceDidKey = deviceIdentity.didKey.value,
                         deviceEncryptionPrivateKeyHex = sealPrivateKey.encodePkcs8().toHexString(),
                         deviceEncryptionPublicKeyHex = sealPublicKey.encoded().toHexString(),
-                        deviceCertificate = cert,
                         personaId = persona.id.value,
                         inceptionWireHex = bundle.wireHex,
                         deviceSealAnnouncementJson =

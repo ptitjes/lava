@@ -205,12 +205,8 @@ public class LavaDeviceRegistryStore(
     }
 
     private suspend fun resolveLocalDeviceId(): String {
-        val cert = identityStore.getDeviceCertificate()
-        val id =
-            cert?.deviceDidKey
-                ?: identityStore.getOrCreateIdentity().deviceDidKey
-                ?: identityStore.getDeviceIdentity().didKey.value
-        return id
+        return identityStore.getOrCreateIdentity().deviceDidKey
+            ?: identityStore.getDeviceIdentity().didKey.value
     }
 
     private suspend fun ensureDevicesLoadedLocked() {
@@ -270,11 +266,8 @@ public class LavaDeviceRegistryStore(
         }
 
         if (map.entries.isEmpty() || !map.entries.containsKey(localDeviceId)) {
-            val cert = identityStore.getDeviceCertificate()
             val sealPubKeyHex =
-                cert?.deviceSealPublicKeyBytes?.toHexString()
-                    ?: identityStore.getOrCreateIdentity().deviceEncryptionPublicKeyHex
-                    ?: ""
+                identityStore.getOrCreateIdentity().deviceEncryptionPublicKeyHex ?: ""
             val initialDevice =
                 EnrolledDevice(
                     deviceId = localDeviceId,
@@ -282,9 +275,9 @@ public class LavaDeviceRegistryStore(
                     deviceDidKey = localDeviceId,
                     deviceSigningPublicKeyHex = localDeviceId,
                     deviceEncryptionPublicKeyHex = sealPubKeyHex,
-                    enrolledAt = cert?.issuedAt ?: Clock.System.now().toEpochMilliseconds(),
+                    enrolledAt = Clock.System.now().toEpochMilliseconds(),
                     isRevoked = false,
-                    signatureHex = cert?.signature?.toHexString(),
+                    signatureHex = null,
                 )
             lamportClock++
             val patch =

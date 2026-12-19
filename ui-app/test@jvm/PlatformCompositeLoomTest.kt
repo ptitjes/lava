@@ -717,15 +717,18 @@ val PlatformCompositeLoomTest by testSuite {
             val id2 = graph2.identityStore.getOrCreateIdentity()
             val kp1 = graph1.identityStore.getLocalDeviceKeyPair()
             val kp2 = graph2.identityStore.getLocalDeviceKeyPair()
-            val cert2 = graph1.identityStore.issueCertificateForDevice(
-                signingPubKeyHex = kp2.didKey.value,
-                encryptionPubKeyHex = id2.deviceEncryptionPublicKeyHex!!,
+            val persona1 = checkNotNull(graph1.identityStore.getActivePersona())
+            val personaStore1 = graph1.identityStore.getPersonaStore()
+            personaStore1.endorse(
+                persona = persona1.id,
+                by = persona1.key,
+                key = kp2.didKey,
+                sealingKey = us.tractat.kuilt.identity.PersonaSealingKey(kp2.didKey.compressedPoint()),
+                rank = us.tractat.kuilt.identity.DeviceRank.Trusted,
             )
+            val statementsWireHex = checkNotNull(personaStore1.graph(persona1.id)).statements.map { it.wire.toHexString() }
             graph2.identityStore.setPersonalSyncSecret(graph1.identityStore.getPersonalSyncSecret())
-            graph2.identityStore.importDelegatedIdentity(
-                masterPublicKeyHex = id1.masterPublicKeyHex,
-                deviceCertificate = cert2,
-            )
+            graph2.identityStore.adoptPersonaStatements(statementsWireHex)
             graph1.deviceRegistryStore.enrollDevice(
                 deviceName = "Device 2",
                 signingPubKeyHex = kp2.didKey.value,
@@ -851,15 +854,18 @@ val PlatformCompositeLoomTest by testSuite {
             val id2 = graph2!!.identityStore.getOrCreateIdentity()
             val kp1 = graph1.identityStore.getLocalDeviceKeyPair()
             val kp2 = graph2!!.identityStore.getLocalDeviceKeyPair()
-            val cert2 = graph1.identityStore.issueCertificateForDevice(
-                signingPubKeyHex = kp2.didKey.value,
-                encryptionPubKeyHex = id2.deviceEncryptionPublicKeyHex!!,
+            val persona1 = checkNotNull(graph1.identityStore.getActivePersona())
+            val personaStore1 = graph1.identityStore.getPersonaStore()
+            personaStore1.endorse(
+                persona = persona1.id,
+                by = persona1.key,
+                key = kp2.didKey,
+                sealingKey = us.tractat.kuilt.identity.PersonaSealingKey(kp2.didKey.compressedPoint()),
+                rank = us.tractat.kuilt.identity.DeviceRank.Trusted,
             )
+            val statementsWireHex = checkNotNull(personaStore1.graph(persona1.id)).statements.map { it.wire.toHexString() }
             graph2!!.identityStore.setPersonalSyncSecret(graph1.identityStore.getPersonalSyncSecret())
-            graph2!!.identityStore.importDelegatedIdentity(
-                masterPublicKeyHex = id1.masterPublicKeyHex,
-                deviceCertificate = cert2,
-            )
+            graph2!!.identityStore.adoptPersonaStatements(statementsWireHex)
             graph1.deviceRegistryStore.enrollDevice(
                 deviceName = "Device 2",
                 signingPubKeyHex = kp2.didKey.value,
@@ -1023,16 +1029,18 @@ val PlatformCompositeLoomTest by testSuite {
                 val id2 = graph2!!.identityStore.getOrCreateIdentity()
                 val kp1 = graph1.identityStore.getLocalDeviceKeyPair()
                 val kp2 = graph2!!.identityStore.getLocalDeviceKeyPair()
-                val cert2 =
-                    graph1.identityStore.issueCertificateForDevice(
-                        signingPubKeyHex = kp2.didKey.value,
-                        encryptionPubKeyHex = id2.deviceEncryptionPublicKeyHex!!,
-                    )
-                graph2!!.identityStore.setPersonalSyncSecret(graph1.identityStore.getPersonalSyncSecret())
-                graph2!!.identityStore.importDelegatedIdentity(
-                    masterPublicKeyHex = id1.masterPublicKeyHex,
-                    deviceCertificate = cert2,
+                val persona1 = checkNotNull(graph1.identityStore.getActivePersona())
+                val personaStore1 = graph1.identityStore.getPersonaStore()
+                personaStore1.endorse(
+                    persona = persona1.id,
+                    by = persona1.key,
+                    key = kp2.didKey,
+                    sealingKey = us.tractat.kuilt.identity.PersonaSealingKey(kp2.didKey.compressedPoint()),
+                    rank = us.tractat.kuilt.identity.DeviceRank.Trusted,
                 )
+                val statementsWireHex = checkNotNull(personaStore1.graph(persona1.id)).statements.map { it.wire.toHexString() }
+                graph2!!.identityStore.setPersonalSyncSecret(graph1.identityStore.getPersonalSyncSecret())
+                graph2!!.identityStore.adoptPersonaStatements(statementsWireHex)
 
                 val root = graph1.treeStore.createRoot("Personal Vault", rootId = RootId("root-order-$p1Smaller"))
                 val docId = DocId("doc-order-$p1Smaller")
@@ -1323,16 +1331,18 @@ val PlatformCompositeLoomTest by testSuite {
                 val id2 = graph2!!.identityStore.getOrCreateIdentity()
                 val kp1 = graph1.identityStore.getLocalDeviceKeyPair()
                 val kp2 = graph2!!.identityStore.getLocalDeviceKeyPair()
-                val cert2 =
-                    graph1.identityStore.issueCertificateForDevice(
-                        signingPubKeyHex = kp2.didKey.value,
-                        encryptionPubKeyHex = id2.deviceEncryptionPublicKeyHex!!,
-                    )
-                graph2!!.identityStore.setPersonalSyncSecret(graph1.identityStore.getPersonalSyncSecret())
-                graph2!!.identityStore.importDelegatedIdentity(
-                    masterPublicKeyHex = id1.masterPublicKeyHex,
-                    deviceCertificate = cert2,
+                val persona1 = checkNotNull(graph1.identityStore.getActivePersona())
+                val personaStore1 = graph1.identityStore.getPersonaStore()
+                personaStore1.endorse(
+                    persona = persona1.id,
+                    by = persona1.key,
+                    key = kp2.didKey,
+                    sealingKey = us.tractat.kuilt.identity.PersonaSealingKey(kp2.didKey.compressedPoint()),
+                    rank = us.tractat.kuilt.identity.DeviceRank.Trusted,
                 )
+                val statementsWireHex = checkNotNull(personaStore1.graph(persona1.id)).statements.map { it.wire.toHexString() }
+                graph2!!.identityStore.setPersonalSyncSecret(graph1.identityStore.getPersonalSyncSecret())
+                graph2!!.identityStore.adoptPersonaStatements(statementsWireHex)
 
                 val root = graph1.treeStore.createRoot("Personal Vault", rootId = RootId("root-comp-$p1Smaller"))
                 val docId = DocId("doc-comp-$p1Smaller")

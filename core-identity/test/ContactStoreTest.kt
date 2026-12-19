@@ -10,6 +10,17 @@ import us.tractat.kuilt.store.InMemoryDurableStore
 import us.tractat.kuilt.store.StoreKey
 
 val ContactStoreTest by testSuite {
+    fun testContactCard(
+        userId: String,
+        displayName: String,
+        rendezvousHint: String? = null,
+    ): ContactCard =
+        ContactCard(
+            userId = userId,
+            masterPublicKey = userId.encodeToByteArray(),
+            displayName = displayName,
+            rendezvousHint = rendezvousHint,
+        )
 
     testSuite("Contact addition and retrieval") {
         test("adds contact card and queries it back") {
@@ -17,15 +28,14 @@ val ContactStoreTest by testSuite {
             val idStore = LavaIdentityStore(store)
             val contactStore = LavaContactStore(store, idStore)
 
-            val aliceKeys = UserIdentity.generate()
-            val card = aliceKeys.toContactCard("Alice Wonderland", rendezvousHint = "ws://localhost:8080")
+            val card = testContactCard("alice-persona", "Alice Wonderland", rendezvousHint = "ws://localhost:8080")
 
             contactStore.addContact(card)
 
-            val retrieved = contactStore.getContact(aliceKeys.userId)
+            val retrieved = contactStore.getContact("alice-persona")
             assertNotNull(retrieved)
             assertEquals("Alice Wonderland", retrieved.displayName)
-            assertEquals(aliceKeys.userId, retrieved.userId)
+            assertEquals("alice-persona", retrieved.userId)
             assertEquals(1, contactStore.trustedContacts.value.size)
             assertEquals("Alice Wonderland", contactStore.trustedContacts.value.first().displayName)
 
@@ -65,8 +75,7 @@ val ContactStoreTest by testSuite {
             val idStore1 = LavaIdentityStore(store)
             val contactStore1 = LavaContactStore(store, idStore1)
 
-            val alice = UserIdentity.generate()
-            contactStore1.addContact(alice.toContactCard("Alice"))
+            contactStore1.addContact(testContactCard("alice-persona", "Alice"))
             assertNotNull(store.read(StoreKey("identity/contacts.json")))
 
             contactStore1.close()
@@ -76,7 +85,7 @@ val ContactStoreTest by testSuite {
             val contactStore2 = LavaContactStore(store, idStore2)
             contactStore2.loadContacts()
 
-            val restored = contactStore2.getContact(alice.userId)
+            val restored = contactStore2.getContact("alice-persona")
             assertNotNull(restored)
             assertEquals("Alice", restored.displayName)
             assertEquals(1, contactStore2.trustedContacts.value.size)
@@ -90,8 +99,7 @@ val ContactStoreTest by testSuite {
             val idStore1 = LavaIdentityStore(store)
             val contactStore1 = LavaContactStore(store, idStore1)
 
-            val alice = UserIdentity.generate()
-            contactStore1.addContact(alice.toContactCard("Alice Initial"))
+            contactStore1.addContact(testContactCard("alice-persona", "Alice Initial"))
 
             contactStore1.close()
             idStore1.close()
@@ -101,23 +109,23 @@ val ContactStoreTest by testSuite {
             contactStore2.loadContacts()
 
             // Update contact post-restart (advancing clock to 2L)
-            contactStore2.addContact(alice.toContactCard("Alice Updated"))
+            contactStore2.addContact(testContactCard("alice-persona", "Alice Updated"))
 
             // A remote peer sends a concurrent update with timestamp 1L
             var remoteMap = us.tractat.kuilt.crdt.LWWMap.empty<String, ContactCard>()
-            val staleCard = alice.toContactCard("Alice Stale Remote")
+            val staleCard = testContactCard("alice-persona", "Alice Stale Remote")
             val patch =
                 remoteMap.set(
                     us.tractat.kuilt.crdt.ReplicaId("peer-remote"),
                     1L,
-                    alice.userId,
+                    "alice-persona",
                     staleCard,
                 )
             remoteMap = remoteMap.piece(patch.delta)
 
             // Merge: local edit at timestamp 2L must win over stale remote edit at timestamp 1L
             contactStore2.merge(remoteMap)
-            val retrieved = contactStore2.getContact(alice.userId)
+            val retrieved = contactStore2.getContact("alice-persona")
             assertNotNull(retrieved)
             assertEquals("Alice Updated", retrieved.displayName)
 
@@ -132,13 +140,12 @@ val ContactStoreTest by testSuite {
             val idStore = LavaIdentityStore(store)
             val contactStore = LavaContactStore(store, idStore)
 
-            val user = UserIdentity.generate()
-            contactStore.addContact(user.toContactCard("Charlie"))
+            contactStore.addContact(testContactCard("charlie-persona", "Charlie"))
             assertEquals(1, contactStore.trustedContacts.value.size)
 
-            val removed = contactStore.removeContact(user.userId)
+            val removed = contactStore.removeContact("charlie-persona")
             assertTrue(removed)
-            assertNull(contactStore.getContact(user.userId))
+            assertNull(contactStore.getContact("charlie-persona"))
             assertTrue(contactStore.trustedContacts.value.isEmpty())
 
             contactStore.close()
@@ -170,11 +177,8 @@ val ContactStoreTest by testSuite {
             val cs2 = LavaContactStore(store2, idStore2)
             cs2.loadContacts()
 
-            val userA = UserIdentity.generate()
-            val userB = UserIdentity.generate()
-
-            cs1.addContact(userA.toContactCard("Peer A Contact"))
-            cs2.addContact(userB.toContactCard("Peer B Contact"))
+            cs1.addContact(testContactCard("persona-a", "Peer A Contact"))
+            cs2.addContact(testContactCard("persona-b", "Peer B Contact"))
 
             cs1.merge(cs2.contacts.value)
             cs2.merge(cs1.contacts.value)

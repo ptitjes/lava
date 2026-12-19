@@ -281,7 +281,7 @@ internal class PolicyEntityBinding(
         accessPolicyStore.mergeRemotePolicy(rootId, bytes)
         val incoming = RootAccessPolicy.deserialize(bytes)
         maybeUnsealNewEpoch(incoming)
-        maybeSelfPublishDeviceCertificate(incoming)
+        maybeSelfPublishDeviceSealAnnouncement(incoming)
         val newHash =
             accessPolicyStore.getAccessPolicy(rootId)?.let {
                 RootAccessPolicy.serialize(it).contentHashCode().toLong()
@@ -319,11 +319,12 @@ internal class PolicyEntityBinding(
         }
     }
 
-    private suspend fun maybeSelfPublishDeviceCertificate(policy: RootAccessPolicy) {
+    private suspend fun maybeSelfPublishDeviceSealAnnouncement(policy: RootAccessPolicy) {
         val identity = identityStore.identityState.value ?: return
-        val cert = runCatching { identityStore.issueDeviceCertificate() }.getOrNull() ?: return
-        val myDidKey = cert.payload.deviceDidKey
-        if (policy.deviceCertificates.containsKey(myDidKey)) return
+        val announcement =
+            runCatching { identityStore.getDeviceSealAnnouncement() }.getOrNull() ?: return
+        val myDidKey = announcement.payload.deviceDidKey
+        if (policy.deviceSealAnnouncements.containsKey(myDidKey)) return
 
         val isMember =
             policy.members.entries.any { (key, pol) ->
@@ -331,7 +332,7 @@ internal class PolicyEntityBinding(
                     pol.revokedAt == null
             }
         if (isMember) {
-            accessPolicyStore.selfPublishDeviceCertificate(rootId, cert)
+            accessPolicyStore.selfPublishDeviceSealAnnouncement(rootId, announcement)
         }
     }
 
