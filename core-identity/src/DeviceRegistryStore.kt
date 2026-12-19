@@ -32,7 +32,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.LWWMap
@@ -49,7 +48,6 @@ public data class EnrolledDevice(
     val deviceEncryptionPublicKeyHex: String = "",
     val enrolledAt: Long = 0L,
     val isRevoked: Boolean = false,
-    val signatureHex: String? = null,
     val sealAnnouncement: DeviceSealAnnouncement? = null,
 )
 
@@ -76,7 +74,6 @@ public interface DeviceRegistryStore : AutoCloseable {
         deviceName: String,
         signingPubKeyHex: String,
         encryptionPubKeyHex: String,
-        signatureHex: String? = null,
     ): EnrolledDevice
 
     /** Enroll or upsert an [EnrolledDevice]. */
@@ -203,12 +200,6 @@ public class LavaDeviceRegistryStore(
             LWWMap.serializer(String.serializer(), EnrolledDevice.serializer()),
         )
 
-    private object LegacyDevicesKey :
-        TypedStoreKey<List<EnrolledDeviceState>>(
-            "identity/devices.json",
-            ListSerializer(EnrolledDeviceState.serializer()),
-        )
-
     override suspend fun loadDevices(): LWWMap<String, EnrolledDevice> =
         withContext(dispatcher) {
             mutex.withLock {
@@ -225,31 +216,7 @@ public class LavaDeviceRegistryStore(
         } catch (c: CancellationException) {
             throw c
         } catch (_: Exception) {
-            try {
-                val legacyList = store.read(LegacyDevicesKey).orEmpty()
-                for (item in legacyList) {
-                    val dev =
-                        EnrolledDevice(
-                            deviceId = item.deviceId,
-                            deviceName = item.deviceName,
-                            deviceDidKey = item.deviceDidKey,
-                            deviceSigningPublicKeyHex = item.deviceSigningPublicKeyHex,
-                            deviceEncryptionPublicKeyHex = item.deviceEncryptionPublicKeyHex,
-                            enrolledAt = item.enrolledAt,
-                            isRevoked = item.isRevoked,
-                            signatureHex = item.signatureHex,
-                            sealAnnouncement = item.sealAnnouncement,
-                        )
-                    val ts = if (item.enrolledAt > 0) item.enrolledAt else 1L
-                    lamportClock = maxOf(lamportClock, ts)
-                    val patch = map.set(ReplicaId(item.deviceId), ts, item.deviceId, dev)
-                    map = map.piece(patch.delta)
-                }
-            } catch (c: CancellationException) {
-                throw c
-            } catch (_: Exception) {
-                map = LWWMap.empty()
-            }
+            map = LWWMap.empty()
         }
 
         if (map.entries.isEmpty() || !map.entries.containsKey(localDeviceId)) {
@@ -268,7 +235,6 @@ public class LavaDeviceRegistryStore(
                     deviceEncryptionPublicKeyHex = sealPubKeyHex,
                     enrolledAt = Clock.System.now().toEpochMilliseconds(),
                     isRevoked = false,
-                    signatureHex = null,
                     sealAnnouncement = localAnnouncement,
                 )
             lamportClock++
@@ -358,7 +324,6 @@ public class LavaDeviceRegistryStore(
             enrolledAt = dev.enrolledAt,
             isRevoked = isRevoked,
             isCurrentDevice = isCurrent,
-            signatureHex = dev.signatureHex,
             sealAnnouncement = announcement,
         )
     }
@@ -387,7 +352,6 @@ public class LavaDeviceRegistryStore(
         deviceName: String,
         signingPubKeyHex: String,
         encryptionPubKeyHex: String,
-        signatureHex: String?,
     ): EnrolledDevice =
         withContext(dispatcher) {
             val deviceId = signingPubKeyHex
@@ -400,7 +364,6 @@ public class LavaDeviceRegistryStore(
                     deviceEncryptionPublicKeyHex = encryptionPubKeyHex,
                     enrolledAt = Clock.System.now().toEpochMilliseconds(),
                     isRevoked = false,
-                    signatureHex = signatureHex,
                 )
             enrollDevice(device)
         }

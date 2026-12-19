@@ -67,7 +67,6 @@ val DeviceRegistryStoreTest by testSuite {
                 deviceName = "Secondary Laptop",
                 signingPubKeyHex = secondaryKeys.signingPublicKeyBytes.toHexString(),
                 encryptionPubKeyHex = secondaryKeys.encryptionPublicKeyBytes.toHexString(),
-                signatureHex = "deadbeef",
             )
 
             assertEquals("Secondary Laptop", secondary.deviceName)

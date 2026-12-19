@@ -49,7 +49,6 @@ public data class EnrolledDeviceState(
     public val enrolledAt: Long = 0L,
     public val isRevoked: Boolean = false,
     public val isCurrentDevice: Boolean = false,
-    public val signatureHex: String? = null,
     public val sealAnnouncement: DeviceSealAnnouncement? = null,
 )
 

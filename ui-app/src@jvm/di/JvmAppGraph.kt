@@ -118,7 +118,7 @@ public object JvmAppGraphs {
             val identityStore = LavaIdentityStore(store, deviceKeyStore = activeDeviceKeyStore)
             val settingsStore = LavaSettingsStore(store, identityStore)
 
-            // Read persisted peerId if available; do not auto-generate a User Master Identity
+            // Read persisted peerId if available; do not auto-generate a Persona identity
             // before onboarding
             val peerId =
                 IdentityStore.getPersistedPeerId(store)
