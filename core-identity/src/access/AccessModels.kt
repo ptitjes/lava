@@ -21,6 +21,17 @@ public data class AgentDelegationState(
     public val issuedAtMillis: Long,
     public val notAfterMillis: Long,
     public val isRevoked: Boolean = false,
+    public val isLongLived: Boolean = false,
+)
+
+@Serializable
+public data class VerifiedDelegationAttribution(
+    public val agentPersonaId: String,
+    public val issuerPersonaId: String,
+    public val delegationId: String,
+    public val scopeLevel: DelegatedScopeLevel,
+    public val issuedAtMillis: Long,
+    public val notAfterMillis: Long,
 )
 
 @Serializable

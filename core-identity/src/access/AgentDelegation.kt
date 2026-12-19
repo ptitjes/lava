@@ -95,6 +95,12 @@ public data class AgentDelegationRecord(
     val revokedAt: Long? = null,
 )
 
+public fun isLongLivedDelegationLifetime(issuedAtMillis: Long, notAfterMillis: Long): Boolean =
+    notAfterMillis == Grant.NO_EXPIRY ||
+        (notAfterMillis > issuedAtMillis &&
+            (notAfterMillis - issuedAtMillis).toULong() >
+                Delegation.MAX_UNHEARD_LIFETIME_MILLIS.toULong())
+
 public fun AgentDelegationRecord.toState(): AgentDelegationState =
     AgentDelegationState(
         delegationId = delegationId,
@@ -104,6 +110,7 @@ public fun AgentDelegationRecord.toState(): AgentDelegationState =
         issuedAtMillis = issuedAtMillis,
         notAfterMillis = notAfterMillis,
         isRevoked = revokedAt != null,
+        isLongLived = isLongLivedDelegationLifetime(issuedAtMillis, notAfterMillis),
     )
 
 internal fun decodePersonaStatements(wiresHex: List<String>): List<PersonaStatement> =
@@ -201,7 +208,7 @@ private fun evaluateDelegationRecord(
     }
 }
 
-private fun isWithinDelegationWindow(
+internal fun isWithinDelegationWindow(
     decoded: Delegation?,
     record: AgentDelegationRecord,
     nowMillis: Long,

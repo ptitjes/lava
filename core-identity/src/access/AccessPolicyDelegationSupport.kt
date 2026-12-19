@@ -11,6 +11,7 @@ import us.tractat.kuilt.identity.DelegationAnswer
 import us.tractat.kuilt.identity.DelegationApprover
 import us.tractat.kuilt.identity.DelegationOutcome
 import us.tractat.kuilt.identity.DelegationRequest
+import us.tractat.kuilt.identity.Grant
 import us.tractat.kuilt.identity.GrantPresenter
 import us.tractat.kuilt.identity.GrantSubject
 import us.tractat.kuilt.identity.IdentityInternalApi
@@ -45,6 +46,12 @@ internal suspend fun executeIssueAgentDelegation(
             lifetimeMillis,
         )
     val now = Clock.System.now().toEpochMilliseconds()
+    val notAfter =
+        if (lifetimeMillis == Grant.NO_EXPIRY || now > Long.MAX_VALUE - lifetimeMillis) {
+            Grant.NO_EXPIRY
+        } else {
+            now + lifetimeMillis
+        }
     val (delegation, issuerStatementsWireHex) =
         mintKuiltDelegation(
             identityStore,
@@ -53,9 +60,10 @@ internal suspend fun executeIssueAgentDelegation(
             localRole,
             agentPId,
             scopeLevel,
-            lifetimeMillis,
+            notAfter,
             now,
         )
+    maybePublishLongLivedRevocations(identityStore, activePersona, policy, delegation, now)
     val (announcements, agentGraph, agentStatementsWireHex) =
         resolveAgentContactStatements(
             identityStore,
@@ -136,8 +144,8 @@ private suspend fun validateDelegationParams(
     require(LavaDelegatedScopes.roleAllows(localRole, scopeLevel)) {
         "Role $localRole cannot issue $scopeLevel delegation"
     }
-    require(lifetimeMillis in 1..Delegation.MAX_UNHEARD_LIFETIME_MILLIS) {
-        "Delegation lifetime must be between 1ms and ${Delegation.MAX_UNHEARD_LIFETIME_MILLIS}ms"
+    require(lifetimeMillis > 0L) {
+        "Delegation lifetime must be positive (was $lifetimeMillis)"
     }
     val agentPId =
         requireNotNull(PersonaId.parse(agentPersonaId)) {
@@ -209,7 +217,7 @@ private suspend fun mintKuiltDelegation(
     localRole: AccessRole,
     agentPId: PersonaId,
     scopeLevel: DelegatedScopeLevel,
-    lifetimeMillis: Long,
+    notAfter: Long,
     now: Long,
 ): Pair<Delegation, List<String>> {
     val personaStore = identityStore.getPersonaStore()
@@ -219,7 +227,7 @@ private suspend fun mintKuiltDelegation(
             person = issuerPId,
             agent = agentPId,
             scopes = LavaDelegatedScopes.scopesFor(rootId, scopeLevel),
-            notAfter = now + lifetimeMillis,
+            notAfter = notAfter,
             origin =
                 object : RequestOrigin {
                     override val description: String = "Lava Root ${rootId.value}"
@@ -236,11 +244,19 @@ private suspend fun mintKuiltDelegation(
         DelegationAnswer(scopes = allowedScopes, notAfter = req.notAfter)
     }
     val outcome =
-        personaStore.delegate(
-            by = activePersona.key,
-            request = request,
-            approver = approver,
-        )
+        if (isLongLivedDelegationLifetime(now, notAfter)) {
+            personaStore.delegateUntilRevoked(
+                by = activePersona.key,
+                request = request,
+                approver = approver,
+            )
+        } else {
+            personaStore.delegate(
+                by = activePersona.key,
+                request = request,
+                approver = approver,
+            )
+        }
     check(outcome is DelegationOutcome.Delegated) {
         when (outcome) {
             is DelegationOutcome.Declined -> "Delegation was declined"

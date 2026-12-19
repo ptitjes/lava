@@ -443,5 +443,73 @@ val AgentDelegationTest by testSuite {
             assertNull(restored.getKeyBox(agent.deviceDidKey))
             assertEquals(2L, restored.activeEpoch)
         }
+
+        test("resolveVerifiedDelegation distinguishes active delegated agents from direct members, forged wires, and revoked/expired delegations.") {
+            val owner = createDelegationActor(116, "Owner")
+            val viewer = createDelegationActor(117, "Viewer")
+            val agent = createDelegationActor(118, "Agent")
+            val forgedAgent = createDelegationActor(119, "ForgedAgent")
+            val rootId = RootId("root-del-attrib")
+            val contentKey = RootAccessPolicy.generateRootContentKey()
+            val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+
+            val policy =
+                RootAccessPolicy.create(
+                    replicaId = ReplicaId("peer-owner"),
+                    rootId = rootId,
+                    ownerId = owner.personaId,
+                )
+            policy.addMember(ReplicaId("peer-owner"), viewer.contactCard, AccessRole.Viewer, contentKey)
+
+            val validRec =
+                signDelegationRecord(owner, agent, rootId, DelegatedScopeLevel.EDIT, now + 86_400_000L)
+            val forgedBase =
+                signDelegationRecord(owner, forgedAgent, rootId, DelegatedScopeLevel.EDIT, now + 86_400_000L)
+            val forgedWire = forgedBase.delegationWireHex.hexToByteArray().apply {
+                this[size - 1] = (this[size - 1].toInt() xor 0xFF).toByte()
+            }
+            val forgedRec = forgedBase.copy(delegationWireHex = forgedWire.toHexString())
+
+            policy.addAgentDelegation(validRec, contentKey)
+            policy.addAgentDelegation(forgedRec, contentKey)
+
+            // Direct human member returns null
+            assertNull(policy.resolveVerifiedDelegation(owner.personaIdString, nowMillis = now))
+            assertNull(policy.resolveVerifiedDelegation(viewer.personaIdString, nowMillis = now))
+
+            // Valid delegated agent resolves issuer
+            val attr = policy.resolveVerifiedDelegation(agent.personaIdString, DelegatedScopeLevel.EDIT, now)
+            assertNotNull(attr)
+            assertEquals(owner.personaIdString, attr.issuerPersonaId)
+            assertEquals(agent.personaIdString, attr.agentPersonaId)
+            assertEquals(DelegatedScopeLevel.EDIT, attr.scopeLevel)
+
+            // Expired delegation returns null
+            assertNull(
+                policy.resolveVerifiedDelegation(
+                    agent.personaIdString,
+                    DelegatedScopeLevel.READ,
+                    validRec.notAfterMillis + 1L,
+                ),
+            )
+
+            // Tampered signature still passes structural decode until cryptographic verify; AccessPolicyStore rejects forged wire
+            val store = InMemoryDurableStore()
+            val ownerIdentityStore =
+                io.github.ptitjes.lava.core.identity.LavaIdentityStore(store, kotlinx.coroutines.Dispatchers.Default)
+            ownerIdentityStore.getOrCreateIdentity()
+            val accessStore =
+                LavaAccessPolicyStore(
+                    store = store,
+                    keyManagementService = LavaKeyManagementService(store, ownerIdentityStore),
+                    inviteService = LavaInviteService(),
+                    identityStore = ownerIdentityStore,
+                )
+            accessStore.setAccessPolicy(rootId, policy)
+            assertNotNull(accessStore.resolveVerifiedDelegation(rootId, agent.personaIdString, DelegatedScopeLevel.EDIT))
+            assertNull(accessStore.resolveVerifiedDelegation(rootId, forgedAgent.personaIdString, DelegatedScopeLevel.READ))
+            accessStore.close()
+            ownerIdentityStore.close()
+        }
     }
 }

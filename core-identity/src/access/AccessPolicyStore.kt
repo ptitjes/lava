@@ -108,6 +108,12 @@ public interface AccessPolicyStore : AutoCloseable {
         authorPublicKeyHex: String,
     ): CommitAuthorizationResult
 
+    public suspend fun resolveVerifiedDelegation(
+        rootId: RootId,
+        personaId: String,
+        requiredLevel: DelegatedScopeLevel = DelegatedScopeLevel.READ,
+    ): VerifiedDelegationAttribution? = null
+
     public suspend fun selfPublishDeviceSealAnnouncement(
         rootId: RootId,
         announcement: DeviceSealAnnouncement,
@@ -722,20 +728,38 @@ public class LavaAccessPolicyStore(
             .await()
 
     override suspend fun canWrite(rootId: RootId, authorPublicKeyHex: String): Boolean =
-        withContext(dispatcher) {
-            val policy = loadPolicy(rootId) ?: return@withContext true
-            val result = policy.verifyCommitAuthorized(authorPersonaId = authorPublicKeyHex)
-            result is CommitAuthorizationResult.Authorized
-        }
+        verifyCommitAuthorized(rootId, authorPublicKeyHex) is CommitAuthorizationResult.Authorized
 
     override suspend fun verifyCommitAuthorized(
         rootId: RootId,
         authorPublicKeyHex: String,
     ): CommitAuthorizationResult =
         withContext(dispatcher) {
-            val policy =
-                loadPolicy(rootId) ?: return@withContext CommitAuthorizationResult.Authorized
-            policy.verifyCommitAuthorized(authorPersonaId = authorPublicKeyHex)
+            executeVerifyCommitAuthorized(
+                policy = loadPolicy(rootId),
+                rootId = rootId,
+                authorPersonaId = authorPublicKeyHex,
+                identityStore = identityStore,
+                revocationList = revocationList,
+                resolveGraph = ::resolvePersonaGraph,
+            )
+        }
+
+    override suspend fun resolveVerifiedDelegation(
+        rootId: RootId,
+        personaId: String,
+        requiredLevel: DelegatedScopeLevel,
+    ): VerifiedDelegationAttribution? =
+        withContext(dispatcher) {
+            executeResolveVerifiedDelegation(
+                policy = loadPolicy(rootId),
+                rootId = rootId,
+                personaId = personaId,
+                requiredLevel = requiredLevel,
+                identityStore = identityStore,
+                revocationList = revocationList,
+                resolveGraph = ::resolvePersonaGraph,
+            )
         }
 
     override suspend fun getRootInviteUri(rootId: RootId, wsEndpoint: String): String? =
