@@ -451,10 +451,10 @@ val PlatformCompositeLoomTest by testSuite {
             assertEquals(restartedAuthorizingIdentity.masterPublicKeyHex, restartedEnrollingIdentity.masterPublicKeyHex)
 
             val authDevices = restartedAuthorizing.deviceRegistryStore.enrolledDevices.value
-            assertTrue(authDevices.any { it.deviceName == "Authorizing Enrolled Laptop" && !it.isRevoked })
+            assertTrue(authDevices.any { it.deviceName == "Authorizing Enrolled Laptop" && !it.isRevoked }, "authDevices=$authDevices")
 
             val enrollingDevices = restartedEnrolling.deviceRegistryStore.enrolledDevices.value
-            assertTrue(enrollingDevices.any { it.deviceName == "Authorizing Enrolled Laptop" && !it.isRevoked })
+            assertTrue(enrollingDevices.any { it.deviceName == "Authorizing Enrolled Laptop" && !it.isRevoked }, "enrollingDevices=$enrollingDevices")
             assertTrue(enrollingDevices.any { it.isCurrentDevice })
             assertTrue(enrollingDevices.any { it.deviceName == "Lava Device" && !it.isCurrentDevice })
         } finally {
@@ -717,13 +717,14 @@ val PlatformCompositeLoomTest by testSuite {
             val id2 = graph2.identityStore.getOrCreateIdentity()
             val kp1 = graph1.identityStore.getLocalDeviceKeyPair()
             val kp2 = graph2.identityStore.getLocalDeviceKeyPair()
+            val pairingKey2 = graph2.identityStore.getOrCreatePairingDeviceKey()
             val persona1 = checkNotNull(graph1.identityStore.getActivePersona())
             val personaStore1 = graph1.identityStore.getPersonaStore()
             personaStore1.endorse(
                 persona = persona1.id,
                 by = persona1.key,
-                key = kp2.didKey,
-                sealingKey = us.tractat.kuilt.identity.PersonaSealingKey(kp2.didKey.compressedPoint()),
+                key = pairingKey2.id,
+                sealingKey = us.tractat.kuilt.identity.PersonaSealingKey(pairingKey2.id.compressedPoint()),
                 rank = us.tractat.kuilt.identity.DeviceRank.Trusted,
             )
             val statementsWireHex = checkNotNull(personaStore1.graph(persona1.id)).statements.map { it.wire.toHexString() }
@@ -819,19 +820,6 @@ val PlatformCompositeLoomTest by testSuite {
         val dir1 = java.nio.file.Files.createTempDirectory("lava-pres-reopen-1").toFile().absolutePath
         val dir2 = java.nio.file.Files.createTempDirectory("lava-pres-reopen-2").toFile().absolutePath
 
-        val id1Stored =
-            io.github.ptitjes.lava.core.foundation.storage.LavaDatabase.open("$dir1/lava.db").use { database ->
-                io.github.ptitjes.lava.core.identity.IdentityStore.bootstrap(
-                    io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore(database),
-                )
-            }
-        val id2Stored =
-            io.github.ptitjes.lava.core.foundation.storage.LavaDatabase.open("$dir2/lava.db").use { database ->
-                io.github.ptitjes.lava.core.identity.IdentityStore.bootstrap(
-                    io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore(database),
-                )
-            }
-
         val deviceKeyStore1 =
             us.tractat.kuilt.identity.DeviceKeyStore.platform(
                 appId = "io.github.ptitjes.lava",
@@ -842,6 +830,21 @@ val PlatformCompositeLoomTest by testSuite {
                 appId = "io.github.ptitjes.lava",
                 directory = java.nio.file.Path.of(dir2),
             )
+
+        val id1Stored =
+            io.github.ptitjes.lava.core.foundation.storage.LavaDatabase.open("$dir1/lava.db").use { database ->
+                io.github.ptitjes.lava.core.identity.IdentityStore.bootstrap(
+                    io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore(database),
+                    deviceKeyStore = deviceKeyStore1,
+                )
+            }
+        val id2Stored =
+            io.github.ptitjes.lava.core.foundation.storage.LavaDatabase.open("$dir2/lava.db").use { database ->
+                io.github.ptitjes.lava.core.identity.IdentityStore.bootstrap(
+                    io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore(database),
+                    deviceKeyStore = deviceKeyStore2,
+                )
+            }
 
         val loom1 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(id1Stored.peerId.value), deviceKeyStore = deviceKeyStore1)
         var loom2 = MdnsWebSocketMeshLoom(selfPeerId = PeerId(id2Stored.peerId.value), deviceKeyStore = deviceKeyStore2)
@@ -854,13 +857,14 @@ val PlatformCompositeLoomTest by testSuite {
             val id2 = graph2!!.identityStore.getOrCreateIdentity()
             val kp1 = graph1.identityStore.getLocalDeviceKeyPair()
             val kp2 = graph2!!.identityStore.getLocalDeviceKeyPair()
+            val pairingKey2 = graph2!!.identityStore.getOrCreatePairingDeviceKey()
             val persona1 = checkNotNull(graph1.identityStore.getActivePersona())
             val personaStore1 = graph1.identityStore.getPersonaStore()
             personaStore1.endorse(
                 persona = persona1.id,
                 by = persona1.key,
-                key = kp2.didKey,
-                sealingKey = us.tractat.kuilt.identity.PersonaSealingKey(kp2.didKey.compressedPoint()),
+                key = pairingKey2.id,
+                sealingKey = us.tractat.kuilt.identity.PersonaSealingKey(pairingKey2.id.compressedPoint()),
                 rank = us.tractat.kuilt.identity.DeviceRank.Trusted,
             )
             val statementsWireHex = checkNotNull(personaStore1.graph(persona1.id)).statements.map { it.wire.toHexString() }
@@ -1029,13 +1033,14 @@ val PlatformCompositeLoomTest by testSuite {
                 val id2 = graph2!!.identityStore.getOrCreateIdentity()
                 val kp1 = graph1.identityStore.getLocalDeviceKeyPair()
                 val kp2 = graph2!!.identityStore.getLocalDeviceKeyPair()
+                val pairingKey2 = graph2!!.identityStore.getOrCreatePairingDeviceKey()
                 val persona1 = checkNotNull(graph1.identityStore.getActivePersona())
                 val personaStore1 = graph1.identityStore.getPersonaStore()
                 personaStore1.endorse(
                     persona = persona1.id,
                     by = persona1.key,
-                    key = kp2.didKey,
-                    sealingKey = us.tractat.kuilt.identity.PersonaSealingKey(kp2.didKey.compressedPoint()),
+                    key = pairingKey2.id,
+                    sealingKey = us.tractat.kuilt.identity.PersonaSealingKey(pairingKey2.id.compressedPoint()),
                     rank = us.tractat.kuilt.identity.DeviceRank.Trusted,
                 )
                 val statementsWireHex = checkNotNull(personaStore1.graph(persona1.id)).statements.map { it.wire.toHexString() }
@@ -1310,19 +1315,21 @@ val PlatformCompositeLoomTest by testSuite {
 
             val store1 = InMemoryDurableStore()
             val store2 = InMemoryDurableStore()
+            val deviceKeyStore1 = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
             val deviceKeyStore2 = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
 
             val graph1 =
                 createStartedInMemoryCoreGraph(
                     peerId = peer1,
                     store = store1,
-                    loom = JvmAppGraphs.createDefaultLoom(peer1),
+                    loom = JvmAppGraphs.createDefaultLoom(peer1, deviceKeyStore = deviceKeyStore1),
+                    deviceKeyStore = deviceKeyStore1,
                 )
             var graph2: CoreGraph? =
                 createStartedInMemoryCoreGraph(
                     peerId = peer2,
                     store = store2,
-                    loom = JvmAppGraphs.createDefaultLoom(peer2),
+                    loom = JvmAppGraphs.createDefaultLoom(peer2, deviceKeyStore = deviceKeyStore2),
                     deviceKeyStore = deviceKeyStore2,
                 )
 
@@ -1331,13 +1338,14 @@ val PlatformCompositeLoomTest by testSuite {
                 val id2 = graph2!!.identityStore.getOrCreateIdentity()
                 val kp1 = graph1.identityStore.getLocalDeviceKeyPair()
                 val kp2 = graph2!!.identityStore.getLocalDeviceKeyPair()
+                val pairingKey2 = graph2!!.identityStore.getOrCreatePairingDeviceKey()
                 val persona1 = checkNotNull(graph1.identityStore.getActivePersona())
                 val personaStore1 = graph1.identityStore.getPersonaStore()
                 personaStore1.endorse(
                     persona = persona1.id,
                     by = persona1.key,
-                    key = kp2.didKey,
-                    sealingKey = us.tractat.kuilt.identity.PersonaSealingKey(kp2.didKey.compressedPoint()),
+                    key = pairingKey2.id,
+                    sealingKey = us.tractat.kuilt.identity.PersonaSealingKey(pairingKey2.id.compressedPoint()),
                     rank = us.tractat.kuilt.identity.DeviceRank.Trusted,
                 )
                 val statementsWireHex = checkNotNull(personaStore1.graph(persona1.id)).statements.map { it.wire.toHexString() }
@@ -1393,7 +1401,7 @@ val PlatformCompositeLoomTest by testSuite {
                     createStartedInMemoryCoreGraph(
                         peerId = peer2,
                         store = store2,
-                        loom = JvmAppGraphs.createDefaultLoom(peer2),
+                        loom = JvmAppGraphs.createDefaultLoom(peer2, deviceKeyStore = deviceKeyStore2),
                         deviceKeyStore = deviceKeyStore2,
                     )
                 graph2 = reopenedGraph2

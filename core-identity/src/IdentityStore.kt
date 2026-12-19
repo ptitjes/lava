@@ -6,16 +6,20 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.identity.DeviceKeyStore
@@ -189,6 +194,7 @@ public class LavaIdentityStore(
     private val store: DurableStore,
     private val deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    lifecycle: CoreLifecycle = CoreLifecycle(),
 ) : IdentityStore, AutoCloseable {
 
     public constructor(
@@ -196,7 +202,8 @@ public class LavaIdentityStore(
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ) : this(store, InMemoryDeviceKeyStore(), dispatcher)
 
-    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val scopeJob = SupervisorJob()
+    private val scope = CoroutineScope(scopeJob + dispatcher)
     private val json = Json { ignoreUnknownKeys = true }
     private val identityMutex = Mutex()
     private var cachedPersonaStore: PersonaStore? = null
@@ -212,6 +219,7 @@ public class LavaIdentityStore(
     private var pendingPairingDeviceKey: us.tractat.kuilt.identity.PersonaDeviceKey? = null
 
     init {
+        lifecycle.registerCloseable { closeSuspending() }
         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             runSuspendCatching {
                 if (store.read(SelfIdentityKey) != null) {
@@ -577,10 +585,10 @@ public class LavaIdentityStore(
             }
         }
 
-        val bootstrapped = bootstrap(store, deviceKeyStore, dispatcher)
+        val pStore = getPersonaStoreLocked()
+        val bootstrapped = bootstrapInternal(store, pStore, deviceKeyStore, dispatcher)
         val pId = bootstrapped.personaId?.let { PersonaId.parse(it) }
         if (pId != null && bootstrapped.inceptionWireHex != null) {
-            val pStore = getPersonaStoreLocked()
             activePersona = pStore.personas().firstOrNull { it.id == pId }
             activeInceptionBundle =
                 InceptionBundle(bootstrapped.personaId, bootstrapped.inceptionWireHex)
@@ -662,6 +670,15 @@ public class LavaIdentityStore(
         }
     }
 
+    public suspend fun closeSuspending() {
+        withContext(NonCancellable) {
+            withTimeoutOrNull(1.seconds) {
+                scopeJob.cancelAndJoin()
+            }
+        }
+        scope.cancel()
+    }
+
     override fun close() {
         scope.cancel()
     }
@@ -675,7 +692,6 @@ public class LavaIdentityStore(
 
         public val PersonalSyncSecretKey: StoreKey = StoreKey("identity/personal_sync_secret")
 
-        @OptIn(IdentityInternalApi::class)
         public suspend fun bootstrap(
             store: DurableStore,
             deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
@@ -685,8 +701,22 @@ public class LavaIdentityStore(
                 val existing = runCatching { store.read(SelfIdentityKey) }.getOrNull()
                 if (existing != null) return@withContext existing
 
-                val recoveryPhrase = RecoveryPhrase.generate()
                 val personaStore = PersonaStore.open(store, deviceKeyStore)
+                bootstrapInternal(store, personaStore, deviceKeyStore, dispatcher)
+            }
+
+        @OptIn(IdentityInternalApi::class)
+        internal suspend fun bootstrapInternal(
+            store: DurableStore,
+            personaStore: PersonaStore,
+            deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
+            dispatcher: CoroutineDispatcher = Dispatchers.Default,
+        ): StoredProfileIdentity =
+            withContext(dispatcher) {
+                val existing = runCatching { store.read(SelfIdentityKey) }.getOrNull()
+                if (existing != null) return@withContext existing
+
+                val recoveryPhrase = RecoveryPhrase.generate()
                 val recoverySource = RecoveryKeySource { salt ->
                     recoveryPhrase.deriveRecordedRecovery(salt)
                 }

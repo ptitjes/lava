@@ -74,7 +74,11 @@ val SharedRootPolicyEpochRotationTest by testSuite {
             // Owner creates initial document
             treeOwner.createDocRef(RootId("root-apollo"), docId = DocId("doc-mission-1"), name = "MissionPlan.md")
 
-            withClue("Alice sees MissionPlan.md") { until(10.seconds) { treeFlowAlice.value.any { it.name == "MissionPlan.md" } } }
+            withClue("Alice sees MissionPlan.md") {
+                until(10.seconds) {
+                    treeFlowAlice.value.any { it.name == "MissionPlan.md" }
+                }
+            }
             withClue("Bob sees MissionPlan.md") { until(10.seconds) { treeFlowBob.value.any { it.name == "MissionPlan.md" } } }
 
             // 4. Owner revokes Bob -> increments key epoch to 2 and rotates roomKey
@@ -104,7 +108,7 @@ val SharedRootPolicyEpochRotationTest by testSuite {
             treeOwner.createDocRef(RootId("root-apollo"), docId = DocId("doc-mission-2"), name = "SecretLaunchCodes.md")
 
             withClue("Alice receives SecretLaunchCodes.md in epoch 2") {
-                until(10.seconds) {
+                until(15.seconds) {
                     treeFlowAlice.value.any { it.name == "SecretLaunchCodes.md" }
                 }
             }

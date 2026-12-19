@@ -398,7 +398,7 @@ internal class MdnsWebSocketMeshSeam(
     private val _peers = MutableStateFlow(setOf(selfId))
     override val peers: StateFlow<Set<PeerId>> = _peers.asStateFlow()
 
-    private val _state = MutableStateFlow<SeamState>(SeamState.Woven)
+    private val _state = MutableStateFlow<SeamState>(SeamState.Weaving)
     override val state: StateFlow<SeamState> = _state.asStateFlow()
 
     private val incomingChannel = Channel<Swatch>(Channel.UNLIMITED)
@@ -476,17 +476,19 @@ internal class MdnsWebSocketMeshSeam(
                     ) {
                         launch {
                             try {
-                                if (selfId.value > ad.serverPeerId.value) {
+                                if (selfId.value < ad.serverPeerId.value) {
                                     delay(500)
                                 }
-                                val currentLink = links[ad.serverPeerId]
+                                val latestAd = latestAds[ad.serverPeerId] ?: ad
+                                val latestInstance = latestAd.txtExtensions["instance"]
+                                val currentLink = links[latestAd.serverPeerId]
                                 val stillRestarted =
                                     currentLink != null &&
-                                        adInstance != null &&
+                                        latestInstance != null &&
                                         currentLink.remoteInstanceId != null &&
-                                        currentLink.remoteInstanceId != adInstance
+                                        currentLink.remoteInstanceId != latestInstance
                                 if (currentLink == null || stillRestarted) {
-                                    connectToPeer(ad)
+                                    connectToPeer(latestAd)
                                 }
                             } finally {
                                 inFlightConnects.remove(ad.serverPeerId)
@@ -572,7 +574,18 @@ internal class MdnsWebSocketMeshSeam(
                     isOutgoing = true,
                     remoteInstanceId = adInstance,
                 )
-                break
+                val latestInstance = latestAds[ad.serverPeerId]?.txtExtensions?.get("instance")
+                if (
+                    isClosed.get() ||
+                        links[ad.serverPeerId] != null ||
+                        (adInstance != null &&
+                            latestInstance != null &&
+                            latestInstance != adInstance)
+                ) {
+                    break
+                }
+                delay(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(1000L)
             } catch (c: CancellationException) {
                 throw c
             } catch (_: Exception) {
@@ -627,6 +640,9 @@ internal class MdnsWebSocketMeshSeam(
                             remoteInstanceId = remoteInstanceId,
                         )
                     _peers.update { (setOf(selfId) + links.keys) - peerId }
+                    if (!isClosed.get()) {
+                        _state.value = if (links.isEmpty()) SeamState.Weaving else SeamState.Woven
+                    }
                     runSuspendCatching {
                         existing.wsSession.close(
                             KtorCloseReason(
@@ -647,6 +663,9 @@ internal class MdnsWebSocketMeshSeam(
                                 remoteInstanceId = remoteInstanceId,
                             )
                         _peers.update { setOf(selfId) + links.keys }
+                        if (!isClosed.get()) {
+                            _state.value = SeamState.Woven
+                        }
                         runSuspendCatching {
                             existing.wsSession.close(
                                 KtorCloseReason(
@@ -667,6 +686,9 @@ internal class MdnsWebSocketMeshSeam(
                         remoteInstanceId = remoteInstanceId,
                     )
                 _peers.update { setOf(selfId) + links.keys }
+                if (!isClosed.get()) {
+                    _state.value = SeamState.Woven
+                }
             }
         }
 
@@ -686,6 +708,9 @@ internal class MdnsWebSocketMeshSeam(
             delay(20)
             linkMutex.withLock {
                 _peers.update { setOf(selfId) + links.keys }
+                if (!isClosed.get()) {
+                    _state.value = if (links.isEmpty()) SeamState.Weaving else SeamState.Woven
+                }
             }
         }
 
@@ -708,6 +733,9 @@ internal class MdnsWebSocketMeshSeam(
                     if (current?.wsSession === wsSession) {
                         links.remove(peerId)
                         _peers.update { setOf(selfId) + links.keys }
+                        if (!isClosed.get() && links.isEmpty()) {
+                            _state.value = SeamState.Weaving
+                        }
                     }
                 }
             }

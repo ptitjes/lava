@@ -2,10 +2,16 @@ package io.github.ptitjes.lava.core.net
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.foundation.di.CoreConfig
+import io.github.ptitjes.lava.core.foundation.di.PlatformPriority
 import io.kotest.assertions.nondeterministic.until
+import io.kotest.assertions.withClue
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.session.SessionRole
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -19,6 +25,7 @@ val NetworkRoomManagerTest by testSuite {
         test("formats entity-scoped channel identifiers consistently") {
             assertEquals("lava:user:alice", NetworkRoomManager.userChannelId("alice"))
             assertEquals("lava:root:shared-123", NetworkRoomManager.rootChannelId("shared-123"))
+            assertEquals("lava:ephemeral:session-xyz", NetworkRoomManager.ephemeralChannelId("session-xyz"))
         }
 
         test("derives deterministic personal room key.") {
@@ -32,55 +39,12 @@ val NetworkRoomManagerTest by testSuite {
         }
     }
 
-    testSuite("Admitted room re-adoption") {
-        test("preserves MuxSeam across min(PeerId) host-election re-adoption over InMemoryMeshLoom.") {
-            val mgrB = LavaNetworkRoomManager(
-                loom = InMemoryMeshLoom(PeerId("peer-b")),
-                peerId = ReplicaId("peer-b"),
-            )
-            val mgrA = LavaNetworkRoomManager(
-                loom = InMemoryMeshLoom(PeerId("peer-a")),
-                peerId = ReplicaId("peer-a"),
-            )
-
-            try {
-                val secret = byteArrayOf(10, 20, 30, 40)
-                val roomKey = LavaRendezvous.derivePersonalRoomKey("alice", secret)
-
-                // Peer B opens first (becomes initial host)
-                val handleB = mgrB.openUserRoom("alice", roomKey)
-                val initialMuxB = handleB.muxSeam
-
-                // Peer A (smaller PeerId) opens later, triggering host-election re-adoption on B
-                val handleA = mgrA.openUserRoom("alice", roomKey)
-
-                // Verify MuxSeam instance is preserved on B
-                assertSame(initialMuxB, mgrB.getOrCreateMuxSeam(NetworkRoomManager.userChannelId("alice")))
-
-                // Verify frames flow over Tag 0x00 after re-adoption
-                val chA = handleA.muxSeam.channel(0x00)
-                val chB = handleB.muxSeam.channel(0x00)
-                var receivedText: String? = null
-                val collectJob = launch {
-                    chB.incoming.collect {
-                        receivedText = it.toByteArray().decodeToString()
-                    }
-                }
-                until(5.seconds) {
-                    chA.broadcast("hello-after-readopt".encodeToByteArray())
-                    receivedText == "hello-after-readopt"
-                }
-                collectJob.cancel()
-            } finally {
-                mgrA.close()
-                mgrB.close()
-            }
-        }
-
+    testSuite("Priority election and preemptive handoff") {
         test("openSharedRootRoom returns RoomHandle with room and muxSeam.") {
             val mgr = LavaNetworkRoomManager(
                 loom = InMemoryMeshLoom(PeerId("peer-x")),
-                peerId = ReplicaId("peer-x"),
+                peerId = "peer-x",
+                deviceKeyStore = InMemoryDeviceKeyStore(),
             )
             try {
                 val rootId = RootId("root-1")
@@ -90,60 +54,214 @@ val NetworkRoomManagerTest by testSuite {
                 assertNotNull(handle.muxSeam)
                 mgr.closeRoom(handle.channelId)
             } finally {
-                mgr.close()
+                mgr.closeSuspending()
             }
         }
 
-        test("re-adopts Joiner room when elected host PeerId changes without role change.") {
-            InMemoryMeshLoom.reset()
-            val mgrB = LavaNetworkRoomManager(
-                loom = InMemoryMeshLoom(PeerId("peer-z-joiner")),
-                peerId = ReplicaId("peer-z-joiner"),
+        test("elects Desktop peer as host over Mobile and Web peers in electLobby") {
+            val mgrDesktop = LavaNetworkRoomManager(
+                loom = InMemoryMeshLoom(PeerId("peer-desktop")),
+                peerId = "peer-desktop",
+                deviceKeyStore = InMemoryDeviceKeyStore(),
+                config = CoreConfig(electionPriority = PlatformPriority.DESKTOP),
             )
-            val mgrA1 = LavaNetworkRoomManager(
-                loom = InMemoryMeshLoom(PeerId("peer-a-host-2")),
-                peerId = ReplicaId("peer-a-host"),
-            )
-            val mgrA2 = LavaNetworkRoomManager(
-                loom = InMemoryMeshLoom(PeerId("peer-a-host-1")),
-                peerId = ReplicaId("peer-a-host"),
+            val mgrMobile = LavaNetworkRoomManager(
+                loom = InMemoryMeshLoom(PeerId("peer-mobile")),
+                peerId = "peer-mobile",
+                deviceKeyStore = InMemoryDeviceKeyStore(),
+                config = CoreConfig(electionPriority = PlatformPriority.MOBILE),
             )
 
             try {
-                val secret = byteArrayOf(11, 22, 33, 44)
-                val roomKey = LavaRendezvous.derivePersonalRoomKey("bob", secret)
-
-                val handleB = mgrB.openUserRoom("bob", roomKey)
-                val handleA1 = mgrA1.openUserRoom("bob", roomKey)
+                val roomKey = "test-priority-room-key"
+                val handleDesktop = mgrDesktop.openUserRoom("alice", roomKey)
+                val handleMobile = mgrMobile.openUserRoom("alice", roomKey)
 
                 until(5.seconds) {
-                    val bRoster = mgrB.activeRooms.value[handleB.channelId]?.roster?.value.orEmpty()
-                    val a1Roster = mgrA1.activeRooms.value[handleA1.channelId]?.roster?.value.orEmpty()
-                    bRoster.any { it.id == PeerId("peer-a-host-2") } &&
-                        a1Roster.any { it.id == PeerId("peer-z-joiner") }
+                    handleDesktop.room.role.value == SessionRole.Host &&
+                        handleMobile.room.role.value == SessionRole.Joiner
                 }
 
-                // A2 starts with a smaller PeerId while A1 is still present (B stays Joiner, elected host changes!)
-                val handleA2 = mgrA2.openUserRoom("bob", roomKey)
-                mgrA1.close()
+                assertEquals(SessionRole.Host, handleDesktop.room.role.value)
+                assertEquals(SessionRole.Joiner, handleMobile.room.role.value)
+            } finally {
+                mgrDesktop.closeSuspending()
+                mgrMobile.closeSuspending()
+            }
+        }
 
-                val chA2 = handleA2.muxSeam.channel(0x00)
-                val chB = handleB.muxSeam.channel(0x00)
+        test("preemptive handoff: higher priority peer joining active lower priority host triggers handoff") {
+            val mgrMobile = LavaNetworkRoomManager(
+                loom = InMemoryMeshLoom(PeerId("peer-mobile")),
+                peerId = "peer-mobile",
+                deviceKeyStore = InMemoryDeviceKeyStore(),
+                config = CoreConfig(electionPriority = PlatformPriority.MOBILE),
+            )
+            val mgrDesktop = LavaNetworkRoomManager(
+                loom = InMemoryMeshLoom(PeerId("peer-desktop")),
+                peerId = "peer-desktop",
+                deviceKeyStore = InMemoryDeviceKeyStore(),
+                config = CoreConfig(electionPriority = PlatformPriority.DESKTOP),
+            )
+
+            try {
+                val roomKey = "test-handoff-key"
+                // Mobile opens first and becomes host
+                val handleMobile = mgrMobile.openUserRoom("bob", roomKey)
+                val initialMuxMobile = handleMobile.muxSeam
+
+                until(5.seconds) {
+                    handleMobile.room.role.value == SessionRole.Host
+                }
+
+                // Desktop (higher priority) opens later
+                val handleDesktop = mgrDesktop.openUserRoom("bob", roomKey)
+
+                // Mobile observes higher priority and hands off; Desktop becomes host
+                until(15.seconds) {
+                    val mobileRoom = mgrMobile.activeRooms.value[NetworkRoomManager.userChannelId("bob")]
+                    val desktopRoom = mgrDesktop.activeRooms.value[NetworkRoomManager.userChannelId("bob")]
+                    desktopRoom?.role?.value == SessionRole.Host &&
+                        mobileRoom?.role?.value == SessionRole.Joiner
+                }
+
+                // Verify MuxSeam instances survive handoff without tearing
+                assertSame(initialMuxMobile, mgrMobile.getOrCreateMuxSeam(NetworkRoomManager.userChannelId("bob")))
+
+                // Verify data channels communicate seamlessly after handoff
+                val chDesktop = handleDesktop.muxSeam.channel(0x00)
+                val chMobile = handleMobile.muxSeam.channel(0x00)
                 var receivedText: String? = null
                 val collectJob = launch {
-                    chB.incoming.collect {
+                    chMobile.incoming.collect {
                         receivedText = it.toByteArray().decodeToString()
                     }
                 }
                 until(5.seconds) {
-                    chA2.broadcast("hello-from-new-host".encodeToByteArray())
-                    receivedText == "hello-from-new-host"
+                    chDesktop.broadcast("hello-after-handoff".encodeToByteArray())
+                    receivedText == "hello-after-handoff"
                 }
-                collectJob.cancel()
+                collectJob.cancelAndJoin()
             } finally {
-                mgrA2.close()
-                mgrA1.close()
-                mgrB.close()
+                mgrDesktop.closeSuspending()
+                mgrMobile.closeSuspending()
+            }
+        }
+
+        test("re-elects host and preserves MuxSeam when current host is lost") {
+            val mgrHost1 = LavaNetworkRoomManager(
+                loom = InMemoryMeshLoom(PeerId("peer-host-1")),
+                peerId = "peer-host-1",
+                deviceKeyStore = InMemoryDeviceKeyStore(),
+                config = CoreConfig(electionPriority = PlatformPriority.DESKTOP),
+            )
+            val mgrJoiner = LavaNetworkRoomManager(
+                loom = InMemoryMeshLoom(PeerId("peer-joiner")),
+                peerId = "peer-joiner",
+                deviceKeyStore = InMemoryDeviceKeyStore(),
+                config = CoreConfig(electionPriority = PlatformPriority.MOBILE),
+            )
+            val mgrHost2 = LavaNetworkRoomManager(
+                loom = InMemoryMeshLoom(PeerId("peer-host-2")),
+                peerId = "peer-host-2",
+                deviceKeyStore = InMemoryDeviceKeyStore(),
+                config = CoreConfig(electionPriority = PlatformPriority.DESKTOP),
+            )
+
+            try {
+                val roomKey = "test-hostlost-key"
+                val handleHost1 = mgrHost1.openUserRoom("charlie", roomKey)
+                val handleJoiner = mgrJoiner.openUserRoom("charlie", roomKey)
+
+                until(5.seconds) {
+                    handleHost1.room.role.value == SessionRole.Host &&
+                        handleJoiner.room.role.value == SessionRole.Joiner
+                }
+
+                val initialMuxJoiner = handleJoiner.muxSeam
+
+                // Start second desktop host candidate, then close host1
+                val handleHost2 = mgrHost2.openUserRoom("charlie", roomKey)
+                mgrHost1.closeRoom(handleHost1.channelId)
+
+                // Joiner recovers upon HostLost and attaches to Host2
+                until(15.seconds) {
+                    val joinerRoom = mgrJoiner.activeRooms.value[NetworkRoomManager.userChannelId("charlie")]
+                    val host2Room = mgrHost2.activeRooms.value[NetworkRoomManager.userChannelId("charlie")]
+                    host2Room?.role?.value == SessionRole.Host &&
+                        joinerRoom?.role?.value == SessionRole.Joiner
+                }
+
+                assertSame(initialMuxJoiner, mgrJoiner.getOrCreateMuxSeam(NetworkRoomManager.userChannelId("charlie")))
+
+                val chHost2 = handleHost2.muxSeam.channel(0x00)
+                val chJoiner = handleJoiner.muxSeam.channel(0x00)
+                var receivedText: String? = null
+                val collectJob = launch {
+                    chJoiner.incoming.collect {
+                        receivedText = it.toByteArray().decodeToString()
+                    }
+                }
+                until(5.seconds) {
+                    chHost2.broadcast("hello-from-host-2".encodeToByteArray())
+                    receivedText == "hello-from-host-2"
+                }
+                collectJob.cancelAndJoin()
+            } finally {
+                mgrHost2.closeSuspending()
+                mgrHost1.closeSuspending()
+                mgrJoiner.closeSuspending()
+            }
+        }
+
+        test("openEphemeralRoom creates throwaway in-memory room with unlinkable derived PeerId and zero durable writes") {
+            val mgr1 = LavaNetworkRoomManager(
+                loom = InMemoryMeshLoom(PeerId("peer-eph-1")),
+                peerId = "peer-eph-1",
+                deviceKeyStore = InMemoryDeviceKeyStore(),
+            )
+            val mgr2 = LavaNetworkRoomManager(
+                loom = InMemoryMeshLoom(PeerId("peer-eph-2")),
+                peerId = "peer-eph-2",
+                deviceKeyStore = InMemoryDeviceKeyStore(),
+            )
+
+            try {
+                val ephemeralChannel = NetworkRoomManager.ephemeralChannelId("session-token-123")
+                val handle1 = mgr1.openEphemeralRoom(ephemeralChannel, roomKey = "ephemeral-key")
+                val handle2 = mgr2.openEphemeralRoom(ephemeralChannel, roomKey = "ephemeral-key")
+
+                assertNotEquals("peer-eph-1", handle1.room.selfId.value)
+                assertNotEquals("peer-eph-2", handle2.room.selfId.value)
+                assertTrue(handle1.room.selfId.value.startsWith("kp-"))
+                assertTrue(handle2.room.selfId.value.startsWith("kp-"))
+                assertNotEquals(handle1.room.selfId, handle2.room.selfId)
+
+                val otherChannel = NetworkRoomManager.ephemeralChannelId("session-token-456")
+                val handle1Other = mgr1.openEphemeralRoom(otherChannel, roomKey = "ephemeral-key-2")
+                assertNotEquals(handle1.room.selfId, handle1Other.room.selfId)
+                mgr1.closeRoom(otherChannel)
+
+                until(5.seconds) {
+                    handle1.room.roster.value.isNotEmpty() || handle2.room.roster.value.isNotEmpty()
+                }
+
+                val ch1 = handle1.muxSeam.channel(0x00)
+                val ch2 = handle2.muxSeam.channel(0x00)
+                var receivedText: String? = null
+                val collectJob = launch {
+                    ch2.incoming.collect {
+                        receivedText = it.toByteArray().decodeToString()
+                    }
+                }
+                until(5.seconds) {
+                    ch1.broadcast("ephemeral-payload".encodeToByteArray())
+                    receivedText == "ephemeral-payload"
+                }
+                collectJob.cancelAndJoin()
+            } finally {
+                mgr1.closeSuspending()
+                mgr2.closeSuspending()
             }
         }
     }

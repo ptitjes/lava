@@ -2,8 +2,6 @@ package io.github.ptitjes.lava.core.net
 
 import kotlin.random.Random
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,7 +42,7 @@ public class InMemoryMeshLoom(
         )
 
     override suspend fun weave(rendezvous: Rendezvous): Seam {
-        currentCoroutineContext().ensureActive()
+        val effectiveSelfId = rendezvous.selfId ?: selfPeerId
         val (sessionName, roomKey) =
             when (rendezvous) {
                 is Rendezvous.New -> rendezvous.pattern.sessionName to rendezvous.pattern.roomKey
@@ -54,7 +52,6 @@ public class InMemoryMeshLoom(
         val hub = globalMutex.withLock {
             hubs.getOrPut(hubKey) { VirtualMeshHub(hubKey) }
         }
-        val effectiveSelfId = rendezvous.selfId ?: selfPeerId
         return hub.register(effectiveSelfId, policy)
     }
 
@@ -66,6 +63,7 @@ public class InMemoryMeshLoom(
 
         suspend fun register(selfId: PeerId, policy: DeliveryPolicy): InMemoryMeshSeam =
             mutex.withLock {
+                seams.entries.removeAll { it.value.closed }
                 val existing = seams[selfId]
                 if (existing != null && !existing.closed) {
                     existing.closed = true
@@ -77,17 +75,26 @@ public class InMemoryMeshLoom(
                 newSeam
             }
 
-        suspend fun unregister(seam: InMemoryMeshSeam) = mutex.withLock {
-            if (seams[seam.selfId] === seam) {
-                seams.remove(seam.selfId)
-                updatePeerSets()
+        suspend fun unregister(seam: InMemoryMeshSeam) {
+            mutex.withLock {
+                if (seams[seam.selfId] === seam) {
+                    seams.remove(seam.selfId)
+                    updatePeerSets()
+                }
+            }
+            globalMutex.withLock {
+                if (seams.values.none { !it.closed }) {
+                    hubs.remove(key)
+                }
             }
         }
 
         private fun updatePeerSets() {
-            val allPeers = seams.keys.toSet()
+            val allPeers = seams.values.filter { !it.closed }.map { it.selfId }.toSet()
             for (seam in seams.values) {
-                seam.updatePeers(allPeers)
+                if (!seam.closed) {
+                    seam.updatePeers(allPeers)
+                }
             }
         }
 

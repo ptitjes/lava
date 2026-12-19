@@ -33,13 +33,17 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
 import kotlin.jvm.JvmName
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -52,6 +56,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -186,7 +191,7 @@ public class LavaTreeStore(
 ) : TreeStore {
 
     init {
-        lifecycle.registerCloseable { close() }
+        lifecycle.registerCloseable { closeSuspending() }
     }
 
     @Inject
@@ -303,6 +308,16 @@ public class LavaTreeStore(
         }
     }
 
+    public suspend fun closeSuspending() {
+        val job = scope.coroutineContext[Job]
+        withContext(NonCancellable) {
+            withTimeoutOrNull(1.seconds) {
+                job?.cancelAndJoin()
+            }
+        }
+        scope.cancel()
+    }
+
     override fun close() {
         scope.cancel()
     }
@@ -350,7 +365,15 @@ public class LavaTreeStore(
 
         val manifest =
             runSuspendCatching { store.read(DurableStoreKeys.rootManifest(rootId)) }.getOrNull()
-                ?: return null
+                ?: _rootCatalog.value.get(rootId.value)
+                ?: RootManifest(
+                        rootId = rootId,
+                        name = rootId.value,
+                        isShared = false,
+                    )
+                    .also { newManifest ->
+                        store.write(DurableStoreKeys.rootManifest(rootId), newManifest)
+                    }
 
         val tree =
             ReplicatedTree.load(
@@ -469,7 +492,7 @@ public class LavaTreeStore(
                         runSuspendCatching {
                             store.read(DurableStoreKeys.rootManifest(rootId))
                         }
-                            .getOrNull() ?: _rootCatalog.value.entries[rootId.value]
+                            .getOrNull() ?: _rootCatalog.value.get(rootId.value)
                     if (manifest != null) {
                         manifests.add(manifest)
                     }

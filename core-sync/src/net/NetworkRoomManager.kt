@@ -4,6 +4,7 @@ import io.github.ptitjes.lava.core.foundation.RootId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import us.tractat.kuilt.core.MuxSeam
+import us.tractat.kuilt.identity.EphemeralPersona
 import us.tractat.kuilt.session.Room
 
 /** Handle to an active admitted [Room] and its persistent [MuxSeam]. */
@@ -23,8 +24,8 @@ public data class ChannelTrafficStats(
  * Manages entity-scoped [MuxSeam] channels and composite room lifecycles across Kuilt transport
  * fabrics.
  *
- * Supports Personal Sync Rooms (`lava:user:<userId>`) and Shared Root Sync Rooms
- * (`lava:root:<rootId>`).
+ * Supports Personal Sync Rooms (`lava:user:<userId>`), Shared Root Sync Rooms
+ * (`lava:root:<rootId>`), and Ephemeral Throwaway Rooms (`lava:ephemeral:<channelId>`).
  */
 public interface NetworkRoomManager : AutoCloseable {
     public val activeRooms: StateFlow<Map<String, Room>>
@@ -40,6 +41,16 @@ public interface NetworkRoomManager : AutoCloseable {
 
     /** Atomically opens or retrieves a Shared Root Sync Room (`lava:root:<rootId>`). */
     public suspend fun openSharedRootRoom(rootId: RootId, roomKey: String? = null): RoomHandle
+
+    /**
+     * Atomically opens or retrieves an Ephemeral Throwaway Room (`lava:ephemeral:<channelId>` or
+     * given [channelId]) acting as an in-memory throwaway persona with zero durable writes.
+     */
+    public suspend fun openEphemeralRoom(
+        channelId: String,
+        roomKey: String? = null,
+        ephemeralPersona: EphemeralPersona? = null,
+    ): RoomHandle
 
     /** Resolves or opens the [Room] associated with the given channel/session identifier. */
     public suspend fun getOrCreateRoom(channelId: String): Room
@@ -59,5 +70,7 @@ public interface NetworkRoomManager : AutoCloseable {
         public fun rootChannelId(rootId: RootId): String = "lava:root:${rootId.value}"
 
         public fun rootChannelId(rootId: String): String = "lava:root:$rootId"
+
+        public fun ephemeralChannelId(sessionId: String): String = "lava:ephemeral:$sessionId"
     }
 }

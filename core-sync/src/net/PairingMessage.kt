@@ -22,6 +22,7 @@ public sealed interface PairingMessage {
         val deviceFingerprint: String,
         val sasCode: String,
         val deviceName: String = "Secondary Device",
+        val transportDeviceDidKey: String? = null,
     ) : PairingMessage
 
     /**
