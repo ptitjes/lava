@@ -403,7 +403,6 @@ val RootAccessPolicyCircuitTest by testSuite(testConfig = TestConfig.composeUiTe
             val screen = RootAccessPolicyScreen(rootId)
             val localIdentity = UserIdentityState(
                 userId = "persona:owner-alice",
-                masterPublicKeyHex = "persona:owner-alice",
                 deviceEncryptionPublicKeyHex = "00112233445566778899aabbccddeeff",
             )
             val agentContact = ContactCardState(
