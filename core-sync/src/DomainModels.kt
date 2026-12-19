@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.core.sync
 
 import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.text.base.CaretAnchor
 import kotlinx.serialization.Serializable
@@ -21,6 +22,8 @@ public data class PresenceCaret(
     val selectionStartAnchor: CaretAnchor? = null,
     val selectionEndAnchor: CaretAnchor? = null,
     val personaId: String? = null,
+    val actingForPersonaId: String? = null,
+    val actingForDisplayName: String? = null,
 ) {
     public fun resolveOffset(rope: TextRope<*>): Int =
         caretAnchor?.let { rope.resolveCaretAnchor(it) } ?: offset.coerceIn(0, rope.length)
@@ -48,6 +51,21 @@ public enum class NetworkTransportMode {
 }
 
 @Serializable
+public data class CommitAttribution(
+    val rootId: RootId,
+    val key: RootSyncKey,
+    val originReplicaId: ReplicaId,
+    val authorPersonaId: String,
+    val authorDisplayName: String,
+    val signerDeviceDidKey: String,
+    val isSigned: Boolean,
+    val actingForPersonaId: String? = null,
+    val actingForDisplayName: String? = null,
+    val delegationId: String? = null,
+    val timestampMillis: Long = 0L,
+)
+
+@Serializable
 public data class PeerMetricsState(
     val peerId: ReplicaId,
     val displayName: String,
@@ -57,6 +75,8 @@ public data class PeerMetricsState(
     val transportMode: NetworkTransportMode = NetworkTransportMode.DirectP2P,
     val activeChannels: List<String> = emptyList(),
     val personaId: String? = null,
+    val actingForPersonaId: String? = null,
+    val actingForDisplayName: String? = null,
 )
 
 @Serializable

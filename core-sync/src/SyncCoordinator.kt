@@ -1,10 +1,13 @@
 package io.github.ptitjes.lava.core.sync
 
+import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.tree.RootItemState
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 
 /**
  * Top-level coordinator for reactive replication and sync room weaving across the service DAG.
@@ -18,6 +21,14 @@ public interface SyncCoordinator : AutoCloseable {
 
     public val syncState: StateFlow<NetworkSyncState>
         get() = MutableStateFlow(NetworkSyncState())
+
+    public val commitAttributions: StateFlow<Map<DocId, List<CommitAttribution>>>
+        get() = MutableStateFlow(emptyMap())
+
+    public fun observeLatestCommitAttribution(docId: DocId): Flow<CommitAttribution?> =
+        commitAttributions.map {
+            it[docId]?.lastOrNull()
+        }
 
     public suspend fun triggerAntiEntropyResync(rootId: RootId) {}
 

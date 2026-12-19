@@ -383,9 +383,9 @@ public class LavaNetworkRoomManager(
                     sessionExit.complete(Unit)
                 }
                 try {
-                    proxy.attachRoom(room)
                     roomFlow.value = room
                     updateActiveRoomsState()
+                    proxy.attachRoom(room)
 
                     // Announce election priority to peers
                     runSuspendCatching {

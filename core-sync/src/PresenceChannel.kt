@@ -94,6 +94,8 @@ public data class PeerPresence(
     val updatedAt: Long = 0L,
     val personaId: String? = null,
     val displayName: String? = null,
+    val actingForPersonaId: String? = null,
+    val actingForDisplayName: String? = null,
 )
 
 /**

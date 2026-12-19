@@ -217,6 +217,8 @@ public class LavaPresenceService(
                         selectionStartAnchor = p.selection?.startAnchor,
                         selectionEndAnchor = p.selection?.endAnchor,
                         personaId = p.personaId,
+                        actingForPersonaId = p.actingForPersonaId,
+                        actingForDisplayName = p.actingForDisplayName,
                     )
                 }
         val flow = getOrCreateStateFlow(docId)

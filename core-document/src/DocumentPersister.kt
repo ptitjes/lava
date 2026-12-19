@@ -64,6 +64,7 @@ internal class DocumentPersister(
         val state: AtomicReference<PersistenceState> = AtomicReference(PersistenceState()),
         val flushMutex: Mutex = Mutex(),
         var debounceJob: Job? = null,
+        val remoteMergeDepth: AtomicReference<Int> = AtomicReference(0),
     ) {
         fun markPending(isRemote: Boolean): Long {
             var newSeq = 0L
@@ -167,6 +168,20 @@ internal class DocumentPersister(
         return handler.serializeToText(doc)
     }
 
+    /**
+     * Track active remote merge scope so synchronous `doc.view` observers preserve `isRemote=true`.
+     */
+    fun beginRemoteMerge(docId: DocId) {
+        trackedDocuments.load()[docId]?.remoteMergeDepth?.update { it + 1 }
+    }
+
+    fun endRemoteMerge(docId: DocId) {
+        trackedDocuments.load()[docId]?.remoteMergeDepth?.update { (it - 1).coerceAtLeast(0) }
+    }
+
+    fun isRemoteMergeActive(docId: DocId): Boolean =
+        (trackedDocuments.load()[docId]?.remoteMergeDepth?.load() ?: 0) > 0
+
     /** Schedule a debounced persistence task for [docId]. */
     fun scheduleDebouncedPersistence(docId: DocId, isRemote: Boolean = false) {
         val context = trackedDocuments.load()[docId] ?: return
@@ -214,11 +229,17 @@ internal class DocumentPersister(
     fun lastPersistedLamportClock(docId: DocId): Long =
         trackedDocuments.load()[docId]?.state?.load()?.lastPersistedLamportClock ?: -1L
 
-    /** Stop tracking [docId], cancelling any active debounce job. */
-    fun unregisterDocument(docId: DocId) {
-        val context = trackedDocuments.load()[docId]
-        context?.debounceJob?.cancel()
-        trackedDocuments.update { it - docId }
+    /**
+     * Stop tracking [docId], cancelling any active debounce job if it still tracks
+     * [expectedDocument].
+     */
+    fun unregisterDocument(docId: DocId, expectedDocument: Document<*, *, *>? = null) {
+        val context = trackedDocuments.load()[docId] ?: return
+        if (expectedDocument != null && context.document !== expectedDocument) return
+        context.debounceJob?.cancel()
+        trackedDocuments.update { current ->
+            if (current[docId] === context) current - docId else current
+        }
     }
 
     private suspend fun flushContext(

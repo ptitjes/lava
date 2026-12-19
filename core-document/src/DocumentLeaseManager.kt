@@ -107,7 +107,10 @@ internal class DocumentLeaseManager(
             @Suppress("ForbiddenUnconfinedDispatcher")
             scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
                 doc.view.drop(1).collect {
-                    persister.scheduleDebouncedPersistence(docId, isRemote = false)
+                    persister.scheduleDebouncedPersistence(
+                        docId,
+                        isRemote = persister.isRemoteMergeActive(docId),
+                    )
                 }
             }
         while (true) {
@@ -185,7 +188,10 @@ internal class DocumentLeaseManager(
             @Suppress("ForbiddenUnconfinedDispatcher")
             scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
                 doc.view.drop(1).collect {
-                    persister.scheduleDebouncedPersistence(docId, isRemote = false)
+                    persister.scheduleDebouncedPersistence(
+                        docId,
+                        isRemote = persister.isRemoteMergeActive(docId),
+                    )
                 }
             }
 
@@ -216,7 +222,7 @@ internal class DocumentLeaseManager(
                                         persister.flush(managed.docId, force = false)
                                     }
                                 } finally {
-                                    persister.unregisterDocument(managed.docId)
+                                    persister.unregisterDocument(managed.docId, managed.document)
                                     pendingEvictionFlushes.update { it - managed }
                                 }
                                 managedDocuments.update { current ->
@@ -236,7 +242,7 @@ internal class DocumentLeaseManager(
                             persister.flush(managed.docId, force = false)
                         }
                     } finally {
-                        persister.unregisterDocument(managed.docId)
+                        persister.unregisterDocument(managed.docId, managed.document)
                         pendingEvictionFlushes.update { it - managed }
                     }
                 }
