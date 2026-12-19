@@ -881,6 +881,7 @@ private suspend fun mintPersonaInStore(
 @OptIn(IdentityInternalApi::class)
 private suspend fun decodeValidatedInceptionForRecovery(
     inceptionBundle: InceptionBundle,
+    keyScheme: KeyScheme,
 ): Pair<Inception, PersonaGraph> {
     val inception = inceptionBundle.toInception()
     val personaId = inception.persona
@@ -891,7 +892,7 @@ private suspend fun decodeValidatedInceptionForRecovery(
         )
     }
     val baseGraph =
-        PersonaGraph.of(inception, KeyScheme.P256)
+        PersonaGraph.of(inception, keyScheme)
             ?: throw IllegalArgumentException("Inception statement has an invalid signature")
     return inception to baseGraph
 }
@@ -907,7 +908,8 @@ private suspend fun restorePersonaInStore(
     accompanyingStatementWiresHex: List<String>,
     existingAnnouncements: Map<String, DeviceSealAnnouncement>,
 ): AdoptedPersonaResult {
-    val (inception, baseGraph) = decodeValidatedInceptionForRecovery(inceptionBundle)
+    val keyScheme = deviceKeyStore.keyScheme
+    val (inception, baseGraph) = decodeValidatedInceptionForRecovery(inceptionBundle, keyScheme)
     val personaId = inception.persona
     if (!HubInceptionVerifier.verifyRecoveryCommitment(recoveryPhrase, inception)) {
         throw RecoveryKeyMismatchException(
@@ -923,7 +925,7 @@ private suspend fun restorePersonaInStore(
     val extraStatements = (bundleStatements + hubStatements).distinct()
     val currentGraph =
         if (extraStatements.isEmpty()) baseGraph
-        else baseGraph.merge(extraStatements, KeyScheme.P256).graph
+        else baseGraph.merge(extraStatements, keyScheme).graph
     check(!currentGraph.isRetired) {
         "Persona ${personaId.value} has been retired and cannot be recovered"
     }
@@ -943,7 +945,7 @@ private suspend fun restorePersonaInStore(
         val reason = (endorsementWrite as? PersonaWrite.Refused)?.reason ?: "Endorsement refused"
         error("Failed to endorse recovery device: $reason")
     }
-    val endorsedGraph = currentGraph.merge(listOf(endorsementWrite.statement), KeyScheme.P256).graph
+    val endorsedGraph = currentGraph.merge(listOf(endorsementWrite.statement), keyScheme).graph
     check(endorsedGraph.isValid(replacementDeviceKey.id)) {
         "Recovery endorsement did not grant valid device key authority"
     }
@@ -1001,9 +1003,10 @@ private suspend fun adoptPairedPersonaInStore(
     }
     val inception =
         statements.filterIsInstance<Inception>().firstOrNull() ?: return@runSuspendCatching null
-    val baseGraph = PersonaGraph.of(inception, KeyScheme.P256) ?: return@runSuspendCatching null
+    val keyScheme = deviceKeyStore.keyScheme
+    val baseGraph = PersonaGraph.of(inception, keyScheme) ?: return@runSuspendCatching null
     val rest = statements.filter { it != inception }
-    val graph = if (rest.isEmpty()) baseGraph else baseGraph.merge(rest, KeyScheme.P256).graph
+    val graph = if (rest.isEmpty()) baseGraph else baseGraph.merge(rest, keyScheme).graph
     if (graph.isRetired || !graph.isValid(personaKey.id)) {
         return@runSuspendCatching null
     }
@@ -1067,9 +1070,10 @@ private suspend fun adoptStatementsInStore(
         PersonaStatement.decode(hex.hexToByteArray())
     }
     val inception = statements.filterIsInstance<Inception>().first()
-    val baseGraph = checkNotNull(PersonaGraph.of(inception, KeyScheme.P256))
+    val keyScheme = deviceKeyStore.keyScheme
+    val baseGraph = checkNotNull(PersonaGraph.of(inception, keyScheme))
     val rest = statements.filter { it != inception }
-    val graph = if (rest.isEmpty()) baseGraph else baseGraph.merge(rest, KeyScheme.P256).graph
+    val graph = if (rest.isEmpty()) baseGraph else baseGraph.merge(rest, keyScheme).graph
     val adopted = personaStore.adopt(deviceKey, graph) ?: return@runSuspendCatching null
     val bundle = InceptionBundle.of(inception)
     val existing = store.read(LavaIdentityStore.Companion.SelfIdentityKey)

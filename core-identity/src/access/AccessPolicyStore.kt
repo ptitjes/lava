@@ -158,8 +158,8 @@ public class LavaAccessPolicyStore(
         keyManagementService: KeyManagementService,
         inviteService: InviteService,
         identityStore: IdentityStore,
-        contactStore: ContactStore? = null,
-        revocationList: RevocationList? = null,
+        contactStore: ContactStore,
+        revocationList: RevocationList,
         peerId: ReplicaId,
         config: CoreConfig,
         dispatcher: CoroutineDispatcher,
@@ -679,10 +679,26 @@ public class LavaAccessPolicyStore(
                             AccessPolicyEvent.PolicyMutated(rootId, targetPolicy),
                         )
                     }
+                    recordRevokedPersonas(targetPolicy)
                     changed || newlySealed.isNotEmpty()
                 }
             }
             .await()
+
+    private suspend fun recordRevokedPersonas(policy: RootAccessPolicy) {
+        val list = revocationList ?: return
+        val revokedIds =
+            policy.members.entries
+                .filter { it.value.revokedAt != null }
+                .mapNotNull { PersonaId.parse(it.key) }
+        val cutoff = Clock.System.now().toEpochMilliseconds() + 1L
+        for (revokedPersonaId in revokedIds) {
+            val subject = GrantSubject.Persona(revokedPersonaId)
+            if (list.notBefore(subject) == null) {
+                list.revoke(subject, cutoff)
+            }
+        }
+    }
 
     override suspend fun compactPolicy(rootId: RootId, maxLamport: Long): Boolean =
         scope
