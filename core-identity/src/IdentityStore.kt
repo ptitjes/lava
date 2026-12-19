@@ -8,10 +8,12 @@ import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
+import io.github.ptitjes.lava.core.foundation.storage.PrefixedDurableStore
 import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -19,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,7 +48,6 @@ import us.tractat.kuilt.identity.PersonaCache
 import us.tractat.kuilt.identity.PersonaDeviceKey
 import us.tractat.kuilt.identity.PersonaGraph
 import us.tractat.kuilt.identity.PersonaId
-import us.tractat.kuilt.identity.PersonaSealingKey
 import us.tractat.kuilt.identity.PersonaStatement
 import us.tractat.kuilt.identity.PersonaStore
 import us.tractat.kuilt.identity.PersonaWrite
@@ -61,8 +63,8 @@ import us.tractat.kuilt.store.DurableStore
 import us.tractat.kuilt.store.StoreKey
 
 /**
- * Domain Store responsible for managing local cryptographic identity credentials, Device Key pair,
- * Device Certificate, and the personal sync secret.
+ * Domain Store responsible for managing local cryptographic identity credentials, [Persona] device
+ * keys, [DeviceSealAnnouncement]s, and the personal sync secret.
  *
  * This store is purely local and has zero awareness of networking or pairing protocols.
  */
@@ -105,8 +107,8 @@ public interface IdentityStore : AutoCloseable {
     public suspend fun setPersonalSyncSecret(secret: ByteArray)
 
     /**
-     * Restore a User Master Identity from a 24-word recovery phrase, issue a fresh Device Key, and
-     * persist the restored state to the store.
+     * Restore a [Persona] from a 24-word recovery phrase, endorse a fresh Device Key, and persist
+     * the restored state to the store.
      *
      * @throws RecoveryPhraseException if the recovery phrase is invalid.
      */
@@ -334,14 +336,18 @@ public class LavaIdentityStore(
 
     private suspend fun getPersonaStoreLocked(): PersonaStore =
         cachedPersonaStore
-            ?: (providedPersonaStore ?: PersonaStore.open(store, deviceKeyStore)).also {
-                cachedPersonaStore = it
-            }
+            ?: (providedPersonaStore
+                    ?: PersonaStore.open(personaBackingStore(store), deviceKeyStore))
+                .also { cachedPersonaStore = it }
 
     private suspend fun getPersonaCacheLocked(): PersonaCache =
         cachedPersonaCache
             ?: (providedPersonaCache
-                    ?: PersonaCache.open(store, bound = 1024, keys = deviceKeyStore))
+                    ?: PersonaCache.open(
+                        personaBackingStore(store),
+                        bound = 1024,
+                        keys = deviceKeyStore,
+                    ))
                 .also { cachedPersonaCache = it }
 
     override suspend fun getPersonaStore(): PersonaStore = identityMutex.withLock {
@@ -396,8 +402,16 @@ public class LavaIdentityStore(
                 val pStore = getPersonaStoreLocked()
                 val graph = persona?.let { pStore.graph(it.id) }
                 val pCache = getPersonaCacheLocked()
-                if (graph != null && !announcement.verify(graph = graph, cache = pCache)) {
-                    return@withLock false
+                if (graph != null) {
+                    pCache.merge(
+                        persona = persona.id,
+                        statements = graph.statements,
+                        presenterAdmitted = true,
+                        now = Clock.System.now().toEpochMilliseconds(),
+                    )
+                    if (!announcement.verify(graph = graph, cache = pCache)) {
+                        return@withLock false
+                    }
                 }
                 val current = readDeviceSealAnnouncementsLocked()
                 val updated = current + (announcement.payload.deviceDidKey to announcement)
@@ -621,17 +635,19 @@ public class LavaIdentityStore(
         revokeDeviceWithOutcome(deviceDidKey) is DeviceRevocationResult.Revoked
 
     override suspend fun revokeDeviceWithOutcome(deviceDidKey: String): DeviceRevocationResult =
-        withContext(dispatcher) {
-            identityMutex.withLock {
-                revokePersonaKeyInStore(
-                    store = store,
-                    persona = activePersona,
-                    personaStore = getPersonaStoreLocked(),
-                    localDeviceDidKey = localDeviceKeyPair?.deviceIdentity?.didKey?.value,
-                    deviceDidKey = deviceDidKey,
-                )
+        scope
+            .async {
+                identityMutex.withLock {
+                    revokePersonaKeyInStore(
+                        store = store,
+                        persona = activePersona,
+                        personaStore = getPersonaStoreLocked(),
+                        localDeviceDidKey = localDeviceKeyPair?.deviceIdentity?.didKey?.value,
+                        deviceDidKey = deviceDidKey,
+                    )
+                }
             }
-        }
+            .await()
 
     private fun applyAdoptedResultLocked(result: AdoptedPersonaResult) {
         localDeviceKeyPair = result.deviceKeyPair
@@ -713,7 +729,7 @@ public class LavaIdentityStore(
             activeAnnouncement =
                 stored.deviceSealAnnouncementJson?.let { rawJson ->
                     runCatching {
-                        Json.decodeFromString(DeviceSealAnnouncement.serializer(), rawJson)
+                        json.decodeFromString(DeviceSealAnnouncement.serializer(), rawJson)
                     }
                         .getOrNull()
                 }
@@ -817,6 +833,9 @@ public class LavaIdentityStore(
             bootstrapIdentityInStore(store, deviceKeyStore, dispatcher, personaStore)
     }
 }
+
+private fun personaBackingStore(store: DurableStore): DurableStore =
+    if (store is PrefixedDurableStore) store else PrefixedDurableStore(store)
 
 private data class AdoptedPersonaResult(
     val persona: StoredPersona,
@@ -932,12 +951,11 @@ private suspend fun restorePersonaInStore(
 
     val recoveryKey = recoveryPhrase.deriveP256DeviceKey(inceptionBundle.salt)
     val replacementDeviceKey = deviceKeyStore.newPersonaKey()
-    val replacementSealingKey = PersonaSealingKey(deviceKeyStore.deviceKey().id.compressedPoint())
     val endorsementWrite =
         currentGraph.endorseAsRecovery(
             by = recoveryKey.asStatementSigner(),
             key = replacementDeviceKey.id,
-            sealingKey = replacementSealingKey,
+            sealingKey = replacementDeviceKey.sealingKey,
             rank = DeviceRank.Trusted,
             recoveryIndex = emptyList(),
         )
@@ -1186,7 +1204,8 @@ private suspend fun bootstrapIdentityInStore(
         if (existing != null) return@withContext existing
 
         val recoveryPhrase = RecoveryPhrase.generate()
-        val activePersonaStore = personaStore ?: PersonaStore.open(store, deviceKeyStore)
+        val activePersonaStore =
+            personaStore ?: PersonaStore.open(personaBackingStore(store), deviceKeyStore)
         val recoverySource = RecoveryKeySource { salt ->
             recoveryPhrase.deriveRecordedRecovery(salt)
         }

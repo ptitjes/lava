@@ -96,7 +96,7 @@ val RevocationAdmissionPersistenceTest by testSuite {
                 peerId = hostPeerId,
                 deviceKeyStore = hostKeyStore,
                 roomAdmissionPolicy = hostPolicy1,
-                config = CoreConfig(electionPriority = 100),
+                config = CoreConfig(electionPriority = 100, joinAttemptTimeoutMs = 100L),
                 actAsProvider = ActAsProvider { ActAs.Persona(hostPersona, hostPersonaStore) },
             )
 
@@ -105,7 +105,7 @@ val RevocationAdmissionPersistenceTest by testSuite {
                 loom = InMemoryMeshLoom(PeerId(bobPeer1)),
                 peerId = bobPeer1,
                 deviceKeyStore = bobKeyStore1,
-                config = CoreConfig(electionPriority = 10),
+                config = CoreConfig(electionPriority = 10, joinAttemptTimeoutMs = 100L),
                 actAsProvider = ActAsProvider { ActAs.Persona(bobDevice1, bobPersonaStore1) },
             )
         val bobMgr2 =
@@ -113,7 +113,7 @@ val RevocationAdmissionPersistenceTest by testSuite {
                 loom = InMemoryMeshLoom(PeerId(bobPeer2)),
                 peerId = bobPeer2,
                 deviceKeyStore = bobKeyStore2,
-                config = CoreConfig(electionPriority = 10),
+                config = CoreConfig(electionPriority = 10, joinAttemptTimeoutMs = 100L),
                 actAsProvider = ActAsProvider { ActAs.Persona(bobDevice2, bobPersonaStore2) },
             )
 

@@ -435,8 +435,34 @@ public class LavaDeviceRegistryStore(
             mutex.withLock {
                 ensureDevicesLoadedLocked()
                 val localDeviceId = resolveLocalDeviceId()
-                if (deviceId == localDeviceId) return@withLock false
-                val existing = _devices.value.get(deviceId) ?: return@withLock false
+                val localPersonaKey =
+                    if (identityStore.hasPersistedIdentity()) {
+                        runSuspendCatching {
+                            identityStore.getActivePersonaOrNull()?.key?.id?.value
+                        }
+                            .getOrNull()
+                    } else {
+                        null
+                    }
+                if (
+                    deviceId == localDeviceId ||
+                        (localPersonaKey != null && deviceId == localPersonaKey)
+                ) {
+                    return@withLock false
+                }
+                val existing =
+                    _devices.value.get(deviceId)
+                        ?: _devices.value.entries.values.firstOrNull {
+                            it.deviceDidKey == deviceId
+                        }
+                        ?: return@withLock false
+                val targetKey = existing.deviceId
+                if (
+                    targetKey == localDeviceId ||
+                        (localPersonaKey != null && existing.deviceDidKey == localPersonaKey)
+                ) {
+                    return@withLock false
+                }
 
                 val updatedDevice = existing.copy(isRevoked = true)
                 lamportClock++
@@ -444,13 +470,14 @@ public class LavaDeviceRegistryStore(
                     _devices.value.set(
                         ReplicaId(localDeviceId),
                         lamportClock,
-                        deviceId,
+                        targetKey,
                         updatedDevice,
                     )
                 val updated = _devices.value.piece(patch.delta)
                 _devices.value = updated
                 saveDevicesInternal(updated)
-                val revokedInPersona = identityStore.revokeDevice(deviceId)
+                val revokedInPersona =
+                    identityStore.revokeDevice(existing.deviceDidKey.ifBlank { targetKey })
                 updateEnrolledDevicesState(localDeviceId, updated)
                 revokedInPersona || updatedDevice.isRevoked
             }

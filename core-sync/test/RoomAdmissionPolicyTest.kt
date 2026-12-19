@@ -232,7 +232,7 @@ val RoomAdmissionPolicyTest by testSuite {
             val idStore = LavaIdentityStore(hostStore, hostKeyStore)
             val revList = RevocationList.inMemory()
             val accessStore = createAccessStore(hostStore, idStore, revList)
-            val rootId = RootId("vault-123")
+            val rootId = RootId("root-123")
             accessStore.grantAccess(rootId, bobDevice1.id.value, AccessRole.Editor)
 
             val policy =
@@ -242,7 +242,7 @@ val RoomAdmissionPolicyTest by testSuite {
                     hostKeyStore,
                     fakePersonaCache(scheme = scheme),
                 )
-            val hostAdmission = policy.createHostAdmission("lava:root:vault-123")
+            val hostAdmission = policy.createHostAdmission("lava:root:root-123")
 
             val decision1 =
                 hostAdmission.policy.decide(
@@ -280,7 +280,7 @@ val RoomAdmissionPolicyTest by testSuite {
             val idStore = LavaIdentityStore(hostStore, hostKeyStore)
             val revList = RevocationList.inMemory()
             val accessStore = createAccessStore(hostStore, idStore, revList)
-            accessStore.grantAccess(RootId("vault-123"), bob.id.value, AccessRole.Editor)
+            accessStore.grantAccess(RootId("root-123"), bob.id.value, AccessRole.Editor)
 
             val policy =
                 RoomAdmissionPolicy.create(
@@ -289,7 +289,7 @@ val RoomAdmissionPolicyTest by testSuite {
                     hostKeyStore,
                     fakePersonaCache(scheme = scheme),
                 )
-            val hostAdmission = policy.createHostAdmission("lava:root:vault-123")
+            val hostAdmission = policy.createHostAdmission("lava:root:root-123")
             val request =
                 admissionRequest(
                     key = eve.key.id,
@@ -333,7 +333,7 @@ val RoomAdmissionPolicyTest by testSuite {
             val idStore = LavaIdentityStore(hostStore, hostKeyStore)
             val revList = RevocationList.inMemory()
             val accessStore = createAccessStore(hostStore, idStore, revList)
-            val rootId = RootId("vault-123")
+            val rootId = RootId("root-123")
             accessStore.grantAccess(rootId, bobDevice1.id.value, AccessRole.Editor)
             accessStore.revokeAccess(rootId, bobDevice1.id.value)
 
@@ -344,7 +344,7 @@ val RoomAdmissionPolicyTest by testSuite {
                     hostKeyStore,
                     fakePersonaCache(scheme = scheme),
                 )
-            val hostAdmission = policy.createHostAdmission("lava:root:vault-123")
+            val hostAdmission = policy.createHostAdmission("lava:root:root-123")
 
             val decision1 =
                 hostAdmission.policy.decide(
@@ -370,6 +370,47 @@ val RoomAdmissionPolicyTest by testSuite {
             assertIs<AdmissionDecision.Reject>(decision2)
             assertIs<RejectCode.Unknown>(decision2.code)
             assertEquals("revoked", (decision2.code as RejectCode.Unknown).id)
+
+            accessStore.close()
+            idStore.close()
+        }
+
+        test("revoking collaborator from one root preserves access to other roots and allows re-granting.") {
+            val scheme = FakeKeyScheme(Random(10))
+            val hostKeyStore = fakePersonaKeyStore(scheme)
+            val bobKeyStore = fakePersonaKeyStore(scheme)
+            val bob = PersonaStore.open(InMemoryDurableStore(), bobKeyStore).mint(random = Random.Default)
+
+            val hostStore = InMemoryDurableStore()
+            val idStore = LavaIdentityStore(hostStore, hostKeyStore)
+            val revList = RevocationList.inMemory()
+            val accessStore = createAccessStore(hostStore, idStore, revList)
+            val rootA = RootId("root-a")
+            val rootB = RootId("root-b")
+            accessStore.grantAccess(rootA, bob.id.value, AccessRole.Editor)
+            accessStore.grantAccess(rootB, bob.id.value, AccessRole.Editor)
+            accessStore.revokeAccess(rootA, bob.id.value)
+
+            val policy =
+                RoomAdmissionPolicy.create(
+                    accessStore,
+                    revList,
+                    hostKeyStore,
+                    fakePersonaCache(scheme = scheme),
+                )
+            val req = admissionRequest(key = bob.key.id, displayName = "Bob", persona = bob.id)
+
+            assertIs<AdmissionDecision.Reject>(
+                policy.createHostAdmission("lava:root:root-a").policy.decide(req),
+            )
+            assertIs<AdmissionDecision.Admit>(
+                policy.createHostAdmission("lava:root:root-b").policy.decide(req),
+            )
+
+            accessStore.grantAccess(rootA, bob.id.value, AccessRole.Editor)
+            assertIs<AdmissionDecision.Admit>(
+                policy.createHostAdmission("lava:root:root-a").policy.decide(req),
+            )
 
             accessStore.close()
             idStore.close()

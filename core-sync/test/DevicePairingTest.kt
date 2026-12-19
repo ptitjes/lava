@@ -45,7 +45,7 @@ val DevicePairingTest by testSuite {
     ): LavaNetworkRoomManager =
         LavaNetworkRoomManager(
             loom = loom,
-            config = CoreConfig(joinAttemptTimeoutMs = 300L),
+            config = CoreConfig(joinAttemptTimeoutMs = 80L),
         )
 
     test("DevicePairingCoordinator progresses through host/joiner sessions over Ephemeral Room and completes pairing") {
@@ -116,8 +116,8 @@ val DevicePairingTest by testSuite {
         } finally {
             coordinatorHost.close()
             coordinatorJoiner.close()
-            roomMgrHost.close()
-            roomMgrJoiner.close()
+            roomMgrHost.closeSuspending()
+            roomMgrJoiner.closeSuspending()
             identityStoreHost.close()
             identityStoreJoiner.close()
         }
@@ -216,8 +216,8 @@ val DevicePairingTest by testSuite {
         } finally {
             coordinatorHost.close()
             coordinatorJoiner.close()
-            roomMgrHost.close()
-            roomMgrJoiner.close()
+            roomMgrHost.closeSuspending()
+            roomMgrJoiner.closeSuspending()
             identityStoreHost.close()
             identityStoreJoiner.close()
         }
@@ -282,8 +282,8 @@ val DevicePairingTest by testSuite {
         } finally {
             coordinatorHost.close()
             coordinatorJoiner.close()
-            roomMgrHost.close()
-            roomMgrJoiner.close()
+            roomMgrHost.closeSuspending()
+            roomMgrJoiner.closeSuspending()
             identityStoreHost.close()
             identityStoreJoiner.close()
         }
@@ -351,8 +351,8 @@ val DevicePairingTest by testSuite {
         } finally {
             coordinatorHost.close()
             coordinatorJoiner.close()
-            roomMgrHost.close()
-            roomMgrJoiner.close()
+            roomMgrHost.closeSuspending()
+            roomMgrJoiner.closeSuspending()
             identityStoreHost.close()
             identityStoreJoiner.close()
         }
@@ -439,7 +439,7 @@ val DevicePairingTest by testSuite {
             val secret = byteArrayOf(7, 6, 5, 4, 3, 2, 1, 0, 8, 9, 10, 11, 12, 13, 14, 15)
             ws1.identityStore.setPersonalSyncSecret(secret)
 
-            val personalRoot = ws1.treeStore.createRoot("Personal Vault", RootId("personal-vault"))
+            val personalRoot = ws1.treeStore.createRoot("Personal Root", RootId("personal-root"))
             val personalRootKey = ByteArray(32) { (it + 1).toByte() }
             ws1.keyManagementService.storeRootContentKey(personalRoot.rootId, 1L, personalRootKey)
 
@@ -645,7 +645,7 @@ val DevicePairingTest by testSuite {
         val backingJoinerStore = InMemoryDurableStore()
         val slowJoinerStore = object : DurableStore by backingJoinerStore {
             override suspend fun write(key: StoreKey, bytes: ByteArray) {
-                delay(200.milliseconds)
+                delay(40.milliseconds)
                 backingJoinerStore.write(key, bytes)
             }
         }
@@ -693,8 +693,8 @@ val DevicePairingTest by testSuite {
         } finally {
             coordinatorHost.close()
             coordinatorJoiner.close()
-            roomMgrHost.close()
-            roomMgrJoiner.close()
+            roomMgrHost.closeSuspending()
+            roomMgrJoiner.closeSuspending()
             registryStoreHost.close()
             registryStoreJoiner.close()
             identityStoreHost.close()

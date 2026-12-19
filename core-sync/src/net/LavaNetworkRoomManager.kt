@@ -53,6 +53,7 @@ import us.tractat.kuilt.core.MuxSeam
 import us.tractat.kuilt.core.Pattern
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.Tag
+import us.tractat.kuilt.core.TransportRole
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.identity.DeviceKeyStore
 import us.tractat.kuilt.identity.EphemeralPersona
@@ -369,7 +370,7 @@ public class LavaNetworkRoomManager(
         }
 
         roomScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            suspend fun runActiveRoomSession(room: Room) {
+            suspend fun runActiveRoomSession(room: Room, expectedRoomKey: String?) {
                 handoffTriggered.store(false)
                 steppedDownForHandoff.store(false)
                 fastReelectForHandoff.store(false)
@@ -378,6 +379,9 @@ public class LavaNetworkRoomManager(
                 val sessionExit = CompletableDeferred<Unit>()
                 currentSessionExit = sessionExit
                 roomSessionExits.update { it + (channelId to sessionExit) }
+                if (channelRoomKeys.load()[channelId] != expectedRoomKey) {
+                    sessionExit.complete(Unit)
+                }
                 try {
                     proxy.attachRoom(room)
                     roomFlow.value = room
@@ -563,10 +567,14 @@ public class LavaNetworkRoomManager(
                     }
 
                     if (joinedRoom != null) {
-                        runActiveRoomSession(joinedRoom)
+                        runActiveRoomSession(joinedRoom, rKey)
                         justSteppedDown = steppedDownForHandoff.exchange(false)
                         justFastReelect = fastReelectForHandoff.exchange(false)
                         justLostHost = lostHostForSession.exchange(false)
+                        continue
+                    }
+
+                    if (channelRoomKeys.load()[channelId] != rKey) {
                         continue
                     }
 
@@ -583,9 +591,14 @@ public class LavaNetworkRoomManager(
                     var adoptedRoom: Room? = null
 
                     try {
+                        if (TransportRole.WifiLan in loom.capability().roles) {
+                            withTimeoutOrNull(600.milliseconds) {
+                                lobby.peers.first { it.size > 1 }
+                            }
+                        }
                         delay(50.milliseconds)
                         if (lobby.peers.value.size > 1) {
-                            withTimeoutOrNull(550.milliseconds) {
+                            withTimeoutOrNull(1500.milliseconds) {
                                 combine(lobby.peers, lobby.priorities) { peers, priorities ->
                                         priorities.keys.containsAll(peers)
                                     }
@@ -608,7 +621,7 @@ public class LavaNetworkRoomManager(
                                 try {
                                     adoptedRoom =
                                         withTimeoutOrNull(
-                                            1500.milliseconds,
+                                            5000.milliseconds,
                                         ) {
                                             lobby.start(
                                                 memberName = effectiveMemberName,
@@ -626,7 +639,7 @@ public class LavaNetworkRoomManager(
                             } else {
                                 val outcome =
                                     withTimeoutOrNull(
-                                        1500.milliseconds,
+                                        5000.milliseconds,
                                     ) {
                                         lobby.awaitRoom(memberName = effectiveMemberName)
                                     } ?: ElectionOutcome.Torn(CloseReason.Normal)
@@ -652,7 +665,7 @@ public class LavaNetworkRoomManager(
                     }
 
                     if (adoptedRoom != null) {
-                        runActiveRoomSession(adoptedRoom)
+                        runActiveRoomSession(adoptedRoom, rKey)
                         justSteppedDown = steppedDownForHandoff.exchange(false)
                         justFastReelect = fastReelectForHandoff.exchange(false)
                         justLostHost = lostHostForSession.exchange(false)
@@ -675,15 +688,18 @@ public class LavaNetworkRoomManager(
             val jobs = roomJobs.exchange(emptyMap()).values.toList()
             val muxes = muxSeams.exchange(emptyMap()).values.toList()
             val rts = roomRuntimes.exchange(emptyMap()).values.toList()
-            roomFlows.store(emptyMap())
-            roomSessionExits.store(emptyMap())
+            val rooms = roomFlows.exchange(emptyMap()).values.mapNotNull { it.value }
+            roomSessionExits.exchange(emptyMap()).values.forEach { it.complete(Unit) }
             channelActAs.store(emptyMap())
             channelRoomKeys.store(emptyMap())
             updateActiveRoomsState()
-            ClosedAllResources(jobs, muxes, rts)
+            ClosedAllResources(jobs, muxes, rts, rooms)
         }
         withContext(NonCancellable) {
             withTimeoutOrNull(2.seconds) {
+                for (room in resources.rooms) {
+                    runSuspendCatching { room.leave(LeaveReason.Normal) }
+                }
                 for (mux in resources.muxes) {
                     runSuspendCatching { mux.closeBase() }
                 }
@@ -702,6 +718,7 @@ public class LavaNetworkRoomManager(
         val jobs: List<Job>,
         val muxes: List<MuxSeam>,
         val runtimes: List<RoomRuntime>,
+        val rooms: List<Room>,
     )
 
     override fun close() {

@@ -189,10 +189,10 @@ private constructor(
         deviceName: String?,
     ): DevicePairingSession {
         val ephKeyPair =
-            pendingEphemeralKeyPairs.load()[payload.rendezvousToken]
-                ?: CryptographyProvider.Default.get(ECDH)
-                    .keyPairGenerator(EC.Curve.P256)
-                    .generateKey()
+            checkNotNull(pendingEphemeralKeyPairs.load()[payload.rendezvousToken]) {
+                "No pending ephemeral ECDH keypair for pairing token ${payload.rendezvousToken}; " +
+                    "call generatePairingPayload first"
+            }
         val session =
             CoordinatorPairingHoster(
                 networkRoomManager = networkRoomManager,
@@ -379,12 +379,12 @@ private constructor(
                             }
                     localDeviceNameRef.store(resolvedInitialName)
 
+                    roomOpened = true
                     val roomHandle =
                         networkRoomManager.openEphemeralRoom(
                             channelId = channelId,
                             roomKey = token,
                         )
-                    roomOpened = true
                     val pairingSeam = roomHandle.muxSeam.channel(0x00.toByte())
 
                     var sharedSecret: ByteArray? = null
@@ -791,12 +791,12 @@ private constructor(
                                 return@launch
                             }
 
+                    roomOpened = true
                     val roomHandle =
                         networkRoomManager.openEphemeralRoom(
                             channelId = channelId,
                             roomKey = token,
                         )
-                    roomOpened = true
                     val pairingSeam = roomHandle.muxSeam.channel(0x00.toByte())
 
                     if (!isActive || _sessionState.value is DevicePairingState.Cancelled) {
@@ -927,7 +927,21 @@ private constructor(
                         val statementsWireHex = graph.statements.map { it.wire.toHexString() }
                         val personalSecret = identityStore.getPersonalSyncSecret()
 
-                        identityStore.recordDeviceSealAnnouncement(hello.deviceSealAnnouncement)
+                        identityStore
+                            .getPersonaCache()
+                            .merge(
+                                persona = persona.id,
+                                statements = graph.statements,
+                                presenterAdmitted = true,
+                                now = Clock.System.now().toEpochMilliseconds(),
+                            )
+                        check(
+                            identityStore.recordDeviceSealAnnouncement(
+                                hello.deviceSealAnnouncement,
+                            ),
+                        ) {
+                            "Failed to verify enrolling DeviceSealAnnouncement against PersonaGraph"
+                        }
                         deviceRegistryStore.loadDevices()
                         deviceRegistryStore.enrollDevice(
                             EnrolledDevice(

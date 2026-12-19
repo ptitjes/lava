@@ -158,6 +158,7 @@ val NetworkRoomManagerTest by testSuite {
         }
 
         test("re-elects host and preserves MuxSeam when current host is lost") {
+            InMemoryMeshLoom.reset()
             val mgrHost1 = LavaNetworkRoomManager(
                 loom = InMemoryMeshLoom(PeerId("peer-host-1")),
                 peerId = "peer-host-1",
@@ -228,11 +229,13 @@ val NetworkRoomManagerTest by testSuite {
                 loom = InMemoryMeshLoom(PeerId("peer-eph-1")),
                 peerId = "peer-eph-1",
                 deviceKeyStore = InMemoryDeviceKeyStore(),
+                config = CoreConfig(joinAttemptTimeoutMs = 100L),
             )
             val mgr2 = LavaNetworkRoomManager(
                 loom = InMemoryMeshLoom(PeerId("peer-eph-2")),
                 peerId = "peer-eph-2",
                 deviceKeyStore = InMemoryDeviceKeyStore(),
+                config = CoreConfig(joinAttemptTimeoutMs = 100L),
             )
 
             try {
