@@ -17,14 +17,16 @@ public data class UserIdentityState(
 
 @Serializable
 public data class ContactCardState(
-    public val userId: String,
+    public val personaId: String,
+    public val compactInceptionHex: String = "",
     public val displayName: String,
-    public val masterPublicKeyHex: String,
-    public val encryptionPublicKeyHex: String = "",
+    public val activeDeviceSealAnnouncements: List<DeviceSealAnnouncement> = emptyList(),
     public val rendezvousHint: String? = null,
-    public val activeDeviceCertificates: List<DeviceCertificateState> = emptyList(),
     public val verifiedAt: Long = 0L,
-)
+) {
+    public val userId: String
+        get() = personaId
+}
 
 @Serializable
 public data class StoredProfileIdentity(
@@ -40,17 +42,6 @@ public data class StoredProfileIdentity(
     public val personaId: String? = null,
     public val inceptionWireHex: String? = null,
     public val deviceSealAnnouncementJson: String? = null,
-)
-
-@Serializable
-public data class DeviceCertificateState(
-    public val userId: String,
-    public val deviceDidKey: String? = null,
-    public val deviceSigningPublicKeyHex: String = deviceDidKey.orEmpty(),
-    public val deviceEncryptionPublicKeyHex: String,
-    public val signatureHex: String,
-    public val issuedAt: Long = 0L,
-    public val deviceName: String? = null,
 )
 
 @Serializable

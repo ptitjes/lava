@@ -7,16 +7,12 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
-import us.tractat.kuilt.identity.PersonaSealingKey
+import us.tractat.kuilt.identity.PersonaCache
 import us.tractat.kuilt.identity.PersonaStore
 import us.tractat.kuilt.identity.RecoveryKeySource
-import us.tractat.kuilt.identity.test.TestOnlyKeyScheme
-import us.tractat.kuilt.identity.test.fakeKeyStore
-import us.tractat.kuilt.identity.test.fakePersonaCache
 import us.tractat.kuilt.seal.SealPrivateKey
 import us.tractat.kuilt.store.InMemoryDurableStore
 
-@OptIn(TestOnlyKeyScheme::class)
 class DeviceSealAnnouncementTest {
 
     @Test
@@ -46,7 +42,7 @@ class DeviceSealAnnouncementTest {
 
         val graph = personaStore.graph(persona.id)
         assertNotNull(graph)
-        val cache = fakePersonaCache()
+        val cache = PersonaCache.inMemory(bound = 1024, keys = deviceKeyStore)
         cache.merge(persona = persona.id, statements = graph.statements, presenterAdmitted = true, now = 0L)
 
         assertTrue(announcement.verify(graph = graph))
