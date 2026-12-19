@@ -13,6 +13,7 @@ import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -550,7 +551,7 @@ public class LavaIdentityStore(
     override suspend fun adoptPersonaStatements(statementsWireHex: List<String>): Boolean =
         withContext(dispatcher) {
             identityMutex.withLock {
-                runCatching {
+                runSuspendCatching {
                         val statements = statementsWireHex.mapNotNull { hex ->
                             us.tractat.kuilt.identity.PersonaStatement.decode(hex.hexToByteArray())
                         }
@@ -634,7 +635,8 @@ public class LavaIdentityStore(
                     runCatching { DidKey.parse(deviceDidKey) }.getOrNull() ?: return@withLock false
                 val currentDeviceDidKey =
                     localDeviceKeyPair?.deviceIdentity?.didKey?.value
-                        ?: runCatching { store.read(SelfIdentityKey)?.deviceDidKey }.getOrNull()
+                        ?: runSuspendCatching { store.read(SelfIdentityKey)?.deviceDidKey }
+                            .getOrNull()
                 if (deviceDidKey == currentDeviceDidKey) return@withLock false
 
                 val personaStore = getPersonaStoreLocked()
@@ -683,78 +685,37 @@ public class LavaIdentityStore(
             return@withLock currentDevice
         }
 
-        val existing = runCatching { store.read(SelfIdentityKey) }.getOrNull()
+        val pStore = getPersonaStoreLocked()
+        val existing = runSuspendCatching { store.read(SelfIdentityKey) }.getOrNull()
         if (existing != null) {
             try {
-                val pId = existing.personaId?.let { PersonaId.parse(it) }
-                if (pId != null && existing.inceptionWireHex != null) {
-                    val pStore = getPersonaStoreLocked()
-                    activePersona = pStore.personas().firstOrNull { it.id == pId }
-                    activeInceptionBundle =
-                        InceptionBundle(existing.personaId, existing.inceptionWireHex)
-                    if (existing.deviceSealAnnouncementJson != null) {
-                        activeAnnouncement =
-                            runCatching {
-                                Json.decodeFromString(
-                                    DeviceSealAnnouncement.serializer(),
-                                    existing.deviceSealAnnouncementJson,
-                                )
-                            }
-                                .getOrNull()
-                    }
-                } else {
-                    activePersona = null
-                    activeInceptionBundle = null
-                    activeAnnouncement = null
-                }
-
-                val deviceIdentity = DeviceIdentity(deviceKeyStore.deviceKey())
-                val sealPriv =
-                    SealPrivateKey.decodePkcs8(
-                        existing.deviceEncryptionPrivateKeyHex.hexToByteArray(),
-                    )
-                val sealPub =
-                    SealPublicKey.decode(
-                        existing.deviceEncryptionPublicKeyHex.hexToByteArray(),
-                    )
-                val deviceKeyPair = DeviceKeyPair(deviceIdentity, sealPriv, sealPub)
-
-                localDeviceKeyPair = deviceKeyPair
-                localPeerId = existing.peerId.value
-
-                val userId = existing.personaId ?: existing.masterPublicKeyHex
-                _identityState.value =
-                    UserIdentityState(
-                        userId = userId,
-                        masterPublicKeyHex = userId,
-                        deviceDidKey = deviceIdentity.didKey.value,
-                        deviceSigningPublicKeyHex = deviceIdentity.didKey.value,
-                        deviceEncryptionPublicKeyHex = existing.deviceEncryptionPublicKeyHex,
-                    )
-
-                return@withLock deviceKeyPair
+                return@withLock applyStoredIdentityLocked(existing, pStore)
+            } catch (c: CancellationException) {
+                throw c
             } catch (_: Exception) {
                 // Fall through to bootstrap below
             }
         }
 
-        val pStore = getPersonaStoreLocked()
         val bootstrapped = bootstrap(store, deviceKeyStore, dispatcher, pStore)
-        val pId = bootstrapped.personaId?.let { PersonaId.parse(it) }
-        if (pId != null && bootstrapped.inceptionWireHex != null) {
+        applyStoredIdentityLocked(bootstrapped, pStore)
+    }
+
+    private suspend fun applyStoredIdentityLocked(
+        stored: StoredProfileIdentity,
+        pStore: PersonaStore,
+    ): DeviceKeyPair {
+        val pId = stored.personaId?.let { PersonaId.parse(it) }
+        if (pId != null && stored.inceptionWireHex != null) {
             activePersona = pStore.personas().firstOrNull { it.id == pId }
-            activeInceptionBundle =
-                InceptionBundle(bootstrapped.personaId, bootstrapped.inceptionWireHex)
-            if (bootstrapped.deviceSealAnnouncementJson != null) {
-                activeAnnouncement =
+            activeInceptionBundle = InceptionBundle(stored.personaId, stored.inceptionWireHex)
+            activeAnnouncement =
+                stored.deviceSealAnnouncementJson?.let { rawJson ->
                     runCatching {
-                        Json.decodeFromString(
-                            DeviceSealAnnouncement.serializer(),
-                            bootstrapped.deviceSealAnnouncementJson,
-                        )
+                        Json.decodeFromString(DeviceSealAnnouncement.serializer(), rawJson)
                     }
                         .getOrNull()
-            }
+                }
         } else {
             activePersona = null
             activeInceptionBundle = null
@@ -763,29 +724,24 @@ public class LavaIdentityStore(
 
         val deviceIdentity = DeviceIdentity(deviceKeyStore.deviceKey())
         val sealPriv =
-            SealPrivateKey.decodePkcs8(
-                bootstrapped.deviceEncryptionPrivateKeyHex.hexToByteArray(),
-            )
-        val sealPub =
-            SealPublicKey.decode(
-                bootstrapped.deviceEncryptionPublicKeyHex.hexToByteArray(),
-            )
+            SealPrivateKey.decodePkcs8(stored.deviceEncryptionPrivateKeyHex.hexToByteArray())
+        val sealPub = SealPublicKey.decode(stored.deviceEncryptionPublicKeyHex.hexToByteArray())
         val deviceKeyPair = DeviceKeyPair(deviceIdentity, sealPriv, sealPub)
 
         localDeviceKeyPair = deviceKeyPair
-        localPeerId = bootstrapped.peerId.value
+        localPeerId = stored.peerId.value
 
-        val userId = bootstrapped.personaId ?: bootstrapped.masterPublicKeyHex
+        val userId = stored.personaId ?: stored.masterPublicKeyHex
         _identityState.value =
             UserIdentityState(
                 userId = userId,
                 masterPublicKeyHex = userId,
                 deviceDidKey = deviceIdentity.didKey.value,
                 deviceSigningPublicKeyHex = deviceIdentity.didKey.value,
-                deviceEncryptionPublicKeyHex = bootstrapped.deviceEncryptionPublicKeyHex,
+                deviceEncryptionPublicKeyHex = stored.deviceEncryptionPublicKeyHex,
             )
 
-        deviceKeyPair
+        return deviceKeyPair
     }
 
     override suspend fun getOrCreateIdentity(): UserIdentityState {
@@ -853,7 +809,7 @@ public class LavaIdentityStore(
             personaStore: PersonaStore? = null,
         ): StoredProfileIdentity =
             withContext(dispatcher) {
-                val existing = runCatching { store.read(SelfIdentityKey) }.getOrNull()
+                val existing = runSuspendCatching { store.read(SelfIdentityKey) }.getOrNull()
                 if (existing != null) return@withContext existing
 
                 val recoveryPhrase = RecoveryPhrase.generate()

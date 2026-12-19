@@ -67,14 +67,15 @@ public data class DeviceSealAnnouncement(
         get() = payload.issuedAtMillis
 
     /**
-     * Verifies the cryptographic signature of this announcement, optionally checking that the
-     * device is valid in the given [graph] or [cache].
+     * Verifies the cryptographic signature of this announcement and checks that the device is valid
+     * in the given [graph] or [cache]. Fails closed when neither [graph] nor [cache] is provided.
      */
     public suspend fun verify(graph: PersonaGraph? = null, cache: PersonaCache? = null): Boolean {
+        if (graph == null && cache == null) return false
         val didKey =
             try {
                 DidKey.parse(payload.deviceDidKey)
-            } catch (_: Exception) {
+            } catch (_: IllegalArgumentException) {
                 return false
             }
         val pId = PersonaId.parse(payload.personaId) ?: return false

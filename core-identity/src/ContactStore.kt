@@ -12,6 +12,7 @@ import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -159,7 +160,7 @@ public class LavaContactStore(
             return it
         }
         val id =
-            runCatching { identityStore.getDeviceIdentity().didKey.value }.getOrNull()
+            runSuspendCatching { identityStore.getDeviceIdentity().didKey.value }.getOrNull()
                 ?: "local-peer"
         cachedLocalDeviceId = id
         return id
@@ -201,6 +202,8 @@ public class LavaContactStore(
 
         try {
             map = store.read(ContactsKey) ?: LWWMap.empty()
+        } catch (c: CancellationException) {
+            throw c
         } catch (_: Exception) {
             try {
                 val legacyList = store.read(LegacyContactsKey).orEmpty()
@@ -212,12 +215,14 @@ public class LavaContactStore(
                     val patch = map.set(ReplicaId(localDeviceId), ts, item.personaId, card)
                     map = map.piece(patch.delta)
                 }
+            } catch (c: CancellationException) {
+                throw c
             } catch (_: Exception) {
                 map = LWWMap.empty()
             }
         }
 
-        val restoredClock = runCatching { store.read(ContactsClockKey) }.getOrNull() ?: 0L
+        val restoredClock = runSuspendCatching { store.read(ContactsClockKey) }.getOrNull() ?: 0L
         lamportClock = maxOf(lamportClock, restoredClock)
 
         for (card in map.entries.values) {

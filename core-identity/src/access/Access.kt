@@ -162,37 +162,22 @@ public data class RootAccessPolicy(
         val mergedEpoch = maxOf(activeEpoch, other.activeEpoch)
         val mergedLamport = maxOf(lamportClock, other.lamportClock)
 
-        val combinedAnnouncements = (deviceSealAnnouncements + other.deviceSealAnnouncements)
-        val announcementsByPersona = combinedAnnouncements.values.groupBy { it.payload.personaId }
-        val cappedAnnouncements = mutableMapOf<String, DeviceSealAnnouncement>()
-        for ((_, announcements) in announcementsByPersona) {
-            val sortedAnnouncements =
-                announcements
-                    .sortedByDescending { it.payload.issuedAtMillis }
-                    .take(MAX_ACTIVE_DEVICES_PER_USER)
-            for (a in sortedAnnouncements) {
-                cappedAnnouncements[a.payload.deviceDidKey] = a
-            }
-        }
-
-        val allKeys = keyDistribution.keys + other.keyDistribution.keys
-        val mergedDistribution = mutableMapOf<String, EncryptedKeyBox>()
-        for (k in allKeys) {
-            val a = keyDistribution[k]
-            val b = other.keyDistribution[k]
-            val chosen =
-                when {
-                    a == null -> b!!
-                    b == null -> a
-                    a.epoch > b.epoch -> a
-                    b.epoch > a.epoch -> b
-                    else -> {
-                        val cmp = compareByteArrays(a.sealedBytes, b.sealedBytes)
-                        if (cmp >= 0) a else b
-                    }
-                }
-            mergedDistribution[k] = chosen
-        }
+        val mergedAnnouncements =
+            mergeDeviceAnnouncements(
+                local = deviceSealAnnouncements,
+                remote = other.deviceSealAnnouncements,
+                mergedMembers = mergedMembers,
+            )
+        val mergedDistribution =
+            mergeKeyDistribution(
+                local = keyDistribution,
+                remote = other.keyDistribution,
+                revokedDidKeys =
+                    revokedDeviceKeys(
+                        deviceSealAnnouncements + other.deviceSealAnnouncements,
+                        mergedMembers,
+                    ),
+            )
 
         val mergedEpochKeys =
             (epochKeyStore + other.epochKeyStore).distinctBy { it.epoch }.sortedBy { it.epoch }
@@ -202,7 +187,7 @@ public data class RootAccessPolicy(
             ownerId = ownerId,
             members = mergedMembers,
             activeEpoch = mergedEpoch,
-            deviceSealAnnouncements = cappedAnnouncements,
+            deviceSealAnnouncements = mergedAnnouncements,
             keyDistribution = mergedDistribution,
             lamportClock = mergedLamport,
             epochKeyStore = mergedEpochKeys,
@@ -421,7 +406,7 @@ public data class RootAccessPolicy(
             if (!isActiveMember(personaId)) continue
             val graph =
                 personaGraphs[personaId] ?: announcement.personaId.let { personaCache?.graph(it) }
-            if (!announcement.verify(graph = graph)) continue
+            if (!announcement.verify(graph = graph, cache = personaCache)) continue
             validAnnouncements[didKey] = announcement
             val existing = newDist[didKey]
             if (existing == null || existing.epoch < activeEpoch) {
@@ -568,7 +553,7 @@ public data class RootAccessPolicy(
                     ?: runCatching { announcement.personaId }
                         .getOrNull()
                         ?.let { personaCache?.graph(it) }
-            if (!announcement.verify(graph = graph)) continue
+            if (!announcement.verify(graph = graph, cache = personaCache)) continue
 
             val sealKey = runCatching { announcement.sealPublicKey() }.getOrNull() ?: continue
             verifiedAnnouncements[didKey] = announcement
@@ -701,12 +686,25 @@ public data class RootAccessPolicy(
         remoteDeviceSealAnnouncements: Map<String, DeviceSealAnnouncement> = emptyMap(),
     ): Boolean {
         val mergedMembers = members.piece(remoteMembers)
-        val membersChanged = mergedMembers !== members
+        val membersChanged = mergedMembers != members
         val epochChanged = remoteEpoch > activeEpoch
         val cappedAnnouncements =
-            mergeDeviceAnnouncements(deviceSealAnnouncements, remoteDeviceSealAnnouncements)
+            mergeDeviceAnnouncements(
+                local = deviceSealAnnouncements,
+                remote = remoteDeviceSealAnnouncements,
+                mergedMembers = mergedMembers,
+            )
         val announcementsChanged = cappedAnnouncements != deviceSealAnnouncements
-        val mergedDistribution = mergeKeyDistribution(keyDistribution, remoteKeyDistribution)
+        val mergedDistribution =
+            mergeKeyDistribution(
+                local = keyDistribution,
+                remote = remoteKeyDistribution,
+                revokedDidKeys =
+                    revokedDeviceKeys(
+                        deviceSealAnnouncements + remoteDeviceSealAnnouncements,
+                        mergedMembers,
+                    ),
+            )
         val distChanged = mergedDistribution != keyDistribution
         val mergedEpochKeys =
             (epochKeyStore + remoteEpochKeyStore).distinctBy { it.epoch }.sortedBy { it.epoch }
@@ -727,15 +725,44 @@ public data class RootAccessPolicy(
             announcementsChanged
     }
 
+    private fun revokedDeviceKeys(
+        allAnnouncements: Map<String, DeviceSealAnnouncement>,
+        mergedMembers: LWWMap<String, MemberPolicy>,
+    ): Set<String> =
+        allAnnouncements.values
+            .filter { mergedMembers[it.payload.personaId]?.revokedAt != null }
+            .map { it.payload.deviceDidKey }
+            .toSet()
+
     private fun mergeDeviceAnnouncements(
         local: Map<String, DeviceSealAnnouncement>,
         remote: Map<String, DeviceSealAnnouncement>,
+        mergedMembers: LWWMap<String, MemberPolicy>,
     ): Map<String, DeviceSealAnnouncement> {
-        val announcementsByPersona = (local + remote).values.groupBy { it.payload.personaId }
+        val byDevice = mutableMapOf<String, DeviceSealAnnouncement>()
+        for (didKey in local.keys + remote.keys) {
+            val a = local[didKey]
+            val b = remote[didKey]
+            val chosen =
+                when {
+                    a == null -> b!!
+                    b == null -> a
+                    a.payload.issuedAtMillis > b.payload.issuedAtMillis -> a
+                    b.payload.issuedAtMillis > a.payload.issuedAtMillis -> b
+                    else -> if (a.signatureHex >= b.signatureHex) a else b
+                }
+            if (mergedMembers[chosen.payload.personaId]?.revokedAt == null) {
+                byDevice[didKey] = chosen
+            }
+        }
+        val announcementsByPersona = byDevice.values.groupBy { it.payload.personaId }
         val capped = mutableMapOf<String, DeviceSealAnnouncement>()
         for ((_, announcements) in announcementsByPersona) {
             announcements
-                .sortedByDescending { it.payload.issuedAtMillis }
+                .sortedWith(
+                    compareByDescending<DeviceSealAnnouncement> { it.payload.issuedAtMillis }
+                        .thenBy { it.payload.deviceDidKey },
+                )
                 .take(MAX_ACTIVE_DEVICES_PER_USER)
                 .forEach { capped[it.payload.deviceDidKey] = it }
         }
@@ -745,9 +772,11 @@ public data class RootAccessPolicy(
     private fun mergeKeyDistribution(
         local: Map<String, EncryptedKeyBox>,
         remote: Map<String, EncryptedKeyBox>,
+        revokedDidKeys: Set<String> = emptySet(),
     ): Map<String, EncryptedKeyBox> {
         val merged = mutableMapOf<String, EncryptedKeyBox>()
         for (k in local.keys + remote.keys) {
+            if (k in revokedDidKeys) continue
             val a = local[k]
             val b = remote[k]
             merged[k] =
