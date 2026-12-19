@@ -1,14 +1,20 @@
 package io.github.ptitjes.lava.core.identity
 
 import de.infix.testBalloon.framework.core.testSuite
+import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.Inception
+import us.tractat.kuilt.identity.PersonaStore
 import us.tractat.kuilt.identity.signApp
 import us.tractat.kuilt.identity.verifyApp
+import us.tractat.kuilt.seal.SealPrivateKey
+import us.tractat.kuilt.store.InMemoryDurableStore
 
 val IdentityTest by testSuite {
 
@@ -326,61 +332,132 @@ val IdentityTest by testSuite {
 
 
     testSuite("Contact Card") {
-        test("creates a contact card.") {
-            val pubKey = ByteArray(32) { (it + 1).toByte() }
-            val card = ContactCard(userId = "0123456789abcdef", masterPublicKey = pubKey, displayName = "Alice", rendezvousHint = "relay.example.com")
+        suspend fun createSamplePersonaAndCard(
+            seed: Int,
+            displayName: String,
+            rendezvousHint: String? = null,
+            includeAnnouncement: Boolean = true,
+        ): Pair<ContactCard, DeviceSealAnnouncement> {
+            val keyStore = InMemoryDeviceKeyStore()
+            val personaStore = PersonaStore.open(InMemoryDurableStore(), keyStore)
+            val persona = personaStore.mint(random = Random(seed))
+            val graph = checkNotNull(personaStore.graph(persona.id))
+            val inception = graph.statements.filterIsInstance<Inception>().first()
+            val sealKey = SealPrivateKey.generate()
+            val announcement =
+                DeviceSealAnnouncement.create(
+                    deviceKey = persona.key,
+                    personaId = persona.id,
+                    sealPublicKey = sealKey.publicKey,
+                    friendlyName = "$displayName's Device",
+                )
+            val card =
+                ContactCard.of(
+                    personaId = persona.id,
+                    inception = inception,
+                    displayName = displayName,
+                    activeDeviceSealAnnouncements =
+                        if (includeAnnouncement) listOf(announcement) else emptyList(),
+                    rendezvousHint = rendezvousHint,
+                )
+            return card to announcement
+        }
 
-            assertEquals("0123456789abcdef", card.userId)
-            assertTrue(card.masterPublicKey.contentEquals(pubKey))
+        test("creates a self-contained contact card.") {
+            val (card, announcement) =
+                createSamplePersonaAndCard(1, "Alice", rendezvousHint = "relay.example.com")
+
+            assertTrue(card.personaId.startsWith("persona:"))
+            assertNotNull(card.toInception())
             assertEquals("Alice", card.displayName)
             assertEquals("relay.example.com", card.rendezvousHint)
+            assertEquals(listOf(announcement), card.activeDeviceSealAnnouncements)
+            assertTrue(card.verify())
         }
 
         test("encodes contact card to lava:user URI and parses it back.") {
-            val pubKey = ByteArray(32) { (it + 2).toByte() }
-            val card = ContactCard(userId = "0123456789abcdef", masterPublicKey = pubKey, displayName = "Bob", rendezvousHint = "192.168.1.10:8888")
+            val (card, _) =
+                createSamplePersonaAndCard(2, "Bob", rendezvousHint = "192.168.1.10:8888")
 
             val uri = card.toUri()
             assertTrue(uri.startsWith("lava:user?"))
 
             val parsed = parseContactCardUri(uri)
-            assertEquals(card.userId, parsed.userId)
-            assertTrue(card.masterPublicKey.contentEquals(parsed.masterPublicKey))
+            assertEquals(card.personaId, parsed.personaId)
+            assertTrue(card.compactInception.contentEquals(parsed.compactInception))
             assertEquals(card.displayName, parsed.displayName)
             assertEquals(card.rendezvousHint, parsed.rendezvousHint)
+            assertEquals(card.activeDeviceSealAnnouncements, parsed.activeDeviceSealAnnouncements)
+            assertTrue(parsed.verify())
         }
 
         test("contact card URI without rendezvous hint round-trips correctly.") {
-            val pubKey = ByteArray(32) { (it + 3).toByte() }
-            val card = ContactCard(userId = "0123456789abcdef", masterPublicKey = pubKey, displayName = "Charlie", rendezvousHint = null)
+            val (card, _) = createSamplePersonaAndCard(3, "Charlie", rendezvousHint = null)
 
             val uri = card.toUri()
             val parsed = parseContactCardUri(uri)
 
-            assertEquals(card.userId, parsed.userId)
-            assertTrue(card.masterPublicKey.contentEquals(parsed.masterPublicKey))
+            assertEquals(card.personaId, parsed.personaId)
+            assertTrue(card.compactInception.contentEquals(parsed.compactInception))
             assertEquals(card.displayName, parsed.displayName)
             assertEquals(null, parsed.rendezvousHint)
+            assertTrue(parsed.verify())
+        }
+
+        test("rejects tampered inception or forged announcement.") {
+            val (cardAlice, _) = createSamplePersonaAndCard(4, "Alice")
+            val (cardBob, announcementBob) = createSamplePersonaAndCard(5, "Bob")
+
+            // Mismatched PersonaId vs Inception
+            val wrongId = cardAlice.copy(personaId = cardBob.personaId)
+            assertFalse(wrongId.verify())
+
+            // Corrupted Inception wire bytes
+            val corruptedInception = cardAlice.compactInception.copyOf().also { it[it.size - 1] = (it.last().toInt() xor 0xFF).toByte() }
+            assertFalse(cardAlice.copy(compactInception = corruptedInception).verify())
+
+            // Forged announcement belonging to another persona
+            val forgedCard = cardAlice.copy(activeDeviceSealAnnouncements = listOf(announcementBob))
+            assertFalse(forgedCard.verify())
+
+            // Tampered announcement payload
+            val tamperedAnnouncement =
+                cardAlice.activeDeviceSealAnnouncements.first().let { ann ->
+                    ann.copy(payload = ann.payload.copy(friendlyName = "Evil Device"))
+                }
+            assertFalse(cardAlice.copy(activeDeviceSealAnnouncements = listOf(tamperedAnnouncement)).verify())
         }
 
         test("invalid contact card URI throws IllegalArgumentException.") {
-            val pubKey = ByteArray(32) { (it + 4).toByte() }
-            val card = ContactCard(userId = "0123456789abcdef", masterPublicKey = pubKey, displayName = "Dave")
+            val (card, _) = createSamplePersonaAndCard(6, "Dave")
             val uri = card.toUri()
 
-            // Remove the 'u' parameter
-            val invalidUri = uri.replace("u=", "x=")
+            // Remove the 'p' parameter
+            val invalidUri = uri.replace("p=", "x=")
 
             try {
                 parseContactCardUri(invalidUri)
                 assertFalse(true, "Should have thrown IllegalArgumentException")
             } catch (e: IllegalArgumentException) {
-                assertTrue(e.message!!.contains("userId"))
+                assertTrue(e.message!!.contains("personaId"))
             }
         }
     }
 
     testSuite("Peer Keyring") {
+        suspend fun sampleCard(seed: Int, name: String, hint: String? = null): ContactCard {
+            val personaStore = PersonaStore.open(InMemoryDurableStore(), InMemoryDeviceKeyStore())
+            val persona = personaStore.mint(random = Random(seed))
+            val inception =
+                checkNotNull(personaStore.graph(persona.id)).statements.filterIsInstance<Inception>().first()
+            return ContactCard.of(
+                personaId = persona.id,
+                inception = inception,
+                displayName = name,
+                rendezvousHint = hint,
+            )
+        }
+
         test("empty keyring has no entries.") {
             val keyring = PeerKeyring()
 
@@ -389,39 +466,37 @@ val IdentityTest by testSuite {
         }
 
         test("adding a contact card stores it in the keyring.") {
-            val pubKey = ByteArray(32) { (it + 5).toByte() }
-            val card = ContactCard(userId = "0123456789abcdef", masterPublicKey = pubKey, displayName = "Eve")
+            val card = sampleCard(10, "Eve")
 
             val keyring = PeerKeyring().add(card)
 
             assertEquals(1, keyring.size)
-            assertTrue(keyring.contains("0123456789abcdef"))
-            assertEquals(card, keyring.findByUserId("0123456789abcdef"))
-            assertTrue(keyring.findPublicKey("0123456789abcdef")!!.contentEquals(pubKey))
+            assertTrue(keyring.contains(card.personaId))
+            assertEquals(card, keyring.findByPersonaId(card.personaId))
+            assertNotNull(keyring.findInception(card.personaId))
         }
 
         test("keyring returns null for unknown user ID.") {
             val keyring = PeerKeyring()
 
-            assertNull(keyring.findByUserId("unknown-user"))
-            assertNull(keyring.findPublicKey("unknown-user"))
+            assertNull(keyring.findByPersonaId("unknown-user"))
+            assertNull(keyring.findInception("unknown-user"))
             assertFalse(keyring.contains("unknown-user"))
         }
 
         test("updating a contact card replaces the previous entry.") {
-            val pubKey = ByteArray(32) { (it + 6).toByte() }
-            val cardV1 = ContactCard(userId = "0123456789abcdef", masterPublicKey = pubKey, displayName = "Frank")
-            val cardV2 = ContactCard(userId = "0123456789abcdef", masterPublicKey = pubKey, displayName = "Frank Updated")
+            val cardV1 = sampleCard(11, "Frank")
+            val cardV2 = cardV1.copy(displayName = "Frank Updated")
 
             val keyring = PeerKeyring().add(cardV1).add(cardV2)
 
             assertEquals(2, keyring.size)
-            assertEquals("Frank Updated", keyring.findByUserId("0123456789abcdef")?.displayName)
+            assertEquals("Frank Updated", keyring.findByPersonaId(cardV1.personaId)?.displayName)
         }
 
         test("keyring cards list returns all stored cards.") {
-            val cardA = ContactCard(userId = "aaaaaaaaaaaaaaaa", masterPublicKey = ByteArray(32) { 1 }, displayName = "Grace")
-            val cardB = ContactCard(userId = "bbbbbbbbbbbbbbbb", masterPublicKey = ByteArray(32) { 2 }, displayName = "Heidi")
+            val cardA = sampleCard(12, "Grace")
+            val cardB = sampleCard(13, "Heidi")
 
             val keyring = PeerKeyring().add(cardA).add(cardB)
 
@@ -431,15 +506,14 @@ val IdentityTest by testSuite {
         }
 
         test("contact card from URI can be added to keyring.") {
-            val pubKey = ByteArray(32) { (it + 7).toByte() }
-            val card = ContactCard(userId = "0123456789abcdef", masterPublicKey = pubKey, displayName = "Ivan", rendezvousHint = "relay.example.com")
+            val card = sampleCard(14, "Ivan", hint = "relay.example.com")
             val uri = card.toUri()
 
             val parsedCard = parseContactCardUri(uri)
             val keyring = PeerKeyring().add(parsedCard)
 
-            assertTrue(keyring.contains("0123456789abcdef"))
-            assertEquals("Ivan", keyring.findByUserId("0123456789abcdef")?.displayName)
+            assertTrue(keyring.contains(card.personaId))
+            assertEquals("Ivan", keyring.findByPersonaId(card.personaId)?.displayName)
         }
     }
 }

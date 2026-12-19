@@ -6,6 +6,7 @@ import dev.whyoleg.cryptography.random.CryptographyRandom
 import io.github.ptitjes.lava.core.foundation.AccessRole
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.toRootId
+import io.github.ptitjes.lava.core.identity.ContactCard
 import io.github.ptitjes.lava.core.identity.DeviceSealAnnouncement
 import kotlin.jvm.JvmName
 import kotlinx.serialization.Serializable
@@ -18,6 +19,11 @@ import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
+import us.tractat.kuilt.identity.IdentityInternalApi
+import us.tractat.kuilt.identity.KeyScheme
+import us.tractat.kuilt.identity.PersonaCache
+import us.tractat.kuilt.identity.PersonaGraph
+import us.tractat.kuilt.identity.PersonaId
 import us.tractat.kuilt.seal.SealPrivateKey
 import us.tractat.kuilt.seal.SealPublicKey
 import us.tractat.kuilt.seal.SealedBox
@@ -29,15 +35,15 @@ public typealias AccessRole = io.github.ptitjes.lava.core.foundation.AccessRole
  * Policy entry for a single member recorded in a [RootAccessPolicy].
  *
  * The [role] determines what operations the member may perform on root content. [addedAt] is the
- * Lamport timestamp when the membership was created. [addedBy] identifies the owner who granted
- * this membership. [revokedAt] is the Lamport timestamp when the membership was revoked, or null if
- * active.
+ * Lamport timestamp when the membership was created. [addedBy] identifies the [PersonaId] of the
+ * owner who granted this membership. [revokedAt] is the Lamport timestamp when the membership was
+ * revoked, or null if active.
  */
 @Serializable
 public data class MemberPolicy(
     val role: AccessRole,
     val addedAt: Long,
-    val addedBy: ByteArray,
+    val addedBy: String,
     val revokedAt: Long? = null,
 )
 
@@ -117,22 +123,22 @@ public data class KeyRatchetResult(
 )
 
 /**
- * A root-level replicated access control declaration defining authorized User Master Identities and
- * their assigned roles (Owner, Editor, Viewer).
+ * A root-level replicated access control declaration defining authorized Personas and their
+ * assigned roles (Owner, Editor, Viewer).
  *
- * This CRDT uses an LWWMap to store member policies keyed by the hex-encoded User Master Public
- * Key. The most recent role assignment wins on concurrent updates, providing deterministic
- * convergence.
+ * This CRDT uses an [LWWMap] to store member policies keyed by [PersonaId] (`persona:z...`). The
+ * most recent role assignment wins on concurrent updates, providing deterministic convergence.
  *
- * [rootId] identifies the root this policy governs. [ownerId] is the hex-encoded User Master Public
- * Key of the root creator (immutable owner). [members] maps each member's hex-encoded public key to
- * their [MemberPolicy]. [activeEpoch] is the current key epoch generation number. [keyDistribution]
- * maps each member's hex-encoded public key to their [EncryptedKeyBox]. [lamportClock] tracks the
- * causal ordering of policy mutations.
+ * [rootId] identifies the root this policy governs. [ownerId] is the [PersonaId] string of the root
+ * creator (immutable owner). [members] maps each member's [PersonaId] to their [MemberPolicy].
+ * [activeEpoch] is the current key epoch generation number. [deviceSealAnnouncements] maps each
+ * verified member device's `DidKey` to its signed [DeviceSealAnnouncement]. [keyDistribution] maps
+ * each verified device's `DidKey` to its [EncryptedKeyBox]. [lamportClock] tracks the causal
+ * ordering of policy mutations.
  */
 public data class RootAccessPolicy(
     public val rootId: RootId,
-    public val ownerId: ByteArray,
+    public val ownerId: String,
     public var members: LWWMap<String, MemberPolicy> = LWWMap.empty(),
     public var activeEpoch: Long = 1L,
     public var deviceSealAnnouncements: Map<String, DeviceSealAnnouncement> = emptyMap(),
@@ -141,6 +147,9 @@ public data class RootAccessPolicy(
     public var lamportClock: Long = 0L,
     public var epochKeyStore: List<EpochKeyRecord> = emptyList(),
 ) : Quilted<RootAccessPolicy> {
+
+    public val ownerPersonaId: PersonaId?
+        get() = PersonaId.parse(ownerId)
 
     public fun getKeyDistribution(): Map<String, EncryptedKeyBox> = keyDistribution
 
@@ -204,7 +213,7 @@ public data class RootAccessPolicy(
         if (this === other) return true
         if (other !is RootAccessPolicy) return false
         if (rootId != other.rootId) return false
-        if (!ownerId.contentEquals(other.ownerId)) return false
+        if (ownerId != other.ownerId) return false
         if (members != other.members) return false
         if (activeEpoch != other.activeEpoch) return false
         if (deviceSealAnnouncements != other.deviceSealAnnouncements) return false
@@ -216,7 +225,7 @@ public data class RootAccessPolicy(
 
     override fun hashCode(): Int {
         var result = rootId.hashCode()
-        result = 31 * result + ownerId.contentHashCode()
+        result = 31 * result + ownerId.hashCode()
         result = 31 * result + members.hashCode()
         result = 31 * result + activeEpoch.hashCode()
         result = 31 * result + deviceSealAnnouncements.hashCode()
@@ -235,63 +244,26 @@ public data class RootAccessPolicy(
         return a.size.compareTo(b.size)
     }
 
-    /** The hex-encoded owner public key for display and serialization. */
-    public val ownerIdHex: String = ownerId.toHexString()
-
-    /** Current set of member public keys (hex-encoded). */
-    public val memberKeys: Set<String>
+    /** Current set of member Persona IDs. */
+    public val memberIds: Set<String>
         get() = members.entries.keys.toSet()
 
+    /** Current set of member keys (alias for [memberIds]). */
+    public val memberKeys: Set<String>
+        get() = memberIds
+
     /**
-     * Add a member to this root's access policy with the specified role.
-     *
-     * This generates a new [EncryptedKeyBox] for the member by sealing the current Root Content Key
-     * to their public sealing key using `kuilt-seal` SealedBox.
-     *
-     * @param replicaId the local replica identifier for CRDT ordering
-     * @param memberEncryptionPublicKey the member's public sealing key (SEC1 uncompressed bytes)
-     * @param role the access role to assign
-     * @param rootContentKey the symmetric Root Content Key to encrypt for the member
-     * @return the newly created [EncryptedKeyBox] for this member
+     * Add a member keyed by [memberPersonaId] and immediately seal initial [EncryptedKeyBox]es for
+     * every verified [DeviceSealAnnouncement] (checked against [personaGraph] / [personaCache]).
      */
     public suspend fun addMember(
         replicaId: ReplicaId,
-        memberEncryptionPublicKey: ByteArray,
+        memberPersonaId: String,
         role: AccessRole,
         rootContentKey: ByteArray,
-    ): EncryptedKeyBox {
-        lamportClock++
-        val memberKeyHex = memberEncryptionPublicKey.toHexString()
-
-        val policy =
-            MemberPolicy(
-                role = role,
-                addedAt = lamportClock,
-                addedBy = ownerId,
-            )
-        val patch = members.set(replicaId, lamportClock, memberKeyHex, policy)
-        members = members.piece(patch.delta)
-
-        val keyBox = encryptKeyBox(rootContentKey, activeEpoch, memberEncryptionPublicKey)
-        keyDistribution = keyDistribution + (memberKeyHex to keyBox)
-        return keyBox
-    }
-
-    public suspend fun addMember(
-        replicaId: String,
-        memberEncryptionPublicKey: ByteArray,
-        role: AccessRole,
-        rootContentKey: ByteArray,
-    ): EncryptedKeyBox =
-        addMember(ReplicaId(replicaId), memberEncryptionPublicKey, role, rootContentKey)
-
-    public suspend fun addMemberWithAnnouncements(
-        replicaId: ReplicaId,
-        memberMasterPublicKeyHex: String,
-        announcements: List<DeviceSealAnnouncement>,
-        role: AccessRole,
-        rootContentKey: ByteArray,
-        fallbackEncryptionPublicKey: ByteArray? = null,
+        announcements: List<DeviceSealAnnouncement> = emptyList(),
+        personaGraph: PersonaGraph? = null,
+        personaCache: PersonaCache? = null,
     ): List<EncryptedKeyBox> {
         lamportClock++
         val policy =
@@ -300,33 +272,33 @@ public data class RootAccessPolicy(
                 addedAt = lamportClock,
                 addedBy = ownerId,
             )
-        val patch = members.set(replicaId, lamportClock, memberMasterPublicKeyHex, policy)
+        val patch = members.set(replicaId, lamportClock, memberPersonaId, policy)
         members = members.piece(patch.delta)
+
+        if (announcements.isEmpty() || rootContentKey.isEmpty()) {
+            return emptyList()
+        }
 
         val createdBoxes = mutableListOf<EncryptedKeyBox>()
         val newDist = keyDistribution.toMutableMap()
         val newAnnouncements = this.deviceSealAnnouncements.toMutableMap()
 
-        var addedAnyAnnouncement = false
         for (announcement in announcements) {
-            if (!announcement.verify()) continue
+            if (announcement.payload.personaId != memberPersonaId) continue
+            if (!announcement.verify(graph = personaGraph, cache = personaCache)) continue
+            val sealKey = runCatching { announcement.sealPublicKey() }.getOrNull() ?: continue
+            val existingCount =
+                newAnnouncements.values.count { it.payload.personaId == memberPersonaId }
             val didKey = announcement.payload.deviceDidKey
+            if (
+                existingCount >= MAX_ACTIVE_DEVICES_PER_USER &&
+                    !newAnnouncements.containsKey(didKey)
+            ) {
+                continue
+            }
             newAnnouncements[didKey] = announcement
-            val keyBox =
-                encryptKeyBox(
-                    rootContentKey,
-                    activeEpoch,
-                    announcement.payload.sealPublicKeyHex.hexToByteArray(),
-                )
+            val keyBox = encryptKeyBox(rootContentKey, activeEpoch, sealKey.encoded())
             newDist[didKey] = keyBox
-            createdBoxes.add(keyBox)
-            addedAnyAnnouncement = true
-        }
-
-        if (!addedAnyAnnouncement && fallbackEncryptionPublicKey != null) {
-            val memberKeyHex = fallbackEncryptionPublicKey.toHexString()
-            val keyBox = encryptKeyBox(rootContentKey, activeEpoch, fallbackEncryptionPublicKey)
-            newDist[memberKeyHex] = keyBox
             createdBoxes.add(keyBox)
         }
 
@@ -335,19 +307,88 @@ public data class RootAccessPolicy(
         return createdBoxes
     }
 
+    public suspend fun addMember(
+        replicaId: ReplicaId,
+        memberPersonaId: PersonaId,
+        role: AccessRole,
+        rootContentKey: ByteArray,
+        announcements: List<DeviceSealAnnouncement> = emptyList(),
+        personaGraph: PersonaGraph? = null,
+        personaCache: PersonaCache? = null,
+    ): List<EncryptedKeyBox> =
+        addMember(
+            replicaId = replicaId,
+            memberPersonaId = memberPersonaId.value,
+            role = role,
+            rootContentKey = rootContentKey,
+            announcements = announcements,
+            personaGraph = personaGraph,
+            personaCache = personaCache,
+        )
+
+    @OptIn(IdentityInternalApi::class)
+    public suspend fun addMember(
+        replicaId: ReplicaId,
+        contactCard: ContactCard,
+        role: AccessRole,
+        rootContentKey: ByteArray,
+        personaCache: PersonaCache? = null,
+    ): List<EncryptedKeyBox> {
+        require(contactCard.verify(personaCache)) {
+            "Invalid or tampered ContactCard for ${contactCard.personaId}"
+        }
+        val inception = contactCard.toInception()
+        val inceptionGraph = inception?.let { PersonaGraph.of(it, KeyScheme.P256) }
+        val effectiveGraph =
+            contactCard.parsedPersonaId?.let { personaCache?.graph(it) } ?: inceptionGraph
+        return addMember(
+            replicaId = replicaId,
+            memberPersonaId = contactCard.personaId,
+            role = role,
+            rootContentKey = rootContentKey,
+            announcements = contactCard.activeDeviceSealAnnouncements,
+            personaGraph = effectiveGraph,
+            personaCache = personaCache,
+        )
+    }
+
+    public suspend fun addMemberWithAnnouncements(
+        replicaId: ReplicaId,
+        memberPersonaId: String,
+        announcements: List<DeviceSealAnnouncement>,
+        role: AccessRole,
+        rootContentKey: ByteArray,
+        personaGraph: PersonaGraph? = null,
+        personaCache: PersonaCache? = null,
+    ): List<EncryptedKeyBox> =
+        addMember(
+            replicaId = replicaId,
+            memberPersonaId = memberPersonaId,
+            role = role,
+            rootContentKey = rootContentKey,
+            announcements = announcements,
+            personaGraph = personaGraph,
+            personaCache = personaCache,
+        )
+
     /**
      * Publish a collaborator's [DeviceSealAnnouncement] directly into the policy.
      *
-     * Validates that the announcement signature is valid and that the persona does not exceed
-     * [MAX_ACTIVE_DEVICES_PER_USER].
+     * Validates that the persona is an active member, that the announcement signature and key
+     * validity check out against [personaGraph] / [personaCache], and that the persona does not
+     * exceed [MAX_ACTIVE_DEVICES_PER_USER].
      */
     public suspend fun publishDeviceSealAnnouncement(
         announcement: DeviceSealAnnouncement,
+        personaGraph: PersonaGraph? = null,
+        personaCache: PersonaCache? = null,
     ): Boolean {
-        if (!announcement.verify()) return false
         val personaId = announcement.payload.personaId
-        val didKey = announcement.payload.deviceDidKey
+        if (!isActiveMember(personaId)) return false
+        if (!announcement.verify(graph = personaGraph, cache = personaCache)) return false
+        if (runCatching { announcement.sealPublicKey() }.isFailure) return false
 
+        val didKey = announcement.payload.deviceDidKey
         val userActiveAnnouncements =
             deviceSealAnnouncements.values.filter { it.payload.personaId == personaId }
         if (
@@ -362,21 +403,56 @@ public data class RootAccessPolicy(
     }
 
     /**
+     * Seal an [EncryptedKeyBox] at [activeEpoch] for any active member's verified
+     * [DeviceSealAnnouncement] that does not yet have a box for the current epoch.
+     */
+    public suspend fun sealMissingKeyBoxesForActiveDevices(
+        rootContentKey: ByteArray,
+        personaCache: PersonaCache? = null,
+        personaGraphs: Map<String, PersonaGraph> = emptyMap(),
+    ): List<EncryptedKeyBox> {
+        if (rootContentKey.isEmpty()) return emptyList()
+        val created = mutableListOf<EncryptedKeyBox>()
+        val newDist = keyDistribution.toMutableMap()
+        val validAnnouncements = mutableMapOf<String, DeviceSealAnnouncement>()
+
+        for ((didKey, announcement) in deviceSealAnnouncements) {
+            val personaId = announcement.payload.personaId
+            if (!isActiveMember(personaId)) continue
+            val graph =
+                personaGraphs[personaId] ?: announcement.personaId.let { personaCache?.graph(it) }
+            if (!announcement.verify(graph = graph)) continue
+            validAnnouncements[didKey] = announcement
+            val existing = newDist[didKey]
+            if (existing == null || existing.epoch < activeEpoch) {
+                val sealKey = runCatching { announcement.sealPublicKey() }.getOrNull() ?: continue
+                val box = encryptKeyBox(rootContentKey, activeEpoch, sealKey.encoded())
+                newDist[didKey] = box
+                created.add(box)
+            }
+        }
+
+        deviceSealAnnouncements = validAnnouncements
+        keyDistribution = newDist
+        return created
+    }
+
+    /**
      * Update an existing member's role.
      *
      * @param replicaId the local replica identifier for CRDT ordering
-     * @param memberKeyHex the hex-encoded member public key
+     * @param memberPersonaId the member's Persona ID
      * @param newRole the new role to assign
      */
     public fun updateMemberRole(
         replicaId: ReplicaId,
-        memberKeyHex: String,
+        memberPersonaId: String,
         newRole: AccessRole,
     ) {
         lamportClock++
         val current =
-            members[memberKeyHex]
-                ?: throw IllegalArgumentException("Member not found: $memberKeyHex")
+            members[memberPersonaId]
+                ?: throw IllegalArgumentException("Member not found: $memberPersonaId")
 
         val updated =
             MemberPolicy(
@@ -384,87 +460,73 @@ public data class RootAccessPolicy(
                 addedAt = current.addedAt,
                 addedBy = current.addedBy,
             )
-        val patch = members.set(replicaId, lamportClock, memberKeyHex, updated)
+        val patch = members.set(replicaId, lamportClock, memberPersonaId, updated)
         members = members.piece(patch.delta)
     }
 
     public fun updateMemberRole(
         replicaId: String,
-        memberKeyHex: String,
+        memberPersonaId: String,
         newRole: AccessRole,
     ) {
-        updateMemberRole(ReplicaId(replicaId), memberKeyHex, newRole)
+        updateMemberRole(ReplicaId(replicaId), memberPersonaId, newRole)
     }
 
     /**
      * Remove a member from this root's access policy.
      *
-     * This removes the member's policy entry and their key box. For forward secrecy, prefer
-     * [revokeMemberWithRatchet], which also advances the key epoch and re-encrypts for remaining
-     * members.
-     *
-     * @param replicaId the local replica identifier for CRDT ordering
-     * @param memberKeyHex the hex-encoded member public key to remove
-     * @return true if the member was removed
+     * This removes the member's policy entry, their device announcements, and their key boxes. For
+     * forward secrecy, prefer [revokeMemberWithRatchet], which also advances the key epoch and
+     * re-encrypts for remaining members.
      */
     public fun removeMember(
         replicaId: ReplicaId,
-        memberKeyHex: String,
+        memberPersonaId: String,
     ): Boolean {
-        if (memberKeyHex !in members.entries) return false
+        if (memberPersonaId !in members.entries) return false
 
         lamportClock++
-        val patch = members.remove(replicaId, lamportClock, memberKeyHex)
+        val patch = members.remove(replicaId, lamportClock, memberPersonaId)
         members = members.piece(patch.delta)
-        keyDistribution = keyDistribution - memberKeyHex
+        val userDidKeys =
+            deviceSealAnnouncements.filter { it.value.payload.personaId == memberPersonaId }.keys
+        deviceSealAnnouncements = deviceSealAnnouncements.filterKeys { it !in userDidKeys }
+        keyDistribution = keyDistribution - memberPersonaId - userDidKeys
         return true
     }
 
     public fun removeMember(
         replicaId: String,
-        memberKeyHex: String,
-    ): Boolean = removeMember(ReplicaId(replicaId), memberKeyHex)
+        memberPersonaId: String,
+    ): Boolean = removeMember(ReplicaId(replicaId), memberPersonaId)
 
     /**
      * Revoke a member and ratchet the key epoch for forward secrecy.
      *
-     * This marks the member as revoked in the policy (instead of removing them), advances the key
-     * epoch, generates a fresh Root Content Key, and produces new [EncryptedKeyBox] instances for
-     * all remaining active members.
-     *
-     * The previous epoch key is preserved in [epochKeyStore] so that historical commits encrypted
-     * under the old epoch remain decryptable.
-     *
-     * @param replicaId the local replica identifier for CRDT ordering
-     * @param memberKeyHex the hex-encoded member public key to revoke
-     * @param newRootContentKey the fresh symmetric key for the new epoch
-     * @return a [KeyRatchetResult] containing the new epoch, new key, and key boxes for remaining
-     *   members
+     * Marks the member as revoked in the policy, advances the key epoch, removes the revoked
+     * persona's [DeviceSealAnnouncement]s, validates remaining active devices against
+     * [personaCache] / [personaGraphs], and produces new [EncryptedKeyBox] instances for all
+     * remaining verified devices.
      */
     @Suppress("CyclomaticComplexMethod")
     public suspend fun revokeMemberWithRatchet(
         replicaId: ReplicaId,
-        memberKeyHex: String,
+        memberPersonaId: String,
         newRootContentKey: ByteArray,
+        personaCache: PersonaCache? = null,
+        personaGraphs: Map<String, PersonaGraph> = emptyMap(),
     ): KeyRatchetResult {
-        val current =
-            members[memberKeyHex]
-                ?: members.entries.entries
-                    .firstOrNull {
-                        it.key.startsWith(memberKeyHex) ||
-                            it.key.equals(memberKeyHex, ignoreCase = true)
-                    }
-                    ?.value
-                ?: throw IllegalArgumentException("Member not found: $memberKeyHex")
-
-        val actualMemberKey =
+        val actualMemberId =
             members.entries.entries
                 .firstOrNull {
-                    it.key == memberKeyHex ||
-                        it.key.startsWith(memberKeyHex) ||
-                        it.key.equals(memberKeyHex, ignoreCase = true)
+                    it.key == memberPersonaId ||
+                        it.key.startsWith(memberPersonaId) ||
+                        it.key.equals(memberPersonaId, ignoreCase = true)
                 }
-                ?.key ?: memberKeyHex
+                ?.key
+        val current =
+            actualMemberId?.let { members[it] }
+                ?: throw IllegalArgumentException("Member not found: $memberPersonaId")
 
         // Mark the member as revoked
         lamportClock++
@@ -475,40 +537,45 @@ public data class RootAccessPolicy(
                 addedBy = current.addedBy,
                 revokedAt = lamportClock,
             )
-        val patch = members.set(replicaId, lamportClock, actualMemberKey, revokedPolicy)
+        val patch = members.set(replicaId, lamportClock, actualMemberId, revokedPolicy)
         members = members.piece(patch.delta)
 
         // Advance the epoch
         val previousEpoch = activeEpoch
         activeEpoch++
 
-        // Clean up revoked device certs
-        val masterPubKeyBytes =
-            runCatching { actualMemberKey.hexToByteArray() }.getOrNull()
-                ?: runCatching { memberKeyHex.hexToByteArray() }.getOrNull()
-
+        // Remove all device seal announcements belonging to the revoked persona
         val revokedUserDidKeys =
-            findRevokedUserDidKeys(actualMemberKey, memberKeyHex, masterPubKeyBytes)
+            deviceSealAnnouncements
+                .filter { (_, announcement) ->
+                    announcement.payload.personaId == actualMemberId ||
+                        announcement.payload.personaId == memberPersonaId
+                }
+                .keys
         deviceSealAnnouncements = deviceSealAnnouncements.filterKeys { it !in revokedUserDidKeys }
 
-        // Generate new key boxes for all remaining active members' devices and direct keys
+        // Verify remaining active device announcements against PersonaGraph / PersonaCache and
+        // re-seal the fresh Root Content Key for each valid device.
+        val verifiedAnnouncements = mutableMapOf<String, DeviceSealAnnouncement>()
         val newKeyBoxes = mutableMapOf<String, EncryptedKeyBox>()
-        newKeyBoxes.putAll(
-            reencryptForActiveDevices(
-                newRootContentKey = newRootContentKey,
-                actualMemberKey = actualMemberKey,
-                memberKeyHex = memberKeyHex,
-                masterPubKeyBytes = masterPubKeyBytes,
-            ),
-        )
-        newKeyBoxes.putAll(
-            reencryptForDirectKeys(
-                newRootContentKey = newRootContentKey,
-                actualMemberKey = actualMemberKey,
-                memberKeyHex = memberKeyHex,
-            ),
-        )
+        for ((didKey, announcement) in deviceSealAnnouncements) {
+            val targetPersonaId = announcement.payload.personaId
+            if (targetPersonaId == actualMemberId || targetPersonaId == memberPersonaId) continue
+            if (!isActiveMember(targetPersonaId)) continue
 
+            val graph =
+                personaGraphs[targetPersonaId]
+                    ?: runCatching { announcement.personaId }
+                        .getOrNull()
+                        ?.let { personaCache?.graph(it) }
+            if (!announcement.verify(graph = graph)) continue
+
+            val sealKey = runCatching { announcement.sealPublicKey() }.getOrNull() ?: continue
+            verifiedAnnouncements[didKey] = announcement
+            newKeyBoxes[didKey] = encryptKeyBox(newRootContentKey, activeEpoch, sealKey.encoded())
+        }
+
+        deviceSealAnnouncements = verifiedAnnouncements
         keyDistribution = newKeyBoxes
 
         return KeyRatchetResult(
@@ -516,106 +583,29 @@ public data class RootAccessPolicy(
             previousEpoch = previousEpoch,
             newRootContentKey = newRootContentKey,
             keyBoxes = newKeyBoxes,
-            revokedMember = actualMemberKey,
+            revokedMember = actualMemberId,
         )
-    }
-
-    private fun findRevokedUserDidKeys(
-        actualMemberKey: String,
-        memberKeyHex: String,
-        @Suppress("UnusedParameter") masterPubKeyBytes: ByteArray?,
-    ): Set<String> =
-        deviceSealAnnouncements
-            .filter { (_, announcement) ->
-                announcement.payload.personaId == actualMemberKey ||
-                    announcement.payload.personaId == memberKeyHex
-            }
-            .keys
-
-    private suspend fun reencryptForActiveDevices(
-        newRootContentKey: ByteArray,
-        actualMemberKey: String,
-        memberKeyHex: String,
-        @Suppress("UnusedParameter") masterPubKeyBytes: ByteArray?,
-    ): Map<String, EncryptedKeyBox> {
-        val result = mutableMapOf<String, EncryptedKeyBox>()
-        for ((didKey, announcement) in deviceSealAnnouncements) {
-            val isMemberRevoked =
-                members.entries.any { (k, pol) ->
-                    pol.revokedAt != null &&
-                        (k == announcement.payload.personaId ||
-                            k == announcement.payload.deviceDidKey)
-                }
-            if (
-                announcement.payload.personaId == actualMemberKey ||
-                    announcement.payload.personaId == memberKeyHex ||
-                    isMemberRevoked
-            ) {
-                continue
-            }
-
-            result[didKey] =
-                encryptKeyBox(
-                    newRootContentKey,
-                    activeEpoch,
-                    announcement.payload.sealPublicKeyHex.hexToByteArray(),
-                )
-        }
-        return result
-    }
-
-    private suspend fun reencryptForDirectKeys(
-        newRootContentKey: ByteArray,
-        actualMemberKey: String,
-        memberKeyHex: String,
-    ): Map<String, EncryptedKeyBox> {
-        val result = mutableMapOf<String, EncryptedKeyBox>()
-        for (entry in members.entries) {
-            val keyHex = entry.key
-            val policy = entry.value
-            if (policy.revokedAt != null) continue
-            if (keyHex == actualMemberKey || keyHex == memberKeyHex) continue
-
-            val hasDeviceAnnouncements =
-                deviceSealAnnouncements.values.any { it.payload.personaId == keyHex }
-            if (hasDeviceAnnouncements) continue
-
-            val recipientPublicKey = runCatching { keyHex.hexToByteArray() }.getOrNull()
-            if (recipientPublicKey != null) {
-                val box = runCatching {
-                    encryptKeyBox(newRootContentKey, activeEpoch, recipientPublicKey)
-                }
-                    .getOrNull()
-                if (box != null) {
-                    result[keyHex] = box
-                }
-            }
-        }
-        return result
     }
 
     public suspend fun revokeMemberWithRatchet(
         replicaId: String,
-        memberKeyHex: String,
+        memberPersonaId: String,
         newRootContentKey: ByteArray,
+        personaCache: PersonaCache? = null,
+        personaGraphs: Map<String, PersonaGraph> = emptyMap(),
     ): KeyRatchetResult =
-        revokeMemberWithRatchet(ReplicaId(replicaId), memberKeyHex, newRootContentKey)
+        revokeMemberWithRatchet(
+            replicaId = ReplicaId(replicaId),
+            memberPersonaId = memberPersonaId,
+            newRootContentKey = newRootContentKey,
+            personaCache = personaCache,
+            personaGraphs = personaGraphs,
+        )
 
-    /**
-     * Verify that a commit author is authorized to write to this root.
-     *
-     * Checks the author's public key against the access policy:
-     * - Non-members are rejected with [RejectionReason.NotMember].
-     * - Viewers are rejected with [RejectionReason.ViewerCannotWrite].
-     * - Revoked members are rejected with [RejectionReason.Revoked].
-     * - Active Editors and Owners are authorized.
-     *
-     * @param authorPublicKeyHex the hex-encoded public key of the commit author
-     * @return a [CommitAuthorizationResult] indicating whether the commit is authorized
-     */
-    public fun verifyCommitAuthorized(authorPublicKeyHex: String): CommitAuthorizationResult {
+    /** Verify that a commit author (by [PersonaId]) is authorized to write to this root. */
+    public fun verifyCommitAuthorized(authorPersonaId: String): CommitAuthorizationResult {
         val policy =
-            members[authorPublicKeyHex]
+            members[authorPersonaId]
                 ?: return CommitAuthorizationResult.Rejected(RejectionReason.NotMember)
 
         if (policy.revokedAt != null) {
@@ -629,35 +619,46 @@ public data class RootAccessPolicy(
         return CommitAuthorizationResult.Authorized
     }
 
-    /** Get the active (non-revoked) member keys. */
-    public val activeMemberKeys: Set<String>
+    /** Get the active (non-revoked) member Persona IDs. */
+    public val activeMemberIds: Set<String>
         get() = members.entries.filter { it.value.revokedAt == null }.keys.toSet()
 
+    /** Get the active (non-revoked) member keys (alias for [activeMemberIds]). */
+    public val activeMemberKeys: Set<String>
+        get() = activeMemberIds
+
     /** Check if a member is active (not revoked). */
-    public fun isActiveMember(memberKeyHex: String): Boolean {
-        val policy = members[memberKeyHex] ?: return false
+    public fun isActiveMember(memberPersonaId: String): Boolean {
+        val policy = members[memberPersonaId] ?: return false
         return policy.revokedAt == null
     }
 
     /** Get the role assigned to a member, or null if they are not a member. */
-    public fun getRole(memberKeyHex: String): AccessRole? = members[memberKeyHex]?.role
+    public fun getRole(memberPersonaId: String): AccessRole? = members[memberPersonaId]?.role
 
     /** Check if a member is authorized to access this root. */
-    public fun isMember(memberKeyHex: String): Boolean = memberKeyHex in members.entries
+    public fun isMember(memberPersonaId: String): Boolean = memberPersonaId in members.entries
 
     /**
      * Check if a member has write permission (Owner or Editor).
      *
      * Revoked members are always treated as unable to write, regardless of their assigned role.
      */
-    public fun canWrite(memberKeyHex: String): Boolean {
-        val policy = members[memberKeyHex] ?: return false
+    public fun canWrite(memberPersonaId: String): Boolean {
+        val policy = members[memberPersonaId] ?: return false
         if (policy.revokedAt != null) return false
         return policy.role == AccessRole.Owner || policy.role == AccessRole.Editor
     }
 
-    /** Get the encrypted key box for a member, if one exists. */
-    public fun getKeyBox(memberKeyHex: String): EncryptedKeyBox? = keyDistribution[memberKeyHex]
+    /** Get the encrypted key box for a device `DidKey`, if one exists. */
+    public fun getKeyBox(deviceDidKey: String): EncryptedKeyBox? = keyDistribution[deviceDidKey]
+
+    /** Get all encrypted key boxes belonging to devices of [memberPersonaId]. */
+    public fun getKeyBoxesForMember(memberPersonaId: String): Map<String, EncryptedKeyBox> {
+        val memberDidKeys =
+            deviceSealAnnouncements.filter { it.value.payload.personaId == memberPersonaId }.keys
+        return keyDistribution.filterKeys { it in memberDidKeys }
+    }
 
     /**
      * Decrypt an [EncryptedKeyBox] using the recipient's private sealing key to recover the Root
@@ -689,8 +690,7 @@ public data class RootAccessPolicy(
      * @param remoteEpoch the remote peer's active key epoch
      * @param remoteKeyDistribution the remote peer's key distribution map
      * @param remoteEpochKeyStore the remote peer's epoch key store (optional)
-     * @param remoteDeviceCertificates the remote peer's device certificates (optional)
-     * @param remoteDeviceRevocations the remote peer's device revocations (optional)
+     * @param remoteDeviceSealAnnouncements the remote peer's device seal announcements (optional)
      * @return true if any changes were applied during the merge
      */
     public fun merge(
@@ -702,29 +702,12 @@ public data class RootAccessPolicy(
     ): Boolean {
         val mergedMembers = members.piece(remoteMembers)
         val membersChanged = mergedMembers !== members
-
         val epochChanged = remoteEpoch > activeEpoch
-
-        val combinedAnnouncements = (deviceSealAnnouncements + remoteDeviceSealAnnouncements)
-        val announcementsByPersona = combinedAnnouncements.values.groupBy { it.payload.personaId }
-        val cappedAnnouncements = mutableMapOf<String, DeviceSealAnnouncement>()
-        for ((_, announcements) in announcementsByPersona) {
-            val sortedAnnouncements =
-                announcements
-                    .sortedByDescending { it.payload.issuedAtMillis }
-                    .take(MAX_ACTIVE_DEVICES_PER_USER)
-            for (a in sortedAnnouncements) {
-                cappedAnnouncements[a.payload.deviceDidKey] = a
-            }
-        }
-
+        val cappedAnnouncements =
+            mergeDeviceAnnouncements(deviceSealAnnouncements, remoteDeviceSealAnnouncements)
         val announcementsChanged = cappedAnnouncements != deviceSealAnnouncements
-
-        val distChanged =
-            keyDistribution.entries.any { (k, v) ->
-                remoteKeyDistribution[k] != v
-            } || remoteKeyDistribution.any { (k, _) -> k !in keyDistribution }
-
+        val mergedDistribution = mergeKeyDistribution(keyDistribution, remoteKeyDistribution)
+        val distChanged = mergedDistribution != keyDistribution
         val mergedEpochKeys =
             (epochKeyStore + remoteEpochKeyStore).distinctBy { it.epoch }.sortedBy { it.epoch }
         val epochKeysChanged = mergedEpochKeys != epochKeyStore
@@ -734,7 +717,7 @@ public data class RootAccessPolicy(
             activeEpoch = remoteEpoch
         }
         deviceSealAnnouncements = cappedAnnouncements
-        keyDistribution = keyDistribution + remoteKeyDistribution
+        keyDistribution = mergedDistribution
         epochKeyStore = mergedEpochKeys
 
         return membersChanged ||
@@ -742,6 +725,41 @@ public data class RootAccessPolicy(
             distChanged ||
             epochKeysChanged ||
             announcementsChanged
+    }
+
+    private fun mergeDeviceAnnouncements(
+        local: Map<String, DeviceSealAnnouncement>,
+        remote: Map<String, DeviceSealAnnouncement>,
+    ): Map<String, DeviceSealAnnouncement> {
+        val announcementsByPersona = (local + remote).values.groupBy { it.payload.personaId }
+        val capped = mutableMapOf<String, DeviceSealAnnouncement>()
+        for ((_, announcements) in announcementsByPersona) {
+            announcements
+                .sortedByDescending { it.payload.issuedAtMillis }
+                .take(MAX_ACTIVE_DEVICES_PER_USER)
+                .forEach { capped[it.payload.deviceDidKey] = it }
+        }
+        return capped
+    }
+
+    private fun mergeKeyDistribution(
+        local: Map<String, EncryptedKeyBox>,
+        remote: Map<String, EncryptedKeyBox>,
+    ): Map<String, EncryptedKeyBox> {
+        val merged = mutableMapOf<String, EncryptedKeyBox>()
+        for (k in local.keys + remote.keys) {
+            val a = local[k]
+            val b = remote[k]
+            merged[k] =
+                when {
+                    a == null -> b!!
+                    b == null -> a
+                    a.epoch > b.epoch -> a
+                    b.epoch > a.epoch -> b
+                    else -> if (compareByteArrays(a.sealedBytes, b.sealedBytes) >= 0) a else b
+                }
+        }
+        return merged
     }
 
     /**
@@ -803,7 +821,7 @@ public data class RootAccessPolicy(
         public fun create(
             replicaId: ReplicaId,
             rootId: RootId,
-            ownerId: ByteArray,
+            ownerId: String,
         ): RootAccessPolicy {
             return RootAccessPolicy(
                     rootId = rootId,
@@ -821,12 +839,18 @@ public data class RootAccessPolicy(
                         policy.members.set(
                             replicaId,
                             1,
-                            ownerId.toHexString(),
+                            ownerId,
                             ownerPolicy,
                         )
                     policy.members = policy.members.piece(patch.delta)
                 }
         }
+
+        public fun create(
+            replicaId: ReplicaId,
+            rootId: RootId,
+            ownerId: PersonaId,
+        ): RootAccessPolicy = create(replicaId, rootId, ownerId.value)
 
         /** Generate a fresh 32-byte symmetric Root Content Key. */
         public suspend fun generateRootContentKey(): ByteArray {
@@ -838,7 +862,7 @@ public data class RootAccessPolicy(
             val state =
                 PolicySnapshot(
                     rootId = policy.rootId.value,
-                    ownerId = policy.ownerId.toHexString(),
+                    ownerId = policy.ownerId,
                     membersJson =
                         json.encodeToString(
                             LWWMap.serializer(String.serializer(), MemberPolicy.serializer()),
@@ -900,7 +924,7 @@ public data class RootAccessPolicy(
                 }
             return RootAccessPolicy(
                 rootId = state.rootId.toRootId(),
-                ownerId = state.ownerId.hexToByteArray(),
+                ownerId = state.ownerId,
                 members = members,
                 activeEpoch = state.activeEpoch,
                 deviceSealAnnouncements = deviceSealAnnouncements,

@@ -9,12 +9,23 @@ import dev.whyoleg.cryptography.algorithms.EC
 import dev.whyoleg.cryptography.algorithms.ECDH
 import dev.whyoleg.cryptography.algorithms.HKDF
 import dev.whyoleg.cryptography.algorithms.SHA256
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.time.Clock
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import us.tractat.kuilt.identity.DeviceKey
 import us.tractat.kuilt.identity.DeviceKeyStore
 import us.tractat.kuilt.identity.DidKey
+import us.tractat.kuilt.identity.IdentityInternalApi
 import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.Inception
+import us.tractat.kuilt.identity.KeyScheme
+import us.tractat.kuilt.identity.PersonaCache
+import us.tractat.kuilt.identity.PersonaGraph
+import us.tractat.kuilt.identity.PersonaId
+import us.tractat.kuilt.identity.PersonaStatement
 import us.tractat.kuilt.identity.signApp
 import us.tractat.kuilt.seal.SealPrivateKey
 import us.tractat.kuilt.seal.SealPublicKey
@@ -23,8 +34,7 @@ import us.tractat.kuilt.seal.SealPublicKey
  * Local cryptographic keypair for a single physical device.
  *
  * Contains a Kuilt P-256 [DeviceKey] for signing and a Kuilt P-256 [SealPrivateKey] for
- * encryption/key exchange. Device keys are delegated by the User Master Identity via a
- * [DeviceCertificate].
+ * encryption/key exchange. Device keys are endorsed in the Persona's [PersonaGraph].
  */
 public class DeviceKeyPair(
     public val deviceIdentity: DeviceIdentity,
@@ -547,75 +557,157 @@ public object PairingProtocol {
 // Contact Card & Peer Keyring
 // -----------------------------------------------------------------------
 
+private val contactCardJson = Json { ignoreUnknownKeys = true }
+
+@OptIn(ExperimentalEncodingApi::class)
+private val contactCardBase64Url = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+
 /**
- * An exportable cryptographic identity credential containing a user's permanent [UserIdentity]
- * public key, display alias, and network rendezvous hints.
+ * A self-contained, exportable cryptographic identity credential containing a Persona's
+ * [PersonaId], compact [Inception] statement wire bytes, display alias, active
+ * [DeviceSealAnnouncement]s, and optional network rendezvous hint.
  *
- * Shared via QR code or `lava:user?...` URI for out-of-band exchange.
+ * Shared via QR code or `lava:user?...` URI for out-of-band exchange, enabling immediate offline
+ * verification against Kuilt's [PersonaGraph] / [PersonaCache] and initial [EncryptedKeyBox]
+ * sealing.
  */
 @Serializable
 public data class ContactCard(
-    val userId: String,
-    val masterPublicKey: ByteArray,
+    val personaId: String,
+    val compactInception: ByteArray,
     val displayName: String,
+    val activeDeviceSealAnnouncements: List<DeviceSealAnnouncement> = emptyList(),
     val rendezvousHint: String? = null,
-    val encryptionPublicKey: ByteArray? = null,
     val verifiedAt: Long = 0L,
 ) {
-    public val masterPublicKeyHex: String
-        get() = masterPublicKey.toHexString()
+    public val userId: String
+        get() = personaId
 
-    public val encryptionPublicKeyHex: String
-        get() = encryptionPublicKey?.toHexString() ?: ""
+    public val parsedPersonaId: PersonaId?
+        get() = PersonaId.parse(personaId)
+
+    public val compactInceptionHex: String
+        get() = compactInception.toHexString()
+
+    public fun toInception(): Inception? = runCatching {
+        PersonaStatement.decode(compactInception) as? Inception
+    }
+        .getOrNull()
+
+    /**
+     * Verifies this ContactCard's [PersonaId], [Inception] signature, and every
+     * [DeviceSealAnnouncement] against the decoded [Inception] graph (or an already-cached
+     * [PersonaGraph] in [personaCache] when present).
+     */
+    @OptIn(IdentityInternalApi::class)
+    public suspend fun verify(
+        personaCache: PersonaCache? = null,
+    ): Boolean {
+        val parsedId = PersonaId.parse(personaId) ?: return false
+        val inception = toInception() ?: return false
+        if (inception.persona != parsedId) return false
+        val inceptionGraph = PersonaGraph.of(inception, KeyScheme.P256) ?: return false
+        val cachedGraph = personaCache?.graph(parsedId)
+        val effectiveGraph =
+            if (cachedGraph != null && cachedGraph.persona == parsedId) cachedGraph
+            else inceptionGraph
+
+        for (announcement in activeDeviceSealAnnouncements) {
+            if (announcement.payload.personaId != personaId) return false
+            if (!announcement.verify(graph = effectiveGraph)) return false
+            val sealKeyValid = runCatching { announcement.sealPublicKey() }.isSuccess
+            if (!sealKeyValid) return false
+        }
+        return true
+    }
+
+    /** Encode this [ContactCard] as a compact QR payload (`lava:user?...`). */
+    public fun toQrString(): String = toUri()
+
+    /** Serialize this [ContactCard] to JSON. */
+    public fun toJson(): String = contactCardJson.encodeToString(serializer(), this)
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is ContactCard) return false
-        return userId == other.userId &&
+        return personaId == other.personaId &&
+            compactInception.contentEquals(other.compactInception) &&
             displayName == other.displayName &&
-            masterPublicKey.contentEquals(other.masterPublicKey) &&
+            activeDeviceSealAnnouncements == other.activeDeviceSealAnnouncements &&
             rendezvousHint == other.rendezvousHint &&
-            (if (encryptionPublicKey == null) other.encryptionPublicKey == null
-            else
-                other.encryptionPublicKey != null &&
-                    encryptionPublicKey.contentEquals(other.encryptionPublicKey)) &&
             verifiedAt == other.verifiedAt
     }
 
     override fun hashCode(): Int {
-        var result = userId.hashCode()
-        result = 31 * result + masterPublicKey.contentHashCode()
+        var result = personaId.hashCode()
+        result = 31 * result + compactInception.contentHashCode()
         result = 31 * result + displayName.hashCode()
+        result = 31 * result + activeDeviceSealAnnouncements.hashCode()
         result = 31 * result + (rendezvousHint?.hashCode() ?: 0)
-        result = 31 * result + (encryptionPublicKey?.contentHashCode() ?: 0)
         result = 31 * result + verifiedAt.hashCode()
         return result
+    }
+
+    public companion object {
+        public fun of(
+            personaId: PersonaId,
+            inception: Inception,
+            displayName: String,
+            activeDeviceSealAnnouncements: List<DeviceSealAnnouncement> = emptyList(),
+            rendezvousHint: String? = null,
+            verifiedAt: Long = Clock.System.now().toEpochMilliseconds(),
+        ): ContactCard =
+            ContactCard(
+                personaId = personaId.value,
+                compactInception = inception.wire,
+                displayName = displayName,
+                activeDeviceSealAnnouncements = activeDeviceSealAnnouncements,
+                rendezvousHint = rendezvousHint,
+                verifiedAt = verifiedAt,
+            )
+
+        public fun parse(rawUriOrText: String): ContactCard {
+            val trimmed = rawUriOrText.trim()
+            if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+                val card = runCatching {
+                    contactCardJson.decodeFromString(serializer(), trimmed)
+                }
+                    .getOrNull()
+                if (card != null) return card
+                return contactCardJson
+                    .decodeFromString(ContactCardState.serializer(), trimmed)
+                    .toCard()
+            }
+            return parseContactCardUri(trimmed)
+        }
     }
 }
 
 public fun ContactCard.toState(): ContactCardState =
     ContactCardState(
-        userId = userId,
+        personaId = personaId,
+        compactInceptionHex = compactInceptionHex,
         displayName = displayName,
-        masterPublicKeyHex = masterPublicKeyHex,
-        encryptionPublicKeyHex = encryptionPublicKeyHex,
+        activeDeviceSealAnnouncements = activeDeviceSealAnnouncements,
         rendezvousHint = rendezvousHint,
         verifiedAt = verifiedAt,
     )
 
 public fun ContactCardState.toCard(): ContactCard =
     ContactCard(
-        userId = userId,
-        masterPublicKey = masterPublicKeyHex.hexToByteArray(),
+        personaId = personaId,
+        compactInception =
+            if (compactInceptionHex.isBlank()) ByteArray(0)
+            else compactInceptionHex.hexToByteArray(),
         displayName = displayName,
+        activeDeviceSealAnnouncements = activeDeviceSealAnnouncements,
         rendezvousHint = rendezvousHint,
-        encryptionPublicKey = encryptionPublicKeyHex.takeIf { it.isNotBlank() }?.hexToByteArray(),
         verifiedAt = verifiedAt,
     )
 
 /**
- * A local, append-only registry of trusted user master public keys and verified contact cards
- * exchanged via contact QR codes or URIs (`lava:user?...`).
+ * A local, append-only registry of trusted Persona identities and verified contact cards exchanged
+ * via contact QR codes or URIs (`lava:user?...`).
  */
 public class PeerKeyring(
     private val entries: List<ContactCardEntry> = emptyList(),
@@ -626,15 +718,19 @@ public class PeerKeyring(
         verifiedAt: Long = Clock.System.now().toEpochMilliseconds(),
     ): PeerKeyring = PeerKeyring(entries + ContactCardEntry(contactCard, verifiedAt))
 
-    /** Look up a contact card by user ID. */
-    public fun findByUserId(userId: String): ContactCard? =
-        entries.lastOrNull { it.card.userId == userId }?.card
+    /** Look up a contact card by Persona ID. */
+    public fun findByPersonaId(personaId: String): ContactCard? =
+        entries.lastOrNull { it.card.personaId == personaId }?.card
 
-    /** Look up the master public key for a user ID. */
-    public fun findPublicKey(userId: String): ByteArray? = findByUserId(userId)?.masterPublicKey
+    /** Look up a contact card by user/persona ID. */
+    public fun findByUserId(userId: String): ContactCard? = findByPersonaId(userId)
 
-    /** Check whether a user ID is in the keyring. */
-    public fun contains(userId: String): Boolean = entries.any { it.card.userId == userId }
+    /** Look up the [Inception] statement for a Persona ID. */
+    public fun findInception(personaId: String): Inception? =
+        findByPersonaId(personaId)?.toInception()
+
+    /** Check whether a Persona ID is in the keyring. */
+    public fun contains(personaId: String): Boolean = entries.any { it.card.personaId == personaId }
 
     /** All stored contact cards. */
     public val cards: List<ContactCard>
@@ -651,11 +747,47 @@ public data class ContactCardEntry(
     val verifiedAt: Long,
 )
 
+private fun encodeQueryComponent(value: String): String =
+    buildString(value.length) {
+        for (ch in value) {
+            when (ch) {
+                '%' -> append("%25")
+                ' ' -> append("%20")
+                '&' -> append("%26")
+                '=' -> append("%3D")
+                '+' -> append("%2B")
+                '#' -> append("%23")
+                '?' -> append("%3F")
+                else -> append(ch)
+            }
+        }
+    }
+
+private fun decodeQueryComponent(value: String): String =
+    buildString(value.length) {
+        var i = 0
+        while (i < value.length) {
+            if (value[i] == '%' && i + 2 < value.length) {
+                val hex = value.substring(i + 1, i + 3)
+                val code = hex.toIntOrNull(16)
+                if (code != null) {
+                    append(code.toChar())
+                    i += 3
+                    continue
+                }
+            }
+            append(value[i])
+            i++
+        }
+    }
+
 /**
  * Parse a `lava:user?...` URI into a [ContactCard].
  *
- * Expected format: `lava:user?u=<userId>&k=<base32PublicKey>&n=<displayName>&r=<rendezvousHint>`
+ * Expected format:
+ * `lava:user?p=<personaId>&i=<base64UrlInception>&n=<displayName>[&a=<base64UrlAnnouncements>][&r=<rendezvousHint>]`
  */
+@OptIn(ExperimentalEncodingApi::class)
 public fun parseContactCardUri(uri: String): ContactCard {
     require(uri.startsWith("lava:user?")) { "Invalid contact card URI scheme: $uri" }
     val query = uri.removePrefix("lava:user?")
@@ -664,42 +796,58 @@ public fun parseContactCardUri(uri: String): ContactCard {
             val parts = it.split('=', limit = 2)
             parts[0] to (parts.getOrNull(1) ?: "")
         }
-    val u = params["u"] ?: params["id"]
-    val k = params["k"] ?: params["key"]
+    val p = params["p"] ?: params["u"] ?: params["id"]
+    val i = params["i"]
     val n = params["n"] ?: params["name"]
-    require(u != null && k != null && n != null) {
-        "Missing required parameter (userId, publicKey, or displayName) in contact card URI: $uri"
+    require(p != null && i != null && n != null) {
+        "Missing required parameter (personaId, compactInception, or displayName) in contact card URI: $uri"
     }
-    val decodedName = n.replace("%20", " ")
-    val pubKey = runCatching { k.fromBase32() }.getOrElse { _ -> k.hexToByteArray() }
-    val r = (params["r"] ?: params["rendezvous"])?.replace("%20", " ")
-    val enc =
-        (params["enc"] ?: params["e"])
+    val decodedName = decodeQueryComponent(n)
+    val inceptionBytes = contactCardBase64Url.decode(i)
+    val r =
+        (params["r"] ?: params["rendezvous"])
             ?.takeIf { it.isNotBlank() }
-            ?.let {
-                runCatching { it.hexToByteArray() }.getOrElse { _ -> it.fromBase32() }
-            }
+            ?.let(::decodeQueryComponent)
+    val announcements =
+        params["a"]
+            ?.takeIf { it.isNotBlank() }
+            ?.let { encoded ->
+                val jsonBytes = contactCardBase64Url.decode(encoded)
+                contactCardJson.decodeFromString(
+                    ListSerializer(DeviceSealAnnouncement.serializer()),
+                    jsonBytes.decodeToString(),
+                )
+            } ?: emptyList()
+
     return ContactCard(
-        userId = u,
-        masterPublicKey = pubKey,
+        personaId = p,
+        compactInception = inceptionBytes,
         displayName = decodedName,
+        activeDeviceSealAnnouncements = announcements,
         rendezvousHint = r,
-        encryptionPublicKey = enc,
     )
 }
 
-/** Encode a [ContactCard] as a `lava:user?...` URI. */
+/** Encode a [ContactCard] as a self-contained `lava:user?...` URI. */
+@OptIn(ExperimentalEncodingApi::class)
 public fun ContactCard.toUri(): String {
-    val k = masterPublicKey.toBase32()
-    val encodedName = displayName.replace(" ", "%20")
-    var base = "lava:user?u=$userId&k=$k&n=$encodedName"
-    if (rendezvousHint != null) {
-        base += "&r=${rendezvousHint.replace(" ", "%20")}"
+    val encodedInception = contactCardBase64Url.encode(compactInception)
+    val encodedName = encodeQueryComponent(displayName)
+    val base = StringBuilder("lava:user?p=$personaId&i=$encodedInception&n=$encodedName")
+    if (activeDeviceSealAnnouncements.isNotEmpty()) {
+        val announcementsJson =
+            contactCardJson.encodeToString(
+                ListSerializer(DeviceSealAnnouncement.serializer()),
+                activeDeviceSealAnnouncements,
+            )
+        val encodedAnnouncements =
+            contactCardBase64Url.encode(announcementsJson.encodeToByteArray())
+        base.append("&a=$encodedAnnouncements")
     }
-    if (encryptionPublicKey != null) {
-        base += "&enc=${encryptionPublicKey.toHexString()}"
+    if (!rendezvousHint.isNullOrBlank()) {
+        base.append("&r=${encodeQueryComponent(rendezvousHint)}")
     }
-    return base
+    return base.toString()
 }
 
 // -----------------------------------------------------------------------

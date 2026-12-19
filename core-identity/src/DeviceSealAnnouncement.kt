@@ -85,7 +85,9 @@ public data class DeviceSealAnnouncement(
         }
         if (cache != null) {
             val cachedGraph = cache.graph(pId)
-            if (cachedGraph != null && !cachedGraph.isValid(didKey)) {
+            if (cachedGraph == null) {
+                if (graph == null) return false
+            } else if (!cachedGraph.isValid(didKey)) {
                 return false
             }
         }

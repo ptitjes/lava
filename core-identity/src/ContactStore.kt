@@ -10,6 +10,7 @@ import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -31,13 +32,15 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.identity.PersonaId
 import us.tractat.kuilt.store.DurableStore
 
 /**
  * Storage and reactive management of verified contacts ([ContactCard]s).
  *
  * Models the Peer Keyring as an immutable Quilted [LWWMap] CRDT supporting adding, removing, and
- * causally merging verified contact cards, persisted atomically to [DurableStore].
+ * causally merging verified contact cards, persisted atomically to [DurableStore], and pre-seeding
+ * [IdentityStore.getPersonaCache] upon import and startup.
  */
 public interface ContactStore : AutoCloseable {
     override fun close() {}
@@ -48,16 +51,37 @@ public interface ContactStore : AutoCloseable {
     /** Reactive stream of [ContactCardState] items for UI / repository presentation. */
     public val trustedContacts: StateFlow<List<ContactCardState>>
 
-    /** Add or upsert a verified contact card. */
+    /** Verify and add or upsert a [ContactCard], pre-seeding [PersonaCache]. */
     public suspend fun addContact(contact: ContactCard)
 
-    /** Add or upsert a verified contact card from its state representation. */
+    /** Verify and add or upsert a [ContactCardState], pre-seeding [PersonaCache]. */
     public suspend fun addContact(contact: ContactCardState)
 
-    /** Remove a contact by user ID. Returns true if the contact was removed, false otherwise. */
+    /** Verify and import a [ContactCard], returning failure if tampered or invalid. */
+    public suspend fun importContactCard(contact: ContactCard): Result<ContactCard> =
+        runSuspendCatching {
+            addContact(contact)
+            contact
+        }
+
+    /** Parse, verify, and import a `lava:user?...` URI or JSON payload into the keyring. */
+    public suspend fun importContactCardUri(uriOrText: String): Result<ContactCard> =
+        runSuspendCatching {
+            val card = ContactCard.parse(uriOrText)
+            addContact(card)
+            card
+        }
+
+    /**
+     * Export a contact's public Persona bundle ([Inception] + latest statements) from
+     * [PersonaCache] so a collaborator can assist recovery on a replacement device.
+     */
+    public suspend fun exportContactPublicPersona(personaId: String): InceptionBundle? = null
+
+    /** Remove a contact by Persona ID. Returns true if the contact was removed, false otherwise. */
     public suspend fun removeContact(userId: String): Boolean
 
-    /** Retrieve a contact by user ID. */
+    /** Retrieve a contact by Persona ID. */
     public suspend fun getContact(userId: String): ContactCard?
 
     /** Load contacts from the durable store. */
@@ -123,7 +147,9 @@ public class LavaContactStore(
         }
         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             runSuspendCatching {
-                ensureContactsLoaded()
+                mutex.withLock {
+                    ensureContactsLoadedLocked()
+                }
             }
         }
     }
@@ -133,18 +159,15 @@ public class LavaContactStore(
             return it
         }
         val id =
-            runCatching {
-                val keyPair = identityStore.getLocalDeviceKeyPair()
-                keyPair.signingPublicKeyBytes.toHexString().take(16)
-            }
-                .getOrNull() ?: "local-peer"
+            runCatching { identityStore.getDeviceIdentity().didKey.value }.getOrNull()
+                ?: "local-peer"
         cachedLocalDeviceId = id
         return id
     }
 
-    private suspend fun ensureContactsLoaded() {
+    private suspend fun ensureContactsLoadedLocked() {
         if (!contactsLoaded) {
-            loadContacts()
+            loadContactsLocked()
         }
     }
 
@@ -166,96 +189,151 @@ public class LavaContactStore(
             ListSerializer(ContactCardState.serializer()),
         )
 
-    override suspend fun loadContacts(): LWWMap<String, ContactCard> = mutex.withLock {
+    override suspend fun loadContacts(): LWWMap<String, ContactCard> =
         withContext(dispatcher) {
-            var map = LWWMap.empty<String, ContactCard>()
-
-            try {
-                map = store.read(ContactsKey) ?: LWWMap.empty()
-            } catch (_: Exception) {
-                try {
-                    val legacyList = store.read(LegacyContactsKey).orEmpty()
-                    val localDeviceId = resolveLocalDeviceId()
-                    for (item in legacyList) {
-                        val card = item.toCard()
-                        val ts = if (item.verifiedAt > 0) item.verifiedAt else 1L
-                        lamportClock = maxOf(lamportClock, ts)
-                        val patch = map.set(ReplicaId(localDeviceId), ts, item.userId, card)
-                        map = map.piece(patch.delta)
-                    }
-                } catch (_: Exception) {
-                    map = LWWMap.empty()
-                }
+            mutex.withLock {
+                loadContactsLocked()
             }
-
-            val restoredClock = runCatching { store.read(ContactsClockKey) }.getOrNull() ?: 0L
-            lamportClock = maxOf(lamportClock, restoredClock)
-
-            _contacts.value = map
-            contactsLoaded = true
-            updateTrustedContactsState(map)
-            map
         }
-    }
 
-    private fun updateTrustedContactsState(map: LWWMap<String, ContactCard>) {
+    private suspend fun loadContactsLocked(): LWWMap<String, ContactCard> {
+        var map = LWWMap.empty<String, ContactCard>()
+
+        try {
+            map = store.read(ContactsKey) ?: LWWMap.empty()
+        } catch (_: Exception) {
+            try {
+                val legacyList = store.read(LegacyContactsKey).orEmpty()
+                val localDeviceId = resolveLocalDeviceId()
+                for (item in legacyList) {
+                    val card = item.toCard()
+                    val ts = if (item.verifiedAt > 0) item.verifiedAt else 1L
+                    lamportClock = maxOf(lamportClock, ts)
+                    val patch = map.set(ReplicaId(localDeviceId), ts, item.personaId, card)
+                    map = map.piece(patch.delta)
+                }
+            } catch (_: Exception) {
+                map = LWWMap.empty()
+            }
+        }
+
+        val restoredClock = runCatching { store.read(ContactsClockKey) }.getOrNull() ?: 0L
+        lamportClock = maxOf(lamportClock, restoredClock)
+
+        for (card in map.entries.values) {
+            preSeedContactPersonaCache(identityStore, card)
+        }
+
+        _contacts.value = map
+        contactsLoaded = true
         _trustedContacts.value = map.entries.values.map { it.toState() }
+        return map
     }
 
-    private suspend fun saveContactsInternal(map: LWWMap<String, ContactCard>) {
-        store.write(ContactsKey, map)
-        store.write(ContactsClockKey, lamportClock)
-    }
-
-    override suspend fun addContact(contact: ContactCard): Unit = mutex.withLock {
+    override suspend fun addContact(contact: ContactCard): Unit =
         withContext(dispatcher) {
-            ensureContactsLoaded()
-            val localDeviceId = resolveLocalDeviceId()
-            lamportClock++
-            val patch =
-                _contacts.value.set(ReplicaId(localDeviceId), lamportClock, contact.userId, contact)
-            val updated = _contacts.value.piece(patch.delta)
-            _contacts.value = updated
-            updateTrustedContactsState(updated)
-            saveContactsInternal(updated)
+            mutex.withLock {
+                ensureContactsLoadedLocked()
+                require(preSeedContactPersonaCache(identityStore, contact)) {
+                    "Invalid or tampered ContactCard for ${contact.personaId}"
+                }
+                val verifiedContact =
+                    if (contact.verifiedAt > 0L) contact
+                    else contact.copy(verifiedAt = Clock.System.now().toEpochMilliseconds())
+                val localDeviceId = resolveLocalDeviceId()
+                lamportClock++
+                val patch =
+                    _contacts.value.set(
+                        ReplicaId(localDeviceId),
+                        lamportClock,
+                        verifiedContact.personaId,
+                        verifiedContact,
+                    )
+                val updated = _contacts.value.piece(patch.delta)
+                _contacts.value = updated
+                _trustedContacts.value = updated.entries.values.map { it.toState() }
+                store.write(ContactsKey, updated)
+                store.write(ContactsClockKey, lamportClock)
+            }
         }
-    }
 
     override suspend fun addContact(contact: ContactCardState) {
         addContact(contact.toCard())
     }
 
-    override suspend fun removeContact(userId: String): Boolean = mutex.withLock {
+    override suspend fun exportContactPublicPersona(personaId: String): InceptionBundle? =
         withContext(dispatcher) {
-            ensureContactsLoaded()
-            if (_contacts.value.get(userId) == null) return@withContext false
-            val localDeviceId = resolveLocalDeviceId()
-            lamportClock++
-            val patch = _contacts.value.remove(ReplicaId(localDeviceId), lamportClock, userId)
-            val updated = _contacts.value.piece(patch.delta)
-            _contacts.value = updated
-            updateTrustedContactsState(updated)
-            saveContactsInternal(updated)
-            true
+            val parsedId = PersonaId.parse(personaId) ?: return@withContext null
+            val personaCache = identityStore.getPersonaCache()
+            val cachedGraph = personaCache.graph(parsedId)
+            if (cachedGraph != null) {
+                return@withContext InceptionBundle.of(cachedGraph)
+            }
+            val contact = getContact(personaId) ?: return@withContext null
+            if (!preSeedContactPersonaCache(identityStore, contact)) return@withContext null
+            val seededGraph = personaCache.graph(parsedId) ?: return@withContext null
+            InceptionBundle.of(seededGraph)
         }
-    }
 
-    override suspend fun getContact(userId: String): ContactCard? {
-        ensureContactsLoaded()
-        return _contacts.value.get(userId)
-    }
-
-    override suspend fun merge(remote: LWWMap<String, ContactCard>): Unit = mutex.withLock {
+    override suspend fun removeContact(userId: String): Boolean =
         withContext(dispatcher) {
-            ensureContactsLoaded()
-            val merged = _contacts.value.piece(remote)
-            _contacts.value = merged
-            updateTrustedContactsState(merged)
-            saveContactsInternal(merged)
+            mutex.withLock {
+                ensureContactsLoadedLocked()
+                if (_contacts.value.get(userId) == null) return@withContext false
+                val localDeviceId = resolveLocalDeviceId()
+                lamportClock++
+                val patch = _contacts.value.remove(ReplicaId(localDeviceId), lamportClock, userId)
+                val updated = _contacts.value.piece(patch.delta)
+                _contacts.value = updated
+                _trustedContacts.value = updated.entries.values.map { it.toState() }
+                store.write(ContactsKey, updated)
+                store.write(ContactsClockKey, lamportClock)
+                true
+            }
         }
-    }
+
+    override suspend fun getContact(userId: String): ContactCard? =
+        withContext(dispatcher) {
+            mutex.withLock {
+                ensureContactsLoadedLocked()
+                _contacts.value.get(userId)
+            }
+        }
+
+    override suspend fun merge(remote: LWWMap<String, ContactCard>): Unit =
+        withContext(dispatcher) {
+            mutex.withLock {
+                ensureContactsLoadedLocked()
+                val merged = _contacts.value.piece(remote)
+                for (card in merged.entries.values) {
+                    preSeedContactPersonaCache(identityStore, card)
+                }
+                _contacts.value = merged
+                _trustedContacts.value = merged.entries.values.map { it.toState() }
+                store.write(ContactsKey, merged)
+                store.write(ContactsClockKey, lamportClock)
+            }
+        }
 
     override fun close() {
         scope.cancel()
     }
+}
+
+private suspend fun preSeedContactPersonaCache(
+    identityStore: IdentityStore,
+    card: ContactCard,
+): Boolean {
+    val personaCache = identityStore.getPersonaCache()
+    if (!card.verify(personaCache)) return false
+    val personaId = card.parsedPersonaId ?: return false
+    val inception = card.toInception() ?: return false
+    val mergeResult =
+        personaCache.merge(
+            persona = personaId,
+            statements = listOf(inception),
+            presenterAdmitted = true,
+            now = Clock.System.now().toEpochMilliseconds(),
+        )
+    return mergeResult != null && mergeResult.refused.isEmpty()
 }

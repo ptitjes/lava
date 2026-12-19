@@ -118,4 +118,55 @@ class PersonaRecoveryExecutionTest {
         assertTrue(finalGraph.isRetired)
         assertFalse(finalGraph.isValid(replacementDeviceKey.id))
     }
+
+    @Test
+    fun collaboratorExportsPublicPersonaFromPersonaCacheToRescueReplacementDevice() =
+        kotlinx.coroutines.test.runTest {
+            // Alice mints her Persona with a 24-word RecoveryPhrase and shares her ContactCard with Bob
+            val aliceStore = InMemoryDurableStore()
+            val aliceIdentityStore = LavaIdentityStore(aliceStore)
+            val alicePhrase = RecoveryPhrase.generate()
+            val (alicePersona, aliceBundle) = aliceIdentityStore.mintPersona(alicePhrase)
+            val aliceAnnouncement = checkNotNull(aliceIdentityStore.getDeviceSealAnnouncement())
+            val aliceCard =
+                ContactCard.of(
+                    personaId = alicePersona.id,
+                    inception = aliceBundle.toInception(),
+                    displayName = "Alice",
+                    activeDeviceSealAnnouncements = listOf(aliceAnnouncement),
+                )
+
+            // Bob imports Alice's ContactCard into his ContactStore (pre-seeding Bob's PersonaCache)
+            val bobStore = InMemoryDurableStore()
+            val bobIdentityStore = LavaIdentityStore(bobStore)
+            val bobContactStore = LavaContactStore(bobStore, bobIdentityStore)
+            bobContactStore.addContact(aliceCard)
+
+            // Bob executes "Export Contact's Public Persona" backed by PersonaCache
+            val exportedBundle = bobContactStore.exportContactPublicPersona(aliceCard.personaId)
+            assertNotNull(exportedBundle)
+            assertEquals(alicePersona.id.value, exportedBundle.personaId)
+
+            // Alice loses her Inception bundle and only has her 24-word RecoveryPhrase + Bob's export
+            val replacementStore = InMemoryDurableStore()
+            val replacementIdentityStore = LavaIdentityStore(replacementStore)
+            val parsedFromQr = InceptionBundle.parse(exportedBundle.toQrString())
+            val recoveredPersona =
+                replacementIdentityStore.restorePersona(
+                    recoveryPhrase = alicePhrase,
+                    inceptionBundle = parsedFromQr,
+                    deviceName = "Alice's Replacement Phone",
+                )
+
+            assertEquals(alicePersona.id, recoveredPersona.id)
+            val recoveredGraph =
+                replacementIdentityStore.getPersonaStore().graph(recoveredPersona.id)
+            assertNotNull(recoveredGraph)
+            assertTrue(recoveredGraph.isValid(recoveredPersona.key.id))
+
+            aliceIdentityStore.close()
+            bobContactStore.close()
+            bobIdentityStore.close()
+            replacementIdentityStore.close()
+        }
 }

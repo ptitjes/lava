@@ -414,21 +414,21 @@ public class LavaDeviceRegistryStore(
                 if (deviceId == localDeviceId) return@withLock false
                 val existing = _devices.value.get(deviceId) ?: return@withLock false
 
-                identityStore.revokeDevice(deviceId)
-                val revokedDevice = existing.copy(isRevoked = true)
+                val updatedDevice = existing.copy(isRevoked = true)
                 lamportClock++
                 val patch =
                     _devices.value.set(
                         ReplicaId(localDeviceId),
                         lamportClock,
                         deviceId,
-                        revokedDevice,
+                        updatedDevice,
                     )
                 val updated = _devices.value.piece(patch.delta)
                 _devices.value = updated
-                updateEnrolledDevicesState(localDeviceId, updated)
                 saveDevicesInternal(updated)
-                true
+                val revokedInPersona = identityStore.revokeDevice(deviceId)
+                updateEnrolledDevicesState(localDeviceId, updated)
+                revokedInPersona || updatedDevice.isRevoked
             }
         }
 

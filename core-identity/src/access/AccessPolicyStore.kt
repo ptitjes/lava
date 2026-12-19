@@ -23,6 +23,7 @@ import io.github.ptitjes.lava.core.identity.IdentityStore
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
+import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,11 +42,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.MapSerializer
-import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
-import us.tractat.kuilt.seal.SealPrivateKey
+import us.tractat.kuilt.identity.GrantSubject
+import us.tractat.kuilt.identity.IdentityInternalApi
+import us.tractat.kuilt.identity.KeyScheme
+import us.tractat.kuilt.identity.PersonaGraph
+import us.tractat.kuilt.identity.PersonaId
+import us.tractat.kuilt.identity.RevocationList
 import us.tractat.kuilt.store.DurableStore
 
 @Serializable
@@ -110,6 +113,7 @@ public fun AccessPolicyStore(
     inviteService: InviteService,
     identityStore: IdentityStore,
     contactStore: ContactStore? = null,
+    revocationList: RevocationList? = null,
     peerId: ReplicaId = ReplicaId("peer-default"),
     userId: String = peerId.value,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -121,6 +125,7 @@ public fun AccessPolicyStore(
         inviteService = inviteService,
         identityStore = identityStore,
         contactStore = contactStore,
+        revocationList = revocationList,
         peerId = peerId,
         userId = userId,
         dispatcher = dispatcher,
@@ -136,6 +141,7 @@ public class LavaAccessPolicyStore(
     private val inviteService: InviteService,
     private val identityStore: IdentityStore,
     private val contactStore: ContactStore? = null,
+    private val revocationList: RevocationList? = null,
     private val peerId: ReplicaId = ReplicaId("peer-default"),
     private val userId: String = peerId.value,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -153,6 +159,7 @@ public class LavaAccessPolicyStore(
         inviteService: InviteService,
         identityStore: IdentityStore,
         contactStore: ContactStore? = null,
+        revocationList: RevocationList? = null,
         peerId: ReplicaId,
         config: CoreConfig,
         dispatcher: CoroutineDispatcher,
@@ -163,6 +170,7 @@ public class LavaAccessPolicyStore(
         inviteService = inviteService,
         identityStore = identityStore,
         contactStore = contactStore,
+        revocationList = revocationList,
         peerId = peerId,
         userId = peerId.value,
         dispatcher = dispatcher,
@@ -173,11 +181,7 @@ public class LavaAccessPolicyStore(
     private val mutationMutex = Mutex()
     private val policyFlows =
         AtomicReference<Map<RootId, MutableStateFlow<RootAccessPolicyState>>>(emptyMap())
-    private val userKeyToId = AtomicReference<Map<String, String>>(emptyMap())
-    private val userIdToKey = AtomicReference<Map<String, String>>(emptyMap())
     private val loadedPolicies = AtomicReference<Map<RootId, RootAccessPolicy>>(emptyMap())
-    private val json = Json { ignoreUnknownKeys = true }
-    private val mapSerializer = MapSerializer(String.serializer(), String.serializer())
 
     private val _accessPolicyEvents = MutableSharedFlow<AccessPolicyEvent>(extraBufferCapacity = 64)
     override val accessPolicyEvents: SharedFlow<AccessPolicyEvent> =
@@ -185,6 +189,15 @@ public class LavaAccessPolicyStore(
 
     override fun close() {
         scope.cancel()
+    }
+
+    private suspend fun resolveLocalPersonaId(): String =
+        identityStore.getActivePersona()?.id?.value ?: identityStore.getOrCreateIdentity().userId
+
+    private suspend fun resolvePersonaGraph(personaId: String): PersonaGraph? {
+        val parsed = PersonaId.parse(personaId) ?: return null
+        return identityStore.getPersonaCache().graph(parsed)
+            ?: identityStore.getPersonaStore().graph(parsed)
     }
 
     private fun getOrCreatePolicyFlow(
@@ -214,13 +227,12 @@ public class LavaAccessPolicyStore(
         policy: RootAccessPolicy?,
     ) {
         val localUserId = identityStore.identityState.value?.userId ?: this.userId
-        val keyToIdSnapshot = userKeyToId.load()
         val nextState =
             if (policy != null) {
                 val members =
                     policy.members.entries.map { entry ->
                         MemberPolicyState(
-                            userId = keyToIdSnapshot[entry.key] ?: entry.key,
+                            userId = entry.key,
                             role = entry.value.role,
                             addedAt = entry.value.addedAt,
                             isRevoked = entry.value.revokedAt != null,
@@ -249,33 +261,10 @@ public class LavaAccessPolicyStore(
         flow.update { nextState }
     }
 
-    private fun memberMappingsKey(rootId: RootId): TypedStoreKey<Map<String, String>> =
-        TypedStoreKey("roots/${rootId.value}/members.json", mapSerializer)
-
-    private suspend fun ensureMemberMappingsLoaded(rootId: RootId) {
-        val mappings = store.read(memberMappingsKey(rootId)) ?: return
-        var currentK2I = userKeyToId.load()
-        var currentI2K = userIdToKey.load()
-        val newK2I = currentK2I.toMutableMap()
-        val newI2K = currentI2K.toMutableMap()
-        for ((key, id) in mappings) {
-            newK2I[key] = id
-            newI2K[id] = key
-        }
-        userKeyToId.store(newK2I)
-        userIdToKey.store(newI2K)
-    }
-
-    private suspend fun saveMemberMappings(rootId: RootId) {
-        val k2i = userKeyToId.load()
-        store.write(memberMappingsKey(rootId), k2i)
-    }
-
     private suspend fun loadPolicy(rootId: RootId): RootAccessPolicy? {
         loadedPolicies.load()[rootId]?.let {
             return it
         }
-        ensureMemberMappingsLoaded(rootId)
         val bytes = store.read(DurableStoreKeys.rootPolicy(rootId)) ?: return null
         val policy = runCatching { RootAccessPolicy.deserialize(bytes) }.getOrNull() ?: return null
         loadedPolicies.update { it + (rootId to policy) }
@@ -286,7 +275,6 @@ public class LavaAccessPolicyStore(
         loadedPolicies.update { it + (rootId to policy) }
         val bytes = RootAccessPolicy.serialize(policy)
         store.write(DurableStoreKeys.rootPolicy(rootId), bytes)
-        saveMemberMappings(rootId)
     }
 
     override fun observePolicy(rootId: RootId): StateFlow<RootAccessPolicyState> {
@@ -294,12 +282,11 @@ public class LavaAccessPolicyStore(
             getOrCreatePolicyFlow(rootId) {
                 val cachedPolicy = loadedPolicies.load()[rootId]
                 val localUserId = identityStore.identityState.value?.userId ?: this.userId
-                val keyToIdSnapshot = userKeyToId.load()
                 val initialMembers =
                     if (cachedPolicy != null) {
                         cachedPolicy.members.entries.map { entry ->
                             MemberPolicyState(
-                                userId = keyToIdSnapshot[entry.key] ?: entry.key,
+                                userId = entry.key,
                                 role = entry.value.role,
                                 addedAt = entry.value.addedAt,
                                 isRevoked = entry.value.revokedAt != null,
@@ -356,95 +343,20 @@ public class LavaAccessPolicyStore(
             }
             .await()
 
+    @OptIn(IdentityInternalApi::class)
     override suspend fun grantAccess(rootId: RootId, userId: String, role: AccessRole): Unit =
         scope
             .async {
                 mutationMutex.withLock {
-                    val localUserId =
-                        identityStore.identityState.value?.userId
-                            ?: this@LavaAccessPolicyStore.userId
-                    var policy = loadPolicy(rootId)
-                    if (policy == null) {
-                        val ownerKeyPair = SealPrivateKey.generate()
-                        val ownerKey = ownerKeyPair.publicKey.encoded()
-                        val ownerKeyHex = ownerKey.toHexString()
-                        userKeyToId.update { it + (ownerKeyHex to localUserId) }
-                        userIdToKey.update { it + (localUserId to ownerKeyHex) }
-                        policy =
-                            RootAccessPolicy.create(
-                                replicaId = peerId,
-                                rootId = rootId,
-                                ownerId = ownerKey,
-                            )
-                    }
+                    val localPersonaId = resolveLocalPersonaId()
+                    val policy =
+                        loadPolicy(rootId)
+                            ?: createInitialPolicyWithLocalAnnouncement(rootId, localPersonaId)
 
-                    if (userId == localUserId || userId == this@LavaAccessPolicyStore.userId) {
-                        val idToKeySnapshot = userIdToKey.load()
-                        val keyHex =
-                            idToKeySnapshot[localUserId]
-                                ?: idToKeySnapshot[this@LavaAccessPolicyStore.userId]
-                        if (keyHex != null && role != AccessRole.Owner) {
-                            policy.updateMemberRole(
-                                replicaId = peerId,
-                                memberKeyHex = keyHex,
-                                newRole = role,
-                            )
-                        }
+                    if (userId == localPersonaId || userId == this@LavaAccessPolicyStore.userId) {
+                        grantLocalMemberAccess(rootId, policy, localPersonaId, userId, role)
                     } else {
-                        val contact = contactStore?.getContact(userId)
-                        if (contact != null) {
-                            val masterHex = contact.masterPublicKeyHex
-                            val encKey =
-                                contact.encryptionPublicKeyHex
-                                    .takeIf { it.isNotBlank() }
-                                    ?.let {
-                                        runCatching { it.hexToByteArray() }.getOrNull()
-                                    }
-                            userKeyToId.update { it + (masterHex to userId) }
-                            userIdToKey.update { it + (userId to masterHex) }
-                            val contentKey =
-                                keyManagementService.getOrCreateRootContentKey(
-                                    rootId = rootId,
-                                    epoch = policy.activeEpoch,
-                                )
-                            policy.addMemberWithAnnouncements(
-                                replicaId = peerId,
-                                memberMasterPublicKeyHex = masterHex,
-                                announcements = emptyList(),
-                                role = role,
-                                rootContentKey = contentKey,
-                                fallbackEncryptionPublicKey = encKey,
-                            )
-                        } else {
-                            val existingKeyHex = userIdToKey.load()[userId]
-                            if (
-                                existingKeyHex != null &&
-                                    policy.members.entries.containsKey(existingKeyHex)
-                            ) {
-                                policy.updateMemberRole(
-                                    replicaId = peerId,
-                                    memberKeyHex = existingKeyHex,
-                                    newRole = role,
-                                )
-                            } else {
-                                val sealKey = SealPrivateKey.generate()
-                                val dummyMemberKey = sealKey.publicKey.encoded()
-                                val memberHex = dummyMemberKey.toHexString()
-                                userKeyToId.update { it + (memberHex to userId) }
-                                userIdToKey.update { it + (userId to memberHex) }
-                                val contentKey =
-                                    keyManagementService.getOrCreateRootContentKey(
-                                        rootId = rootId,
-                                        epoch = policy.activeEpoch,
-                                    )
-                                policy.addMember(
-                                    replicaId = peerId,
-                                    memberEncryptionPublicKey = dummyMemberKey,
-                                    role = role,
-                                    rootContentKey = contentKey,
-                                )
-                            }
-                        }
+                        grantRemoteMemberAccess(rootId, policy, userId, role)
                     }
 
                     savePolicy(rootId, policy)
@@ -455,6 +367,126 @@ public class LavaAccessPolicyStore(
             }
             .await()
 
+    private suspend fun createInitialPolicyWithLocalAnnouncement(
+        rootId: RootId,
+        localPersonaId: String,
+    ): RootAccessPolicy {
+        val policy =
+            RootAccessPolicy.create(
+                replicaId = peerId,
+                rootId = rootId,
+                ownerId = localPersonaId,
+            )
+        sealLocalAnnouncementIfPresent(rootId, policy, localPersonaId)
+        return policy
+    }
+
+    private suspend fun grantLocalMemberAccess(
+        rootId: RootId,
+        policy: RootAccessPolicy,
+        localPersonaId: String,
+        userId: String,
+        role: AccessRole,
+    ) {
+        val targetId = if (policy.isMember(userId)) userId else localPersonaId
+        if (policy.isMember(targetId) && role != AccessRole.Owner) {
+            policy.updateMemberRole(
+                replicaId = peerId,
+                memberPersonaId = targetId,
+                newRole = role,
+            )
+        }
+        sealLocalAnnouncementIfPresent(rootId, policy, localPersonaId)
+    }
+
+    private suspend fun sealLocalAnnouncementIfPresent(
+        rootId: RootId,
+        policy: RootAccessPolicy,
+        localPersonaId: String,
+    ) {
+        val localAnnouncement =
+            runCatching { identityStore.getDeviceSealAnnouncement() }.getOrNull() ?: return
+        if (policy.deviceSealAnnouncements.containsKey(localAnnouncement.payload.deviceDidKey)) {
+            return
+        }
+        val localGraph = resolvePersonaGraph(localPersonaId)
+        if (
+            policy.publishDeviceSealAnnouncement(
+                announcement = localAnnouncement,
+                personaGraph = localGraph,
+            )
+        ) {
+            val contentKey =
+                keyManagementService.getOrCreateRootContentKey(
+                    rootId = rootId,
+                    epoch = policy.activeEpoch,
+                )
+            policy.sealMissingKeyBoxesForActiveDevices(
+                rootContentKey = contentKey,
+                personaCache = identityStore.getPersonaCache(),
+                personaGraphs = localGraph?.let { mapOf(localPersonaId to it) } ?: emptyMap(),
+            )
+        }
+    }
+
+    @OptIn(IdentityInternalApi::class)
+    private suspend fun grantRemoteMemberAccess(
+        rootId: RootId,
+        policy: RootAccessPolicy,
+        userId: String,
+        role: AccessRole,
+    ) {
+        val contact = contactStore?.getContact(userId)
+        if (contact != null) {
+            val personaCache = identityStore.getPersonaCache()
+            require(contact.verify(personaCache)) {
+                "Invalid or tampered ContactCard for ${contact.personaId}"
+            }
+            val parsedId = contact.parsedPersonaId
+            if (parsedId != null && personaCache.graph(parsedId) == null) {
+                contact.toInception()?.let { inception ->
+                    personaCache.merge(
+                        persona = parsedId,
+                        statements = listOf(inception),
+                        presenterAdmitted = true,
+                        now = Clock.System.now().toEpochMilliseconds(),
+                    )
+                }
+            }
+            val contentKey =
+                keyManagementService.getOrCreateRootContentKey(
+                    rootId = rootId,
+                    epoch = policy.activeEpoch,
+                )
+            val graph =
+                resolvePersonaGraph(userId)
+                    ?: contact.toInception()?.let { PersonaGraph.of(it, KeyScheme.P256) }
+            policy.addMember(
+                replicaId = peerId,
+                memberPersonaId = contact.personaId,
+                role = role,
+                rootContentKey = contentKey,
+                announcements = contact.activeDeviceSealAnnouncements,
+                personaGraph = graph,
+                personaCache = personaCache,
+            )
+        } else if (policy.isMember(userId)) {
+            policy.updateMemberRole(
+                replicaId = peerId,
+                memberPersonaId = userId,
+                newRole = role,
+            )
+        } else {
+            policy.addMember(
+                replicaId = peerId,
+                memberPersonaId = userId,
+                role = role,
+                rootContentKey = ByteArray(0),
+                announcements = emptyList(),
+            )
+        }
+    }
+
     override suspend fun selfPublishDeviceSealAnnouncement(
         rootId: RootId,
         announcement: DeviceSealAnnouncement,
@@ -463,8 +495,24 @@ public class LavaAccessPolicyStore(
             .async {
                 mutationMutex.withLock {
                     val policy = loadPolicy(rootId) ?: return@withLock false
-                    val published = policy.publishDeviceSealAnnouncement(announcement)
+                    val graph = resolvePersonaGraph(announcement.payload.personaId)
+                    val published =
+                        policy.publishDeviceSealAnnouncement(
+                            announcement = announcement,
+                            personaGraph = graph,
+                        )
                     if (published) {
+                        val contentKey =
+                            keyManagementService.getRootContentKey(rootId, policy.activeEpoch)
+                        if (contentKey != null) {
+                            policy.sealMissingKeyBoxesForActiveDevices(
+                                rootContentKey = contentKey,
+                                personaCache = identityStore.getPersonaCache(),
+                                personaGraphs =
+                                    graph?.let { mapOf(announcement.payload.personaId to it) }
+                                        ?: emptyMap(),
+                            )
+                        }
                         savePolicy(rootId, policy)
                         val (flow, _) = getOrCreatePolicyFlow(rootId)
                         updatePolicyFlow(rootId, flow, policy)
@@ -480,23 +528,34 @@ public class LavaAccessPolicyStore(
             .async {
                 mutationMutex.withLock {
                     val policy = loadPolicy(rootId) ?: return@withLock null
-                    ensureMemberMappingsLoaded(rootId)
-
-                    val targetKeyHex = userIdToKey.load()[userId] ?: userId
-                    val memberKey =
+                    val memberId =
                         policy.members.entries.keys.firstOrNull { k ->
-                            k == targetKeyHex ||
-                                userKeyToId.load()[k] == userId ||
-                                k.startsWith(userId)
+                            k == userId || k.startsWith(userId)
                         } ?: return@withLock null
+
+                    val personaCache = identityStore.getPersonaCache()
+                    val personaGraphs = mutableMapOf<String, PersonaGraph>()
+                    for (activeId in policy.activeMemberIds) {
+                        if (activeId == memberId) continue
+                        resolvePersonaGraph(activeId)?.let { personaGraphs[activeId] = it }
+                    }
 
                     val newContentKey = RootAccessPolicy.generateRootContentKey()
                     val result =
                         policy.revokeMemberWithRatchet(
                             replicaId = peerId,
-                            memberKeyHex = memberKey,
+                            memberPersonaId = memberId,
                             newRootContentKey = newContentKey,
+                            personaCache = personaCache,
+                            personaGraphs = personaGraphs,
                         )
+
+                    PersonaId.parse(memberId)?.let { revokedPersonaId ->
+                        revocationList?.revoke(
+                            GrantSubject.Persona(revokedPersonaId),
+                            Clock.System.now().toEpochMilliseconds() + 1L,
+                        )
+                    }
 
                     keyManagementService.storeRootContentKey(
                         rootId = rootId,
@@ -518,15 +577,12 @@ public class LavaAccessPolicyStore(
                     )
                     _accessPolicyEvents.emit(AccessPolicyEvent.PolicyMutated(rootId, policy))
 
-                    val keyToIdSnapshot = userKeyToId.load()
                     val remainingMembers =
-                        policy.members.entries
-                            .filter { it.value.revokedAt == null }
-                            .map { keyToIdSnapshot[it.key] ?: it.key }
+                        policy.members.entries.filter { it.value.revokedAt == null }.keys.toList()
                     KeyRatchetState(
                         newEpoch = result.newEpoch,
                         previousEpoch = result.previousEpoch,
-                        revokedUserId = userId,
+                        revokedUserId = memberId,
                         encapsulatedMembers = remainingMembers,
                     )
                 }
@@ -541,32 +597,62 @@ public class LavaAccessPolicyStore(
                         runCatching { RootAccessPolicy.deserialize(remoteBytes) }.getOrNull()
                             ?: return@withLock false
                     val existing = loadPolicy(rootId)
-                    val changed =
-                        if (existing != null) {
+
+                    val personaCache = identityStore.getPersonaCache()
+                    val personaGraphs = mutableMapOf<String, PersonaGraph>()
+                    val verifiedAnnouncements = mutableMapOf<String, DeviceSealAnnouncement>()
+                    for ((didKey, announcement) in remotePolicy.deviceSealAnnouncements) {
+                        val pId = announcement.payload.personaId
+                        val isActiveInIncoming = remotePolicy.isActiveMember(pId)
+                        val isActiveInExisting = existing?.isActiveMember(pId) ?: true
+                        if (!isActiveInIncoming || !isActiveInExisting) continue
+                        val graph = resolvePersonaGraph(pId)
+                        if (graph != null) personaGraphs[pId] = graph
+                        if (announcement.verify(graph = graph)) {
+                            verifiedAnnouncements[didKey] = announcement
+                        }
+                    }
+
+                    val targetPolicy: RootAccessPolicy
+                    val changed: Boolean
+                    if (existing != null) {
+                        changed =
                             existing.merge(
                                 remoteMembers = remotePolicy.members,
                                 remoteEpoch = remotePolicy.activeEpoch,
                                 remoteKeyDistribution = remotePolicy.keyDistribution,
                                 remoteEpochKeyStore = remotePolicy.epochKeyStore,
-                                remoteDeviceSealAnnouncements =
-                                    remotePolicy.deviceSealAnnouncements,
+                                remoteDeviceSealAnnouncements = verifiedAnnouncements,
+                            )
+                        targetPolicy = existing
+                    } else {
+                        targetPolicy =
+                            remotePolicy.copy(deviceSealAnnouncements = verifiedAnnouncements)
+                        changed = true
+                    }
+
+                    val currentEpochKey =
+                        keyManagementService.getRootContentKey(rootId, targetPolicy.activeEpoch)
+                    val newlySealed =
+                        if (currentEpochKey != null) {
+                            targetPolicy.sealMissingKeyBoxesForActiveDevices(
+                                rootContentKey = currentEpochKey,
+                                personaCache = personaCache,
+                                personaGraphs = personaGraphs,
                             )
                         } else {
-                            savePolicy(rootId, remotePolicy)
-                            val (flow, _) = getOrCreatePolicyFlow(rootId)
-                            updatePolicyFlow(rootId, flow, remotePolicy)
-                            _accessPolicyEvents.emit(
-                                AccessPolicyEvent.PolicyMutated(rootId, remotePolicy),
-                            )
-                            return@withLock true
+                            emptyList()
                         }
-                    if (changed) {
-                        savePolicy(rootId, existing)
+
+                    if (changed || newlySealed.isNotEmpty()) {
+                        savePolicy(rootId, targetPolicy)
                         val (flow, _) = getOrCreatePolicyFlow(rootId)
-                        updatePolicyFlow(rootId, flow, existing)
-                        _accessPolicyEvents.emit(AccessPolicyEvent.PolicyMutated(rootId, existing))
+                        updatePolicyFlow(rootId, flow, targetPolicy)
+                        _accessPolicyEvents.emit(
+                            AccessPolicyEvent.PolicyMutated(rootId, targetPolicy),
+                        )
                     }
-                    changed
+                    changed || newlySealed.isNotEmpty()
                 }
             }
             .await()
@@ -589,11 +675,8 @@ public class LavaAccessPolicyStore(
     override suspend fun canWrite(rootId: RootId, authorPublicKeyHex: String): Boolean =
         withContext(dispatcher) {
             val policy = loadPolicy(rootId) ?: return@withContext true
-            val idToKeySnapshot = userIdToKey.load()
-            val targetKeyHex = idToKeySnapshot[authorPublicKeyHex] ?: authorPublicKeyHex
-            val result = policy.verifyCommitAuthorized(authorPublicKeyHex = targetKeyHex)
+            val result = policy.verifyCommitAuthorized(authorPersonaId = authorPublicKeyHex)
             result is CommitAuthorizationResult.Authorized ||
-                idToKeySnapshot.containsKey(authorPublicKeyHex) ||
                 authorPublicKeyHex == this@LavaAccessPolicyStore.userId
         }
 
@@ -604,9 +687,7 @@ public class LavaAccessPolicyStore(
         withContext(dispatcher) {
             val policy =
                 loadPolicy(rootId) ?: return@withContext CommitAuthorizationResult.Authorized
-            val idToKeySnapshot = userIdToKey.load()
-            val targetKeyHex = idToKeySnapshot[authorPublicKeyHex] ?: authorPublicKeyHex
-            policy.verifyCommitAuthorized(authorPublicKeyHex = targetKeyHex)
+            policy.verifyCommitAuthorized(authorPersonaId = authorPublicKeyHex)
         }
 
     override suspend fun getRootInviteUri(rootId: RootId, wsEndpoint: String): String? =
