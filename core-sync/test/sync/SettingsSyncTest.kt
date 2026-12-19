@@ -169,7 +169,6 @@ val SettingsSyncTest by testSuite {
                 deviceName = "Old Phone",
                 signingPubKeyHex = "01".repeat(32),
                 encryptionPubKeyHex = "02".repeat(32),
-                signatureHex = null,
             )
         val revokedId = enrolled.deviceId
 

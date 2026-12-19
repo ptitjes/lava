@@ -2,14 +2,17 @@ package io.github.ptitjes.lava.core.identity
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.foundation.storage.read
+import io.github.ptitjes.lava.core.foundation.storage.write
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.first
+import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.identity.DeviceRank
 import us.tractat.kuilt.identity.IdentityInternalApi
 import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
@@ -23,6 +26,7 @@ import us.tractat.kuilt.identity.StatementSignature
 import us.tractat.kuilt.identity.endorse
 import us.tractat.kuilt.identity.revoke
 import us.tractat.kuilt.store.InMemoryDurableStore
+import us.tractat.kuilt.store.StoreKey
 
 val IdentityStoreTest by testSuite {
 
@@ -62,7 +66,7 @@ val IdentityStoreTest by testSuite {
             identityStore.close()
         }
 
-        test("reloads existing identity and certificate across store restart") {
+        test("reloads existing Persona identity and sync secret across store restart") {
             val store = InMemoryDurableStore()
             val deviceKeyStore = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
             val identityStore1 = LavaIdentityStore(store, deviceKeyStore)
@@ -305,6 +309,125 @@ val IdentityStoreTest by testSuite {
             assertFalse(graphAfterRevoke.isValid(dev2Key.id))
 
             idStore1Reopened.close()
+        }
+    }
+
+    testSuite("Legacy 0.7.8 and invalid stored identity handling") {
+        test("treats legacy 0.7.8 self.json payload as absent and bootstraps cleanly") {
+            val store = InMemoryDurableStore()
+            val legacyJson =
+                """
+                {
+                  "peerId": "peer-legacy",
+                  "masterPrivateKeyHex": "aa",
+                  "masterPublicKeyHex": "bb",
+                  "deviceSigningPrivateKeyHex": "cc",
+                  "deviceSigningPublicKeyHex": "dd",
+                  "deviceEncryptionPrivateKeyHex": "ee",
+                  "deviceEncryptionPublicKeyHex": "ff"
+                }
+                """.trimIndent()
+            store.write(StoreKey("identity/self.json"), legacyJson.encodeToByteArray())
+
+            assertFalse(IdentityStore.hasPersistedIdentity(store))
+            assertNull(IdentityStore.getPersistedPeerId(store))
+
+            val identityStore = LavaIdentityStore(store)
+            assertFalse(identityStore.hasPersistedIdentity())
+            assertNull(identityStore.getActivePersonaOrNull())
+
+            val state = identityStore.getOrCreateIdentity()
+            assertTrue(state.userId.startsWith("persona:"))
+            assertNotNull(identityStore.getActivePersonaOrNull())
+            assertTrue(IdentityStore.hasPersistedIdentity(store))
+            assertNotNull(IdentityStore.getPersistedPeerId(store))
+
+            identityStore.close()
+        }
+
+        test("treats corrupt self.json bytes as absent and allows adoptPairedPersona") {
+            val hostStore = InMemoryDurableStore()
+            val hostKeyStore = InMemoryDeviceKeyStore()
+            val hostIdentity = LavaIdentityStore(hostStore, hostKeyStore)
+            val recoveryPhrase = RecoveryPhrase.fromEntropy(ByteArray(32) { (it + 31).toByte() })
+            val (hostPersona, _) = hostIdentity.mintPersona(recoveryPhrase, "Host")
+
+            val targetStore = InMemoryDurableStore()
+            targetStore.write(StoreKey("identity/self.json"), "{not-valid-json".encodeToByteArray())
+
+            assertFalse(IdentityStore.hasPersistedIdentity(targetStore))
+            assertNull(IdentityStore.getPersistedPeerId(targetStore))
+
+            val targetKeyStore = InMemoryDeviceKeyStore()
+            val targetIdentity = LavaIdentityStore(targetStore, targetKeyStore)
+            val pairingKey = targetIdentity.getOrCreatePairingDeviceKey()
+            val sealPriv = us.tractat.kuilt.seal.SealPrivateKey.generate()
+            val endorse =
+                hostIdentity.getPersonaStore().endorse(
+                    persona = hostPersona.id,
+                    by = hostPersona.key,
+                    key = pairingKey.id,
+                    sealingKey = pairingKey.sealingKey,
+                    rank = DeviceRank.Trusted,
+                )
+            assertIs<PersonaWrite.Written<*>>(endorse)
+
+            val wiresHex = hostIdentity.exportLocalPersonaStatements().map { it.toHexString() }
+            assertTrue(
+                targetIdentity.adoptPairedPersona(
+                    personaKey = pairingKey,
+                    statementsWireHex = wiresHex,
+                    sealPrivateKey = sealPriv,
+                    friendlyName = "Adopted Device",
+                    personalSyncSecret = ByteArray(32) { 9 },
+                ),
+            )
+            assertEquals(hostPersona.id.value, targetIdentity.getOrCreateIdentity().userId)
+            assertEquals(hostPersona.id, targetIdentity.getActivePersonaOrNull()?.id)
+
+            targetIdentity.close()
+            hostIdentity.close()
+        }
+
+        test("rejects StoredProfileIdentity with invalid personaId or missing PersonaStore entry") {
+            val invalidPersonaStore = InMemoryDurableStore()
+            invalidPersonaStore.write(
+                LavaIdentityStore.Companion.SelfIdentityKey,
+                StoredProfileIdentity(
+                    peerId = ReplicaId("peer-invalid"),
+                    personaId = "not-a-persona-id",
+                    inceptionWireHex = "00",
+                    deviceDidKey = "did:key:zDnInvalid",
+                    deviceEncryptionPrivateKeyHex = "04",
+                    deviceEncryptionPublicKeyHex = "05",
+                ),
+            )
+            val invalidStore = LavaIdentityStore(invalidPersonaStore)
+            assertNull(invalidStore.getActivePersonaOrNull())
+            assertNull(invalidStore.identityState.value)
+            assertFailsWith<IllegalStateException> {
+                invalidStore.getOrCreateIdentity()
+            }
+            assertNull(invalidStore.identityState.value)
+            invalidStore.close()
+
+            // Also verify valid PersonaId format that is absent from PersonaStore is rejected
+            val seedStore = InMemoryDurableStore()
+            val seedIdentity = LavaIdentityStore(seedStore)
+            seedIdentity.getOrCreateIdentity()
+            val validStored = checkNotNull(seedStore.read(LavaIdentityStore.Companion.SelfIdentityKey))
+            seedIdentity.close()
+
+            val missingPersonaStore = InMemoryDurableStore()
+            missingPersonaStore.write(LavaIdentityStore.Companion.SelfIdentityKey, validStored)
+            val missingStore = LavaIdentityStore(missingPersonaStore)
+            assertNull(missingStore.getActivePersonaOrNull())
+            assertNull(missingStore.identityState.value)
+            assertFailsWith<IllegalStateException> {
+                missingStore.getOrCreateIdentity()
+            }
+            assertNull(missingStore.identityState.value)
+            missingStore.close()
         }
     }
 }

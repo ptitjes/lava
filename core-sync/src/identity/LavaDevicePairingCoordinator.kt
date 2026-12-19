@@ -585,7 +585,7 @@ private constructor(
                                                     deviceId = transportDid,
                                                     deviceName = effectiveName,
                                                     deviceDidKey = personaKey.id.value,
-                                                    deviceSigningPublicKeyHex = transportDid,
+                                                    deviceSigningPublicKeyHex = personaKey.id.value,
                                                     deviceEncryptionPublicKeyHex = sealPubHex,
                                                     enrolledAt =
                                                         Clock.System.now().toEpochMilliseconds(),
@@ -607,7 +607,6 @@ private constructor(
                                                             dev.deviceEncryptionPublicKeyHex,
                                                         enrolledAt = dev.enrolledAt,
                                                         isRevoked = dev.isRevoked,
-                                                        signatureHex = dev.signatureHex,
                                                         sealAnnouncement = dev.sealAnnouncement,
                                                     ),
                                                 )
@@ -947,7 +946,7 @@ private constructor(
                                 deviceId = hello.transportDeviceDidKey,
                                 deviceName = effectiveDeviceName,
                                 deviceDidKey = hello.didKey,
-                                deviceSigningPublicKeyHex = hello.transportDeviceDidKey,
+                                deviceSigningPublicKeyHex = hello.didKey,
                                 deviceEncryptionPublicKeyHex = hello.sealPublicKeyHex,
                                 enrolledAt = Clock.System.now().toEpochMilliseconds(),
                                 isRevoked = false,

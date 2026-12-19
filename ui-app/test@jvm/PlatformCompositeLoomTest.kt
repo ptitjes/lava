@@ -333,16 +333,18 @@ val PlatformCompositeLoomTest by testSuite {
         }
     }
 
-    test("Two AppGraph instances perform live multi-instance device pairing handshake and certificate delegation via DevicePairingPresenter") {
+    test("Two AppGraph instances perform live multi-instance device pairing handshake and Persona endorsement via DevicePairingPresenter") {
         InMemoryMeshLoom.reset()
         val hostLoom = InMemoryMeshLoom(PeerId("enrolling-peer"))
         val joinerLoom = InMemoryMeshLoom(PeerId("authorizing-peer"))
 
         val storeEnrolling = InMemoryDurableStore()
         val storeAuthorizing = InMemoryDurableStore()
+        val keyStoreEnrolling = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
+        val keyStoreAuthorizing = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
 
-        val graphEnrolling = createStartedInMemoryCoreGraph(peerId = "enrolling-peer", loom = hostLoom, store = storeEnrolling)
-        val graphAuthorizing = createStartedInMemoryCoreGraph(peerId = "authorizing-peer", loom = joinerLoom, store = storeAuthorizing)
+        val graphEnrolling = createStartedInMemoryCoreGraph(peerId = "enrolling-peer", loom = hostLoom, store = storeEnrolling, deviceKeyStore = keyStoreEnrolling)
+        val graphAuthorizing = createStartedInMemoryCoreGraph(peerId = "authorizing-peer", loom = joinerLoom, store = storeAuthorizing, deviceKeyStore = keyStoreAuthorizing)
 
         graphEnrolling.identityStore.getOrCreateIdentity()
         graphAuthorizing.identityStore.getOrCreateIdentity()
@@ -425,11 +427,11 @@ val PlatformCompositeLoomTest by testSuite {
             graphAuthorizing.close()
         }
 
-        // 8. Verify restart survival: recreate both instances with their durable stores
+        // 8. Verify restart survival: recreate both instances with their durable stores and device key stores
         val restartedHostLoom = InMemoryMeshLoom(PeerId("enrolling-peer"))
         val restartedJoinerLoom = InMemoryMeshLoom(PeerId("authorizing-peer"))
-        val restartedEnrolling = createStartedInMemoryCoreGraph(peerId = "enrolling-peer", loom = restartedHostLoom, store = storeEnrolling)
-        val restartedAuthorizing = createStartedInMemoryCoreGraph(peerId = "authorizing-peer", loom = restartedJoinerLoom, store = storeAuthorizing)
+        val restartedEnrolling = createStartedInMemoryCoreGraph(peerId = "enrolling-peer", loom = restartedHostLoom, store = storeEnrolling, deviceKeyStore = keyStoreEnrolling)
+        val restartedAuthorizing = createStartedInMemoryCoreGraph(peerId = "authorizing-peer", loom = restartedJoinerLoom, store = storeAuthorizing, deviceKeyStore = keyStoreAuthorizing)
 
         try {
             restartedEnrolling.identityStore.getOrCreateIdentity()

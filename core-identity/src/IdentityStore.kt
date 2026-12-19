@@ -271,10 +271,10 @@ public interface IdentityStore : AutoCloseable {
             )
 
         public suspend fun hasPersistedIdentity(store: DurableStore): Boolean =
-            store.read(SelfIdentityKey) != null
+            readStoredIdentityOrNull(store) != null
 
         public suspend fun getPersistedPeerId(store: DurableStore): String? =
-            store.read(SelfIdentityKey)?.peerId?.value
+            readStoredIdentityOrNull(store)?.peerId?.value
 
         public suspend fun bootstrap(
             store: DurableStore,
@@ -362,7 +362,7 @@ public class LavaIdentityStore(
         lifecycle.registerCloseable { closeSuspending() }
         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             runSuspendCatching {
-                if (store.read(SelfIdentityKey) != null) {
+                if (readStoredIdentityOrNull(store) != null) {
                     ensureLoaded()
                 }
             }
@@ -402,12 +402,10 @@ public class LavaIdentityStore(
         withContext(dispatcher) {
             identityMutex.withLock {
                 if (activePersona != null) return@withLock activePersona
-                val existing =
-                    runSuspendCatching { store.read(SelfIdentityKey) }.getOrNull()
-                        ?: return@withLock null
+                val existing = readStoredIdentityOrNull(store) ?: return@withLock null
                 val pStore = getPersonaStoreLocked()
-                applyStoredIdentityLocked(existing, pStore)
-                activePersona
+                runSuspendCatching { applyStoredIdentityLocked(existing, pStore) }
+                    .fold(onSuccess = { activePersona }, onFailure = { null })
             }
         }
 
@@ -460,7 +458,7 @@ public class LavaIdentityStore(
         withContext(dispatcher) {
             identityMutex.withLock {
                 val persona = activePersona ?: return@withLock
-                val existing = store.read(SelfIdentityKey) ?: return@withLock
+                val existing = readStoredIdentityOrNull(store) ?: return@withLock
                 val sealPub =
                     localDeviceKeyPair?.sealPublicKey
                         ?: SealPublicKey.decode(
@@ -508,8 +506,7 @@ public class LavaIdentityStore(
     }
 
     override suspend fun hasPersistedIdentity(): Boolean = identityMutex.withLock {
-        localDeviceKeyPair != null ||
-            runSuspendCatching { store.read(SelfIdentityKey) }.getOrNull() != null
+        localDeviceKeyPair != null || readStoredIdentityOrNull(store) != null
     }
 
     override suspend fun getPeerId(): String {
@@ -716,7 +713,7 @@ public class LavaIdentityStore(
         pStore: PersonaStore,
     ) {
         activePersona = pStore.personas().firstOrNull { it.id == persona.id } ?: persona
-        val stored = runSuspendCatching { store.read(SelfIdentityKey) }.getOrNull() ?: return
+        val stored = readStoredIdentityOrNull(store) ?: return
         val refreshedAnnouncement =
             stored.deviceSealAnnouncementJson?.let { rawJson ->
                 runCatching { json.decodeFromString(DeviceSealAnnouncement.serializer(), rawJson) }
@@ -807,7 +804,7 @@ public class LavaIdentityStore(
 
     private suspend fun ensureActivePersonaLoadedLocked() {
         if (activePersona != null) return
-        val existing = runSuspendCatching { store.read(SelfIdentityKey) }.getOrNull() ?: return
+        val existing = readStoredIdentityOrNull(store) ?: return
         applyStoredIdentityLocked(existing, getPersonaStoreLocked())
     }
 
@@ -883,15 +880,9 @@ public class LavaIdentityStore(
         }
 
         val pStore = getPersonaStoreLocked()
-        val existing = runSuspendCatching { store.read(SelfIdentityKey) }.getOrNull()
+        val existing = readStoredIdentityOrNull(store)
         if (existing != null) {
-            try {
-                return@withLock applyStoredIdentityLocked(existing, pStore)
-            } catch (c: CancellationException) {
-                throw c
-            } catch (_: Exception) {
-                // Fall through to bootstrap below
-            }
+            return@withLock applyStoredIdentityLocked(existing, pStore)
         }
 
         val bootstrapped = bootstrap(store, deviceKeyStore, dispatcher, pStore)
@@ -902,25 +893,30 @@ public class LavaIdentityStore(
         stored: StoredProfileIdentity,
         pStore: PersonaStore,
     ): DeviceKeyPair {
-        val pId = PersonaId.parse(stored.personaId)
-        if (pId != null && stored.inceptionWireHex.isNotBlank()) {
-            activePersona = pStore.personas().firstOrNull { it.id == pId }
-            activeInceptionBundle = InceptionBundle(stored.personaId, stored.inceptionWireHex)
-            activeAnnouncement =
-                stored.deviceSealAnnouncementJson?.let { rawJson ->
-                    runCatching {
-                        json.decodeFromString(DeviceSealAnnouncement.serializer(), rawJson)
-                    }
-                        .getOrNull()
-                }
-            _personaGraph.value = pStore.graph(pId)
-        } else {
-            activePersona = null
-            activeInceptionBundle = null
-            activeAnnouncement = null
-            _personaGraph.value = null
+        val pId =
+            PersonaId.parse(stored.personaId)
+                ?: error("Stored identity has invalid personaId: '${stored.personaId}'")
+        check(stored.inceptionWireHex.isNotBlank()) {
+            "Stored identity for ${pId.value} is missing inceptionWireHex"
         }
-        refreshAnomaliesLocked(pId?.value)
+        check(stored.deviceDidKey.isNotBlank()) {
+            "Stored identity for ${pId.value} is missing deviceDidKey"
+        }
+        val persona =
+            pStore.personas().firstOrNull { it.id == pId }
+                ?: error("Stored Persona ${pId.value} is missing from PersonaStore")
+
+        activePersona = persona
+        activeInceptionBundle = InceptionBundle(stored.personaId, stored.inceptionWireHex)
+        activeAnnouncement =
+            stored.deviceSealAnnouncementJson?.let { rawJson ->
+                runCatching {
+                    json.decodeFromString(DeviceSealAnnouncement.serializer(), rawJson)
+                }
+                    .getOrNull()
+            }
+        _personaGraph.value = pStore.graph(pId)
+        refreshAnomaliesLocked(pId.value)
 
         val deviceIdentity = DeviceIdentity(deviceKeyStore.deviceKey())
         val sealPriv =
@@ -957,7 +953,7 @@ public class LavaIdentityStore(
     override suspend fun getPersonalSyncSecret(): ByteArray = identityMutex.withLock {
         val existing = store.read(PersonalSyncSecretKey)
         if (existing != null && existing.isNotEmpty()) return@withLock existing
-        val fromSelf = store.read(SelfIdentityKey)?.personalSyncSecretHex?.hexToByteArray()
+        val fromSelf = readStoredIdentityOrNull(store)?.personalSyncSecretHex?.hexToByteArray()
         if (fromSelf != null && fromSelf.isNotEmpty()) {
             store.write(PersonalSyncSecretKey, fromSelf)
             return@withLock fromSelf
@@ -969,7 +965,7 @@ public class LavaIdentityStore(
 
     override suspend fun setPersonalSyncSecret(secret: ByteArray): Unit = identityMutex.withLock {
         store.write(PersonalSyncSecretKey, secret)
-        val existing = store.read(SelfIdentityKey)
+        val existing = readStoredIdentityOrNull(store)
         if (existing != null) {
             store.write(
                 SelfIdentityKey,
@@ -1224,7 +1220,7 @@ private suspend fun adoptPairedPersonaInStore(
             sealPublicKey = sealPub,
             friendlyName = friendlyName.ifBlank { "Lava Device" },
         )
-    val existingSelf = store.read(LavaIdentityStore.Companion.SelfIdentityKey)
+    val existingSelf = readStoredIdentityOrNull(store)
     val peerId =
         existingSelf?.peerId?.value
             ?: "peer-${inception.persona.value.take(8)}-${deviceIdentity.didKey.value.takeLast(4)}"
@@ -1276,7 +1272,7 @@ private suspend fun adoptStatementsInStore(
     val graph = if (rest.isEmpty()) baseGraph else baseGraph.merge(rest, keyScheme).graph
     val adopted = personaStore.adopt(deviceKey, graph) ?: return@runSuspendCatching null
     val bundle = InceptionBundle.of(inception)
-    val existing = store.read(LavaIdentityStore.Companion.SelfIdentityKey)
+    val existing = readStoredIdentityOrNull(store)
     val deviceIdentity =
         existingLocalKeyPair?.deviceIdentity ?: DeviceIdentity(deviceKeyStore.deviceKey())
     val sealPriv =
@@ -1310,6 +1306,9 @@ private suspend fun adoptStatementsInStore(
             .copy(
                 personaId = inception.persona.value,
                 inceptionWireHex = bundle.wireHex,
+                deviceDidKey = deviceIdentity.didKey.value,
+                deviceEncryptionPrivateKeyHex = sealPriv.encodePkcs8().toHexString(),
+                deviceEncryptionPublicKeyHex = sealPub.encoded().toHexString(),
                 deviceSealAnnouncementJson =
                     Json.encodeToString(DeviceSealAnnouncement.serializer(), newAnnouncement),
             )
@@ -1339,12 +1338,7 @@ private suspend fun revokePersonaKeyInStore(
     val targetKey =
         runCatching { DidKey.parse(deviceDidKey) }.getOrNull()
             ?: return DeviceRevocationResult.Refused("Invalid device key: $deviceDidKey")
-    val currentDeviceDidKey =
-        localDeviceDidKey
-            ?: runSuspendCatching {
-                store.read(LavaIdentityStore.Companion.SelfIdentityKey)?.deviceDidKey
-            }
-                .getOrNull()
+    val currentDeviceDidKey = localDeviceDidKey ?: readStoredIdentityOrNull(store)?.deviceDidKey
     if (deviceDidKey == currentDeviceDidKey || deviceDidKey == persona.key.id.value) {
         return DeviceRevocationResult.Refused("Cannot revoke the current device")
     }
@@ -1396,10 +1390,7 @@ private suspend fun bootstrapIdentityInStore(
     personaStore: PersonaStore?,
 ): StoredProfileIdentity =
     withContext(dispatcher) {
-        val existing = runSuspendCatching {
-            store.read(LavaIdentityStore.Companion.SelfIdentityKey)
-        }
-            .getOrNull()
+        val existing = readStoredIdentityOrNull(store)
         if (existing != null) return@withContext existing
 
         val recoveryPhrase = RecoveryPhrase.generate()
@@ -1575,6 +1566,12 @@ private suspend fun resolveAnomaliesForDeviceInStore(
     store.write(LavaIdentityStore.Companion.PersonaAnomaliesKey, updated)
     return updated
 }
+
+private suspend fun readStoredIdentityOrNull(store: DurableStore): StoredProfileIdentity? =
+    runSuspendCatching {
+        store.read(LavaIdentityStore.Companion.SelfIdentityKey)
+    }
+    .getOrNull()
 
 private val EmptyPersonaAnomaliesFlow: StateFlow<List<PersonaAnomalyRecord>> =
     MutableStateFlow<List<PersonaAnomalyRecord>>(emptyList()).asStateFlow()

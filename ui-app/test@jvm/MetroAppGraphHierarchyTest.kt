@@ -253,7 +253,7 @@ val MetroAppGraphHierarchyTest by testSuite {
             assertFalse(appGraph.bootstrap.hasPersistedIdentity(), "Fresh profile must not have persisted identity")
             assertNull(
                 coreGraph.store.read(io.github.ptitjes.lava.core.identity.LavaIdentityStore.Companion.SelfIdentityKey),
-                "Platform graph builder must not auto-generate a User Master Identity before onboarding",
+                "Platform graph builder must not auto-generate a Persona identity before onboarding",
             )
         } finally {
             appGraph.close()

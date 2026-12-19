@@ -398,7 +398,6 @@ val SettingsStoreTest by testSuite {
                     deviceName = "Tablet",
                     signingPubKeyHex = "ab".repeat(32),
                     encryptionPubKeyHex = "cd".repeat(32),
-                    signatureHex = null,
                 )
             val devId = enrolled.deviceId
 
