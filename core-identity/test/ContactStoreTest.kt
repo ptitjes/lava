@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.core.identity
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.foundation.storage.PrefixedDurableStore
 import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -8,13 +9,22 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import us.tractat.kuilt.identity.DeviceRank
 import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
 import us.tractat.kuilt.identity.Inception
+import us.tractat.kuilt.identity.PersonaSealingKey
 import us.tractat.kuilt.identity.PersonaStore
+import us.tractat.kuilt.identity.test.FakeKeyScheme
+import us.tractat.kuilt.identity.test.TestOnlyKeyScheme
+import us.tractat.kuilt.identity.test.fakeKeyStore
+import us.tractat.kuilt.identity.test.fakePersonaCache
+import us.tractat.kuilt.identity.test.fakePersonaKeyStore
 import us.tractat.kuilt.seal.SealPrivateKey
 import us.tractat.kuilt.store.InMemoryDurableStore
 import us.tractat.kuilt.store.StoreKey
 
+@OptIn(TestOnlyKeyScheme::class)
 val ContactStoreTest by testSuite {
     suspend fun testContactCard(
         seed: Int,
@@ -247,6 +257,52 @@ val ContactStoreTest by testSuite {
             cs2.close()
             idStore1.close()
             idStore2.close()
+        }
+    }
+
+    testSuite("PersonaCache export with kuilt-identity-test fakes") {
+        test("exports collaborator public Persona bundle from fakePersonaCache populated by fakePersonaKeyStore") {
+            val scheme = FakeKeyScheme(Random(202))
+            val store = InMemoryDurableStore()
+            val localKeyStore = fakePersonaKeyStore(scheme)
+            val personaStore = PersonaStore.open(PrefixedDurableStore(store), localKeyStore)
+            val personaCache = fakePersonaCache(bound = 128, scheme = scheme)
+            val idStore =
+                LavaIdentityStore(
+                    store = store,
+                    deviceKeyStore = localKeyStore,
+                    dispatcher = Dispatchers.Default,
+                    providedPersonaStore = personaStore,
+                    providedPersonaCache = personaCache,
+                )
+            val contactStore = LavaContactStore(store, idStore)
+
+            val collabKeyStore = fakeKeyStore(1, scheme)
+            val collabPersonaStore = PersonaStore.open(InMemoryDurableStore(), collabKeyStore)
+            val collabPersona = collabPersonaStore.mint(random = Random(203))
+            val collabSecondKey = fakeKeyStore(2, scheme).newPersonaKey()
+            collabPersonaStore.endorse(
+                persona = collabPersona.id,
+                by = collabPersona.key,
+                key = collabSecondKey.id,
+                sealingKey = PersonaSealingKey(collabSecondKey.sealingKey.compressedPoint()),
+                rank = DeviceRank.Trusted,
+            )
+            val collabGraph = checkNotNull(collabPersonaStore.graph(collabPersona.id))
+            personaCache.merge(
+                persona = collabPersona.id,
+                statements = collabGraph.statements,
+                presenterAdmitted = true,
+                now = 1L,
+            )
+
+            val exported = contactStore.exportContactPublicPersona(collabPersona.id.value)
+            assertNotNull(exported)
+            assertEquals(collabPersona.id.value, exported.personaId)
+            assertEquals(collabGraph.statements.size, exported.toStatements().size)
+
+            contactStore.close()
+            idStore.close()
         }
     }
 }
