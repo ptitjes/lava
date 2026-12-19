@@ -1,5 +1,3 @@
-@file:Suppress("ForbiddenUnconfinedDispatcher")
-
 package io.github.ptitjes.lava.ui.di
 
 import dev.zacsweers.metro.createGraphFactory
@@ -46,12 +44,13 @@ public object WasmJsAppGraphs {
         settingsStore: SettingsStore? = null,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
         httpClient: HttpClient = HttpClient(),
+        enableHubPly: Boolean = settingsStore != null,
     ): Loom {
         val selfPeerId = PeerId(peerId)
         val inMemoryLoom = InMemoryMeshLoom(selfPeerId = selfPeerId)
         val basePlies: List<Pair<PlyId, Loom>> = listOf(PlyId("inmemory") to inMemoryLoom)
 
-        if (settingsStore == null) {
+        if (!enableHubPly) {
             return inMemoryLoom
         }
 
@@ -80,20 +79,23 @@ public object WasmJsAppGraphs {
         peerId: String? = null,
         loom: Loom? = null,
         deviceKeyStore: DeviceKeyStore? = null,
-        dispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): Pair<CoreGraph, AppGraph> {
         val activeDatabase = database ?: LavaDatabase.open(dbName)
         val activeStore = store ?: SqliteDurableStore(activeDatabase)
         val activeDeviceKeyStore =
             deviceKeyStore ?: DeviceKeyStore.platform("io.github.ptitjes.lava")
-        val activeIdentityStore =
-            LavaIdentityStore(activeStore, deviceKeyStore = activeDeviceKeyStore)
-        val settingsStore = LavaSettingsStore(activeStore, activeIdentityStore)
         val activePeerId =
             peerId
                 ?: IdentityStore.getPersistedPeerId(activeStore)
                 ?: "peer-${kotlin.random.Random.nextInt(100000, 999999)}"
-        val activeLoom = loom ?: createDefaultLoom(activePeerId, settingsStore = settingsStore)
+        val activeLoom =
+            loom
+                ?: createDefaultLoom(
+                    activePeerId,
+                    dispatcher = dispatcher,
+                    enableHubPly = true,
+                )
         val revocationList = RevocationList.open(PrefixedDurableStore(activeStore))
         val personaStore = PersonaStore.open(PrefixedDurableStore(activeStore), activeDeviceKeyStore)
         val personaCache = PersonaCache.inMemory(bound = 1024, keys = activeDeviceKeyStore)
@@ -113,9 +115,10 @@ public object WasmJsAppGraphs {
                     hubInceptionLookup = KtorHubInceptionLookup(dispatcher = dispatcher),
                 )
         val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
-        (activeLoom as? DynamicCompositeLoom)?.hubPlyController?.attachStatusTracker(
-            coreGraph.hubConnectionStatusTracker,
-        )
+        (activeLoom as? DynamicCompositeLoom)?.hubPlyController?.let { controller ->
+            controller.attachStatusTracker(coreGraph.hubConnectionStatusTracker)
+            controller.attachSettingsStore(coreGraph.settingsStore)
+        }
         (activeLoom as? AutoCloseable)?.let { closeable ->
             appGraph.lifecycle.registerCloseable { closeable.close() }
         }
@@ -127,7 +130,7 @@ public object WasmJsAppGraphs {
         store: DurableStore = InMemoryDurableStore(),
         loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
         deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
-        dispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): Pair<CoreGraph, AppGraph> {
         return create(
             database = LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH),

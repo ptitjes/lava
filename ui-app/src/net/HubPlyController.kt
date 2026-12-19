@@ -6,8 +6,10 @@ import io.github.ptitjes.lava.core.settings.SettingsStore
 import io.github.ptitjes.lava.core.sync.HubConnectionStatus
 import io.github.ptitjes.lava.core.sync.HubConnectionStatusTracker
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,7 +29,7 @@ import us.tractat.kuilt.core.composite.CompositeLoom
 public class HubPlyController(
     private val basePlies: List<Pair<PlyId, Loom>>,
     private val selfPeerId: PeerId,
-    private val settingsStore: SettingsStore,
+    private var settingsStore: SettingsStore? = null,
     private val dispatcher: CoroutineDispatcher,
     private var statusTracker: HubConnectionStatusTracker? = null,
     private val httpClientFactory: (HubEndpoint) -> HttpClient = { endpoint ->
@@ -39,6 +41,7 @@ public class HubPlyController(
     private val _pliesFlow = MutableStateFlow(basePlies)
     public val pliesFlow: StateFlow<List<Pair<PlyId, Loom>>> = _pliesFlow.asStateFlow()
 
+    private var collectorJob: Job? = null
     private var currentHubLoom: LavaHubLinkLoom? = null
     private var currentEndpoint: HubEndpoint? = null
     private var lastStatus: HubConnectionStatus = HubConnectionStatus.Unconfigured
@@ -49,14 +52,23 @@ public class HubPlyController(
         tracker.update(lastStatus)
     }
 
+    public fun attachSettingsStore(store: SettingsStore) {
+        if (settingsStore === store && collectorJob != null) return
+        settingsStore = store
+        start()
+    }
+
     private fun updateStatus(status: HubConnectionStatus) {
         lastStatus = status
         statusTracker?.update(status)
     }
 
+    @Suppress("TooGenericExceptionCaught")
     public fun start() {
-        scope.launch {
-            settingsStore.slice(HubSettings.Key).state.collect { hubSettings ->
+        val activeSettingsStore = settingsStore ?: return
+        collectorJob?.cancel()
+        collectorJob = scope.launch {
+            activeSettingsStore.slice(HubSettings.Key).state.collect { hubSettings ->
                 val endpoint = hubSettings.toEndpoint()
                 if (initialized && endpoint == currentEndpoint) return@collect
                 initialized = true
@@ -69,7 +81,20 @@ public class HubPlyController(
 
                 val newPlies = basePlies.toMutableList()
                 if (endpoint != null) {
-                    val hubClient = httpClientFactory(endpoint)
+                    val hubClient =
+                        try {
+                            httpClientFactory(endpoint)
+                        } catch (c: CancellationException) {
+                            throw c
+                        } catch (e: Exception) {
+                            _pliesFlow.value = basePlies
+                            updateStatus(
+                                HubConnectionStatus.Error(
+                                    reason = e.message ?: "Hub client initialization failed",
+                                ),
+                            )
+                            return@collect
+                        }
                     val hubLoom =
                         LavaHubLinkLoom(
                             endpoint = endpoint,
