@@ -51,7 +51,6 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
     testSuite("Circuit presenter reactive state flow") {
         fun samplePayload(suffix: String = "1") = PairingPayloadState(
             rendezvousToken = "rendezvous-$suffix",
-            masterPublicKeyHex = "0102030405060708",
             sasCode = "9A2F-4B8C",
             expiresAt = 180000L,
             pairingUri = "lava:pair?k=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&r=rendezvous-$suffix&t=180000",
@@ -62,7 +61,6 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
         fun mockIdentityStore(peerId: String = "peer-test"): IdentityStore {
             val identity = UserIdentityState(
                 userId = "user-$peerId",
-                masterPublicKeyHex = "0102030405060708",
                 deviceSigningPublicKeyHex = "aabbccdd",
                 deviceEncryptionPublicKeyHex = "11223344",
             )
@@ -1035,7 +1033,6 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
             val sampleUri = "lava:pair?k=ephemeralKey&r=rendezvous-123456&t=180000"
             val payload = PairingPayloadState(
                 rendezvousToken = "rendezvous-123456",
-                masterPublicKeyHex = "0102030405060708",
                 sasCode = "9A2F-4B8C",
                 expiresAt = 180000L,
                 pairingUri = sampleUri,
@@ -1121,7 +1118,6 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
             val events = TestEventSink<DevicePairingScreen.Event>()
             val samplePayload = PairingPayloadState(
                 rendezvousToken = "token-123",
-                masterPublicKeyHex = "aabbcc",
                 sasCode = "1234-5678",
                 expiresAt = 1000L,
                 pairingUri = "lava:pair?k=1&r=2&t=3",
@@ -1158,7 +1154,6 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
             val events = TestEventSink<DevicePairingScreen.Event>()
             val samplePayload = PairingPayloadState(
                 rendezvousToken = "token-sas",
-                masterPublicKeyHex = "aabbcc",
                 sasCode = "1234-5678",
                 expiresAt = 1000L,
                 pairingUri = "lava:pair?k=1&r=2&t=3",

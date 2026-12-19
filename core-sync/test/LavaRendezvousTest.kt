@@ -106,7 +106,7 @@ val LavaRendezvousTest by testSuite {
             val parsedPairing = LavaRendezvous.parsePairingUri(pairingUri)
             assertNotNull(parsedPairing)
             assertEquals("token-pair-123", parsedPairing.rendezvousToken)
-            assertEquals("0102030405060708090a0b0c0d0e0f10", parsedPairing.masterPublicKeyHex)
+            assertEquals("0102030405060708090a0b0c0d0e0f10", parsedPairing.ephemeralPublicKeyHex)
             assertEquals(1234567890L, parsedPairing.expiresAt)
             assertEquals("0102-0304-0506-0708", parsedPairing.deviceFingerprint)
             assertEquals("0102-0304", parsedPairing.sasCode)

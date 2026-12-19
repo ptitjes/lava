@@ -195,7 +195,7 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                 val hostIdentity = wsHost.identityStore.identityState.value
                 assertNotNull(joinerIdentity)
                 assertNotNull(hostIdentity)
-                assertEquals(hostIdentity.masterPublicKeyHex, joinerIdentity.masterPublicKeyHex)
+                assertEquals(hostIdentity.userId, joinerIdentity.userId)
 
                 hostSession.close()
                 joinerSession.close()

@@ -171,7 +171,6 @@ private constructor(
 
             PairingPayloadState(
                 rendezvousToken = token,
-                masterPublicKeyHex = ephemeralPubHex,
                 sasCode = sas,
                 expiresAt = expiresAt,
                 pairingUri = uri,
@@ -764,8 +763,7 @@ private constructor(
                 var handshakeJob: Job? = null
                 var delegationJob: Job? = null
                 try {
-                    val peerEphHex =
-                        payload.ephemeralPublicKeyHex.ifBlank { payload.masterPublicKeyHex }
+                    val peerEphHex = payload.ephemeralPublicKeyHex
                     val peerEphBytes =
                         runCatching { peerEphHex.hexToByteArray() }.getOrNull() ?: ByteArray(0)
                     val ecdh = CryptographyProvider.Default.get(ECDH)

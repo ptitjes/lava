@@ -98,7 +98,6 @@ val DevicePairingTest by testSuite {
             val hostIdentity = identityStoreHost.identityState.value
             assertNotNull(hostIdentity)
             assertEquals(primaryIdentity.userId, hostIdentity.userId)
-            assertEquals(primaryIdentity.masterPublicKeyHex, hostIdentity.masterPublicKeyHex)
 
             val hostSecret = identityStoreHost.getPersonalSyncSecret()
             assertTrue(joinerPersonalSecret.contentEquals(hostSecret))

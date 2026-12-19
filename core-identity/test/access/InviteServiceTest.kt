@@ -55,7 +55,7 @@ val InviteServiceTest by testSuite {
         test("formats and parses pairing payload correctly") {
             val payload = PairingPayload(
                 rendezvousToken = "token-xyz",
-                masterPublicKeyHex = "aabbccdd",
+                ephemeralPublicKeyHex = "aabbccdd",
                 expiresAt = 1234567890L,
                 sasCode = "123-456",
                 deviceFingerprint = "FP-789",
@@ -66,7 +66,7 @@ val InviteServiceTest by testSuite {
             val parsed = inviteService.parsePairingPayload(uri)
             assertNotNull(parsed)
             assertEquals("token-xyz", parsed.rendezvousToken)
-            assertEquals("aabbccdd", parsed.masterPublicKeyHex)
+            assertEquals("aabbccdd", parsed.ephemeralPublicKeyHex)
             assertEquals(1234567890L, parsed.expiresAt)
             assertEquals("123-456", parsed.sasCode)
             assertEquals("FP-789", parsed.deviceFingerprint)

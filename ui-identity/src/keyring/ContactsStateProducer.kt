@@ -40,10 +40,9 @@ public class ContactsStateProducer(
         val rawContacts by contactStore.trustedContacts.collectAsRetainedState(emptyList())
 
         val localFingerprint =
-            remember(identityState?.userId, identityState?.masterPublicKeyHex) {
+            remember(identityState?.userId) {
                 val id = identityState
-                if (id != null) formatFingerprint(id.userId.ifBlank { id.masterPublicKeyHex })
-                else ""
+                if (id != null) formatFingerprint(id.userId) else ""
             }
 
         var localContactCardUri by retain { mutableStateOf("") }

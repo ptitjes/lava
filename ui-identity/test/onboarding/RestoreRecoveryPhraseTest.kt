@@ -39,7 +39,7 @@ import us.tractat.kuilt.store.InMemoryDurableStore
 @OptIn(ExperimentalTestApi::class)
 val RestoreRecoveryPhraseTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
-    test("RestoreRecoveryPhrasePresenter validates phrase, re-derives exact UserIdentity, persists settings, starts CoreGraph, and opens Workbench") {
+    test("RestoreRecoveryPhrasePresenter validates phrase, restores Persona, persists settings, starts CoreGraph, and opens Workbench") {
         val originalPhrase = RecoveryPhrase.fromEntropy(ByteArray(32) { (it + 1).toByte() })
         val store = InMemoryDurableStore()
         val coreGraph = createTestCoreGraph(store = store, autoStart = false)
@@ -111,7 +111,6 @@ val RestoreRecoveryPhraseTest by testSuite(testConfig = TestConfig.composeUiTest
             val identityState = coreGraph.identityStore.identityState.value
             assertNotNull(identityState)
             assertTrue(identityState.userId.startsWith("persona:"))
-            assertNotNull(identityState.masterPublicKeyHex)
 
             // Verify User Settings (Display Name)
             val userProfile =

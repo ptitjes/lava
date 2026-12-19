@@ -418,7 +418,6 @@ val PlatformCompositeLoomTest by testSuite {
                 assertNotNull(enrollingIdentity)
                 assertNotNull(authorizingIdentity)
                 assertEquals(authorizingIdentity.userId, enrollingIdentity.userId)
-                assertEquals(authorizingIdentity.masterPublicKeyHex, enrollingIdentity.masterPublicKeyHex)
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {
@@ -448,7 +447,6 @@ val PlatformCompositeLoomTest by testSuite {
             assertNotNull(restartedEnrollingIdentity)
             assertNotNull(restartedAuthorizingIdentity)
             assertEquals(restartedAuthorizingIdentity.userId, restartedEnrollingIdentity.userId)
-            assertEquals(restartedAuthorizingIdentity.masterPublicKeyHex, restartedEnrollingIdentity.masterPublicKeyHex)
 
             val authDevices = restartedAuthorizing.deviceRegistryStore.enrolledDevices.value
             assertTrue(authDevices.any { it.deviceName == "Authorizing Enrolled Laptop" && !it.isRevoked }, "authDevices=$authDevices")
@@ -548,7 +546,6 @@ val PlatformCompositeLoomTest by testSuite {
                 assertNotNull(enrollingIdentity)
                 assertNotNull(authorizingIdentity)
                 assertEquals(authorizingIdentity.userId, enrollingIdentity.userId)
-                assertEquals(authorizingIdentity.masterPublicKeyHex, enrollingIdentity.masterPublicKeyHex)
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {

@@ -729,7 +729,6 @@ public class LavaIdentityStore(
         _identityState.value =
             UserIdentityState(
                 userId = persona.id.value,
-                masterPublicKeyHex = persona.id.value,
                 deviceDidKey = keyPair.deviceIdentity.didKey.value,
                 deviceSigningPublicKeyHex = keyPair.deviceIdentity.didKey.value,
                 deviceEncryptionPublicKeyHex = keyPair.sealPublicKey.encoded().toHexString(),
@@ -840,7 +839,6 @@ public class LavaIdentityStore(
         _identityState.value =
             UserIdentityState(
                 userId = result.persona.id.value,
-                masterPublicKeyHex = result.persona.id.value,
                 deviceDidKey = result.deviceKeyPair.deviceIdentity.didKey.value,
                 deviceSigningPublicKeyHex = result.deviceKeyPair.deviceIdentity.didKey.value,
                 deviceEncryptionPublicKeyHex =
@@ -904,8 +902,8 @@ public class LavaIdentityStore(
         stored: StoredProfileIdentity,
         pStore: PersonaStore,
     ): DeviceKeyPair {
-        val pId = stored.personaId?.let { PersonaId.parse(it) }
-        if (pId != null && stored.inceptionWireHex != null) {
+        val pId = PersonaId.parse(stored.personaId)
+        if (pId != null && stored.inceptionWireHex.isNotBlank()) {
             activePersona = pStore.personas().firstOrNull { it.id == pId }
             activeInceptionBundle = InceptionBundle(stored.personaId, stored.inceptionWireHex)
             activeAnnouncement =
@@ -933,11 +931,10 @@ public class LavaIdentityStore(
         localDeviceKeyPair = deviceKeyPair
         localPeerId = stored.peerId.value
 
-        val userId = stored.personaId ?: stored.masterPublicKeyHex
+        val userId = stored.personaId
         _identityState.value =
             UserIdentityState(
                 userId = userId,
-                masterPublicKeyHex = userId,
                 deviceDidKey = deviceIdentity.didKey.value,
                 deviceSigningPublicKeyHex = deviceIdentity.didKey.value,
                 deviceEncryptionPublicKeyHex = stored.deviceEncryptionPublicKeyHex,
@@ -1070,13 +1067,11 @@ private suspend fun mintPersonaInStore(
     val stored =
         StoredProfileIdentity(
             peerId = ReplicaId(peerId),
-            masterPrivateKeyHex = null,
-            masterPublicKeyHex = persona.id.value,
+            personaId = persona.id.value,
+            inceptionWireHex = bundle.wireHex,
             deviceDidKey = deviceIdentity.didKey.value,
             deviceEncryptionPrivateKeyHex = sealPriv.encodePkcs8().toHexString(),
             deviceEncryptionPublicKeyHex = sealPub.encoded().toHexString(),
-            personaId = persona.id.value,
-            inceptionWireHex = bundle.wireHex,
             deviceSealAnnouncementJson =
                 Json.encodeToString(DeviceSealAnnouncement.serializer(), announcement),
         )
@@ -1174,13 +1169,11 @@ private suspend fun restorePersonaInStore(
     val stored =
         StoredProfileIdentity(
             peerId = ReplicaId(peerId),
-            masterPrivateKeyHex = null,
-            masterPublicKeyHex = personaId.value,
+            personaId = personaId.value,
+            inceptionWireHex = inceptionBundle.wireHex,
             deviceDidKey = deviceIdentity.didKey.value,
             deviceEncryptionPrivateKeyHex = sealPriv.encodePkcs8().toHexString(),
             deviceEncryptionPublicKeyHex = sealPub.encoded().toHexString(),
-            personaId = personaId.value,
-            inceptionWireHex = inceptionBundle.wireHex,
             deviceSealAnnouncementJson =
                 Json.encodeToString(DeviceSealAnnouncement.serializer(), announcement),
         )
@@ -1238,14 +1231,12 @@ private suspend fun adoptPairedPersonaInStore(
     val stored =
         StoredProfileIdentity(
             peerId = ReplicaId(peerId),
-            masterPrivateKeyHex = null,
-            masterPublicKeyHex = inception.persona.value,
+            personaId = inception.persona.value,
+            inceptionWireHex = bundle.wireHex,
             deviceDidKey = deviceIdentity.didKey.value,
             deviceEncryptionPrivateKeyHex = sealPrivateKey.encodePkcs8().toHexString(),
             deviceEncryptionPublicKeyHex = sealPub.encoded().toHexString(),
             personalSyncSecretHex = personalSyncSecret.toHexString(),
-            personaId = inception.persona.value,
-            inceptionWireHex = bundle.wireHex,
             deviceSealAnnouncementJson =
                 json.encodeToString(DeviceSealAnnouncement.serializer(), ownAnnouncement),
         )
@@ -1310,13 +1301,13 @@ private suspend fun adoptStatementsInStore(
         (existing
                 ?: StoredProfileIdentity(
                     peerId = ReplicaId(peerId),
-                    masterPublicKeyHex = inception.persona.value,
+                    personaId = inception.persona.value,
+                    inceptionWireHex = bundle.wireHex,
                     deviceDidKey = deviceIdentity.didKey.value,
                     deviceEncryptionPrivateKeyHex = sealPriv.encodePkcs8().toHexString(),
                     deviceEncryptionPublicKeyHex = sealPub.encoded().toHexString(),
                 ))
             .copy(
-                masterPublicKeyHex = inception.persona.value,
                 personaId = inception.persona.value,
                 inceptionWireHex = bundle.wireHex,
                 deviceSealAnnouncementJson =
@@ -1443,13 +1434,11 @@ private suspend fun bootstrapIdentityInStore(
         val stored =
             StoredProfileIdentity(
                 peerId = ReplicaId(peerId),
-                masterPrivateKeyHex = null,
-                masterPublicKeyHex = persona.id.value,
+                personaId = persona.id.value,
+                inceptionWireHex = bundle.wireHex,
                 deviceDidKey = deviceIdentity.didKey.value,
                 deviceEncryptionPrivateKeyHex = sealPrivateKey.encodePkcs8().toHexString(),
                 deviceEncryptionPublicKeyHex = sealPublicKey.encoded().toHexString(),
-                personaId = persona.id.value,
-                inceptionWireHex = bundle.wireHex,
                 deviceSealAnnouncementJson =
                     Json.encodeToString(DeviceSealAnnouncement.serializer(), announcement),
             )
