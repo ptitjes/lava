@@ -43,6 +43,7 @@ flowchart TD
 ### 3. `kuilt-websocket` `0.7.9`: Optional Pinned-TLS Hub Ply + LAN WebSocket TLS
 
 - **Optional Hub Ply (`PlyId("hub")`)**: Add configurable relay/hub URL and optional pinned CA certificate settings in `SettingsStore`, wiring `KtorHubLinkLoom` (with `HubDialContext` and TLS/CA pinning) as an optional `PlyId("hub")` inside `CompositeLoom` alongside zero-config LAN plies. This enables cross-network sync and hub-backed `Inception` recovery lookup (ADR-0030) while keeping local-only operation default when unconfigured.
+- **Platform TLS Pinning Policy (Fail-Closed)**: JVM and Android enforce custom CA / certificate pinning exclusively via Ktor CIO `X509TrustManager`. Browser `WebSocket` APIs on WasmJS do not expose custom TLS CA pinning, and iOS `Darwin` `Security.framework` pinning is deferred to a macOS-verified follow-up; on any platform without custom CA pinning support, supplying a non-blank `pinnedCaCertificate` **fails closed** (refusing to dial with a clear diagnostic error rather than silently ignoring the pin), and the Settings UI gates the PEM pin editor via `supportsCustomCaPinning` with a clear platform notice.
 - **LAN WebSocket TLS Alignment**: Upgrade local LAN WebSocket dialing/serving (`MdnsWebSocketMeshLoom` and `LavaRendezvous`) to align with `kuilt-websocket` `0.7.9` TLS/CA pinning and `DeviceProofDialer` instead of plaintext `ws://`.
 
 ### 4. Simplify JVM `NwPlatformLoom` & Modernize Test Fakes
@@ -56,6 +57,7 @@ flowchart TD
 - **Non-preemptive priority election (`electLobby` on `HostLost` only)**: Rejected so that opening a higher-capability desktop device reliably takes over hosting duties from a battery-constrained mobile host rather than leaving mobile pinned as host indefinitely.
 - **Keep raw pairing seam and use `ActAs.Ephemeral` only for guest rooms**: Rejected because unifying pairing onto `Ephemeral Room` eliminates bespoke raw-seam framing/timeout logic and guarantees non-null `roomKey` compatibility with `kuilt-nw`.
 - **Hub-only or LAN-only TLS**: Rejected in favor of wiring both optional pinned-TLS `KtorHubLinkLoom` for WAN sync and TLS-upgraded LAN WebSockets so no WebSocket transport remains plaintext.
+- **Silently ignore `pinnedCaCertificate` on platforms without custom CA pinning (WasmJS / unimplemented iOS Darwin)**: Rejected because silently downgrading a user-configured TLS pin violates the security contract; failing closed with capability-gated UI prevents silent trust bypass.
 
 ## Consequences
 
