@@ -114,7 +114,8 @@ public object JvmAppGraphs {
         var succeeded = false
         try {
             val store = SqliteDurableStore(activeDatabase)
-            val identityStore = LavaIdentityStore(store)
+            val activeDeviceKeyStore = deviceKeyStore ?: defaultDeviceKeyStore(dataDir)
+            val identityStore = LavaIdentityStore(store, deviceKeyStore = activeDeviceKeyStore)
             val settingsStore = LavaSettingsStore(store, identityStore)
 
             // Read persisted peerId if available; do not auto-generate a User Master Identity
@@ -122,7 +123,6 @@ public object JvmAppGraphs {
             val peerId =
                 IdentityStore.getPersistedPeerId(store)
                     ?: "peer-${java.util.UUID.randomUUID().toString().take(8)}"
-            val activeDeviceKeyStore = deviceKeyStore ?: defaultDeviceKeyStore(dataDir)
             val activeLoom =
                 loom
                     ?: createDefaultLoom(
