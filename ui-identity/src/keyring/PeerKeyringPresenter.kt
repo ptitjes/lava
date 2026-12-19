@@ -9,6 +9,7 @@ import com.slack.circuit.codegen.annotations.CircuitInject
 import com.slack.circuit.runtime.presenter.Presenter
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.ui.contracts.ContactCardItemState
@@ -33,9 +34,14 @@ public class PeerKeyringPresenter(
         contactStore = contactStore,
     )
 
-    private enum class ActiveDialog {
-        SHARE,
-        IMPORT,
+    private sealed interface ActiveDialog {
+        data object Share : ActiveDialog
+
+        data object Import : ActiveDialog
+
+        data class ExportPublicPersona(
+            val dialog: PeerKeyringScreen.Dialog.ExportPublicPersona,
+        ) : ActiveDialog
     }
 
     @Composable
@@ -73,6 +79,7 @@ public class PeerKeyringPresenter(
                 handleEvent(
                     event = event,
                     scope = scope,
+                    contacts = contactsState.contactItems,
                     importFormState = importFormState,
                     getSelectedContact = { selectedContact },
                     setSelectedContact = { selectedContact = it },
@@ -91,7 +98,7 @@ public class PeerKeyringPresenter(
         val q = searchQuery.trim().lowercase()
         return contacts.filter { item ->
             item.displayName.lowercase().contains(q) ||
-                item.userId.lowercase().contains(q) ||
+                item.personaId.lowercase().contains(q) ||
                 item.formattedFingerprint.lowercase().contains(q)
         }
     }
@@ -102,23 +109,26 @@ public class PeerKeyringPresenter(
         importFormState: ImportContactFormState,
     ): PeerKeyringScreen.Dialog? =
         when (activeDialog) {
-            ActiveDialog.SHARE ->
+            ActiveDialog.Share ->
                 PeerKeyringScreen.Dialog.ShareCard(
                     uri = contactsState.localContactCardUri,
                     fingerprint = contactsState.localFingerprint,
+                    personaId = contactsState.localUser?.userId ?: "",
                 )
-            ActiveDialog.IMPORT ->
+            ActiveDialog.Import ->
                 PeerKeyringScreen.Dialog.ImportCard(
                     form = importFormState,
                     inputText = importFormState.inputText,
                     errorMessage = importFormState.errorMessage,
                 )
+            is ActiveDialog.ExportPublicPersona -> activeDialog.dialog
             null -> null
         }
 
     private fun handleEvent(
         event: PeerKeyringScreen.Event,
         scope: kotlinx.coroutines.CoroutineScope,
+        contacts: List<ContactCardItemState>,
         importFormState: ImportContactFormState,
         getSelectedContact: () -> ContactCardItemState?,
         setSelectedContact: (ContactCardItemState?) -> Unit,
@@ -130,26 +140,64 @@ public class PeerKeyringPresenter(
                 scope.launch { contactStore.addContact(event.contact) }
             is PeerKeyringScreen.Event.RemoveContact ->
                 scope.launch {
-                    contactStore.removeContact(event.userId)
-                    if (getSelectedContact()?.userId == event.userId) {
+                    contactStore.removeContact(event.personaId)
+                    if (getSelectedContact()?.personaId == event.personaId) {
                         setSelectedContact(null)
                     }
                 }
             is PeerKeyringScreen.Event.UpdateSearchQuery -> setSearchQuery(event.query)
             is PeerKeyringScreen.Event.SelectContact -> setSelectedContact(event.contact)
-            is PeerKeyringScreen.Event.OpenShareDialog -> setActiveDialog(ActiveDialog.SHARE)
+            is PeerKeyringScreen.Event.OpenShareDialog -> setActiveDialog(ActiveDialog.Share)
+            is PeerKeyringScreen.Event.ExportContactPublicPersona ->
+                exportPublicPersona(event.personaId, contacts, scope, setActiveDialog)
             is PeerKeyringScreen.Event.DismissShareDialog,
             is PeerKeyringScreen.Event.DismissImportDialog,
+            is PeerKeyringScreen.Event.DismissExportPublicPersonaDialog,
             is PeerKeyringScreen.Event.DismissDialog -> {
                 setActiveDialog(null)
                 importFormState.reset()
             }
             is PeerKeyringScreen.Event.OpenImportDialog -> {
                 importFormState.reset()
-                setActiveDialog(ActiveDialog.IMPORT)
+                setActiveDialog(ActiveDialog.Import)
             }
             is PeerKeyringScreen.Event.UpdateImportInput -> importFormState.updateInput(event.input)
             is PeerKeyringScreen.Event.ImportContact -> importFormState.submit(event.rawUriOrText)
+        }
+    }
+
+    private fun exportPublicPersona(
+        personaId: String,
+        contacts: List<ContactCardItemState>,
+        scope: kotlinx.coroutines.CoroutineScope,
+        setActiveDialog: (ActiveDialog?) -> Unit,
+    ) {
+        val displayName =
+            contacts.firstOrNull { it.personaId == personaId }?.displayName ?: personaId
+        scope.launch {
+            val bundle = runSuspendCatching {
+                contactStore.exportContactPublicPersona(personaId)
+            }
+                .getOrNull()
+            val dialog =
+                if (bundle != null) {
+                    PeerKeyringScreen.Dialog.ExportPublicPersona(
+                        personaId = personaId,
+                        displayName = displayName,
+                        qrPayload = bundle.toQrString(),
+                        bundleText = bundle.toText(),
+                    )
+                } else {
+                    PeerKeyringScreen.Dialog.ExportPublicPersona(
+                        personaId = personaId,
+                        displayName = displayName,
+                        qrPayload = "",
+                        bundleText = "",
+                        errorMessage =
+                            "No cached Persona graph is available in PersonaCache for this contact.",
+                    )
+                }
+            setActiveDialog(ActiveDialog.ExportPublicPersona(dialog))
         }
     }
 }

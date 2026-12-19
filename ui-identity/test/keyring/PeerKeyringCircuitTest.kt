@@ -17,15 +17,25 @@ import dev.mokkery.every
 import dev.mokkery.everySuspend
 import dev.mokkery.matcher.any
 import dev.mokkery.mock
+import io.github.ptitjes.lava.core.identity.ContactCard
 import io.github.ptitjes.lava.core.identity.ContactCardState
 import io.github.ptitjes.lava.core.identity.ContactStore
+import io.github.ptitjes.lava.core.identity.DeviceSealAnnouncement
 import io.github.ptitjes.lava.core.identity.IdentityStore
+import io.github.ptitjes.lava.core.identity.InceptionBundle
+import io.github.ptitjes.lava.core.identity.LavaContactStore
+import io.github.ptitjes.lava.core.identity.LavaIdentityStore
+import io.github.ptitjes.lava.core.identity.RecoveryPhrase
 import io.github.ptitjes.lava.core.identity.UserIdentityState
+import io.github.ptitjes.lava.core.identity.toState
+import io.github.ptitjes.lava.core.identity.toUri
 import io.github.ptitjes.lava.ui.contracts.ContactCardItemState
 import io.github.ptitjes.lava.ui.contracts.ImportContactFormState
 import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen
+import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen.Event.DismissExportPublicPersonaDialog
 import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen.Event.DismissImportDialog
 import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen.Event.DismissShareDialog
+import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen.Event.ExportContactPublicPersona
 import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen.Event.ImportContact
 import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen.Event.OpenImportDialog
 import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen.Event.OpenShareDialog
@@ -41,31 +51,57 @@ import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringPresenter
 import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringUi
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.MutableStateFlow
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.identity.Inception
+import us.tractat.kuilt.identity.PersonaStore
+import us.tractat.kuilt.identity.RecoveryKeySource
+import us.tractat.kuilt.seal.SealPrivateKey
+import us.tractat.kuilt.store.InMemoryDurableStore
 
 val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
+    suspend fun createSamplePersona(): Triple<us.tractat.kuilt.identity.StoredPersona, Inception, DeviceSealAnnouncement> {
+        val personaStore = PersonaStore.open(InMemoryDurableStore(), InMemoryDeviceKeyStore())
+        val persona = personaStore.mint(random = kotlin.random.Random(101))
+        val inception = checkNotNull(personaStore.graph(persona.id))
+            .statements
+            .filterIsInstance<Inception>()
+            .first()
+        val announcement =
+            DeviceSealAnnouncement.create(
+                deviceKey = persona.key,
+                personaId = persona.id,
+                sealPublicKey = SealPrivateKey.generate().publicKey,
+                friendlyName = "Primary Device",
+            )
+        return Triple(persona, inception, announcement)
+    }
+
     testSuite("ContactsStateProducer output") {
         test("observes local user identity and formats trusted contacts without presenter duplication") {
+            val (localPersona, localInception, localAnnouncement) = createSamplePersona()
             val localIdentity = UserIdentityState(
-                userId = "user-local",
-                masterPublicKeyHex = "11223344556677889900aabbccddeeff",
-                deviceEncryptionPublicKeyHex = "ffeeddccbbaa00998877665544332211",
+                userId = localPersona.id.value,
+                masterPublicKeyHex = localPersona.id.value,
+                deviceEncryptionPublicKeyHex = localAnnouncement.payload.sealPublicKeyHex,
             )
             val contactsFlow = MutableStateFlow<List<ContactCardState>>(emptyList())
             val identityStore = mock<IdentityStore> {
                 every { identityState } returns MutableStateFlow(localIdentity)
+                everySuspend { getInceptionBundle() } returns InceptionBundle.of(localInception)
+                everySuspend { getDeviceSealAnnouncement() } returns localAnnouncement
             }
             val contactStore = mock<ContactStore> {
                 every { trustedContacts } returns contactsFlow
                 everySuspend { addContact(any<ContactCardState>()) } calls { args ->
                     val contact = args.arg<ContactCardState>(0)
-                    contactsFlow.value = contactsFlow.value.filterNot { it.userId == contact.userId } + contact
+                    contactsFlow.value = contactsFlow.value.filterNot { it.personaId == contact.personaId } + contact
                 }
             }
 
@@ -75,21 +111,23 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
                 override fun present(): ContactsStateProducer.State = producer.produce()
             }
 
+            val (alicePersona, aliceInception, aliceAnnouncement) = createSamplePersona()
+
             testPresenter.test {
                 var initial = awaitItem()
-                while (initial.localUser == null) {
+                while (initial.localUser == null || initial.localContactCardUri.isEmpty()) {
                     initial = awaitItem()
                 }
                 assertNotNull(initial.localUser)
                 assertTrue(initial.localFingerprint.isNotBlank())
-                assertTrue(initial.localContactCardUri.startsWith("lava:user?"))
+                assertTrue(initial.localContactCardUri.startsWith("lava:user?p="))
                 assertTrue(initial.contactItems.isEmpty())
 
                 val validCardUri = generateContactCardUri(
-                    userId = "peer-alice",
+                    personaId = alicePersona.id,
+                    inception = aliceInception,
                     displayName = "Alice Wonderland",
-                    masterPublicKeyHex = "0102030405060708090a0b0c0d0e0f10",
-                    encryptionPublicKeyHex = "1122334455667788",
+                    activeDeviceSealAnnouncements = listOf(aliceAnnouncement),
                 )
                 val parsed = parseContactCardUri(validCardUri)
                 assertNotNull(parsed)
@@ -101,31 +139,47 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
                 }
                 assertEquals(1, withAlice.contactItems.size)
                 assertEquals("Alice Wonderland", withAlice.contactItems.first().displayName)
-                assertEquals("0102-0304-0506-0708", withAlice.contactItems.first().formattedFingerprint)
+                assertEquals(alicePersona.id.value, withAlice.contactItems.first().personaId)
+                assertEquals(formatFingerprint(alicePersona.id.value), withAlice.contactItems.first().formattedFingerprint)
             }
         }
     }
 
     testSuite("Presenter state emissions and intents") {
-        test("emits local identity and manages dialogs, memoized search filtering, import, and removal.") {
+        test("emits local identity and manages dialogs, memoized search filtering, import, export, and removal.") {
+            val (localPersona, localInception, localAnnouncement) = createSamplePersona()
             val localIdentity = UserIdentityState(
-                userId = "user-local",
-                masterPublicKeyHex = "11223344556677889900aabbccddeeff",
-                deviceEncryptionPublicKeyHex = "ffeeddccbbaa00998877665544332211",
+                userId = localPersona.id.value,
+                masterPublicKeyHex = localPersona.id.value,
+                deviceEncryptionPublicKeyHex = localAnnouncement.payload.sealPublicKeyHex,
             )
             val contactsFlow = MutableStateFlow<List<ContactCardState>>(emptyList())
             val identityStore = mock<IdentityStore> {
                 every { identityState } returns MutableStateFlow(localIdentity)
+                everySuspend { getInceptionBundle() } returns InceptionBundle.of(localInception)
+                everySuspend { getDeviceSealAnnouncement() } returns localAnnouncement
             }
+            val (bobPersona, bobInception, bobAnnouncement) = createSamplePersona()
+            val bobBundle = InceptionBundle.of(bobInception)
             val contactStore = mock<ContactStore> {
                 every { trustedContacts } returns contactsFlow
+                everySuspend { importContactCard(any()) } calls { args ->
+                    val card = args.arg<ContactCard>(0)
+                    val state = card.toState()
+                    contactsFlow.value = contactsFlow.value.filterNot { it.personaId == state.personaId } + state
+                    Result.success(card)
+                }
                 everySuspend { addContact(any<ContactCardState>()) } calls { args ->
                     val contact = args.arg<ContactCardState>(0)
-                    contactsFlow.value = contactsFlow.value.filterNot { it.userId == contact.userId } + contact
+                    contactsFlow.value = contactsFlow.value.filterNot { it.personaId == contact.personaId } + contact
+                }
+                everySuspend { exportContactPublicPersona(any()) } calls { args ->
+                    val pId = args.arg<String>(0)
+                    if (pId == bobPersona.id.value) bobBundle else null
                 }
                 everySuspend { removeContact(any()) } calls { args ->
                     val userId = args.arg<String>(0)
-                    contactsFlow.value = contactsFlow.value.filterNot { it.userId == userId }
+                    contactsFlow.value = contactsFlow.value.filterNot { it.personaId == userId }
                     true
                 }
             }
@@ -133,135 +187,215 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
             val presenter = PeerKeyringPresenter(identityStore, contactStore)
 
             presenter.test {
-                    var initial = awaitItem()
-                    while (initial.localUser == null) {
-                        initial = awaitItem()
-                    }
-                    assertNotNull(initial.localUser)
-                    assertTrue(initial.localFingerprint.isNotBlank())
-                    assertTrue(initial.localContactCardUri.startsWith("lava:user?"))
-                    assertNull(initial.dialog)
-
-                    // Open and dismiss share dialog
-                    initial.eventSink(OpenShareDialog)
-                    val shareOpen = awaitItem()
-                    val shareCard = shareOpen.dialog
-                    assertTrue(shareCard is PeerKeyringScreen.Dialog.ShareCard)
-                    assertEquals(shareOpen.localContactCardUri, shareCard.uri)
-                    assertEquals(shareOpen.localFingerprint, shareCard.fingerprint)
-
-                    shareOpen.eventSink(DismissShareDialog)
-                    val shareClosed = awaitItem()
-                    assertNull(shareClosed.dialog)
-
-                    // Open import dialog, update text, dismiss
-                    shareClosed.eventSink(OpenImportDialog)
-                    val importOpen = awaitItem()
-                    val importCard = importOpen.dialog
-                    assertTrue(importCard is PeerKeyringScreen.Dialog.ImportCard)
-                    assertEquals("", importCard.inputText)
-                    assertNull(importCard.errorMessage)
-
-                    importOpen.eventSink(UpdateImportInput("lava:user?id=test"))
-                    val inputUpdated = awaitItem()
-                    val inputUpdatedCard = inputUpdated.dialog as PeerKeyringScreen.Dialog.ImportCard
-                    assertEquals("lava:user?id=test", inputUpdatedCard.inputText)
-
-                    inputUpdated.eventSink(DismissImportDialog)
-                    val importClosed = awaitItem()
-                    assertNull(importClosed.dialog)
-
-                    // Import invalid contact card (validation error)
-                    importClosed.eventSink(OpenImportDialog)
-                    val importReopen = awaitItem()
-                    importReopen.eventSink(ImportContact("invalid:link"))
-                    val importFailed = awaitItem()
-                    val failedCard = importFailed.dialog
-                    assertTrue(failedCard is PeerKeyringScreen.Dialog.ImportCard)
-                    assertEquals("Invalid Contact Card invite link or payload.", failedCard.errorMessage)
-
-                    // Import valid contact card
-                    val validCardUri = generateContactCardUri(
-                        userId = "peer-bob",
-                        displayName = "Bob",
-                        masterPublicKeyHex = "aabbccddeeff00112233445566778899",
-                        encryptionPublicKeyHex = "9988776655443322",
-                    )
-                    importFailed.eventSink(ImportContact(validCardUri))
-
-                    // Consume until contact is present and dialog dismissed
-                    var withBob = awaitItem()
-                    while (withBob.contactItems.none { it.userId == "peer-bob" } || withBob.dialog != null) {
-                        withBob = awaitItem()
-                    }
-                    assertEquals(1, withBob.contactItems.size)
-                    assertEquals("Bob", withBob.contactItems.first().displayName)
-                    assertEquals("AABB-CCDD-EEFF-0011", withBob.contactItems.first().formattedFingerprint)
-                    assertNull(withBob.dialog)
-
-                    // Search filtering
-                    withBob.eventSink(UpdateSearchQuery("nonexistent"))
-                    var searchEmpty = awaitItem()
-                    while (searchEmpty.searchQuery != "nonexistent") {
-                        searchEmpty = awaitItem()
-                    }
-                    assertEquals("nonexistent", searchEmpty.searchQuery)
-                    assertTrue(searchEmpty.filteredContacts.isEmpty())
-
-                    searchEmpty.eventSink(UpdateSearchQuery("bob"))
-                    var searchFound = awaitItem()
-                    while (searchFound.searchQuery != "bob") {
-                        searchFound = awaitItem()
-                    }
-                    assertEquals(1, searchFound.filteredContacts.size)
-
-                    // Clear search
-                    searchFound.eventSink(UpdateSearchQuery(""))
-                    var searchCleared = awaitItem()
-                    while (searchCleared.searchQuery != "") {
-                        searchCleared = awaitItem()
-                    }
-                    assertEquals(1, searchCleared.filteredContacts.size)
-
-                    // Memoization check: opening dialog or updating input does not recompute filtered contacts list instance
-                    val initialFilteredInstance = searchCleared.filteredContacts
-                    searchCleared.eventSink(OpenShareDialog)
-                    val shareModalOpen = awaitItem()
-                    assertSame(initialFilteredInstance, shareModalOpen.filteredContacts)
-
-                    shareModalOpen.eventSink(DismissShareDialog)
-                    val shareModalClosed = awaitItem()
-                    assertSame(initialFilteredInstance, shareModalClosed.filteredContacts)
-
-                    // Select contact
-                    val bobItem = shareModalClosed.contactItems.first()
-                    shareModalClosed.eventSink(SelectContact(bobItem))
-                    var contactSelected = awaitItem()
-                    while (contactSelected.selectedContact == null) {
-                        contactSelected = awaitItem()
-                    }
-                    assertEquals(bobItem.userId, contactSelected.selectedContact?.userId)
-
-                    // Remove contact
-                    contactSelected.eventSink(RemoveContact("peer-bob"))
-                    var contactRemoved = awaitItem()
-                    while (contactRemoved.contactItems.any { it.userId == "peer-bob" } || contactRemoved.selectedContact != null) {
-                        contactRemoved = awaitItem()
-                    }
-                    assertTrue(contactRemoved.contactItems.isEmpty())
-                    assertNull(contactRemoved.selectedContact)
+                var initial = awaitItem()
+                while (initial.localUser == null || initial.localContactCardUri.isEmpty()) {
+                    initial = awaitItem()
                 }
+                assertNotNull(initial.localUser)
+                assertTrue(initial.localFingerprint.isNotBlank())
+                assertTrue(initial.localContactCardUri.startsWith("lava:user?p="))
+                assertNull(initial.dialog)
+
+                // Open and dismiss share dialog
+                initial.eventSink(OpenShareDialog)
+                val shareOpen = awaitItem()
+                val shareCard = shareOpen.dialog
+                assertTrue(shareCard is PeerKeyringScreen.Dialog.ShareCard)
+                assertEquals(shareOpen.localContactCardUri, shareCard.uri)
+                assertEquals(shareOpen.localFingerprint, shareCard.fingerprint)
+                assertEquals(localPersona.id.value, shareCard.personaId)
+
+                shareOpen.eventSink(DismissShareDialog)
+                val shareClosed = awaitItem()
+                assertNull(shareClosed.dialog)
+
+                // Open import dialog, update text, dismiss
+                shareClosed.eventSink(OpenImportDialog)
+                val importOpen = awaitItem()
+                val importCard = importOpen.dialog
+                assertTrue(importCard is PeerKeyringScreen.Dialog.ImportCard)
+                assertEquals("", importCard.inputText)
+                assertNull(importCard.errorMessage)
+
+                importOpen.eventSink(UpdateImportInput("lava:user?p=test"))
+                val inputUpdated = awaitItem()
+                val inputUpdatedCard = inputUpdated.dialog as PeerKeyringScreen.Dialog.ImportCard
+                assertEquals("lava:user?p=test", inputUpdatedCard.inputText)
+
+                inputUpdated.eventSink(DismissImportDialog)
+                val importClosed = awaitItem()
+                assertNull(importClosed.dialog)
+
+                // Import invalid contact card (validation error)
+                importClosed.eventSink(OpenImportDialog)
+                val importReopen = awaitItem()
+                importReopen.eventSink(ImportContact("invalid:link"))
+                val importFailed = awaitItem()
+                val failedCard = importFailed.dialog
+                assertTrue(failedCard is PeerKeyringScreen.Dialog.ImportCard)
+                assertEquals("Invalid Contact Card invite link or payload.", failedCard.errorMessage)
+
+                // Import valid contact card
+                val validCardUri = generateContactCardUri(
+                    personaId = bobPersona.id,
+                    inception = bobInception,
+                    displayName = "Bob",
+                    activeDeviceSealAnnouncements = listOf(bobAnnouncement),
+                )
+                importFailed.eventSink(ImportContact(validCardUri))
+
+                // Consume until contact is present and dialog dismissed
+                var withBob = awaitItem()
+                while (withBob.contactItems.none { it.personaId == bobPersona.id.value } || withBob.dialog != null) {
+                    withBob = awaitItem()
+                }
+                assertEquals(1, withBob.contactItems.size)
+                assertEquals("Bob", withBob.contactItems.first().displayName)
+                assertEquals(formatFingerprint(bobPersona.id.value), withBob.contactItems.first().formattedFingerprint)
+                assertNull(withBob.dialog)
+
+                // Export Contact's Public Persona
+                withBob.eventSink(ExportContactPublicPersona(bobPersona.id.value))
+                var exportOpen = awaitItem()
+                while (exportOpen.dialog !is PeerKeyringScreen.Dialog.ExportPublicPersona) {
+                    exportOpen = awaitItem()
+                }
+                val exportDialog = exportOpen.dialog as PeerKeyringScreen.Dialog.ExportPublicPersona
+                assertEquals(bobPersona.id.value, exportDialog.personaId)
+                assertEquals("Bob", exportDialog.displayName)
+                assertTrue(exportDialog.qrPayload.startsWith("lava-inception-v1:") || exportDialog.qrPayload.startsWith("lava-persona-v1:"))
+                assertEquals(bobBundle.toText(), exportDialog.bundleText)
+                assertNull(exportDialog.errorMessage)
+
+                exportOpen.eventSink(DismissExportPublicPersonaDialog)
+                val exportClosed = awaitItem()
+                assertNull(exportClosed.dialog)
+
+                // Search filtering
+                exportClosed.eventSink(UpdateSearchQuery("nonexistent"))
+                var searchEmpty = awaitItem()
+                while (searchEmpty.searchQuery != "nonexistent") {
+                    searchEmpty = awaitItem()
+                }
+                assertEquals("nonexistent", searchEmpty.searchQuery)
+                assertTrue(searchEmpty.filteredContacts.isEmpty())
+
+                searchEmpty.eventSink(UpdateSearchQuery("bob"))
+                var searchFound = awaitItem()
+                while (searchFound.searchQuery != "bob") {
+                    searchFound = awaitItem()
+                }
+                assertEquals(1, searchFound.filteredContacts.size)
+
+                // Clear search
+                searchFound.eventSink(UpdateSearchQuery(""))
+                var searchCleared = awaitItem()
+                while (searchCleared.searchQuery != "") {
+                    searchCleared = awaitItem()
+                }
+                assertEquals(1, searchCleared.filteredContacts.size)
+
+                // Memoization check: opening dialog or updating input does not recompute filtered contacts list instance
+                val initialFilteredInstance = searchCleared.filteredContacts
+                searchCleared.eventSink(OpenShareDialog)
+                val shareModalOpen = awaitItem()
+                assertSame(initialFilteredInstance, shareModalOpen.filteredContacts)
+
+                shareModalOpen.eventSink(DismissShareDialog)
+                val shareModalClosed = awaitItem()
+                assertSame(initialFilteredInstance, shareModalClosed.filteredContacts)
+
+                // Select contact
+                val bobItem = shareModalClosed.contactItems.first()
+                shareModalClosed.eventSink(SelectContact(bobItem))
+                var contactSelected = awaitItem()
+                while (contactSelected.selectedContact == null) {
+                    contactSelected = awaitItem()
+                }
+                assertEquals(bobItem.personaId, contactSelected.selectedContact?.personaId)
+
+                // Remove contact
+                contactSelected.eventSink(RemoveContact(bobPersona.id.value))
+                var contactRemoved = awaitItem()
+                while (contactRemoved.contactItems.any { it.personaId == bobPersona.id.value } || contactRemoved.selectedContact != null) {
+                    contactRemoved = awaitItem()
+                }
+                assertTrue(contactRemoved.contactItems.isEmpty())
+                assertNull(contactRemoved.selectedContact)
+            }
+        }
+
+        test("exported public persona from PersonaCache rescues a replacement device holding only 24-word RecoveryPhrase.") {
+            // Bob mints his Persona with a 24-word recovery phrase
+            val bobStore = InMemoryDurableStore()
+            val bobIdStore = LavaIdentityStore(bobStore)
+            val bobPhrase = RecoveryPhrase.generate()
+            val (bobPersona, bobInceptionBundle) = bobIdStore.mintPersona(bobPhrase, "Bob Laptop")
+            val bobAnnouncement = checkNotNull(bobIdStore.getDeviceSealAnnouncement())
+            val bobCard =
+                ContactCard.of(
+                    personaId = bobPersona.id,
+                    inception = bobInceptionBundle.toInception(),
+                    displayName = "Bob",
+                    activeDeviceSealAnnouncements = listOf(bobAnnouncement),
+                )
+
+            // Alice imports Bob's ContactCard into her ContactStore (which pre-seeds PersonaCache)
+            val aliceStore = InMemoryDurableStore()
+            val aliceIdStore = LavaIdentityStore(aliceStore)
+            aliceIdStore.getOrCreateIdentity()
+            val aliceContactStore = LavaContactStore(aliceStore, aliceIdStore)
+            assertTrue(aliceContactStore.importContactCardUri(bobCard.toUri()).isSuccess)
+
+            // Alice exports Bob's Public Persona via PeerKeyringPresenter
+            val presenter = PeerKeyringPresenter(aliceIdStore, aliceContactStore)
+            var exportedBundleText = ""
+            presenter.test {
+                var state = awaitItem()
+                while (state.contactItems.none { it.personaId == bobPersona.id.value }) {
+                    state = awaitItem()
+                }
+                state.eventSink(ExportContactPublicPersona(bobPersona.id.value))
+                var exportState = awaitItem()
+                while (exportState.dialog !is PeerKeyringScreen.Dialog.ExportPublicPersona) {
+                    exportState = awaitItem()
+                }
+                val dialog = exportState.dialog as PeerKeyringScreen.Dialog.ExportPublicPersona
+                assertNull(dialog.errorMessage)
+                exportedBundleText = dialog.bundleText
+                cancelAndIgnoreRemainingEvents()
+            }
+
+            // Replacement device holding only Bob's 24-word RecoveryPhrase + Alice's exported bundle executes endorseAsRecovery
+            val replacementStore = InMemoryDurableStore()
+            val replacementIdStore = LavaIdentityStore(replacementStore)
+            val parsedBundle = InceptionBundle.parse(exportedBundleText)
+            val recoveredPersona =
+                replacementIdStore.restorePersona(
+                    recoveryPhrase = bobPhrase,
+                    inceptionBundle = parsedBundle,
+                    deviceName = "Replacement Phone",
+                )
+            assertEquals(bobPersona.id, recoveredPersona.id)
+            val recoveredGraph =
+                replacementIdStore.getPersonaStore().graph(recoveredPersona.id)
+            assertNotNull(recoveredGraph)
+            assertTrue(recoveredGraph.isValid(recoveredPersona.key.id))
+
+            aliceContactStore.close()
+            aliceIdStore.close()
+            bobIdStore.close()
+            replacementIdStore.close()
         }
     }
 
     testSuite("Stateless UI event sink") {
         @OptIn(ExperimentalTestApi::class)
-        composeUiTest("dispatches UI events for share dialog and contact removal.") {
+        composeUiTest("dispatches UI events for share dialog, export public persona, and contact removal.") {
             val events = TestEventSink<PeerKeyringScreen.Event>()
             val contact = ContactCardItemState(
-                userId = "user-alice",
+                personaId = "persona:alice",
                 displayName = "Alice",
-                masterPublicKeyHex = "0102030405060708090a0b0c0d0e0f10",
                 formattedFingerprint = "0102-0304-0506-0708",
             )
             val state = PeerKeyringScreen.State(
@@ -270,66 +404,72 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
                 eventSink = events::invoke,
             )
 
-            
-                setContent {
-                    LavaTheme {
-                        PeerKeyringUi(state = state)
-                    }
+            setContent {
+                LavaTheme {
+                    PeerKeyringUi(state = state)
                 }
+            }
 
-                onNodeWithText("My Card").performClick()
-                events.assertEvent(OpenShareDialog)
+            onNodeWithText("My Card").performClick()
+            events.assertEvent(OpenShareDialog)
 
-                onNodeWithText("+ Import").performClick()
-                events.assertEvents(
-                    OpenShareDialog,
-                    OpenImportDialog,
-                )
+            onNodeWithText("+ Import").performClick()
+            events.assertEvents(
+                OpenShareDialog,
+                OpenImportDialog,
+            )
 
-                onNodeWithContentDescription("Remove Alice").performClick()
-                events.assertEvents(
-                    OpenShareDialog,
-                    OpenImportDialog,
-                    RemoveContact("user-alice"),
-                )
+            onNodeWithText("Export Public Persona").performClick()
+            events.assertEvents(
+                OpenShareDialog,
+                OpenImportDialog,
+                ExportContactPublicPersona("persona:alice"),
+            )
 
-                onNodeWithText("Filter contacts by name or fingerprint...").performTextInput("bob")
-                waitForIdle()
-                events.assertEvents(
-                    OpenShareDialog,
-                    OpenImportDialog,
-                    RemoveContact("user-alice"),
-                    UpdateSearchQuery("bob"),
-                )
-            
+            onNodeWithContentDescription("Remove Alice").performClick()
+            events.assertEvents(
+                OpenShareDialog,
+                OpenImportDialog,
+                ExportContactPublicPersona("persona:alice"),
+                RemoveContact("persona:alice"),
+            )
+
+            onNodeWithText("Filter contacts by name or fingerprint...").performTextInput("bob")
+            waitForIdle()
+            events.assertEvents(
+                OpenShareDialog,
+                OpenImportDialog,
+                ExportContactPublicPersona("persona:alice"),
+                RemoveContact("persona:alice"),
+                UpdateSearchQuery("bob"),
+            )
         }
 
         @OptIn(ExperimentalTestApi::class)
         composeUiTest("renders share contact card dialog and copies contact card URI.") {
             val events = TestEventSink<PeerKeyringScreen.Event>()
-            val sampleUri = "lava:user?id=user-1&key=01020304"
+            val sampleUri = "lava:user?p=persona:1&i=abcd&n=Alice"
             val state = PeerKeyringScreen.State(
                 dialog = PeerKeyringScreen.Dialog.ShareCard(
                     uri = sampleUri,
                     fingerprint = "0102-0304-0506-0708",
+                    personaId = "persona:1",
                 ),
                 localFingerprint = "0102-0304-0506-0708",
                 localContactCardUri = sampleUri,
                 eventSink = events::invoke,
             )
 
-            
-                setContent {
-                    LavaTheme {
-                        PeerKeyringUi(state = state)
-                    }
+            setContent {
+                LavaTheme {
+                    PeerKeyringUi(state = state)
                 }
+            }
 
-                onNodeWithText("Your Contact Card").assertExists()
-                onNodeWithText(sampleUri).assertExists()
-                onNodeWithText("Copy Link").performClick()
-                onNodeWithText("Copied!").assertExists()
-            
+            onNodeWithText("Your Contact Card").assertExists()
+            onNodeWithText(sampleUri).assertExists()
+            onNodeWithText("Copy Link").performClick()
+            onNodeWithText("Copied!").assertExists()
         }
 
         @OptIn(ExperimentalTestApi::class)
@@ -342,16 +482,43 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
                 eventSink = events::invoke,
             )
 
-            
-                setContent {
-                    LavaTheme {
-                        PeerKeyringUi(state = state)
-                    }
+            setContent {
+                LavaTheme {
+                    PeerKeyringUi(state = state)
                 }
+            }
 
-                onNodeWithText("Import Contact Card").assertExists()
-                onNodeWithText("Invalid Contact Card invite link or payload.").assertExists()
-            
+            onNodeWithText("Import Contact Card").assertExists()
+            onNodeWithText("Invalid Contact Card invite link or payload.").assertExists()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders export contact public persona dialog with bundle and copy actions.") {
+            val events = TestEventSink<PeerKeyringScreen.Event>()
+            val state = PeerKeyringScreen.State(
+                dialog = PeerKeyringScreen.Dialog.ExportPublicPersona(
+                    personaId = "persona:bob",
+                    displayName = "Bob",
+                    qrPayload = "lava-persona-v1:abcd",
+                    bundleText = """{"personaId":"persona:bob","wireHex":"abcd"}""",
+                ),
+                eventSink = events::invoke,
+            )
+
+            setContent {
+                LavaTheme {
+                    PeerKeyringUi(state = state)
+                }
+            }
+
+            onNodeWithText("Export Contact's Public Persona").assertExists()
+            onNodeWithText("persona:bob").assertExists()
+            onNodeWithText("Copy Bundle").performClick()
+            onNodeWithText("Copied!").assertExists()
+            onNodeWithText("Copy QR").performClick()
+            onNodeWithText("QR Copied!").assertExists()
+            onNodeWithText("Close").performClick()
+            events.assertEvent(DismissExportPublicPersonaDialog)
         }
     }
 }

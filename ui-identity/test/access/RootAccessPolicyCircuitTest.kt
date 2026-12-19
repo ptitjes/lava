@@ -56,14 +56,14 @@ val RootAccessPolicyCircuitTest by testSuite(testConfig = TestConfig.composeUiTe
             val rootId = "vault-root"
             val screen = RootAccessPolicyScreen(rootId)
             val localIdentity = UserIdentityState(
-                userId = "user-alice",
-                masterPublicKeyHex = "11223344556677889900aabbccddeeff",
+                userId = "persona:alice",
+                masterPublicKeyHex = "persona:alice",
                 deviceEncryptionPublicKeyHex = "ffeeddccbbaa00998877665544332211",
             )
             val bobContact = ContactCardState(
-                userId = "user-bob",
+                personaId = "persona:bob",
+                compactInceptionHex = "abcd",
                 displayName = "Bob",
-                masterPublicKeyHex = "0123456789ABCDEF",
             )
 
             val policyFlow = MutableStateFlow(
@@ -82,6 +82,8 @@ val RootAccessPolicyCircuitTest by testSuite(testConfig = TestConfig.composeUiTe
 
             val identityStore = mock<IdentityStore> {
                 every { identityState } returns MutableStateFlow(localIdentity)
+                everySuspend { getInceptionBundle() } returns null
+                everySuspend { getDeviceSealAnnouncement() } returns null
             }
             val contactStore = mock<ContactStore> {
                 every { trustedContacts } returns MutableStateFlow(listOf(bobContact))
@@ -157,12 +159,12 @@ val RootAccessPolicyCircuitTest by testSuite(testConfig = TestConfig.composeUiTe
                     assertNull(addDialog.selectedContact)
 
                     // Select contact from keyring
-                    val bobContactItem = addOpen.availableContacts.first { it.userId == "user-bob" }
+                    val bobContactItem = addOpen.availableContacts.first { it.personaId == "persona:bob" }
                     addOpen.eventSink(SelectContactToAdd(bobContactItem))
                     val contactSelected = awaitItem()
                     val dialogWithContact = contactSelected.dialog as RootAccessPolicyScreen.Dialog.AddMember
-                    assertEquals("user-bob", dialogWithContact.userIdInput)
-                    assertEquals("user-bob", dialogWithContact.selectedContact?.userId)
+                    assertEquals("persona:bob", dialogWithContact.userIdInput)
+                    assertEquals("persona:bob", dialogWithContact.selectedContact?.personaId)
 
                     // Update role assignment in dialog
                     contactSelected.eventSink(UpdateAddMemberRole(AccessRole.Viewer))
@@ -176,33 +178,33 @@ val RootAccessPolicyCircuitTest by testSuite(testConfig = TestConfig.composeUiTe
                     assertNull(addDismissed.dialog)
 
                     // Add collaborator member (Editor)
-                    addDismissed.eventSink(AddMember("user-bob", AccessRole.Editor))
+                    addDismissed.eventSink(AddMember("persona:bob", AccessRole.Editor))
 
                     // Consume until Bob is added
                     var withBob = awaitItem()
-                    while (withBob.members.none { it.userId == "user-bob" }) {
+                    while (withBob.members.none { it.userId == "persona:bob" }) {
                         withBob = awaitItem()
                     }
                     assertEquals(2, withBob.members.size)
-                    val bobMember = withBob.members.first { it.userId == "user-bob" }
+                    val bobMember = withBob.members.first { it.userId == "persona:bob" }
                     assertEquals("Bob", bobMember.displayName)
                     assertEquals(AccessRole.Editor, bobMember.role)
                     assertFalse(bobMember.isCurrentMember)
 
                     // In-place role assignment: grant Viewer
-                    withBob.eventSink(GrantRole("user-bob", AccessRole.Viewer))
+                    withBob.eventSink(GrantRole("persona:bob", AccessRole.Viewer))
                     var bobViewer = awaitItem()
-                    while (bobViewer.members.first { it.userId == "user-bob" }.role != AccessRole.Viewer) {
+                    while (bobViewer.members.first { it.userId == "persona:bob" }.role != AccessRole.Viewer) {
                         bobViewer = awaitItem()
                     }
-                    assertEquals(AccessRole.Viewer, bobViewer.members.first { it.userId == "user-bob" }.role)
+                    assertEquals(AccessRole.Viewer, bobViewer.members.first { it.userId == "persona:bob" }.role)
 
                     // Request revocation confirmation (opens ConfirmRevoke dialog)
-                    val targetBob = bobViewer.members.first { it.userId == "user-bob" }
+                    val targetBob = bobViewer.members.first { it.userId == "persona:bob" }
                     bobViewer.eventSink(RequestRevokeMember(targetBob))
                     val revokeTargeted = awaitItem()
                     val confirmRevokeDialog = revokeTargeted.dialog as RootAccessPolicyScreen.Dialog.ConfirmRevoke
-                    assertEquals("user-bob", confirmRevokeDialog.target.userId)
+                    assertEquals("persona:bob", confirmRevokeDialog.target.userId)
                     assertFalse(confirmRevokeDialog.isRevoking)
 
                     // Dismiss revocation
@@ -215,7 +217,7 @@ val RootAccessPolicyCircuitTest by testSuite(testConfig = TestConfig.composeUiTe
                     val revokeRequestedAgain = awaitItem()
                     assertTrue(revokeRequestedAgain.dialog is RootAccessPolicyScreen.Dialog.ConfirmRevoke)
 
-                    revokeRequestedAgain.eventSink(ConfirmRevokeMember("user-bob"))
+                    revokeRequestedAgain.eventSink(ConfirmRevokeMember("persona:bob"))
 
                     // Transition through revocation, key rotation, and automatic Root Invite URI refresh
                     var postRevoke = awaitItem()
@@ -228,7 +230,7 @@ val RootAccessPolicyCircuitTest by testSuite(testConfig = TestConfig.composeUiTe
                     assertNotNull(rotation)
                     assertEquals(2L, rotation.newEpoch)
                     assertEquals(1L, rotation.previousEpoch)
-                    assertEquals("user-bob", rotation.revokedUserId)
+                    assertEquals("persona:bob", rotation.revokedUserId)
                     assertEquals(2L, postRevoke.activeEpoch)
 
                     // Verify Root Invite capability URI automatically refreshed across Key Epoch rotation
@@ -236,7 +238,7 @@ val RootAccessPolicyCircuitTest by testSuite(testConfig = TestConfig.composeUiTe
                     assertTrue(postRevoke.inviteUri.startsWith("lava:root?id=$rootId"))
 
                     // Verify Bob is marked revoked or removed
-                    val bobAfter = postRevoke.members.firstOrNull { it.userId == "user-bob" }
+                    val bobAfter = postRevoke.members.firstOrNull { it.userId == "persona:bob" }
                     assertTrue(bobAfter == null || bobAfter.isRevoked)
 
                     cancelAndIgnoreRemainingEvents()

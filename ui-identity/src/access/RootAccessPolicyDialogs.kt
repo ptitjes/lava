@@ -40,6 +40,34 @@ import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
+internal fun OwnerSharingGuidanceBanner(hasCollaborators: Boolean) {
+    val colors = LavaTheme.colors
+    val spacing = LavaTheme.spacing
+    val typography = LavaTheme.typography
+    val text =
+        if (hasCollaborators) {
+            "Collaborators added from Peer Keyring have their verified devices sealed offline. " +
+                "Share the Root Invite Link below so they can join."
+        } else {
+            "Step 1: Add a collaborator from your Peer Keyring first so their verified " +
+                "devices receive root keys offline. Step 2: Share the Root Invite Link."
+        }
+    Box(
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(colors.accentSelected)
+                .border(1.dp, colors.accentPrimary.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                .padding(spacing.sm),
+    ) {
+        LavaText(
+            text,
+            style = typography.bodySmall.copy(color = colors.textPrimary, fontSize = 11.sp),
+        )
+    }
+}
+
+@Composable
 internal fun AddCollaboratorDialog(
     contacts: List<ContactCardItemState>,
     selectedContact: ContactCardItemState?,
@@ -65,7 +93,8 @@ internal fun AddCollaboratorDialog(
         onDismissRequest = onDismiss,
         title = "Add Collaborator",
         subtitle =
-            "Select from trusted contacts or enter a user ID to grant root access permissions.",
+            "Pick a contact from Peer Keyring to seal root keys for their verified devices " +
+                "offline, or enter a Persona ID.",
     ) {
         if (contacts.isNotEmpty()) {
             ContactPickerSection(
@@ -74,10 +103,13 @@ internal fun AddCollaboratorDialog(
                 onSelectContact = onSelectContact,
             )
             Spacer(modifier = Modifier.height(spacing.md))
+        } else {
+            EmptyKeyringGuidanceCallout()
+            Spacer(modifier = Modifier.height(spacing.md))
         }
 
         LavaText(
-            text = "User ID",
+            text = "Persona ID",
             style =
                 typography.bodySmall.copy(
                     fontWeight = FontWeight.SemiBold,
@@ -87,7 +119,7 @@ internal fun AddCollaboratorDialog(
         Spacer(modifier = Modifier.height(spacing.xs))
         LavaTextField(
             state = userIdState,
-            placeholder = { LavaText("e.g. user-alice-123", style = typography.bodySmall) },
+            placeholder = { LavaText("e.g. persona:...", style = typography.bodySmall) },
             onKeyboardAction = {
                 if (userIdInput.isNotBlank()) {
                     onSubmit(userIdInput.trim(), role)
@@ -111,6 +143,29 @@ internal fun AddCollaboratorDialog(
 }
 
 @Composable
+private fun EmptyKeyringGuidanceCallout() {
+    val colors = LavaTheme.colors
+    val spacing = LavaTheme.spacing
+    val typography = LavaTheme.typography
+
+    Box(
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(colors.surfaceContainer)
+                .border(1.dp, colors.borderDefault, RoundedCornerShape(6.dp))
+                .padding(spacing.sm),
+    ) {
+        LavaText(
+            text =
+                "No contacts in Peer Keyring yet. Import your collaborator's Contact Card in " +
+                    "Peer Keyring first so their verified devices receive root keys offline.",
+            style = typography.bodySmall.copy(color = colors.textSecondary, fontSize = 11.sp),
+        )
+    }
+}
+
+@Composable
 private fun ContactPickerSection(
     contacts: List<ContactCardItemState>,
     selectedContact: ContactCardItemState?,
@@ -121,7 +176,7 @@ private fun ContactPickerSection(
     val typography = LavaTheme.typography
 
     LavaText(
-        text = "Pick from Keyring",
+        text = "Pick from Peer Keyring",
         style =
             typography.bodySmall.copy(
                 fontWeight = FontWeight.SemiBold,
@@ -133,8 +188,8 @@ private fun ContactPickerSection(
         modifier = Modifier.fillMaxWidth().height(100.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        items(contacts, key = { it.userId }) { contact ->
-            val isSelected = selectedContact?.userId == contact.userId
+        items(contacts, key = { it.personaId }) { contact ->
+            val isSelected = selectedContact?.personaId == contact.personaId
             ContactPickerItem(
                 contact = contact,
                 isSelected = isSelected,
@@ -168,7 +223,7 @@ private fun ContactPickerItem(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LavaText(
-                text = "${contact.displayName} (${contact.userId})",
+                text = "${contact.displayName} (${contact.personaId})",
                 style =
                     typography.bodySmall.copy(
                         color = if (isSelected) colors.accentPrimary else colors.textPrimary,
@@ -176,7 +231,12 @@ private fun ContactPickerItem(
                     ),
             )
             LavaText(
-                text = contact.formattedFingerprint,
+                text =
+                    if (contact.activeDeviceSealAnnouncements.isNotEmpty()) {
+                        "${contact.formattedFingerprint} (${contact.activeDeviceSealAnnouncements.size} dev)"
+                    } else {
+                        contact.formattedFingerprint
+                    },
                 style =
                     typography.bodySmall.copy(
                         fontFamily = FontFamily.Monospace,

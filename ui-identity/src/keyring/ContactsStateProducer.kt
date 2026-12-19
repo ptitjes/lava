@@ -1,17 +1,23 @@
 package io.github.ptitjes.lava.ui.identity.keyring
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.slack.circuit.retained.collectAsRetainedState
 import com.slack.circuit.runtime.CircuitUiState
 import dev.zacsweers.metro.Inject
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.identity.UserIdentityState
 import io.github.ptitjes.lava.ui.contracts.ContactCardItemState
 import io.github.ptitjes.lava.ui.contracts.formatFingerprint
 import io.github.ptitjes.lava.ui.contracts.generateContactCardUri
+import io.github.ptitjes.lava.ui.utils.retain
+import us.tractat.kuilt.identity.PersonaId
 
 @Inject
 public class ContactsStateProducer(
@@ -34,35 +40,27 @@ public class ContactsStateProducer(
         val rawContacts by contactStore.trustedContacts.collectAsRetainedState(emptyList())
 
         val localFingerprint =
-            remember(identityState?.masterPublicKeyHex) {
-                identityState?.masterPublicKeyHex?.let { formatFingerprint(it) } ?: ""
+            remember(identityState?.userId, identityState?.masterPublicKeyHex) {
+                val id = identityState
+                if (id != null) formatFingerprint(id.userId.ifBlank { id.masterPublicKeyHex })
+                else ""
             }
 
-        val localContactCardUri =
-            remember(identityState) {
-                if (identityState != null) {
-                    generateContactCardUri(
-                        userId = identityState!!.userId,
-                        displayName = "My Device (${identityState!!.userId})",
-                        masterPublicKeyHex = identityState!!.masterPublicKeyHex,
-                        encryptionPublicKeyHex = identityState!!.deviceEncryptionPublicKeyHex ?: "",
-                    )
-                } else {
-                    ""
-                }
-            }
+        var localContactCardUri by retain { mutableStateOf("") }
+        LaunchedEffect(identityState?.userId, identityState?.deviceEncryptionPublicKeyHex) {
+            localContactCardUri = buildLocalContactCardUri(identityState)
+        }
 
         val contactItems =
             remember(rawContacts) {
                 rawContacts.map { contact ->
                     ContactCardItemState(
-                        userId = contact.userId,
+                        personaId = contact.personaId,
                         displayName = contact.displayName,
-                        masterPublicKeyHex = contact.masterPublicKeyHex,
-                        encryptionPublicKeyHex = contact.encryptionPublicKeyHex,
+                        compactInceptionHex = contact.compactInceptionHex,
+                        activeDeviceSealAnnouncements = contact.activeDeviceSealAnnouncements,
                         rendezvousHint = contact.rendezvousHint,
-                        formattedFingerprint = formatFingerprint(contact.masterPublicKeyHex),
-                        activeDeviceCertificates = contact.activeDeviceCertificates,
+                        formattedFingerprint = formatFingerprint(contact.personaId),
                         verifiedAt = contact.verifiedAt,
                         isVerifiedInPerson = contact.verifiedAt > 0L,
                     )
@@ -74,6 +72,24 @@ public class ContactsStateProducer(
             localFingerprint = localFingerprint,
             localContactCardUri = localContactCardUri,
             contactItems = contactItems,
+        )
+    }
+
+    private suspend fun buildLocalContactCardUri(identity: UserIdentityState?): String {
+        val id = identity ?: return ""
+        val personaId = PersonaId.parse(id.userId) ?: return ""
+        val inceptionBundle = runSuspendCatching { identityStore.getInceptionBundle() }.getOrNull()
+        val announcement = runSuspendCatching {
+            identityStore.getDeviceSealAnnouncement()
+        }
+            .getOrNull()
+        val inception =
+            inceptionBundle?.let { runCatching { it.toInception() }.getOrNull() } ?: return ""
+        return generateContactCardUri(
+            personaId = personaId,
+            inception = inception,
+            displayName = "My Device (${id.userId})",
+            activeDeviceSealAnnouncements = listOfNotNull(announcement),
         )
     }
 
