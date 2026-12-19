@@ -13,10 +13,22 @@ public data class MemberPolicyState(
 )
 
 @Serializable
+public data class AgentDelegationState(
+    public val delegationId: String,
+    public val issuerPersonaId: String,
+    public val agentPersonaId: String,
+    public val scopeLevel: DelegatedScopeLevel,
+    public val issuedAtMillis: Long,
+    public val notAfterMillis: Long,
+    public val isRevoked: Boolean = false,
+)
+
+@Serializable
 public data class RootAccessPolicyState(
     public val rootId: RootId,
     public val epoch: Long = 0L,
     public val members: List<MemberPolicyState> = emptyList(),
+    public val delegations: List<AgentDelegationState> = emptyList(),
 )
 
 @Serializable
