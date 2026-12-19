@@ -47,6 +47,7 @@ class DeviceSealAnnouncementTest {
 
         assertTrue(announcement.verify(graph = graph))
         assertTrue(announcement.verify(cache = cache))
+        assertFalse(announcement.verify(), "Verify must fail closed when neither graph nor cache is supplied")
 
         // Tampered payload fails verification
         val tampered = announcement.copy(

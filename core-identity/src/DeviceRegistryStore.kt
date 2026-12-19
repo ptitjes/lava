@@ -14,6 +14,7 @@ import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -248,6 +249,8 @@ public class LavaDeviceRegistryStore(
 
         try {
             map = store.read(DevicesKey) ?: LWWMap.empty()
+        } catch (c: CancellationException) {
+            throw c
         } catch (_: Exception) {
             try {
                 val legacyList = store.read(LegacyDevicesKey).orEmpty()
@@ -268,6 +271,8 @@ public class LavaDeviceRegistryStore(
                     val patch = map.set(ReplicaId(item.deviceId), ts, item.deviceId, dev)
                     map = map.piece(patch.delta)
                 }
+            } catch (c: CancellationException) {
+                throw c
             } catch (_: Exception) {
                 map = LWWMap.empty()
             }

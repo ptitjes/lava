@@ -16,7 +16,7 @@ import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
 import io.github.ptitjes.lava.core.foundation.storage.read
-import io.github.ptitjes.lava.core.foundation.storage.write
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.DeviceSealAnnouncement
 import io.github.ptitjes.lava.core.identity.IdentityStore
@@ -421,7 +421,7 @@ public class LavaAccessPolicyStore(
         createKeyIfMissing: Boolean,
     ) {
         val localAnnouncement =
-            runCatching { identityStore.getDeviceSealAnnouncement() }.getOrNull() ?: return
+            runSuspendCatching { identityStore.getDeviceSealAnnouncement() }.getOrNull() ?: return
         if (policy.deviceSealAnnouncements.containsKey(localAnnouncement.payload.deviceDidKey)) {
             return
         }
@@ -521,10 +521,12 @@ public class LavaAccessPolicyStore(
                 mutationMutex.withLock {
                     val policy = loadPolicy(rootId) ?: return@withLock false
                     val graph = resolvePersonaGraph(announcement.payload.personaId)
+                    val personaCache = identityStore.getPersonaCache()
                     val published =
                         policy.publishDeviceSealAnnouncement(
                             announcement = announcement,
                             personaGraph = graph,
+                            personaCache = personaCache,
                         )
                     if (published) {
                         val contentKey =
@@ -532,7 +534,7 @@ public class LavaAccessPolicyStore(
                         if (contentKey != null) {
                             policy.sealMissingKeyBoxesForActiveDevices(
                                 rootContentKey = contentKey,
-                                personaCache = identityStore.getPersonaCache(),
+                                personaCache = personaCache,
                                 personaGraphs =
                                     graph?.let { mapOf(announcement.payload.personaId to it) }
                                         ?: emptyMap(),
@@ -633,7 +635,7 @@ public class LavaAccessPolicyStore(
                         if (!isActiveInIncoming || !isActiveInExisting) continue
                         val graph = resolvePersonaGraph(pId)
                         if (graph != null) personaGraphs[pId] = graph
-                        if (announcement.verify(graph = graph)) {
+                        if (announcement.verify(graph = graph, cache = personaCache)) {
                             verifiedAnnouncements[didKey] = announcement
                         }
                     }
@@ -701,8 +703,7 @@ public class LavaAccessPolicyStore(
         withContext(dispatcher) {
             val policy = loadPolicy(rootId) ?: return@withContext true
             val result = policy.verifyCommitAuthorized(authorPersonaId = authorPublicKeyHex)
-            result is CommitAuthorizationResult.Authorized ||
-                authorPublicKeyHex == this@LavaAccessPolicyStore.userId
+            result is CommitAuthorizationResult.Authorized
         }
 
     override suspend fun verifyCommitAuthorized(
@@ -717,7 +718,7 @@ public class LavaAccessPolicyStore(
 
     override suspend fun getRootInviteUri(rootId: RootId, wsEndpoint: String): String? =
         withContext(dispatcher) {
-            val manifest = runCatching {
+            val manifest = runSuspendCatching {
                 store.read(
                     TypedStoreKey(
                         "roots/${rootId.value}/manifest.json",
