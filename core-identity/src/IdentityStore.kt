@@ -41,6 +41,7 @@ import us.tractat.kuilt.identity.PersonaCache
 import us.tractat.kuilt.identity.PersonaGraph
 import us.tractat.kuilt.identity.PersonaId
 import us.tractat.kuilt.identity.PersonaSealingKey
+import us.tractat.kuilt.identity.PersonaStatement
 import us.tractat.kuilt.identity.PersonaStore
 import us.tractat.kuilt.identity.PersonaWrite
 import us.tractat.kuilt.identity.RecoveryKeySource
@@ -110,6 +111,17 @@ public interface IdentityStore : AutoCloseable {
         bundleText: String?,
     ): UserIdentityState = restoreFromRecoveryPhrase(phrase)
 
+    /**
+     * Restore identity using a 24-word [phrase], an optional [InceptionBundle] or bundle text, and
+     * any [accompanyingStatementWiresHex] returned alongside the [Inception] (e.g. from a Hub or
+     * collaborator export).
+     */
+    public suspend fun restoreFromRecoveryPhrase(
+        phrase: String,
+        bundleText: String?,
+        accompanyingStatementWiresHex: List<String>,
+    ): UserIdentityState = restoreFromRecoveryPhrase(phrase, bundleText)
+
     /** Retrieve the underlying Kuilt [PersonaStore]. */
     public suspend fun getPersonaStore(): PersonaStore
 
@@ -146,6 +158,17 @@ public interface IdentityStore : AutoCloseable {
         inceptionBundle: InceptionBundle,
         deviceName: String? = null,
     ): StoredPersona
+
+    /**
+     * Restore an existing Kuilt Persona on this replacement device using [recoveryPhrase],
+     * [inceptionBundle], and accompanying [PersonaStatement] wire hex records.
+     */
+    public suspend fun restorePersona(
+        recoveryPhrase: RecoveryPhrase,
+        inceptionBundle: InceptionBundle,
+        deviceName: String?,
+        accompanyingStatementWiresHex: List<String>,
+    ): StoredPersona = restorePersona(recoveryPhrase, inceptionBundle, deviceName)
 
     /** Get or create a [PersonaDeviceKey] for an in-progress device pairing session. */
     public suspend fun getOrCreatePairingDeviceKey(): us.tractat.kuilt.identity.PersonaDeviceKey
@@ -376,21 +399,59 @@ public class LavaIdentityStore(
             }
         }
 
-    @OptIn(IdentityInternalApi::class)
     override suspend fun restorePersona(
         recoveryPhrase: RecoveryPhrase,
         inceptionBundle: InceptionBundle,
         deviceName: String?,
     ): StoredPersona =
+        restorePersona(
+            recoveryPhrase = recoveryPhrase,
+            inceptionBundle = inceptionBundle,
+            deviceName = deviceName,
+            accompanyingStatementWiresHex = emptyList(),
+        )
+
+    @OptIn(IdentityInternalApi::class)
+    override suspend fun restorePersona(
+        recoveryPhrase: RecoveryPhrase,
+        inceptionBundle: InceptionBundle,
+        deviceName: String?,
+        accompanyingStatementWiresHex: List<String>,
+    ): StoredPersona =
         withContext(dispatcher) {
             identityMutex.withLock {
                 val inception = inceptionBundle.toInception()
                 val personaId = inception.persona
-                val baseGraph = checkNotNull(PersonaGraph.of(inception, KeyScheme.P256))
-                val extraStatements = inceptionBundle.toStatements().filter { it != inception }
+                if (personaId.value != inceptionBundle.personaId) {
+                    throw RecoveryKeyMismatchException(
+                        "Inception bundle personaId (${inceptionBundle.personaId}) does not " +
+                            "match Inception (${personaId.value})",
+                    )
+                }
+                val baseGraph =
+                    PersonaGraph.of(inception, KeyScheme.P256)
+                        ?: throw IllegalArgumentException(
+                            "Inception statement has an invalid signature",
+                        )
+                if (!HubInceptionVerifier.verifyRecoveryCommitment(recoveryPhrase, inception)) {
+                    throw RecoveryKeyMismatchException(
+                        "Recovery phrase does not match the Persona Inception commitment",
+                    )
+                }
+
+                val bundleStatements = inceptionBundle.toStatements().filter { it != inception }
+                val hubStatements = accompanyingStatementWiresHex.mapNotNull { hex ->
+                    runCatching { PersonaStatement.decode(hex.hexToByteArray()) }
+                        .getOrNull()
+                        ?.takeIf { it != inception }
+                }
+                val extraStatements = (bundleStatements + hubStatements).distinct()
                 val currentGraph =
                     if (extraStatements.isEmpty()) baseGraph
                     else baseGraph.merge(extraStatements, KeyScheme.P256).graph
+                check(!currentGraph.isRetired) {
+                    "Persona ${personaId.value} has been retired and cannot be recovered"
+                }
 
                 val recoveryKey = recoveryPhrase.deriveP256DeviceKey(inceptionBundle.salt)
                 val recoverySigner = recoveryKey.asStatementSigner()
@@ -407,13 +468,21 @@ public class LavaIdentityStore(
                         rank = DeviceRank.Trusted,
                         recoveryIndex = emptyList(),
                     )
+                if (endorsementWrite !is PersonaWrite.Written<*>) {
+                    val reason =
+                        (endorsementWrite as? PersonaWrite.Refused)?.reason ?: "Endorsement refused"
+                    error("Failed to endorse recovery device: $reason")
+                }
                 val endorsedGraph =
                     currentGraph
                         .merge(
-                            listOf((endorsementWrite as PersonaWrite.Written<*>).statement),
+                            listOf(endorsementWrite.statement),
                             KeyScheme.P256,
                         )
                         .graph
+                check(endorsedGraph.isValid(replacementDeviceKey.id)) {
+                    "Recovery endorsement did not grant valid device key authority"
+                }
                 val personaStore = getPersonaStoreLocked()
                 val storedPersona =
                     checkNotNull(personaStore.adopt(replacementDeviceKey, endorsedGraph))
@@ -581,11 +650,27 @@ public class LavaIdentityStore(
     override suspend fun restoreFromRecoveryPhrase(
         phrase: String,
         bundleText: String?,
+    ): UserIdentityState =
+        restoreFromRecoveryPhrase(
+            phrase = phrase,
+            bundleText = bundleText,
+            accompanyingStatementWiresHex = emptyList(),
+        )
+
+    override suspend fun restoreFromRecoveryPhrase(
+        phrase: String,
+        bundleText: String?,
+        accompanyingStatementWiresHex: List<String>,
     ): UserIdentityState {
         val bundle = bundleText?.takeIf { it.isNotBlank() }?.let { InceptionBundle.parse(it) }
         return if (bundle != null) {
             val parsedPhrase = RecoveryPhrase.parse(phrase)
-            restorePersona(parsedPhrase, bundle)
+            restorePersona(
+                recoveryPhrase = parsedPhrase,
+                inceptionBundle = bundle,
+                deviceName = null,
+                accompanyingStatementWiresHex = accompanyingStatementWiresHex,
+            )
             getOrCreateIdentity()
         } else {
             restoreFromRecoveryPhrase(phrase)
