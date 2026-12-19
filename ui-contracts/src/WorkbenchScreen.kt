@@ -5,6 +5,7 @@ import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
 import com.slack.circuit.serialization.CircuitSerializable
 import dev.zacsweers.metro.AppScope
+import io.github.ptitjes.lava.core.identity.PersonaAnomalyKind
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.tree.BacklinkGroupState
 import io.github.ptitjes.lava.core.tree.OutgoingReferenceState
@@ -79,6 +80,17 @@ public data class CursorPosition(
     val line: Int = 1,
     val column: Int = 1,
     val offset: Int = 0,
+)
+
+@Serializable
+public data class PersonaAnomalyBannerItem(
+    public val id: String,
+    public val kind: PersonaAnomalyKind,
+    public val deviceDidKey: String,
+    public val proposerDidKey: String? = null,
+    public val statementHashHex: String,
+    public val secondStatementHashHex: String? = null,
+    public val detectedAtMillis: Long = 0L,
 )
 
 public sealed interface SecondaryInspectorEvent : CircuitUiEvent {
@@ -159,6 +171,10 @@ public data class WorkbenchScreen(
 
         public data object OpenSettings : Event
 
+        public data object OpenDeviceManagement : Event
+
+        public data class AcknowledgePersonaAnomaly(val anomalyId: String) : Event
+
         public data class ShowOverlay(val overlay: WorkbenchOverlay) : Event
 
         public data object DismissOverlay : Event
@@ -205,6 +221,7 @@ public data class WorkbenchScreen(
         val collaborators: List<CollaboratorRosterItem> = inspectorState.collaborators,
         val isUsageTourPromptVisible: Boolean = false,
         val isUsageTourActive: Boolean = false,
+        val personaAnomalies: List<PersonaAnomalyBannerItem> = emptyList(),
         val eventSink: (Event) -> Unit = {},
     ) : CircuitUiState {
         public val isQuickSwitcherOpen: Boolean
@@ -215,6 +232,9 @@ public data class WorkbenchScreen(
 
         public val isSettingsOpen: Boolean
             get() = overlay is WorkbenchOverlay.Settings
+
+        public val isDeviceManagementOpen: Boolean
+            get() = overlay is WorkbenchOverlay.DeviceManagement
 
         public val activeShareRootId: String?
             get() = (overlay as? WorkbenchOverlay.ShareRoot)?.rootId

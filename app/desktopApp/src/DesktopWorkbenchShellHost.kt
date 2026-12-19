@@ -216,6 +216,34 @@ public class DesktopWorkbenchShellHost(
                     }
                 }
             }
+
+            is WorkbenchOverlay.DeviceManagement -> {
+                val dialogState =
+                    rememberCenteredDialogState(
+                        width = 640.dp,
+                        height = 560.dp,
+                        parentBounds = mainWindowBounds(),
+                    )
+                with(applicationScope) {
+                    JewelDecoratedDialog(
+                        onCloseRequest = onDismiss,
+                        state = dialogState,
+                        title = "Device Management",
+                    ) {
+                        JewelDialogTitleBar {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Device Management")
+                            }
+                        }
+                        Box(modifier = Modifier.fillMaxSize().background(colors.surface)) {
+                            content(overlay)
+                        }
+                    }
+                }
+            }
         }
     }
 }

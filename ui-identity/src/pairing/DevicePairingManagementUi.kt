@@ -22,7 +22,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.identity.EnrolledDeviceState
+import io.github.ptitjes.lava.core.identity.PersonaAnomalyKind
 import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
+import io.github.ptitjes.lava.ui.contracts.PersonaAnomalyBannerItem
+import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.workbench.DeviceLaptopIcon
@@ -57,30 +60,61 @@ internal fun DeviceManagementPanel(
             Spacer(modifier = Modifier.height(spacing.xs))
         }
 
-        state.errorMessage?.let { err ->
-            LavaText(
-                text = err,
-                style = typography.bodySmall.copy(color = colors.error),
+        if (state.personaAnomalies.isNotEmpty()) {
+            PersonaAnomaliesSection(
+                anomalies = state.personaAnomalies,
+                currentDeviceDidKeys =
+                    state.enrolledDevices
+                        .filter { it.isCurrentDevice }
+                        .flatMap { listOf(it.deviceId, it.deviceDidKey) }
+                        .toSet(),
+                onRevokeKey = { didKey ->
+                    state.eventSink(DevicePairingScreen.Event.RevokeDevice(didKey))
+                },
+                onAcknowledge = { anomalyId ->
+                    state.eventSink(DevicePairingScreen.Event.AcknowledgeAnomaly(anomalyId))
+                },
             )
             Spacer(modifier = Modifier.height(spacing.xs))
         }
 
-        if (state.enrolledDevices.isEmpty()) {
-            LavaText(
-                text = "No devices enrolled yet.",
-                style = typography.bodySmall.copy(color = colors.textSecondary),
-            )
-        } else {
-            state.enrolledDevices.forEach { device ->
-                key(device.deviceId) {
-                    EnrolledDeviceRow(
-                        device = device,
-                        onRevoke = {
-                            state.eventSink(DevicePairingScreen.Event.RevokeDevice(device.deviceId))
-                        },
-                    )
-                }
+        state.errorMessage?.let { err ->
+            LavaText(text = err, style = typography.bodySmall.copy(color = colors.error))
+            Spacer(modifier = Modifier.height(spacing.xs))
+        }
+
+        EnrolledDevicesList(state = state)
+    }
+}
+
+@Composable
+private fun EnrolledDevicesList(
+    state: DevicePairingScreen.State.DeviceManagement,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    if (state.enrolledDevices.isEmpty()) {
+        LavaText(
+            text = "No devices enrolled yet.",
+            style = typography.bodySmall.copy(color = colors.textSecondary),
+        )
+        return
+    }
+    state.enrolledDevices.forEach { device ->
+        val matchingAnomalies =
+            state.personaAnomalies.filter {
+                it.deviceDidKey == device.deviceDidKey ||
+                    it.deviceDidKey == device.deviceId ||
+                    it.proposerDidKey == device.deviceDidKey
             }
+        key(device.deviceId) {
+            EnrolledDeviceRow(
+                device = device,
+                matchingAnomalies = matchingAnomalies,
+                onRevoke = {
+                    state.eventSink(DevicePairingScreen.Event.RevokeDevice(device.deviceId))
+                },
+            )
         }
     }
 }
@@ -135,20 +169,150 @@ private fun RevocationFeedbackBanner(
 }
 
 @Composable
+private fun PersonaAnomaliesSection(
+    anomalies: List<PersonaAnomalyBannerItem>,
+    currentDeviceDidKeys: Set<String>,
+    onRevokeKey: (String) -> Unit,
+    onAcknowledge: (String) -> Unit,
+) {
+    val spacing = LavaTheme.spacing
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        anomalies.forEach { anomaly ->
+            key(anomaly.id) {
+                PersonaAnomalyCard(
+                    anomaly = anomaly,
+                    canRevokeTarget = anomaly.deviceDidKey !in currentDeviceDidKeys,
+                    onRevokeKey = { onRevokeKey(anomaly.deviceDidKey) },
+                    onAcknowledge = { onAcknowledge(anomaly.id) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonaAnomalyCard(
+    anomaly: PersonaAnomalyBannerItem,
+    canRevokeTarget: Boolean,
+    onRevokeKey: () -> Unit,
+    onAcknowledge: () -> Unit,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    val spacing = LavaTheme.spacing
+    val isFork = anomaly.kind == PersonaAnomalyKind.FORK
+    val accent = if (isFork) colors.error else colors.warning
+    val title = if (isFork) "Conflicting Chain Fork" else "Unexpected Device Endorsement"
+
+    Column(
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(spacing.sm))
+                .background(accent.copy(alpha = ANOMALY_BANNER_BACKGROUND_ALPHA))
+                .border(
+                    BannerBorderWidth,
+                    accent.copy(alpha = ANOMALY_BANNER_BORDER_ALPHA),
+                    RoundedCornerShape(spacing.sm),
+                )
+                .padding(spacing.md),
+        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
+        LavaText(
+            text = title,
+            style = typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = accent,
+        )
+        LavaText(
+            text = "Affected key: ${anomaly.deviceDidKey}",
+            style = typography.codeMono.copy(color = colors.textPrimary),
+        )
+        anomaly.proposerDidKey
+            ?.takeIf { it != anomaly.deviceDidKey }
+            ?.let { proposer ->
+                LavaText(
+                    text = "Proposer key: $proposer",
+                    style = typography.codeMono.copy(color = colors.textSecondary),
+                )
+            }
+        LavaText(
+            text = "Statement: ${anomaly.statementHashHex.take(HASH_PREVIEW_LENGTH)}",
+            style = typography.codeMono.copy(color = colors.textSecondary),
+        )
+        anomaly.secondStatementHashHex?.let { secondHash ->
+            LavaText(
+                text = "Conflicting: ${secondHash.take(HASH_PREVIEW_LENGTH)}",
+                style = typography.codeMono.copy(color = colors.textSecondary),
+            )
+        }
+        PersonaAnomalyCardActions(
+            canRevokeTarget = canRevokeTarget,
+            onAcknowledge = onAcknowledge,
+            onRevokeKey = onRevokeKey,
+        )
+    }
+}
+
+@Composable
+private fun PersonaAnomalyCardActions(
+    canRevokeTarget: Boolean,
+    onAcknowledge: () -> Unit,
+    onRevokeKey: () -> Unit,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    val spacing = LavaTheme.spacing
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LavaOutlinedButton(onClick = onAcknowledge, compact = true) {
+            LavaText(
+                text = "Acknowledge",
+                style = typography.labelSmall,
+                color = colors.textPrimary,
+            )
+        }
+        if (canRevokeTarget) {
+            LavaButton(onClick = onRevokeKey) {
+                LavaText(
+                    text = "Revoke Key",
+                    style = typography.labelSmall,
+                    color = colors.textOnAccent,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun EnrolledDeviceRow(
     device: EnrolledDeviceState,
+    matchingAnomalies: List<PersonaAnomalyBannerItem>,
     onRevoke: () -> Unit,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
+    val hasAnomaly = !device.isCurrentDevice && matchingAnomalies.isNotEmpty()
+    val hasFork = matchingAnomalies.any { it.kind == PersonaAnomalyKind.FORK }
+    val borderColor =
+        when {
+            hasAnomaly && hasFork -> colors.error
+            hasAnomaly -> colors.warning
+            else -> colors.borderDefault
+        }
 
     Row(
         modifier =
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(8.dp))
                 .background(colors.surfaceContainer)
-                .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
+                .border(1.dp, borderColor, RoundedCornerShape(8.dp))
                 .padding(spacing.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -161,22 +325,7 @@ private fun EnrolledDeviceRow(
             }
             Spacer(modifier = Modifier.width(spacing.md))
             Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    LavaText(
-                        text = device.deviceName,
-                        style =
-                            typography.bodySmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.textPrimary,
-                            ),
-                    )
-                    if (device.isCurrentDevice) {
-                        DeviceStatusBadge(label = "This Device", color = colors.accentPrimary)
-                    }
-                    if (device.isRevoked) {
-                        DeviceStatusBadge(label = "Revoked", color = colors.error)
-                    }
-                }
+                EnrolledDeviceHeader(device = device, hasAnomaly = hasAnomaly, hasFork = hasFork)
                 Spacer(modifier = Modifier.height(2.dp))
                 LavaText(
                     text = "ID: ${device.deviceId}",
@@ -188,6 +337,38 @@ private fun EnrolledDeviceRow(
 
         if (!device.isCurrentDevice && !device.isRevoked) {
             RevokeDeviceButton(onRevoke = onRevoke)
+        }
+    }
+}
+
+@Composable
+private fun EnrolledDeviceHeader(
+    device: EnrolledDeviceState,
+    hasAnomaly: Boolean,
+    hasFork: Boolean,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        LavaText(
+            text = device.deviceName,
+            style =
+                typography.bodySmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                ),
+        )
+        if (device.isCurrentDevice) {
+            DeviceStatusBadge(label = "This Device", color = colors.accentPrimary)
+        }
+        if (device.isRevoked) {
+            DeviceStatusBadge(label = "Revoked", color = colors.error)
+        }
+        if (hasAnomaly) {
+            DeviceStatusBadge(
+                label = if (hasFork) "Forked" else "Unverified",
+                color = if (hasFork) colors.error else colors.warning,
+            )
         }
     }
 }
@@ -229,3 +410,6 @@ private fun RevokeDeviceButton(onRevoke: () -> Unit) {
 }
 
 private val BannerBorderWidth = 1.dp
+private const val ANOMALY_BANNER_BACKGROUND_ALPHA = 0.12f
+private const val ANOMALY_BANNER_BORDER_ALPHA = 0.5f
+private const val HASH_PREVIEW_LENGTH = 16

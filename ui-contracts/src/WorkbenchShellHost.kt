@@ -30,6 +30,8 @@ public sealed interface WorkbenchOverlay {
     @Serializable public data class ShareRoot(val rootId: String) : WorkbenchOverlay
 
     @Serializable public data object Settings : WorkbenchOverlay
+
+    @Serializable public data object DeviceManagement : WorkbenchOverlay
 }
 
 public interface WorkbenchShellHost {
@@ -100,6 +102,12 @@ public object DefaultWorkbenchShellHost : WorkbenchShellHost {
             }
 
             is WorkbenchOverlay.Settings -> {
+                DrawerCard(onDismissRequest = onDismiss) {
+                    content(overlay)
+                }
+            }
+
+            is WorkbenchOverlay.DeviceManagement -> {
                 DrawerCard(onDismissRequest = onDismiss) {
                     content(overlay)
                 }

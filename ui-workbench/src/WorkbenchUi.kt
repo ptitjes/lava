@@ -175,6 +175,19 @@ public fun WorkbenchUi(
                         }
                     }
                 }
+
+                is WorkbenchOverlay.DeviceManagement -> {
+                    childContent(
+                        DevicePairingScreen(
+                            initialMode = DevicePairingScreen.Mode.DEVICE_MANAGEMENT,
+                        ),
+                        null,
+                    ) { navEvent ->
+                        if (navEvent is NavEvent.Pop) {
+                            state.eventSink(WorkbenchScreen.Event.DismissOverlay)
+                        }
+                    }
+                }
             }
         }
     }
@@ -246,6 +259,13 @@ private fun ExpandedWorkbenchShell(
     ) {
         if (shellHost.embedsTopBarInWindowContent) {
             WorkbenchTopBarContent(state = state)
+        }
+
+        if (state.personaAnomalies.isNotEmpty()) {
+            PersonaSecurityAlertBanner(
+                state = state,
+                modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.xs),
+            )
         }
 
         // Main Workspace Row (Activity Bar + Floating Islands)
@@ -363,6 +383,17 @@ private fun CompactWorkbenchShell(
                 WorkbenchTopBarContent(state = state)
             }
 
+            if (state.personaAnomalies.isNotEmpty()) {
+                PersonaSecurityAlertBanner(
+                    state = state,
+                    modifier =
+                        Modifier.padding(
+                            horizontal = LavaTheme.spacing.sm,
+                            vertical = LavaTheme.spacing.xs,
+                        ),
+                )
+            }
+
             // Single-column Document editing
             Box(
                 modifier = Modifier.fillMaxWidth().weight(1f),
@@ -380,30 +411,40 @@ private fun CompactWorkbenchShell(
             )
         }
 
-        // DrawerCard sheet for Explorer, Search, Peer Keyring, Settings
-        activeSheetActivity?.let { activity ->
-            DrawerCard(
-                onDismissRequest = { activeSheetActivity = null },
-            ) {
-                ActivitySidebarContent(
-                    activity = activity,
-                    state = state,
-                    childContent = childContent,
-                    onDocumentSelected = { activeSheetActivity = null },
-                )
-            }
-        }
+        CompactWorkbenchSheets(
+            activeSheetActivity = activeSheetActivity,
+            onDismissActivitySheet = { activeSheetActivity = null },
+            state = state,
+            childContent = childContent,
+        )
+    }
+}
 
-        // DrawerCard sheet for Inspector when toggled in Compact mode
-        if (state.isInspectorVisible) {
-            DrawerCard(
-                onDismissRequest = { state.eventSink(WorkbenchScreen.Event.ToggleInspector) },
-            ) {
-                SecondaryInspectorPanel(
-                    state = state,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+@Composable
+private fun CompactWorkbenchSheets(
+    activeSheetActivity: ActivityItem?,
+    onDismissActivitySheet: () -> Unit,
+    state: WorkbenchScreen.State,
+    childContent:
+        @Composable
+        (screen: Screen, key: String?, onNavEvent: (NavEvent) -> Unit) -> Unit,
+) {
+    activeSheetActivity?.let { activity ->
+        DrawerCard(onDismissRequest = onDismissActivitySheet) {
+            ActivitySidebarContent(
+                activity = activity,
+                state = state,
+                childContent = childContent,
+                onDocumentSelected = onDismissActivitySheet,
+            )
+        }
+    }
+
+    if (state.isInspectorVisible) {
+        DrawerCard(
+            onDismissRequest = { state.eventSink(WorkbenchScreen.Event.ToggleInspector) },
+        ) {
+            SecondaryInspectorPanel(state = state, modifier = Modifier.fillMaxSize())
         }
     }
 }
