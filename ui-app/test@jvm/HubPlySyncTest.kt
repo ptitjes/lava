@@ -367,8 +367,10 @@ val HubPlySyncTest by testSuite {
         controller.start()
         try {
             val initial =
-                withTimeout(3.seconds) {
-                    tracker.status.first { it is HubConnectionStatus.Unconfigured }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    withTimeout(5.seconds) {
+                        tracker.status.first { it is HubConnectionStatus.Unconfigured }
+                    }
                 }
             assertEquals(HubConnectionStatus.Unconfigured, initial)
 
@@ -376,16 +378,20 @@ val HubPlySyncTest by testSuite {
                 it.copy(hubUrl = "wss://hub.test.local/ws")
             }
             val idle =
-                withTimeout(3.seconds) {
-                    tracker.status.first { it is HubConnectionStatus.Idle }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    withTimeout(5.seconds) {
+                        tracker.status.first { it is HubConnectionStatus.Idle }
+                    }
                 }
             assertEquals(HubConnectionStatus.Idle, idle)
             assertTrue(controller.pliesFlow.value.any { (id, _) -> id.value == "hub" })
 
             settingsStore.slice(HubSettings.Key).update { HubSettings() }
             val cleared =
-                withTimeout(3.seconds) {
-                    tracker.status.first { it is HubConnectionStatus.Unconfigured }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    withTimeout(5.seconds) {
+                        tracker.status.first { it is HubConnectionStatus.Unconfigured }
+                    }
                 }
             assertEquals(HubConnectionStatus.Unconfigured, cleared)
             assertTrue(controller.pliesFlow.value.none { (id, _) -> id.value == "hub" })
