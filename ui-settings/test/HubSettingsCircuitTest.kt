@@ -129,5 +129,34 @@ val HubSettingsCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
             onNodeWithText("Clear Hub Configuration").performClick()
             assertTrue(cleared)
         }
+
+        composeUiTest("hides PEM editor and shows notice when supportsCustomCaPinning is false") {
+            val state =
+                HubSettingsScreen.State(
+                    hubUrl = "wss://hub.example.com/ws",
+                    pinnedCaCertificate = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----",
+                    isConfigured = true,
+                    supportsCustomCaPinning = false,
+                    eventSink = {},
+                )
+
+            setContent {
+                LavaTheme {
+                    HubSettingsUi(state)
+                }
+            }
+
+            onNodeWithText("Pinned CA Certificate").assertExists()
+            onNodeWithText(
+                "Custom CA certificate pinning is not supported on this platform. " +
+                    "Only system-trusted CAs can be used for Hub connections.",
+            ).assertExists()
+            onNodeWithText(
+                "A pinned CA certificate is currently configured; " +
+                    "Hub connections will refuse to dial until it is cleared.",
+            ).assertExists()
+            onNodeWithText("-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----")
+                .assertDoesNotExist()
+        }
     }
 }

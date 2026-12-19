@@ -10,6 +10,7 @@ import io.github.ptitjes.lava.net.createHubHttpClient
 import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.server.application.install
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.embeddedServer
@@ -18,9 +19,18 @@ import io.ktor.server.websocket.WebSockets as ServerWebSockets
 import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readBytes
+import java.io.File
+import java.net.InetAddress
+import java.security.KeyStore
 import java.util.concurrent.CopyOnWriteArrayList
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLServerSocket
+import kotlin.concurrent.thread
 import kotlin.io.encoding.Base64
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -211,6 +221,118 @@ val HubPlySyncTest by testSuite {
             loomB.close()
         } finally {
             server.stop(1000, 2000)
+        }
+    }
+
+    test("Pinned CA client accepts matching Hub TLS certificate and rejects mismatched CA") {
+        val keystoreFile = File.createTempFile("hub-tls-test", ".p12")
+        keystoreFile.delete()
+        try {
+            val keytool =
+                File(System.getProperty("java.home"), "bin/keytool").absolutePath
+            val process =
+                ProcessBuilder(
+                    keytool,
+                    "-genkeypair",
+                    "-alias",
+                    "hub",
+                    "-keyalg",
+                    "EC",
+                    "-keysize",
+                    "256",
+                    "-dname",
+                    "CN=127.0.0.1",
+                    "-validity",
+                    "1",
+                    "-keystore",
+                    keystoreFile.absolutePath,
+                    "-storepass",
+                    "changeit",
+                    "-keypass",
+                    "changeit",
+                    "-storetype",
+                    "PKCS12",
+                ).redirectErrorStream(true).start()
+            val exitCode = process.waitFor()
+            assertEquals(0, exitCode, "keytool failed: ${process.inputStream.bufferedReader().readText()}")
+
+            val keyStore = KeyStore.getInstance("PKCS12")
+            keystoreFile.inputStream().use { keyStore.load(it, "changeit".toCharArray()) }
+            val cert = keyStore.getCertificate("hub")
+            val matchingPem =
+                buildString {
+                    appendLine("-----BEGIN CERTIFICATE-----")
+                    appendLine(Base64.Mime.encode(cert.encoded))
+                    append("-----END CERTIFICATE-----")
+                }
+
+            val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
+            kmf.init(keyStore, "changeit".toCharArray())
+            val sslContext = SSLContext.getInstance("TLS")
+            sslContext.init(kmf.keyManagers, null, null)
+
+            val serverSocket =
+                sslContext.serverSocketFactory.createServerSocket(
+                    0,
+                    50,
+                    InetAddress.getByName("127.0.0.1"),
+                ) as SSLServerSocket
+            val port = serverSocket.localPort
+            val wssUrl = "wss://127.0.0.1:$port/ws"
+
+            val serverThread =
+                thread(isDaemon = true) {
+                    while (!serverSocket.isClosed) {
+                        val clientSocket =
+                            runCatching { serverSocket.accept() as javax.net.ssl.SSLSocket }.getOrNull()
+                                ?: break
+                        runCatching {
+                            clientSocket.use { socket ->
+                                socket.startHandshake()
+                            }
+                        }
+                    }
+                }
+
+            try {
+                val matchingClient = createHubHttpClient(pinnedCaCertificate = matchingPem)
+                try {
+                    val matchingError =
+                        assertFailsWith<Exception> {
+                            matchingClient.webSocket(wssUrl) {}
+                        }
+                    assertFalse(
+                        matchingError is SSLException,
+                        "Expected TLS handshake to succeed for matching CA, but got SSLException: $matchingError",
+                    )
+                } finally {
+                    matchingClient.close()
+                }
+
+                val mismatchedFingerprint =
+                    "00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00"
+                val mismatchedClient = createHubHttpClient(pinnedCaCertificate = mismatchedFingerprint)
+                try {
+                    val mismatchedError =
+                        assertFailsWith<Exception> {
+                            mismatchedClient.webSocket(wssUrl) {}
+                        }
+                    assertTrue(
+                        mismatchedError is SSLException ||
+                            mismatchedError is java.security.cert.CertificateException ||
+                            mismatchedError.cause is java.security.cert.CertificateException ||
+                            mismatchedError.cause is SSLException,
+                        "Expected TLS/certificate rejection, but got: $mismatchedError",
+                    )
+                } finally {
+                    mismatchedClient.close()
+                }
+            } finally {
+                serverSocket.close()
+                serverThread.join(1000)
+            }
+        } finally {
+            keystoreFile.delete()
         }
     }
 }

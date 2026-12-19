@@ -29,6 +29,7 @@ public class HubSettingsPresenter(
             hubUrl = hubSettings.hubUrl,
             pinnedCaCertificate = hubSettings.pinnedCaCertificate,
             isConfigured = hubSettings.isConfigured,
+            supportsCustomCaPinning = supportsCustomCaPinning,
             eventSink = { event ->
                 when (event) {
                     is HubSettingsScreen.Event.UpdateHubUrl -> {
