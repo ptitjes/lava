@@ -26,15 +26,6 @@ val IdentityTest by testSuite {
             assertTrue(entropy.contentEquals(phrase.toEntropy()))
         }
 
-        test("derives RFC 8032 test vector 1 Ed25519 public key from seed.") {
-            val seed = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
-                .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-            val expectedPk = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
-            val actualPk = Ed25519PublicKeyDerivation.derivePublicKey(seed)
-                .joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
-            assertEquals(expectedPk, actualPk)
-        }
-
         test("normalizes whitespace and case when parsing recovery phrase.") {
             val recoveryPhrase = RecoveryPhrase.fromEntropy(ByteArray(32) { (it * 7 + 3).toByte() })
             val messy = "  " + recoveryPhrase.words.joinToString("   ") { it.uppercase() } + "\n"

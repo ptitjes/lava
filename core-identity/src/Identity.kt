@@ -26,7 +26,6 @@ import us.tractat.kuilt.identity.PersonaCache
 import us.tractat.kuilt.identity.PersonaGraph
 import us.tractat.kuilt.identity.PersonaId
 import us.tractat.kuilt.identity.PersonaStatement
-import us.tractat.kuilt.identity.signApp
 import us.tractat.kuilt.seal.SealPrivateKey
 import us.tractat.kuilt.seal.SealPublicKey
 
@@ -49,9 +48,6 @@ public class DeviceKeyPair(
 
     public val signingPublicKeyBytes: ByteArray
         get() = didKey.value.encodeToByteArray()
-
-    public val signingPrivateKeyBytes: ByteArray
-        get() = ByteArray(0)
 
     public suspend fun encodeEncryptionPrivateKey(): ByteArray = sealPrivateKey.encodePkcs8()
 
@@ -93,33 +89,6 @@ public class DeviceKeyPair(
                 sealPublicKey = sealPub,
             )
         }
-
-        @Suppress("UnusedParameter")
-        public suspend fun fromKeyBytes(
-            signingPrivateKeyBytes: ByteArray,
-            signingPublicKeyBytes: ByteArray,
-            encryptionPrivateKeyBytes: ByteArray,
-            encryptionPublicKeyBytes: ByteArray,
-        ): DeviceKeyPair =
-            fromKeyBytes(
-                deviceKeyStore = InMemoryDeviceKeyStore(),
-                encryptionPrivateKeyBytes = encryptionPrivateKeyBytes,
-                encryptionPublicKeyBytes = encryptionPublicKeyBytes,
-            )
-
-        @Suppress("UnusedParameter")
-        public suspend fun fromPrivateKeyBytes(
-            signingPrivateKeyBytes: ByteArray,
-            signingPublicKeyBytes: ByteArray,
-            encryptionPrivateKeyBytes: ByteArray,
-            encryptionPublicKeyBytes: ByteArray,
-        ): DeviceKeyPair =
-            fromKeyBytes(
-                signingPrivateKeyBytes = signingPrivateKeyBytes,
-                signingPublicKeyBytes = signingPublicKeyBytes,
-                encryptionPrivateKeyBytes = encryptionPrivateKeyBytes,
-                encryptionPublicKeyBytes = encryptionPublicKeyBytes,
-            )
     }
 }
 
@@ -548,10 +517,6 @@ public object PairingProtocol {
         ): RootContentKey = PairingProtocol.decryptRootContentKey(sharedSecret, box)
     }
 }
-
-// -----------------------------------------------------------------------
-// Device Revocation
-// -----------------------------------------------------------------------
 
 // -----------------------------------------------------------------------
 // Contact Card & Peer Keyring

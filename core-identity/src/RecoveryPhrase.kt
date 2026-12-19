@@ -43,16 +43,6 @@ private constructor(
         return entropy
     }
 
-    /** Deterministically derive the 32-byte Ed25519 private key seed from this recovery phrase. */
-    @Deprecated(
-        "Legacy Ed25519 seed derivation. Replaced by P-256 derivation under Inception salt.",
-    )
-    public suspend fun deriveEd25519Seed(): ByteArray {
-        val domainSeparator = "lava-ed25519-master-v1".encodeToByteArray()
-        val input = domainSeparator + toEntropy()
-        return CryptographyProvider.Default.get(SHA256).hasher().hash(input)
-    }
-
     /** Deterministically derive a P-256 [DeviceKey] blinded under [salt] for Persona recovery. */
     public suspend fun deriveP256DeviceKey(salt: ByteArray): DeviceKey =
         P256RecoveryKeyDerivation.deriveDeviceKey(toEntropy(), salt)

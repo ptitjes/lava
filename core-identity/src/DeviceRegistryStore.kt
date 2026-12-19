@@ -37,7 +37,6 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.ReplicaId
-import us.tractat.kuilt.identity.RevocationList
 import us.tractat.kuilt.store.DurableStore
 
 /** Representation of an enrolled physical device in the [DeviceRegistryStore]. */
@@ -105,15 +104,8 @@ public interface DeviceRegistryStore : AutoCloseable {
 public fun DeviceRegistryStore(
     store: DurableStore,
     identityStore: IdentityStore,
-    revocationList: RevocationList? = null,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
-): DeviceRegistryStore = LavaDeviceRegistryStore(store, identityStore, revocationList, dispatcher)
-
-public fun DeviceRegistryStore(
-    store: DurableStore,
-    revocationList: RevocationList? = null,
-    dispatcher: CoroutineDispatcher = Dispatchers.Default,
-): DeviceRegistryStore = LavaDeviceRegistryStore(store, revocationList, dispatcher)
+): DeviceRegistryStore = LavaDeviceRegistryStore(store, identityStore, dispatcher)
 
 public fun DeviceRegistryStore(
     store: DurableStore,
@@ -126,7 +118,6 @@ public fun DeviceRegistryStore(
 public class LavaDeviceRegistryStore(
     private val store: DurableStore,
     private val identityStore: IdentityStore,
-    private val revocationList: RevocationList? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     lifecycle: CoreLifecycle = CoreLifecycle(),
 ) : DeviceRegistryStore, AutoCloseable {
@@ -137,40 +128,6 @@ public class LavaDeviceRegistryStore(
     ) : this(
         store = store,
         identityStore = LavaIdentityStore(store, dispatcher),
-        revocationList = null,
-        dispatcher = dispatcher,
-    )
-
-    public constructor(
-        store: DurableStore,
-        identityStore: IdentityStore,
-        revocationList: RevocationList?,
-    ) : this(
-        store = store,
-        identityStore = identityStore,
-        revocationList = revocationList,
-        dispatcher = Dispatchers.Default,
-    )
-
-    public constructor(
-        store: DurableStore,
-        identityStore: IdentityStore,
-        dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    ) : this(
-        store = store,
-        identityStore = identityStore,
-        revocationList = null,
-        dispatcher = dispatcher,
-    )
-
-    public constructor(
-        store: DurableStore,
-        revocationList: RevocationList?,
-        dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    ) : this(
-        store = store,
-        identityStore = LavaIdentityStore(store, dispatcher),
-        revocationList = revocationList,
         dispatcher = dispatcher,
     )
 
