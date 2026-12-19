@@ -1,9 +1,7 @@
-@file:Suppress("TooManyFunctions", "LongMethod")
+@file:Suppress("TooManyFunctions")
 
 package io.github.ptitjes.lava.core.access
 
-import dev.whyoleg.cryptography.CryptographyProvider
-import dev.whyoleg.cryptography.algorithms.SHA256
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -43,12 +41,14 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.identity.Delegation
 import us.tractat.kuilt.identity.GrantSubject
 import us.tractat.kuilt.identity.IdentityInternalApi
 import us.tractat.kuilt.identity.KeyScheme
 import us.tractat.kuilt.identity.PersonaGraph
 import us.tractat.kuilt.identity.PersonaId
 import us.tractat.kuilt.identity.RevocationList
+import us.tractat.kuilt.identity.merge
 import us.tractat.kuilt.store.DurableStore
 
 @Serializable
@@ -84,6 +84,18 @@ public interface AccessPolicyStore : AutoCloseable {
     public suspend fun grantAccess(rootId: RootId, userId: String, role: AccessRole)
 
     public suspend fun revokeAccess(rootId: RootId, userId: String): KeyRatchetState?
+
+    public suspend fun issueAgentDelegation(
+        rootId: RootId,
+        agentPersonaId: String,
+        scopeLevel: DelegatedScopeLevel,
+        lifetimeMillis: Long = Delegation.MAX_UNHEARD_LIFETIME_MILLIS,
+    ): AgentDelegationState
+
+    public suspend fun revokeAgentDelegation(
+        rootId: RootId,
+        agentPersonaId: String,
+    ): KeyRatchetState?
 
     public suspend fun mergeRemotePolicy(rootId: RootId, remoteBytes: ByteArray): Boolean
 
@@ -227,38 +239,7 @@ public class LavaAccessPolicyStore(
         policy: RootAccessPolicy?,
     ) {
         val localUserId = identityStore.identityState.value?.userId ?: this.userId
-        val nextState =
-            if (policy != null) {
-                val members =
-                    policy.members.entries.map { entry ->
-                        MemberPolicyState(
-                            userId = entry.key,
-                            role = entry.value.role,
-                            addedAt = entry.value.addedAt,
-                            isRevoked = entry.value.revokedAt != null,
-                        )
-                    }
-                RootAccessPolicyState(
-                    rootId = rootId,
-                    epoch = policy.activeEpoch,
-                    members = members,
-                )
-            } else {
-                RootAccessPolicyState(
-                    rootId = rootId,
-                    epoch = 0L,
-                    members =
-                        listOf(
-                            MemberPolicyState(
-                                userId = localUserId,
-                                role = AccessRole.Owner,
-                                addedAt = 0L,
-                                isRevoked = false,
-                            ),
-                        ),
-                )
-            }
-        flow.update { nextState }
+        flow.update { buildPolicyState(rootId, policy, localUserId) }
     }
 
     private suspend fun loadPolicy(rootId: RootId): RootAccessPolicy? {
@@ -282,31 +263,7 @@ public class LavaAccessPolicyStore(
             getOrCreatePolicyFlow(rootId) {
                 val cachedPolicy = loadedPolicies.load()[rootId]
                 val localUserId = identityStore.identityState.value?.userId ?: this.userId
-                val initialMembers =
-                    if (cachedPolicy != null) {
-                        cachedPolicy.members.entries.map { entry ->
-                            MemberPolicyState(
-                                userId = entry.key,
-                                role = entry.value.role,
-                                addedAt = entry.value.addedAt,
-                                isRevoked = entry.value.revokedAt != null,
-                            )
-                        }
-                    } else {
-                        listOf(
-                            MemberPolicyState(
-                                userId = localUserId,
-                                role = AccessRole.Owner,
-                                addedAt = 0L,
-                                isRevoked = false,
-                            ),
-                        )
-                    }
-                RootAccessPolicyState(
-                    rootId = rootId,
-                    epoch = cachedPolicy?.activeEpoch ?: 0L,
-                    members = initialMembers,
-                )
+                buildPolicyState(rootId, cachedPolicy, localUserId)
             }
         if (created) {
             scope.launch(dispatcher) {
@@ -550,6 +507,78 @@ public class LavaAccessPolicyStore(
             }
             .await()
 
+    override suspend fun issueAgentDelegation(
+        rootId: RootId,
+        agentPersonaId: String,
+        scopeLevel: DelegatedScopeLevel,
+        lifetimeMillis: Long,
+    ): AgentDelegationState =
+        scope
+            .async {
+                mutationMutex.withLock {
+                    val policy =
+                        loadPolicy(rootId)
+                            ?: throw IllegalStateException(
+                                "Access policy not found for root ${rootId.value}",
+                            )
+                    val state =
+                        executeIssueAgentDelegation(
+                            identityStore = identityStore,
+                            contactStore = contactStore,
+                            keyManagementService = keyManagementService,
+                            policy = policy,
+                            localPersonaId = resolveLocalPersonaId(),
+                            rootId = rootId,
+                            agentPersonaId = agentPersonaId,
+                            scopeLevel = scopeLevel,
+                            lifetimeMillis = lifetimeMillis,
+                            resolveGraph = ::resolvePersonaGraph,
+                        )
+                    saveAndNotifyPolicy(rootId, policy)
+                    state
+                }
+            }
+            .await()
+
+    override suspend fun revokeAgentDelegation(
+        rootId: RootId,
+        agentPersonaId: String,
+    ): KeyRatchetState? =
+        scope
+            .async {
+                mutationMutex.withLock {
+                    val policy = loadPolicy(rootId) ?: return@withLock null
+                    val result =
+                        executeRevokeAgentDelegation(
+                            identityStore = identityStore,
+                            revocationList = revocationList,
+                            keyManagementService = keyManagementService,
+                            policy = policy,
+                            localPersonaId = resolveLocalPersonaId(),
+                            rootId = rootId,
+                            agentPersonaId = agentPersonaId,
+                            resolveGraph = ::resolvePersonaGraph,
+                        ) ?: return@withLock null
+                    saveAndNotifyPolicy(rootId, policy)
+                    _accessPolicyEvents.emit(
+                        AccessPolicyEvent.EpochRotated(
+                            rootId = rootId,
+                            previousEpoch = result.previousEpoch,
+                            newEpoch = result.newEpoch,
+                            newRootContentKey = result.newRootContentKey,
+                        ),
+                    )
+                    KeyRatchetState(
+                        newEpoch = result.newEpoch,
+                        previousEpoch = result.previousEpoch,
+                        revokedUserId = result.revokedMember,
+                        encapsulatedMembers =
+                            (policy.activeMemberIds + policy.activeDelegatedAgentIds).toList(),
+                    )
+                }
+            }
+            .await()
+
     override suspend fun revokeAccess(rootId: RootId, userId: String): KeyRatchetState? =
         scope
             .async {
@@ -560,20 +589,19 @@ public class LavaAccessPolicyStore(
                             k == userId || k.startsWith(userId)
                         } ?: return@withLock null
 
-                    val personaCache = identityStore.getPersonaCache()
-                    val personaGraphs = mutableMapOf<String, PersonaGraph>()
-                    for (activeId in policy.activeMemberIds) {
-                        if (activeId == memberId) continue
-                        resolvePersonaGraph(activeId)?.let { personaGraphs[activeId] = it }
-                    }
-
+                    val personaGraphs =
+                        collectRemainingGraphs(
+                            policy = policy,
+                            excludedMemberId = memberId,
+                            resolveGraph = ::resolvePersonaGraph,
+                        )
                     val newContentKey = RootAccessPolicy.generateRootContentKey()
                     val result =
                         policy.revokeMemberWithRatchet(
                             replicaId = peerId,
                             memberPersonaId = memberId,
                             newRootContentKey = newContentKey,
-                            personaCache = personaCache,
+                            personaCache = identityStore.getPersonaCache(),
                             personaGraphs = personaGraphs,
                         )
 
@@ -584,16 +612,8 @@ public class LavaAccessPolicyStore(
                         )
                     }
 
-                    keyManagementService.storeRootContentKey(
-                        rootId = rootId,
-                        epoch = result.newEpoch,
-                        key = newContentKey,
-                    )
-                    savePolicy(rootId, policy)
-
-                    val (flow, _) = getOrCreatePolicyFlow(rootId)
-                    updatePolicyFlow(rootId, flow, policy)
-
+                    keyManagementService.storeRootContentKey(rootId, result.newEpoch, newContentKey)
+                    saveAndNotifyPolicy(rootId, policy)
                     _accessPolicyEvents.emit(
                         AccessPolicyEvent.EpochRotated(
                             rootId = rootId,
@@ -602,15 +622,15 @@ public class LavaAccessPolicyStore(
                             newRootContentKey = newContentKey,
                         ),
                     )
-                    _accessPolicyEvents.emit(AccessPolicyEvent.PolicyMutated(rootId, policy))
-
-                    val remainingMembers =
-                        policy.members.entries.filter { it.value.revokedAt == null }.keys.toList()
                     KeyRatchetState(
                         newEpoch = result.newEpoch,
                         previousEpoch = result.previousEpoch,
                         revokedUserId = memberId,
-                        encapsulatedMembers = remainingMembers,
+                        encapsulatedMembers =
+                            policy.members.entries
+                                .filter { it.value.revokedAt == null }
+                                .keys
+                                .toList(),
                     )
                 }
             }
@@ -624,21 +644,18 @@ public class LavaAccessPolicyStore(
                         runCatching { RootAccessPolicy.deserialize(remoteBytes) }.getOrNull()
                             ?: return@withLock false
                     val existing = loadPolicy(rootId)
-
-                    val personaCache = identityStore.getPersonaCache()
-                    val personaGraphs = mutableMapOf<String, PersonaGraph>()
-                    val verifiedAnnouncements = mutableMapOf<String, DeviceSealAnnouncement>()
-                    for ((didKey, announcement) in remotePolicy.deviceSealAnnouncements) {
-                        val pId = announcement.payload.personaId
-                        val isActiveInIncoming = remotePolicy.isActiveMember(pId)
-                        val isActiveInExisting = existing?.isActiveMember(pId) ?: true
-                        if (!isActiveInIncoming || !isActiveInExisting) continue
-                        val graph = resolvePersonaGraph(pId)
-                        if (graph != null) personaGraphs[pId] = graph
-                        if (announcement.verify(graph = graph, cache = personaCache)) {
-                            verifiedAnnouncements[didKey] = announcement
-                        }
+                    if (existing != null && remotePolicy.ownerId != existing.ownerId) {
+                        return@withLock false
                     }
+
+                    val now = Clock.System.now().toEpochMilliseconds()
+                    val (personaGraphs, verifiedAnnouncements) =
+                        prepareRemotePolicySync(
+                            identityStore = identityStore,
+                            remotePolicy = remotePolicy,
+                            now = now,
+                            resolveGraph = ::resolvePersonaGraph,
+                        )
 
                     val targetPolicy: RootAccessPolicy
                     val changed: Boolean
@@ -650,6 +667,8 @@ public class LavaAccessPolicyStore(
                                 remoteKeyDistribution = remotePolicy.keyDistribution,
                                 remoteEpochKeyStore = remotePolicy.epochKeyStore,
                                 remoteDeviceSealAnnouncements = verifiedAnnouncements,
+                                remoteDelegations = remotePolicy.delegations,
+                                remotePublishedRevocations = remotePolicy.publishedRevocations,
                             )
                         targetPolicy = existing
                     } else {
@@ -664,7 +683,7 @@ public class LavaAccessPolicyStore(
                         if (currentEpochKey != null) {
                             targetPolicy.sealMissingKeyBoxesForActiveDevices(
                                 rootContentKey = currentEpochKey,
-                                personaCache = personaCache,
+                                personaCache = identityStore.getPersonaCache(),
                                 personaGraphs = personaGraphs,
                             )
                         } else {
@@ -672,32 +691,19 @@ public class LavaAccessPolicyStore(
                         }
 
                     if (changed || newlySealed.isNotEmpty()) {
-                        savePolicy(rootId, targetPolicy)
-                        val (flow, _) = getOrCreatePolicyFlow(rootId)
-                        updatePolicyFlow(rootId, flow, targetPolicy)
-                        _accessPolicyEvents.emit(
-                            AccessPolicyEvent.PolicyMutated(rootId, targetPolicy),
-                        )
+                        saveAndNotifyPolicy(rootId, targetPolicy)
                     }
-                    recordRevokedPersonas(targetPolicy)
+                    recordRevokedPersonasInList(revocationList, targetPolicy)
                     changed || newlySealed.isNotEmpty()
                 }
             }
             .await()
 
-    private suspend fun recordRevokedPersonas(policy: RootAccessPolicy) {
-        val list = revocationList ?: return
-        val revokedIds =
-            policy.members.entries
-                .filter { it.value.revokedAt != null }
-                .mapNotNull { PersonaId.parse(it.key) }
-        val cutoff = Clock.System.now().toEpochMilliseconds() + 1L
-        for (revokedPersonaId in revokedIds) {
-            val subject = GrantSubject.Persona(revokedPersonaId)
-            if (list.notBefore(subject) == null) {
-                list.revoke(subject, cutoff)
-            }
-        }
+    private suspend fun saveAndNotifyPolicy(rootId: RootId, policy: RootAccessPolicy) {
+        savePolicy(rootId, policy)
+        val (flow, _) = getOrCreatePolicyFlow(rootId)
+        updatePolicyFlow(rootId, flow, policy)
+        _accessPolicyEvents.emit(AccessPolicyEvent.PolicyMutated(rootId, policy))
     }
 
     override suspend fun compactPolicy(rootId: RootId, maxLamport: Long): Boolean =
@@ -756,22 +762,4 @@ public class LavaAccessPolicyStore(
                 wsEndpoint = wsEndpoint,
             )
         }
-
-    private suspend fun deriveSharedRootRoomKey(
-        rootId: RootId,
-        contentKey: ByteArray,
-        keyEpoch: Long,
-    ): String {
-        require(rootId.value.isNotBlank()) { "rootId must not be blank" }
-        require(contentKey.isNotEmpty()) { "contentKey must not be empty" }
-        val input =
-            "lava:root:${rootId.value}:epoch:$keyEpoch:key:${contentKey.toHexString()}"
-                .encodeToByteArray()
-        val hash = CryptographyProvider.Default.get(SHA256).hasher().hash(input)
-        return hash.toHexString()
-    }
-
-    private fun ByteArray.toHexString(): String {
-        return joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
-    }
 }

@@ -7,14 +7,18 @@ import io.github.ptitjes.lava.core.identity.ContactCard
 import io.github.ptitjes.lava.core.identity.LavaContactStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.identity.Delegation
 import us.tractat.kuilt.identity.GrantSubject
+import us.tractat.kuilt.identity.PublishedRevocations
 import us.tractat.kuilt.identity.RevocationList
 import us.tractat.kuilt.store.InMemoryDurableStore
 
@@ -109,6 +113,158 @@ val AccessPolicyStoreTest by testSuite {
             ownerIdentityStore.close()
             bobIdentityStore.close()
             accessPolicyStore.close()
+        }
+
+        test("issues and revokes root-scoped agent delegations, enforces Viewer ceiling, publishes revocations, and merges remotely") {
+            val ownerStore = InMemoryDurableStore()
+            val ownerIdentityStore = LavaIdentityStore(ownerStore, Dispatchers.Default)
+            val ownerIdentity = ownerIdentityStore.getOrCreateIdentity()
+            val ownerContactStore = LavaContactStore(ownerStore, ownerIdentityStore, Dispatchers.Default)
+
+            val viewerStore = InMemoryDurableStore()
+            val viewerIdentityStore = LavaIdentityStore(viewerStore, Dispatchers.Default)
+            val viewerIdentity = viewerIdentityStore.getOrCreateIdentity()
+            val viewerPersona = checkNotNull(viewerIdentityStore.getActivePersona())
+            val viewerBundle = checkNotNull(viewerIdentityStore.getInceptionBundle())
+            val viewerAnnouncement = checkNotNull(viewerIdentityStore.getDeviceSealAnnouncement())
+            val viewerCard =
+                ContactCard.of(
+                    personaId = viewerPersona.id,
+                    inception = viewerBundle.toInception(),
+                    displayName = "Viewer",
+                    activeDeviceSealAnnouncements = listOf(viewerAnnouncement),
+                )
+
+            val agentStore = InMemoryDurableStore()
+            val agentIdentityStore = LavaIdentityStore(agentStore, Dispatchers.Default)
+            val agentIdentity = agentIdentityStore.getOrCreateIdentity()
+            val agentPersona = checkNotNull(agentIdentityStore.getActivePersona())
+            val agentBundle = checkNotNull(agentIdentityStore.getInceptionBundle())
+            val agentAnnouncement = checkNotNull(agentIdentityStore.getDeviceSealAnnouncement())
+            val agentCard =
+                ContactCard.of(
+                    personaId = agentPersona.id,
+                    inception = agentBundle.toInception(),
+                    displayName = "Assistant",
+                    activeDeviceSealAnnouncements = listOf(agentAnnouncement),
+                )
+
+            ownerContactStore.addContact(viewerCard)
+            ownerContactStore.addContact(agentCard)
+
+            val ownerRevList = RevocationList.inMemory()
+            val ownerKms = LavaKeyManagementService(ownerStore, ownerIdentityStore, Dispatchers.Default)
+            val ownerAccess =
+                LavaAccessPolicyStore(
+                    store = ownerStore,
+                    keyManagementService = ownerKms,
+                    inviteService = LavaInviteService(),
+                    identityStore = ownerIdentityStore,
+                    contactStore = ownerContactStore,
+                    revocationList = ownerRevList,
+                    peerId = ReplicaId("peer-owner"),
+                    dispatcher = Dispatchers.Default,
+                )
+
+            val viewerContactStore = LavaContactStore(viewerStore, viewerIdentityStore, Dispatchers.Default)
+            viewerContactStore.addContact(agentCard)
+            val viewerRevList = RevocationList.inMemory()
+            val viewerKms = LavaKeyManagementService(viewerStore, viewerIdentityStore, Dispatchers.Default)
+            val viewerAccess =
+                LavaAccessPolicyStore(
+                    store = viewerStore,
+                    keyManagementService = viewerKms,
+                    inviteService = LavaInviteService(),
+                    identityStore = viewerIdentityStore,
+                    contactStore = viewerContactStore,
+                    revocationList = viewerRevList,
+                    peerId = ReplicaId("peer-viewer"),
+                    dispatcher = Dispatchers.Default,
+                )
+
+            val rootId = RootId("root-agent-store")
+            ownerAccess.grantAccess(rootId, ownerIdentity.userId, AccessRole.Owner)
+            ownerAccess.grantAccess(rootId, viewerIdentity.userId, AccessRole.Viewer)
+
+            // Sync policy to viewer so viewer has Viewer role locally
+            val initialBytes = RootAccessPolicy.serialize(checkNotNull(ownerAccess.getAccessPolicy(rootId)))
+            assertTrue(viewerAccess.mergeRemotePolicy(rootId, initialBytes))
+
+            // Viewer cannot issue EDIT delegation
+            assertFailsWith<IllegalArgumentException> {
+                viewerAccess.issueAgentDelegation(
+                    rootId = rootId,
+                    agentPersonaId = agentIdentity.userId,
+                    scopeLevel = DelegatedScopeLevel.EDIT,
+                )
+            }
+
+            // Owner issues EDIT delegation with 24h preset and seals EncryptedKeyBox offline
+            val issued =
+                ownerAccess.issueAgentDelegation(
+                    rootId = rootId,
+                    agentPersonaId = agentIdentity.userId,
+                    scopeLevel = DelegatedScopeLevel.EDIT,
+                    lifetimeMillis = 24L * 60 * 60 * 1000,
+                )
+            assertEquals(DelegatedScopeLevel.EDIT, issued.scopeLevel)
+            assertFalse(issued.isRevoked)
+
+            val policyAfterIssue = checkNotNull(ownerAccess.getAccessPolicy(rootId))
+            val agentBox = policyAfterIssue.getKeyBox(agentAnnouncement.payload.deviceDidKey)
+            assertNotNull(agentBox)
+            val unsealed =
+                ownerKms.unsealKeyBox(
+                    rootId = rootId,
+                    keyBox = agentBox,
+                    recipientPrivateKey = agentIdentityStore.getDeviceSealPrivateKey().encodePkcs8(),
+                )
+            assertNotNull(unsealed)
+            assertTrue(ownerAccess.canWrite(rootId, agentIdentity.userId))
+            assertEquals(1, ownerAccess.observePolicy(rootId).value.delegations.size)
+
+            // Owner revokes agent delegation -> PublishedRevocations + RevocationList + Epoch 2 ratchet
+            val ratchet = ownerAccess.revokeAgentDelegation(rootId, agentIdentity.userId)
+            assertNotNull(ratchet)
+            assertEquals(2L, ratchet.newEpoch)
+            assertEquals(1L, ratchet.previousEpoch)
+            assertNotNull(ownerRevList.notBefore(GrantSubject.Persona(agentPersona.id)))
+
+            val policyAfterRevoke = checkNotNull(ownerAccess.getAccessPolicy(rootId))
+            assertNull(policyAfterRevoke.getKeyBox(agentAnnouncement.payload.deviceDidKey))
+            assertFalse(ownerAccess.canWrite(rootId, agentIdentity.userId))
+
+            val pubHex = policyAfterRevoke.publishedRevocations[ownerIdentity.userId]
+            assertNotNull(pubHex)
+            val pub = PublishedRevocations.decode(pubHex.hexToByteArray())
+            assertNotNull(pub)
+            assertTrue(pub.cutoffs.containsKey(agentPersona.id))
+
+            // Remote merge onto viewer's store updates PersonaCache + RevocationList + epoch
+            assertTrue(
+                viewerAccess.mergeRemotePolicy(rootId, RootAccessPolicy.serialize(policyAfterRevoke)),
+            )
+            assertNotNull(viewerRevList.notBefore(GrantSubject.Persona(agentPersona.id)))
+            assertFalse(viewerAccess.canWrite(rootId, agentIdentity.userId))
+            assertEquals(2L, viewerAccess.getAccessPolicy(rootId)?.activeEpoch)
+
+            // Cannot exceed Kuilt's MAX_UNHEARD_LIFETIME_MILLIS on issueAgentDelegation
+            assertFailsWith<IllegalArgumentException> {
+                ownerAccess.issueAgentDelegation(
+                    rootId = rootId,
+                    agentPersonaId = agentIdentity.userId,
+                    scopeLevel = DelegatedScopeLevel.READ,
+                    lifetimeMillis = Delegation.MAX_UNHEARD_LIFETIME_MILLIS + 1L,
+                )
+            }
+
+            ownerContactStore.close()
+            ownerIdentityStore.close()
+            ownerAccess.close()
+            viewerContactStore.close()
+            viewerIdentityStore.close()
+            viewerAccess.close()
+            agentIdentityStore.close()
         }
     }
 }
