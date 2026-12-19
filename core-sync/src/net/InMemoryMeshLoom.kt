@@ -1,5 +1,11 @@
 package io.github.ptitjes.lava.core.net
 
+import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.AtomicLong
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.fetchAndIncrement
+import kotlin.concurrent.atomics.update
 import kotlin.random.Random
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -7,8 +13,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import us.tractat.kuilt.core.CloseReason
 import us.tractat.kuilt.core.DeliveryPolicy
 import us.tractat.kuilt.core.FabricAvailability
@@ -30,18 +34,25 @@ import us.tractat.kuilt.core.TransportRole
  * joins a shared virtual mesh [Seam] whose [peers] flow dynamically reflects all currently
  * connected peers as instances weave in and close.
  */
+@OptIn(ExperimentalAtomicApi::class)
 public class InMemoryMeshLoom(
     public val selfPeerId: PeerId = PeerId("mem-${Random.nextLong().toString(16)}"),
     private val policy: DeliveryPolicy = DeliveryPolicy.Reliable,
-) : Loom {
+) : Loom, AutoCloseable {
+
+    private val closed = AtomicBoolean(false)
+    private val ownedSeams = AtomicReference<List<InMemoryMeshSeam>>(emptyList())
 
     override fun capability(): TransportCapability =
         TransportCapability(
             roles = setOf(TransportRole.Discovery, TransportRole.Data),
-            availability = FabricAvailability.Available,
+            availability =
+                if (closed.load()) FabricAvailability.Unavailable("InMemoryMeshLoom is closed")
+                else FabricAvailability.Available,
         )
 
     override suspend fun weave(rendezvous: Rendezvous): Seam {
+        check(!closed.load()) { "InMemoryMeshLoom is closed" }
         val effectiveSelfId = rendezvous.selfId ?: selfPeerId
         val (sessionName, roomKey) =
             when (rendezvous) {
@@ -49,68 +60,101 @@ public class InMemoryMeshLoom(
                 is Rendezvous.Existing -> rendezvous.tag.sessionName to rendezvous.tag.roomKey
             }
         val hubKey = HubKey(sessionName, roomKey)
-        val hub = globalMutex.withLock {
-            hubs.getOrPut(hubKey) { VirtualMeshHub(hubKey) }
+        val hub = getOrCreateHub(hubKey)
+        val seam = hub.register(effectiveSelfId, policy)
+        ownedSeams.update { current -> current.filter { !it.isClosed } + seam }
+        if (closed.load()) {
+            seam.closeNonSuspending(CloseReason.Normal)
+            throw IllegalStateException("InMemoryMeshLoom is closed")
         }
-        return hub.register(effectiveSelfId, policy)
+        return seam
+    }
+
+    override fun close() {
+        if (!closed.compareAndSet(expectedValue = false, newValue = true)) return
+        val toClose = ownedSeams.exchange(emptyList())
+        for (seam in toClose) {
+            seam.closeNonSuspending(CloseReason.Normal)
+        }
     }
 
     private data class HubKey(val sessionName: String, val roomKey: String?)
 
     private class VirtualMeshHub(val key: HubKey) {
-        val mutex = Mutex()
-        val seams = mutableMapOf<PeerId, InMemoryMeshSeam>()
+        private val seams = AtomicReference<Map<PeerId, InMemoryMeshSeam>>(emptyMap())
 
-        suspend fun register(selfId: PeerId, policy: DeliveryPolicy): InMemoryMeshSeam =
-            mutex.withLock {
-                seams.entries.removeAll { it.value.closed }
-                val existing = seams[selfId]
-                if (existing != null && !existing.closed) {
-                    existing.closed = true
-                    existing.channel.close()
-                }
-                val newSeam = InMemoryMeshSeam(selfId, this, policy)
-                seams[selfId] = newSeam
-                updatePeerSets()
-                newSeam
+        fun register(selfId: PeerId, policy: DeliveryPolicy): InMemoryMeshSeam {
+            val newSeam = InMemoryMeshSeam(selfId, this, policy)
+            var displaced: InMemoryMeshSeam? = null
+            var snapshot: Map<PeerId, InMemoryMeshSeam> = emptyMap()
+            seams.update { current ->
+                displaced = current[selfId]?.takeIf { !it.isClosed }
+                val cleaned = current.filterValues { !it.isClosed && it !== displaced }
+                val next = cleaned + (selfId to newSeam)
+                snapshot = next
+                next
             }
-
-        suspend fun unregister(seam: InMemoryMeshSeam) {
-            mutex.withLock {
-                if (seams[seam.selfId] === seam) {
-                    seams.remove(seam.selfId)
-                    updatePeerSets()
-                }
-            }
-            globalMutex.withLock {
-                if (seams.values.none { !it.closed }) {
-                    hubs.remove(key)
-                }
-            }
+            displaced?.markTornLocalOnly(CloseReason.Normal)
+            updatePeerSets(snapshot)
+            return newSeam
         }
 
-        private fun updatePeerSets() {
-            val allPeers = seams.values.filter { !it.closed }.map { it.selfId }.toSet()
-            for (seam in seams.values) {
-                if (!seam.closed) {
-                    seam.updatePeers(allPeers)
-                }
-            }
-        }
-
-        suspend fun dispatch(sender: PeerId, target: PeerId?, payload: ByteArray) {
-            val targets = mutex.withLock {
-                if (target == null) {
-                    seams.filterKeys { it != sender }.values.toList()
+        fun unregister(seam: InMemoryMeshSeam) {
+            var removed = false
+            var snapshot: Map<PeerId, InMemoryMeshSeam> = emptyMap()
+            seams.update { current ->
+                if (current[seam.selfId] === seam) {
+                    removed = true
+                    val next = current - seam.selfId
+                    snapshot = next
+                    next
                 } else {
-                    listOfNotNull(seams[target])
+                    snapshot = current
+                    current
                 }
             }
+            if (removed) {
+                updatePeerSets(snapshot)
+            }
+            if (snapshot.values.none { !it.isClosed }) {
+                hubs.update { current ->
+                    if (current[key] === this && seams.load().values.none { !it.isClosed }) {
+                        current - key
+                    } else {
+                        current
+                    }
+                }
+            }
+        }
+
+        private fun updatePeerSets(snapshot: Map<PeerId, InMemoryMeshSeam>) {
+            val active = snapshot.values.filter { !it.isClosed }
+            val allPeers = active.map { it.selfId }.toSet()
+            for (seam in active) {
+                seam.updatePeers(allPeers)
+            }
+        }
+
+        fun dispatch(sender: PeerId, target: PeerId?, payload: ByteArray) {
+            val snapshot = seams.load()
+            val targets =
+                if (target == null) {
+                    snapshot.filterKeys { it != sender }.values.filter { !it.isClosed }
+                } else {
+                    listOfNotNull(snapshot[target]?.takeIf { !it.isClosed })
+                }
             if (target != null && targets.isEmpty()) {
                 throw PeerNotConnected(target)
             }
             for (dest in targets) {
                 dest.deliver(sender, payload)
+            }
+        }
+
+        fun closeAll() {
+            val snapshot = seams.exchange(emptyMap())
+            for (seam in snapshot.values) {
+                seam.markTornLocalOnly(CloseReason.Normal)
             }
         }
     }
@@ -120,9 +164,11 @@ public class InMemoryMeshLoom(
         private val hub: VirtualMeshHub,
         private val policy: DeliveryPolicy,
     ) : Seam {
-        private val mutex = Mutex()
-        var closed: Boolean = false
-        private var seq: Long = 0L
+        private val closedFlag = AtomicBoolean(false)
+        val isClosed: Boolean
+            get() = closedFlag.load()
+
+        private val seq = AtomicLong(0L)
         val channel =
             Channel<Swatch>(
                 capacity = policy.capacity,
@@ -148,40 +194,39 @@ public class InMemoryMeshLoom(
         }
 
         fun deliver(sender: PeerId, payload: ByteArray) {
-            if (closed) return
+            if (isClosed) return
             val swatch =
                 Swatch(
                     sender = sender,
                     payload = payload,
-                    sequence = ++seq,
+                    sequence = seq.fetchAndIncrement() + 1L,
                 )
             channel.trySend(swatch)
         }
 
         override suspend fun sendTo(peer: PeerId, payload: ByteArray) {
-            check(!closed) { "Seam is closed" }
+            check(!isClosed) { "Seam is closed" }
             hub.dispatch(selfId, peer, payload)
         }
 
         override suspend fun broadcast(payload: ByteArray) {
-            check(!closed) { "Seam is closed" }
+            check(!isClosed) { "Seam is closed" }
             hub.dispatch(selfId, null, payload)
         }
 
         override suspend fun close(reason: CloseReason) {
-            closeInternal(reason)
+            closeNonSuspending(reason)
         }
 
-        suspend fun closeInternal(reason: CloseReason) {
-            val shouldClose = mutex.withLock {
-                if (!closed) {
-                    closed = true
-                    true
-                } else {
-                    false
-                }
+        fun markTornLocalOnly(reason: CloseReason) {
+            if (closedFlag.compareAndSet(expectedValue = false, newValue = true)) {
+                _state.value = SeamState.Torn(reason)
+                channel.close()
             }
-            if (shouldClose) {
+        }
+
+        fun closeNonSuspending(reason: CloseReason) {
+            if (closedFlag.compareAndSet(expectedValue = false, newValue = true)) {
                 _state.value = SeamState.Torn(reason)
                 channel.close()
                 hub.unregister(this)
@@ -190,12 +235,28 @@ public class InMemoryMeshLoom(
     }
 
     public companion object {
-        private val globalMutex = Mutex()
-        private val hubs = mutableMapOf<HubKey, VirtualMeshHub>()
+        private val hubs = AtomicReference<Map<HubKey, VirtualMeshHub>>(emptyMap())
 
-        public suspend fun reset() {
-            globalMutex.withLock {
-                hubs.clear()
+        private fun getOrCreateHub(hubKey: HubKey): VirtualMeshHub {
+            var resolved: VirtualMeshHub? = null
+            hubs.update { current ->
+                val existing = current[hubKey]
+                if (existing != null) {
+                    resolved = existing
+                    current
+                } else {
+                    val created = VirtualMeshHub(hubKey)
+                    resolved = created
+                    current + (hubKey to created)
+                }
+            }
+            return checkNotNull(resolved)
+        }
+
+        public fun reset() {
+            val oldHubs = hubs.exchange(emptyMap())
+            for (hub in oldHubs.values) {
+                hub.closeAll()
             }
         }
     }

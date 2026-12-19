@@ -110,17 +110,21 @@ public class DefaultRoomAdmissionPolicy(
                     RejectCode.Unknown("unauthorized", retryable = false),
                 )
             }
-            if (
-                revocations.notBefore(GrantSubject.Persona(reqPersona)) != null ||
-                    revocations.notBefore(request.key) != null
-            ) {
+            if (revocations.notBefore(request.key) != null) {
                 return@AdmissionPolicy AdmissionDecision.Reject(
                     RejectCode.Unknown("revoked", retryable = false),
                 )
             }
             val policy = accessPolicyStore.getAccessPolicy(RootId(rootIdStr))
             if (policy != null && policy.isActiveMember(reqPersona.value)) {
-                AdmissionDecision.Admit(GrantTerms(1.hours))
+                return@AdmissionPolicy AdmissionDecision.Admit(GrantTerms(1.hours))
+            }
+            val memberEntry = policy?.members?.entries?.get(reqPersona.value)
+            if (
+                memberEntry?.revokedAt != null ||
+                    revocations.notBefore(GrantSubject.Persona(reqPersona)) != null
+            ) {
+                AdmissionDecision.Reject(RejectCode.Unknown("revoked", retryable = false))
             } else {
                 AdmissionDecision.Reject(RejectCode.Unknown("unauthorized", retryable = false))
             }

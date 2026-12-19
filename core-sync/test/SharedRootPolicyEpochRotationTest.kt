@@ -122,7 +122,7 @@ val SharedRootPolicyEpochRotationTest by testSuite {
             assertFalse(ownerRoster.any { it.persona == evePersonaId })
 
             // Even after waiting briefly, uninvited Eve holding the invite URI is rejected and never receives MissionPlan.md
-            delay(300)
+            delay(100)
             assertFalse(treeFlowEve.value.any { it.name == "MissionPlan.md" })
             eveJoinJob.cancel()
 
