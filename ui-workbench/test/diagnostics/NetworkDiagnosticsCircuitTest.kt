@@ -19,6 +19,7 @@ import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.sync.ChannelSyncMetricsState
+import io.github.ptitjes.lava.core.sync.HubConnectionStatus
 import io.github.ptitjes.lava.core.sync.NetworkSyncState
 import io.github.ptitjes.lava.core.sync.NetworkTransportMode
 import io.github.ptitjes.lava.core.sync.PeerMetricsState
@@ -511,6 +512,54 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
             onNodeWithText("EditBot").assertExists()
             onNodeWithText("acting for Alice").assertExists()
             onNodeWithText("Direct").assertExists()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders active plies alongside LAN and Hub status badges.") {
+            val state = NetworkDiagnosticsScreen.State(
+                isOpen = true,
+                syncState = NetworkSyncState(
+                    activePlies = listOf("mdns", "nw", "hub"),
+                    isHubConfigured = true,
+                    hubConnectionStatus = HubConnectionStatus.Connected,
+                ),
+                eventSink = {},
+            )
+
+            setContent {
+                LavaTheme {
+                    NetworkDiagnosticsUi(state = state)
+                }
+            }
+
+            onNodeWithText("Active Plies:").assertExists()
+            onNodeWithText("mdns").assertExists()
+            onNodeWithText("nw").assertExists()
+            onNodeWithText("hub").assertExists()
+            onNodeWithText("Hub: Connected").assertExists()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders Hub error badge when Hub connection status is Error.") {
+            val state = NetworkDiagnosticsScreen.State(
+                isOpen = true,
+                syncState = NetworkSyncState(
+                    activePlies = listOf("nearby"),
+                    isHubConfigured = true,
+                    hubConnectionStatus = HubConnectionStatus.Error("TLS verification failed"),
+                ),
+                eventSink = {},
+            )
+
+            setContent {
+                LavaTheme {
+                    NetworkDiagnosticsUi(state = state)
+                }
+            }
+
+            onNodeWithText("Active Plies:").assertExists()
+            onNodeWithText("nearby").assertExists()
+            onNodeWithText("Hub: Error (TLS verification failed)").assertExists()
         }
     }
 }
