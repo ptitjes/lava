@@ -10,6 +10,7 @@ import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
 import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.foundation.di.PlatformPriority
 import io.github.ptitjes.lava.core.sync.CursorPosition
 import io.github.ptitjes.lava.core.sync.PeerPresence
 import io.github.ptitjes.lava.core.sync.PresenceChannel
@@ -210,28 +211,13 @@ val EphemeralPresenceChannelsTest by testSuite {
         }
     }
 
-    testSuite("Deterministic host election") {
-        test("min(PeerId) converges without roundtrip voting.") {
-            val peerIds = listOf("peer-c", "peer-a", "peer-b")
-            val host = peerIds.minOrNull()
-            assertEquals("peer-a", host)
-        }
-
-        test("host election is deterministic across peer sets.") {
-            val set1 = listOf("zeta", "alpha", "gamma")
-            val set2 = listOf("gamma", "zeta", "alpha")
-            assertEquals(set1.minOrNull(), set2.minOrNull())
-        }
-
-        test("single peer is always the host.") {
-            val peerIds = listOf("only-peer")
-            assertEquals("only-peer", peerIds.minOrNull())
-        }
-
-        test("host election works with numeric peer IDs.") {
-            val peerIds = listOf("peer-3", "peer-1", "peer-2")
-            val host = peerIds.minOrNull()
-            assertEquals("peer-1", host)
+    // Obsolete min(PeerId) host election was replaced by priority-weighted SeamRoomFactory.electLobby
+    // (verified end-to-end in NetworkRoomManagerTest).
+    testSuite("Platform election priority tiers") {
+        test("ranks Desktop above Mobile and Mobile above Web.") {
+            assertTrue(PlatformPriority.DESKTOP > PlatformPriority.MOBILE)
+            assertTrue(PlatformPriority.MOBILE > PlatformPriority.WEB)
+            assertEquals(PlatformPriority.DESKTOP, PlatformPriority.DEFAULT)
         }
     }
 
