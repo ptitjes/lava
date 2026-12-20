@@ -82,7 +82,9 @@ COPY . /tmp/warmup
 
 # Warm up toolchains, Android SDK, Gradle, pnpm, Maven dependencies, plugin classpaths,
 # JUnit console launcher, and Playwright Chromium/FFmpeg browsers.
-RUN chmod +x ./kotlin ./.github/ci/cache-hash.sh \
+RUN mkdir -p "$GRADLE_USER_HOME/init.d" \
+    && cp .github/ci/maven-central-mirror.init.gradle "$GRADLE_USER_HOME/init.d/" \
+    && chmod +x ./kotlin ./.github/ci/cache-hash.sh \
     && ./kotlin build \
     && ./kotlin test -m core-foundation -p wasmJs \
     && test -d "$KOTLIN_CLI_BOOTSTRAP_CACHE_DIR" \

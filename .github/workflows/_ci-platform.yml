@@ -73,6 +73,12 @@ jobs:
           grep -qxF "84831b9409646a918e30573bab4c9c91346d8abd" "$ANDROID_HOME/licenses/android-sdk-preview-license" 2>/dev/null \
             || printf '\n%s\n' "84831b9409646a918e30573bab4c9c91346d8abd" >> "$ANDROID_HOME/licenses/android-sdk-preview-license"
 
+      - name: Configure Gradle Maven Central mirror
+        if: inputs.platform == 'android'
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp .github/ci/maven-central-mirror.init.gradle ~/.gradle/init.d/
+
       - name: Cache Gradle
         if: inputs.platform == 'android'
         uses: actions/cache@v4
@@ -172,6 +178,12 @@ jobs:
           done
           grep -qxF "84831b9409646a918e30573bab4c9c91346d8abd" "$ANDROID_HOME/licenses/android-sdk-preview-license" 2>/dev/null \
             || printf '\n%s\n' "84831b9409646a918e30573bab4c9c91346d8abd" >> "$ANDROID_HOME/licenses/android-sdk-preview-license"
+
+      - name: Configure Gradle Maven Central mirror
+        if: inputs.platform == 'android'
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp .github/ci/maven-central-mirror.init.gradle ~/.gradle/init.d/
 
       - name: Restore Gradle
         if: inputs.platform == 'android'

@@ -2,6 +2,12 @@ product: jvm/amper-plugin
 
 description: A plugin to format and check Kotlin source files with ktfmt.
 
+repositories:
+  - id: mavenCentral
+    url: https://maven-central.storage-download.googleapis.com/maven2
+  - id: mavenCentralFallback
+    url: https://repo1.maven.org/maven2
+
 pluginInfo:
   settingsClass: org.jetbrains.amper.plugins.ktfmt.Settings
 
