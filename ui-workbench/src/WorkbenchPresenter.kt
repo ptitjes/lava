@@ -16,6 +16,7 @@ import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.DocTypeIds
 import io.github.ptitjes.lava.core.foundation.toDocId
 import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.core.identity.IdentityStore
@@ -37,8 +38,13 @@ import io.github.ptitjes.lava.ui.contracts.SecondaryInspectorEvent
 import io.github.ptitjes.lava.ui.contracts.SyncStatus
 import io.github.ptitjes.lava.ui.contracts.WorkbenchOverlay
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
+import io.github.ptitjes.lava.ui.contracts.WorkbenchWindowCoordinator
+import io.github.ptitjes.lava.ui.contracts.allTabs
+import io.github.ptitjes.lava.ui.contracts.findLeaf
+import io.github.ptitjes.lava.ui.contracts.findLeafContainingTab
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
+import kotlin.random.Random
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
@@ -51,6 +57,7 @@ public class WorkbenchPresenter(
     private val breadcrumbProducer: BreadcrumbStateProducer,
     private val defaultBootstrapper: DefaultWorkbenchBootstrapper,
     private val identityStore: IdentityStore? = null,
+    private val coordinator: WorkbenchWindowCoordinator? = null,
     @Assisted private val screen: WorkbenchScreen,
 ) : Presenter<WorkbenchScreen.State> {
 
@@ -73,6 +80,7 @@ public class WorkbenchPresenter(
             },
         identityStore: IdentityStore? = null,
         syncCoordinator: SyncCoordinator? = null,
+        coordinator: WorkbenchWindowCoordinator? = null,
     ) : this(
         treeStore = treeStore,
         documentStore = documentStore,
@@ -86,6 +94,7 @@ public class WorkbenchPresenter(
         breadcrumbProducer = BreadcrumbStateProducer(treeStore),
         defaultBootstrapper = DefaultWorkbenchBootstrapper(treeStore),
         identityStore = identityStore,
+        coordinator = coordinator,
         screen = screen,
     )
 
@@ -221,10 +230,24 @@ public class WorkbenchPresenter(
                 isBacklinksActive = isBacklinksActive,
             )
 
+        val windowGeometry by
+            (coordinator?.geometry ?: flowOf(null)).collectAsRetainedState(initial = null)
+        val openTabs = windowGeometry?.rootPane?.allTabs() ?: emptyList()
+        val activeTabId =
+            windowGeometry?.activeLeafId?.let {
+                windowGeometry?.rootPane?.findLeaf(it)?.activeTabId
+            }
+        val openDocumentCount =
+            if (openTabs.isNotEmpty()) openTabs.size
+            else (if (navHistory.activeDocId != null) 1 else 0)
+
         return WorkbenchScreen.State(
             activeRootId = navHistory.activeRootId,
             activeDocId = navHistory.activeDocId,
             activeDocumentTitle = activeDocumentTitle,
+            openDocumentCount = openDocumentCount,
+            openTabs = openTabs,
+            activeTabId = activeTabId,
             activeHeading = navHistory.activeHeading,
             breadcrumbSegments = breadcrumbSegments,
             canGoBack = navHistory.canGoBack,
@@ -274,6 +297,25 @@ public class WorkbenchPresenter(
                                 docId = docId,
                                 headingFragment = event.initialFragment,
                             )
+                            val targetTab = openTabs.firstOrNull {
+                                it.rootId.value == rootId && it.docId.value == docId
+                            }
+                            if (targetTab != null) {
+                                val targetLeafId =
+                                    windowGeometry
+                                        ?.rootPane
+                                        ?.findLeafContainingTab(targetTab.id)
+                                        ?.id
+                                if (targetLeafId != null) {
+                                    coordinator?.selectTab(targetTab.id, targetLeafId)
+                                }
+                            } else {
+                                coordinator?.openTab(
+                                    rootId = rootId.toRootId(),
+                                    docId = docId.toDocId(),
+                                    title = docId,
+                                )
+                            }
                         } else if (docId == null) {
                             navHistory.clearActiveDocument()
                         }
@@ -423,6 +465,61 @@ public class WorkbenchPresenter(
                         isUsageTourPromptVisible = false
                         isUsageTourPromptDismissed = true
                         isUsageTourActive = false
+                    }
+                    is WorkbenchScreen.Event.CloseTab -> {
+                        coordinator?.closeTab(event.tabId)
+                        val nextActive =
+                            coordinator?.geometry?.value?.activeLeafId?.let {
+                                coordinator.geometry.value.rootPane.findLeaf(it)?.activeTab
+                            }
+                        if (nextActive != null) {
+                            navHistory.recordNavigation(
+                                rootId = nextActive.rootId.value,
+                                docId = nextActive.docId.value,
+                            )
+                        } else if (openTabs.size <= 1) {
+                            navHistory.clearActiveDocument()
+                        }
+                    }
+                    is WorkbenchScreen.Event.PinTab -> {
+                        coordinator?.pinTab(event.tabId)
+                    }
+                    is WorkbenchScreen.Event.UnpinTab -> {
+                        coordinator?.unpinTab(event.tabId)
+                    }
+                    is WorkbenchScreen.Event.CloseOtherTabs -> {
+                        coordinator?.closeOtherTabs(event.keepTabId)
+                    }
+                    is WorkbenchScreen.Event.CloseAllTabs -> {
+                        coordinator?.closeAllTabs()
+                        navHistory.clearActiveDocument()
+                    }
+                    is WorkbenchScreen.Event.CreateNewDocument -> {
+                        scope.launch {
+                            val rootId =
+                                navHistory.activeRootId?.toRootId()
+                                    ?: treeStore.roots.value.firstOrNull()?.rootId
+                                    ?: treeStore.createRoot("Personal").rootId
+                            val randomSuffix = Random.nextInt(1000, 9999)
+                            val docId = "doc-$randomSuffix".toDocId()
+                            val title = "Untitled"
+                            val newDoc =
+                                treeStore.createDocRef(
+                                    rootId = rootId,
+                                    docId = docId,
+                                    name = title,
+                                    docTypeId = DocTypeIds.Text,
+                                )
+                            coordinator?.openTab(
+                                rootId = rootId,
+                                docId = newDoc.docId,
+                                title = title,
+                            )
+                            navHistory.recordNavigation(
+                                rootId = rootId.value,
+                                docId = newDoc.docId.value,
+                            )
+                        }
                     }
                 }
             },

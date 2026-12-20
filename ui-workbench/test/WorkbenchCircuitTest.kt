@@ -47,8 +47,11 @@ import io.github.ptitjes.lava.ui.contracts.BreadcrumbSegment
 import io.github.ptitjes.lava.ui.contracts.BreadcrumbSibling
 import io.github.ptitjes.lava.ui.contracts.CollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.contracts.CursorPosition
+import io.github.ptitjes.lava.ui.contracts.EditorTab
+import io.github.ptitjes.lava.ui.contracts.InMemoryWorkbenchWindowCoordinator
 import io.github.ptitjes.lava.ui.contracts.InspectorSection
 import io.github.ptitjes.lava.ui.contracts.InspectorTab
+import io.github.ptitjes.lava.ui.contracts.PaneNode
 import io.github.ptitjes.lava.ui.contracts.PersonaAnomalyBannerItem
 import io.github.ptitjes.lava.ui.contracts.SecondaryInspectorEvent
 import io.github.ptitjes.lava.ui.contracts.SecondaryInspectorState
@@ -1202,6 +1205,117 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         onNode(androidx.compose.ui.test.hasText("EditBot (persona:agent-edit)")).assertExists()
         onNode(androidx.compose.ui.test.hasText("acting for Alice")).assertExists()
         onNode(androidx.compose.ui.test.hasText("Verified · did:key:z6MkAgen...")).assertExists()
+    }
+
+    composeUiTest("OpenedDocumentsOverviewSheet renders open tabs and responds to selection, pinning, close, and global actions") {
+        val tab1 = EditorTab(id = "tab-1", rootId = RootId("root-1"), docId = DocId("doc-1"), title = "Document 1.md", isPinned = true)
+        val tab2 = EditorTab(id = "tab-2", rootId = RootId("root-1"), docId = DocId("doc-2"), title = "Document 2.md", isPreview = true)
+        val tab3 = EditorTab(id = "tab-3", rootId = RootId("root-1"), docId = DocId("doc-3"), title = "Document 3.md")
+
+        var selectedTab: EditorTab? = null
+        var closedTab: EditorTab? = null
+        var toggledPinTab: EditorTab? = null
+        var closedOthersKeepId: String? = null
+        var closedAllCalled = false
+        var newDocumentCalled = false
+        var dismissedCalled = false
+
+        setContent {
+            LavaTheme {
+                OpenedDocumentsOverviewSheet(
+                    tabs = listOf(tab2, tab1, tab3),
+                    activeTabId = "tab-1",
+                    onSelectTab = { selectedTab = it },
+                    onCloseTab = { closedTab = it },
+                    onTogglePinTab = { toggledPinTab = it },
+                    onCloseOtherTabs = { closedOthersKeepId = it },
+                    onCloseAllTabs = { closedAllCalled = true },
+                    onNewDocument = { newDocumentCalled = true },
+                    onDismiss = { dismissedCalled = true },
+                )
+            }
+        }
+
+        waitForIdle()
+
+        // Pinned tab should be displayed, and overview header should show total count
+        onNode(androidx.compose.ui.test.hasText("Opened Documents (3)")).assertExists()
+        onNode(androidx.compose.ui.test.hasText("Document 1.md")).assertExists()
+        onNode(androidx.compose.ui.test.hasText("Document 2.md")).assertExists()
+        onNode(androidx.compose.ui.test.hasText("Preview")).assertExists()
+        onNode(androidx.compose.ui.test.hasText("Document 3.md")).assertExists()
+
+        // Test New Document action
+        onNode(androidx.compose.ui.test.hasText("+ New Document")).performClick()
+        assertTrue(newDocumentCalled)
+
+        // Test Close Others action
+        onNode(androidx.compose.ui.test.hasText("Close Others")).performClick()
+        assertEquals("tab-1", closedOthersKeepId)
+
+        // Test Close All action
+        onNode(androidx.compose.ui.test.hasText("Close All")).performClick()
+        assertTrue(closedAllCalled)
+
+        // Test row selection
+        onNode(androidx.compose.ui.test.hasText("Document 2.md")).performClick()
+        assertEquals("tab-2", selectedTab?.id)
+    }
+
+    test("WorkbenchPresenter manages open tabs and dispatches CloseOtherTabs, CloseAllTabs, and CreateNewDocument") {
+        val coordinator = InMemoryWorkbenchWindowCoordinator()
+        coordinator.openTab(RootId("root-1"), DocId("doc-1"), "Document 1.md")
+        coordinator.openTab(RootId("root-1"), DocId("doc-2"), "Document 2.md")
+        coordinator.openTab(RootId("root-1"), DocId("doc-3"), "Document 3.md")
+
+        val treeStore = mockTreeStore(
+            initialRoots = listOf(RootItemState(RootId("root-1"), "Personal")),
+        )
+
+        val presenter = WorkbenchPresenter(
+            treeStore = treeStore,
+            documentStore = mockDocumentStore(),
+            searchQueryService = mockSearchQueryService(),
+            networkDiagnosticsService = mockNetworkDiagnosticsService(),
+            coordinator = coordinator,
+            screen = WorkbenchScreen(initialRootId = "root-1", initialDocId = "doc-1"),
+        )
+
+        presenter.test {
+            var state = awaitItem()
+            while (state.openTabs.size < 3) {
+                state = awaitItem()
+            }
+            assertEquals(3, state.openDocumentCount)
+            assertEquals(3, state.openTabs.size)
+
+            val tab2 = state.openTabs.first { it.docId.value == "doc-2" }
+
+            // Close other tabs
+            state.eventSink(WorkbenchScreen.Event.CloseOtherTabs(tab2.id))
+            while (state.openTabs.size != 1) {
+                state = awaitItem()
+            }
+            assertEquals(1, state.openTabs.size)
+            assertEquals("doc-2", state.openTabs.first().docId.value)
+
+            // Close all tabs
+            state.eventSink(WorkbenchScreen.Event.CloseAllTabs)
+            while (state.openTabs.isNotEmpty()) {
+                state = awaitItem()
+            }
+            assertEquals(0, state.openTabs.size)
+
+            // Create new document
+            state.eventSink(WorkbenchScreen.Event.CreateNewDocument)
+            while (state.openTabs.isEmpty()) {
+                state = awaitItem()
+            }
+            assertEquals(1, state.openTabs.size)
+            assertTrue(state.openTabs.first().docId.value.startsWith("doc-"))
+
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 }
 

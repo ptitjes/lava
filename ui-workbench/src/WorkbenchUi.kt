@@ -373,9 +373,14 @@ private fun CompactWorkbenchShell(
         (screen: Screen, key: String?, onNavEvent: (NavEvent) -> Unit) -> Unit,
 ) {
     var isLeftDrawerOpen by remember { mutableStateOf(false) }
+    var isOpenedDocumentsOverviewOpen by remember { mutableStateOf(false) }
 
-    LavaBackHandler(enabled = isLeftDrawerOpen || state.isInspectorVisible) {
-        if (state.isInspectorVisible) {
+    LavaBackHandler(
+        enabled = isOpenedDocumentsOverviewOpen || isLeftDrawerOpen || state.isInspectorVisible,
+    ) {
+        if (isOpenedDocumentsOverviewOpen) {
+            isOpenedDocumentsOverviewOpen = false
+        } else if (state.isInspectorVisible) {
             state.eventSink(WorkbenchScreen.Event.ToggleInspector)
         } else if (isLeftDrawerOpen) {
             isLeftDrawerOpen = false
@@ -393,6 +398,7 @@ private fun CompactWorkbenchShell(
                 CompactWorkbenchTopBar(
                     state = state,
                     onToggleDrawer = { isLeftDrawerOpen = !isLeftDrawerOpen },
+                    onOpenOpenedDocumentsOverview = { isOpenedDocumentsOverviewOpen = true },
                 )
             }
 
@@ -427,6 +433,46 @@ private fun CompactWorkbenchShell(
             CompactInspectorDrawer(
                 state = state,
                 onDismiss = { state.eventSink(WorkbenchScreen.Event.ToggleInspector) },
+            )
+        }
+
+        if (isOpenedDocumentsOverviewOpen) {
+            OpenedDocumentsOverviewSheet(
+                tabs = state.openTabs,
+                activeTabId = state.activeTabId,
+                activeDocId = state.activeDocId,
+                activeRootId = state.activeRootId,
+                onSelectTab = { tab ->
+                    state.eventSink(
+                        WorkbenchScreen.Event.SelectDocument(
+                            rootId = tab.rootId.value,
+                            docId = tab.docId.value,
+                        ),
+                    )
+                    isOpenedDocumentsOverviewOpen = false
+                },
+                onCloseTab = { tab ->
+                    state.eventSink(WorkbenchScreen.Event.CloseTab(tab.id))
+                },
+                onTogglePinTab = { tab ->
+                    if (tab.isPinned) {
+                        state.eventSink(WorkbenchScreen.Event.UnpinTab(tab.id))
+                    } else {
+                        state.eventSink(WorkbenchScreen.Event.PinTab(tab.id))
+                    }
+                },
+                onCloseOtherTabs = { keepTabId ->
+                    state.eventSink(WorkbenchScreen.Event.CloseOtherTabs(keepTabId))
+                },
+                onCloseAllTabs = {
+                    state.eventSink(WorkbenchScreen.Event.CloseAllTabs)
+                    isOpenedDocumentsOverviewOpen = false
+                },
+                onNewDocument = {
+                    state.eventSink(WorkbenchScreen.Event.CreateNewDocument)
+                    isOpenedDocumentsOverviewOpen = false
+                },
+                onDismiss = { isOpenedDocumentsOverviewOpen = false },
             )
         }
     }
