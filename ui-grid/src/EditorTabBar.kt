@@ -2,14 +2,16 @@
 
 package io.github.ptitjes.lava.ui.grid
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -37,6 +39,7 @@ import io.github.ptitjes.lava.ui.contracts.DockQuadrant
 import io.github.ptitjes.lava.ui.contracts.EditorGridScreen
 import io.github.ptitjes.lava.ui.contracts.EditorTab
 import io.github.ptitjes.lava.ui.contracts.PaneNode
+import io.github.ptitjes.lava.ui.kit.LavaDropdownMenu
 import io.github.ptitjes.lava.ui.kit.LavaIconButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.tree.TreeDocumentIcon
@@ -103,6 +106,7 @@ public fun EditorTabBar(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 public fun EditorTabItem(
     tab: EditorTab,
@@ -122,6 +126,7 @@ public fun EditorTabItem(
     var isDragging by remember { mutableStateOf(false) }
     var lastHoveredLeafId by remember { mutableStateOf<String?>(null) }
     var lastHoveredQuadrant by remember { mutableStateOf<DockQuadrant?>(null) }
+    var showContextMenu by remember { mutableStateOf(false) }
 
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
@@ -139,45 +144,26 @@ public fun EditorTabItem(
             else -> Color.Transparent
         }
 
-    Row(
-        modifier =
-            modifier
-                .padding(spacing.xs)
-                .fillMaxHeight()
-                .clip(tabShape)
-                .background(background, tabShape)
-                .border(1.dp, borderColor, tabShape)
-                .hoverable(interactionSource)
-                .onGloballyPositioned { itemCoordinates = it }
-                .pointerInput(tab.id) {
-                    detectDragGestures(
-                        onDragStart = { offset ->
-                            isDragging = true
-                            eventSink(EditorGridScreen.Event.StartTabDrag(tab))
-                            val coords = itemCoordinates
-                            if (coords != null && coords.isAttached) {
-                                val rootPos = coords.localToRoot(offset)
-                                val target = boundsRegistry?.findLeafAndQuadrant(rootPos)
-                                lastHoveredLeafId = target?.first
-                                lastHoveredQuadrant = target?.second
-                                eventSink(
-                                    EditorGridScreen.Event.UpdateTabDrag(
-                                        target?.first,
-                                        target?.second,
-                                    ),
-                                )
-                            }
-                        },
-                        onDrag = { change, _ ->
-                            change.consume()
-                            val coords = itemCoordinates
-                            if (coords != null && coords.isAttached) {
-                                val rootPos = coords.localToRoot(change.position)
-                                val target = boundsRegistry?.findLeafAndQuadrant(rootPos)
-                                if (
-                                    target?.first != lastHoveredLeafId ||
-                                        target?.second != lastHoveredQuadrant
-                                ) {
+    Box {
+        Row(
+            modifier =
+                modifier
+                    .padding(spacing.xs)
+                    .fillMaxHeight()
+                    .clip(tabShape)
+                    .background(background, tabShape)
+                    .border(1.dp, borderColor, tabShape)
+                    .hoverable(interactionSource)
+                    .onGloballyPositioned { itemCoordinates = it }
+                    .pointerInput(tab.id) {
+                        detectDragGestures(
+                            onDragStart = { offset ->
+                                isDragging = true
+                                eventSink(EditorGridScreen.Event.StartTabDrag(tab))
+                                val coords = itemCoordinates
+                                if (coords != null && coords.isAttached) {
+                                    val rootPos = coords.localToRoot(offset)
+                                    val target = boundsRegistry?.findLeafAndQuadrant(rootPos)
                                     lastHoveredLeafId = target?.first
                                     lastHoveredQuadrant = target?.second
                                     eventSink(
@@ -187,78 +173,152 @@ public fun EditorTabItem(
                                         ),
                                     )
                                 }
-                            }
-                        },
-                        onDragEnd = {
-                            if (isDragging) {
-                                eventSink(
-                                    EditorGridScreen.Event.EndTabDrag(
-                                        lastHoveredLeafId,
-                                        lastHoveredQuadrant,
-                                    ),
-                                )
-                                isDragging = false
-                                lastHoveredLeafId = null
-                                lastHoveredQuadrant = null
-                            }
-                        },
-                        onDragCancel = {
-                            if (isDragging) {
-                                eventSink(EditorGridScreen.Event.EndTabDrag(null, null))
-                                isDragging = false
-                                lastHoveredLeafId = null
-                                lastHoveredQuadrant = null
-                            }
-                        },
+                            },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                val coords = itemCoordinates
+                                if (coords != null && coords.isAttached) {
+                                    val rootPos = coords.localToRoot(change.position)
+                                    val target = boundsRegistry?.findLeafAndQuadrant(rootPos)
+                                    if (
+                                        target?.first != lastHoveredLeafId ||
+                                            target?.second != lastHoveredQuadrant
+                                    ) {
+                                        lastHoveredLeafId = target?.first
+                                        lastHoveredQuadrant = target?.second
+                                        eventSink(
+                                            EditorGridScreen.Event.UpdateTabDrag(
+                                                target?.first,
+                                                target?.second,
+                                            ),
+                                        )
+                                    }
+                                }
+                            },
+                            onDragEnd = {
+                                if (isDragging) {
+                                    eventSink(
+                                        EditorGridScreen.Event.EndTabDrag(
+                                            lastHoveredLeafId,
+                                            lastHoveredQuadrant,
+                                        ),
+                                    )
+                                    isDragging = false
+                                    lastHoveredLeafId = null
+                                    lastHoveredQuadrant = null
+                                }
+                            },
+                            onDragCancel = {
+                                if (isDragging) {
+                                    eventSink(EditorGridScreen.Event.EndTabDrag(null, null))
+                                    isDragging = false
+                                    lastHoveredLeafId = null
+                                    lastHoveredQuadrant = null
+                                }
+                            },
+                        )
+                    }
+                    .combinedClickable(
+                        onClick = onSelect,
+                        onLongClick = { showContextMenu = true },
                     )
+                    .padding(start = spacing.sm, end = spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+        ) {
+            // File Type Icon
+            val iconTint = if (isActive) colors.textPrimary else colors.textSecondary
+            when {
+                tab.title.endsWith(".mdld", ignoreCase = true) ->
+                    TreeMarkdownLdDocumentIcon(tint = iconTint, size = 16.dp)
+                tab.title.endsWith(".md", ignoreCase = true) ->
+                    TreeMarkdownDocumentIcon(tint = iconTint, size = 16.dp)
+                tab.title.endsWith(".txt", ignoreCase = true) ->
+                    TreeTextDocumentIcon(tint = iconTint, size = 16.dp)
+                else -> TreeDocumentIcon(tint = iconTint, size = 16.dp)
+            }
+
+            // Tab Title Text
+            LavaText(
+                text = tab.title,
+                style =
+                    typography.bodyMedium.copy(
+                        lineHeight = typography.bodyMedium.fontSize,
+                        fontStyle = if (tab.isPreview) FontStyle.Italic else FontStyle.Normal,
+                    ),
+                color = if (isActive) colors.textPrimary else colors.textSecondary,
+                maxLines = 1,
+            )
+
+            // Pin Indicator (overrides Close Button when pinned) or Close Button (when hovered or
+            // active)
+            if (tab.isPinned) {
+                LavaIconButton(
+                    onClick = onUnpin,
+                    modifier = Modifier.size(18.dp),
+                ) {
+                    PinIcon(tint = colors.textSecondary, size = 16.dp)
                 }
-                .clickable { onSelect() }
-                .padding(start = spacing.sm, end = spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-    ) {
-        // File Type Icon
-        val iconTint = if (isActive) colors.textPrimary else colors.textSecondary
-        when {
-            tab.title.endsWith(".mdld", ignoreCase = true) ->
-                TreeMarkdownLdDocumentIcon(tint = iconTint, size = 16.dp)
-            tab.title.endsWith(".md", ignoreCase = true) ->
-                TreeMarkdownDocumentIcon(tint = iconTint, size = 16.dp)
-            tab.title.endsWith(".txt", ignoreCase = true) ->
-                TreeTextDocumentIcon(tint = iconTint, size = 16.dp)
-            else -> TreeDocumentIcon(tint = iconTint, size = 16.dp)
+            } else if (isHovered || isActive) {
+                LavaIconButton(
+                    onClick = onClose,
+                    modifier = Modifier.size(18.dp),
+                ) {
+                    CloseIcon(tint = colors.textSecondary, size = 14.dp)
+                }
+            } else {
+                Spacer(modifier = Modifier.width(18.dp))
+            }
         }
 
-        // Tab Title Text
-        LavaText(
-            text = tab.title,
-            style =
-                typography.bodyMedium.copy(
-                    lineHeight = typography.bodyMedium.fontSize,
-                    fontStyle = if (tab.isPreview) FontStyle.Italic else FontStyle.Normal,
-                ),
-            color = if (isActive) colors.textPrimary else colors.textSecondary,
-            maxLines = 1,
-        )
-
-        // Pin Indicator (overrides Close Button when pinned) or Close Button (when hovered or
-        // active)
-        if (tab.isPinned) {
-            LavaIconButton(
-                onClick = onUnpin,
-                modifier = Modifier.size(18.dp),
+        LavaDropdownMenu(
+            expanded = showContextMenu,
+            onDismissRequest = { showContextMenu = false },
+        ) {
+            item(
+                onClick = {
+                    showContextMenu = false
+                    onClose()
+                },
             ) {
-                PinIcon(tint = colors.textSecondary, size = 16.dp)
+                LavaText(text = "Close")
             }
-        } else if (isHovered || isActive) {
-            LavaIconButton(
-                onClick = onClose,
-                modifier = Modifier.size(18.dp),
+            item(
+                onClick = {
+                    showContextMenu = false
+                    eventSink(EditorGridScreen.Event.CloseOtherTabs(tab.id))
+                },
             ) {
-                CloseIcon(tint = colors.textSecondary, size = 14.dp)
+                LavaText(text = "Close Others")
             }
-        } else {
-            Spacer(modifier = Modifier.width(18.dp))
+            item(
+                onClick = {
+                    showContextMenu = false
+                    eventSink(EditorGridScreen.Event.CloseAllTabs)
+                },
+            ) {
+                LavaText(text = "Close All")
+            }
+            separator()
+            if (tab.isPinned) {
+                item(
+                    onClick = {
+                        showContextMenu = false
+                        eventSink(EditorGridScreen.Event.UnpinTab(tab.id))
+                    },
+                ) {
+                    LavaText(text = "Unpin Tab")
+                }
+            } else {
+                item(
+                    onClick = {
+                        showContextMenu = false
+                        eventSink(EditorGridScreen.Event.PinTab(tab.id))
+                    },
+                ) {
+                    LavaText(text = "Pin Tab")
+                }
+            }
         }
     }
 }

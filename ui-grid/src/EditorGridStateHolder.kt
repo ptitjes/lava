@@ -1,4 +1,10 @@
-@file:Suppress("LongMethod", "CyclomaticComplexMethod", "TooManyFunctions", "LongParameterList")
+@file:Suppress(
+    "LongMethod",
+    "CyclomaticComplexMethod",
+    "TooManyFunctions",
+    "LongParameterList",
+    "LargeClass",
+)
 
 package io.github.ptitjes.lava.ui.grid
 
@@ -20,6 +26,8 @@ import io.github.ptitjes.lava.ui.contracts.WorkbenchGeometry
 import io.github.ptitjes.lava.ui.contracts.WorkbenchGeometryStorage
 import io.github.ptitjes.lava.ui.contracts.allLeaves
 import io.github.ptitjes.lava.ui.contracts.allTabs
+import io.github.ptitjes.lava.ui.contracts.closeAllTabs
+import io.github.ptitjes.lava.ui.contracts.closeOtherTabs
 import io.github.ptitjes.lava.ui.contracts.closeTab
 import io.github.ptitjes.lava.ui.contracts.dockTab
 import io.github.ptitjes.lava.ui.contracts.findLeaf
@@ -473,6 +481,36 @@ public class EditorGridStateHolder(
 
     public fun closeTab(tabId: String): EditorTab? {
         val updatedGrid = rootPane.closeTab(tabId)
+        val activeLeaf =
+            updatedGrid.findLeaf(activeLeafId ?: "") ?: updatedGrid.allLeaves().firstOrNull()
+        val nextActiveTab = activeLeaf?.activeTab
+        lastAppliedScreenDoc = nextActiveTab?.rootId?.value to nextActiveTab?.docId?.value
+        updateStateAndPersist(
+            newRootPane = updatedGrid,
+            newDetachedWindows = detachedWindows,
+            newActiveLeafId = activeLeaf?.id,
+            newActiveTab = nextActiveTab,
+        )
+        return nextActiveTab
+    }
+
+    public fun closeOtherTabs(keepTabId: String): EditorTab? {
+        val updatedGrid = rootPane.closeOtherTabs(keepTabId)
+        val activeLeaf =
+            updatedGrid.findLeaf(activeLeafId ?: "") ?: updatedGrid.allLeaves().firstOrNull()
+        val nextActiveTab = activeLeaf?.activeTab
+        lastAppliedScreenDoc = nextActiveTab?.rootId?.value to nextActiveTab?.docId?.value
+        updateStateAndPersist(
+            newRootPane = updatedGrid,
+            newDetachedWindows = detachedWindows,
+            newActiveLeafId = activeLeaf?.id,
+            newActiveTab = nextActiveTab,
+        )
+        return nextActiveTab
+    }
+
+    public fun closeAllTabs(): EditorTab? {
+        val updatedGrid = rootPane.closeAllTabs()
         val activeLeaf =
             updatedGrid.findLeaf(activeLeafId ?: "") ?: updatedGrid.allLeaves().firstOrNull()
         val nextActiveTab = activeLeaf?.activeTab

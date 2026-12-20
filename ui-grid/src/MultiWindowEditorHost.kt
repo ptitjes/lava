@@ -33,7 +33,11 @@ import io.github.ptitjes.lava.ui.contracts.DetachedWindow
 import io.github.ptitjes.lava.ui.contracts.DockQuadrant
 import io.github.ptitjes.lava.ui.contracts.EditorGridScreen
 import io.github.ptitjes.lava.ui.contracts.EditorTab
+import io.github.ptitjes.lava.ui.contracts.PaneNode
+import io.github.ptitjes.lava.ui.contracts.allLeaves
+import io.github.ptitjes.lava.ui.contracts.findLeaf
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.screens.workbench.CloseIcon
 import io.github.ptitjes.lava.ui.screens.workbench.TearOffIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -49,25 +53,42 @@ public fun MultiWindowEditorHost(
     showFloatingWindows: Boolean = !supportsNativeDetachedWindows,
     editorContent: (@Composable (tab: EditorTab) -> Unit)? = null,
 ) {
-    Box(modifier = modifier.fillMaxSize()) {
-        // Main In-Workbench Editor Grid
-        EditorGridView(
-            node = state.rootPane,
-            tabDrag = state.tabDrag,
-            eventSink = state.eventSink,
-            editorContent = editorContent,
-        )
+    val capabilities = LocalLavaUiCapabilities.current
 
-        // Detached Floating / Desktop Windows Overlay (only when native detached windows are
-        // unsupported)
-        if (showFloatingWindows) {
-            for (window in state.detachedWindows) {
-                DetachedFloatingWindowView(
-                    window = window,
-                    targetLeafId = state.activeLeafId ?: "leaf-main",
-                    eventSink = state.eventSink,
-                    editorContent = editorContent,
-                )
+    Box(modifier = modifier.fillMaxSize()) {
+        if (capabilities.isCompact) {
+            val activeLeaf =
+                state.activeLeafId?.let { state.rootPane.findLeaf(it) }
+                    ?: state.rootPane.allLeaves().firstOrNull()
+                    ?: PaneNode.Leaf()
+            EditorPaneView(
+                leaf = activeLeaf,
+                draggedTab = null,
+                hoveredLeafId = null,
+                draggedTabQuadrant = null,
+                eventSink = state.eventSink,
+                editorContent = editorContent,
+            )
+        } else {
+            // Main In-Workbench Editor Grid
+            EditorGridView(
+                node = state.rootPane,
+                tabDrag = state.tabDrag,
+                eventSink = state.eventSink,
+                editorContent = editorContent,
+            )
+
+            // Detached Floating / Desktop Windows Overlay (only when native detached windows are
+            // unsupported)
+            if (showFloatingWindows) {
+                for (window in state.detachedWindows) {
+                    DetachedFloatingWindowView(
+                        window = window,
+                        targetLeafId = state.activeLeafId ?: "leaf-main",
+                        eventSink = state.eventSink,
+                        editorContent = editorContent,
+                    )
+                }
             }
         }
     }

@@ -50,6 +50,8 @@ public fun EditorPaneView(
         }
     }
 
+    val capabilities = LocalLavaUiCapabilities.current
+
     val isThisLeafHovered = draggedTab != null && hoveredLeafId == leaf.id
     val activeQuadrant = if (isThisLeafHovered) draggedTabQuadrant else null
 
@@ -57,17 +59,19 @@ public fun EditorPaneView(
         modifier =
             modifier.fillMaxSize().background(colors.surfaceSidebar).onGloballyPositioned {
                 coordinates ->
-                if (coordinates.isAttached) {
+                if (coordinates.isAttached && !capabilities.isCompact) {
                     boundsRegistry?.updateBounds(leaf.id, coordinates.boundsInRoot())
                 }
             },
     ) {
-        // Tab Header Strip
-        EditorTabBar(
-            leaf = leaf,
-            activeTabId = leaf.activeTabId,
-            eventSink = eventSink,
-        )
+        // Tab Header Strip (hidden on compact viewports)
+        if (!capabilities.isCompact) {
+            EditorTabBar(
+                leaf = leaf,
+                activeTabId = leaf.activeTabId,
+                eventSink = eventSink,
+            )
+        }
 
         // Main Document Editor Content Area
         Box(
