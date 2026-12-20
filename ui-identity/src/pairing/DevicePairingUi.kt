@@ -51,6 +51,7 @@ import io.github.ptitjes.lava.ui.kit.LavaSegment
 import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
+import io.github.ptitjes.lava.ui.kit.qr.LavaQrCode
 import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.util.createClipEntry
@@ -254,19 +255,11 @@ private fun PairingQrWithCountdown(
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.size(240.dp)) {
             CircularCountdownRing(state.countdownProgress, state.remainingSeconds, size = 230.dp)
-            Box(
-                modifier =
-                    Modifier.size(170.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.White)
-                        .padding(8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                QrMatrixCanvas(
-                    payload = state.pairingPayload?.pairingUri ?: "lava:pair?k=ephemeral",
-                    modifier = Modifier.size(154.dp),
-                )
-            }
+            LavaQrCode(
+                data = state.pairingPayload?.pairingUri ?: "lava:pair?k=ephemeral",
+                modifier = Modifier.size(170.dp),
+                contentDescription = "Device pairing QR code",
+            )
         }
 
         Spacer(modifier = Modifier.height(spacing.md))
@@ -491,70 +484,4 @@ private fun SasCopySection(sasCode: String) {
             style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
         )
     }
-}
-
-@Composable
-internal fun QrMatrixCanvas(
-    payload: String,
-    modifier: Modifier = Modifier,
-) {
-    Canvas(modifier = modifier) {
-        val w = this.size.width
-        val matrixSize = 21
-        val cellSize = w / matrixSize
-
-        // Background white
-        drawRect(Color.White)
-
-        // Draw 3 position finder patterns
-        drawFinderPattern(0f, 0f, cellSize)
-        drawFinderPattern((matrixSize - 7) * cellSize, 0f, cellSize)
-        drawFinderPattern(0f, (matrixSize - 7) * cellSize, cellSize)
-
-        // Draw deterministic pseudorandom data cells from payload hash
-        val hash = payload.hashCode()
-        for (row in 0 until matrixSize) {
-            for (col in 0 until matrixSize) {
-                // Skip finder pattern zones
-                val inTopLeft = row < 8 && col < 8
-                val inTopRight = row < 8 && col >= matrixSize - 8
-                val inBottomLeft = row >= matrixSize - 8 && col < 8
-                if (!inTopLeft && !inTopRight && !inBottomLeft) {
-                    val bit = ((hash xor (row * 31 + col * 17)) and (1 shl ((row + col) % 31))) != 0
-                    if (bit) {
-                        drawRect(
-                            color = Color.Black,
-                            topLeft = Offset(col * cellSize, row * cellSize),
-                            size = Size(cellSize, cellSize),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFinderPattern(
-    startX: Float,
-    startY: Float,
-    cellSize: Float,
-) {
-    // Outer 7x7 black box
-    drawRect(
-        color = Color.Black,
-        topLeft = Offset(startX, startY),
-        size = Size(7 * cellSize, 7 * cellSize),
-    )
-    // Middle 5x5 white box
-    drawRect(
-        color = Color.White,
-        topLeft = Offset(startX + cellSize, startY + cellSize),
-        size = Size(5 * cellSize, 5 * cellSize),
-    )
-    // Inner 3x3 black box
-    drawRect(
-        color = Color.Black,
-        topLeft = Offset(startX + 2 * cellSize, startY + 2 * cellSize),
-        size = Size(3 * cellSize, 3 * cellSize),
-    )
 }

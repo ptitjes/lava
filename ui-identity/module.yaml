@@ -17,6 +17,7 @@ dependencies:
   - //core-sync: exported
   - //ui-icons: exported
   - //ui-kit: exported
+  - //ui-kit-qr: exported
   - //ui-contracts: exported
   - $compose.runtime
   - $compose.foundation

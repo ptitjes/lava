@@ -1,0 +1,23 @@
+product:
+  type: kmp/lib
+  platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
+
+apply:
+  - //config/common.module-template.yaml
+  - //config/compose.module-template.yaml
+  - //config/testing.module-template.yaml
+
+dependencies:
+  - //ui-kit: exported
+  - //ui-icons: exported
+  - $compose.runtime
+  - $compose.foundation
+  - $compose.ui
+  - $libs.qrose
+
+test-dependencies:
+  - //ui-testing
+  - $compose.uiTest
+
+test-dependencies@jvm:
+  - $compose.desktop.currentOs
