@@ -113,8 +113,12 @@ A replicated metadata projection over a Persona's active devices in its `Persona
 _Avoid_: Device list, active sessions, client table
 
 **Peer Keyring**:
-A replicated registry of trusted collaborator Personas and verified contact cards synchronized across a user's enrolled devices.
+A replicated registry of trusted collaborator Personas and verified Contact Cards synchronized across a user's enrolled devices.
 _Avoid_: User directory, contacts database, address book
+
+**Contact Card**:
+A portable, verifiable identity bundle for a Persona carrying its `PersonaId`, public `Inception` statement, display name, and optional rendezvous hint, exchanged via QR code or URI to add a collaborator to a `Peer Keyring`.
+_Avoid_: Business card, user profile link, vCard, friend code
 
 **Pairing QR**:
 An ephemeral, high-utility QR code containing a short-lived rendezvous token and public key used to enroll secondary devices.
@@ -285,8 +289,16 @@ The `@SingleIn(AppScope::class)` coordinator owning `WorkbenchGeometry`, debounc
 _Avoid_: Window manager, layout controller
 
 **LavaUiKit**:
-The multiplatform `expect`/`actual` UI primitive library (`LavaText`, `LavaButton`, `LavaTextField`, `LavaTextArea`, `LavaIconButton`, `LavaCheckbox`, `LavaSwitch`, `LavaSegmentedControl`, `LavaDropdownMenu`, `LavaDialog`, `LavaSurface`, etc.) in `ui-kit` (`io.github.ptitjes.lava.ui.kit`), backed by JetBrains Jewel and Nucleus on Desktop JVM and Material 3 / Foundation on other targets.
+The multiplatform `expect`/`actual` UI primitive library (`LavaText`, `LavaButton`, `LavaTextField`, `LavaTextArea`, `LavaIconButton`, `LavaCheckbox`, `LavaSwitch`, `LavaSegmentedControl`, `LavaDropdownMenu`, `LavaActionSheet`, `LavaBackHandler`, `LavaDialog`, `LavaSurface`, etc.) in `ui-kit` (`io.github.ptitjes.lava.ui.kit`), backed by JetBrains Jewel and Nucleus on Desktop JVM and Material 3 / Foundation on other targets.
 _Avoid_: Widget library, Material wrappers
+
+**Action Sheet**:
+A contextual action menu presenting item-scoped commands (such as Rename, Move, Pin, Share, or Delete) as a bottom sheet on touch platforms and as an anchored popup menu on pointer-driven desktop platforms.
+_Avoid_: Context popup, mobile menu, overflow dialog
+
+**Opened Documents Overview**:
+A compact, non-destructive flat switcher listing all currently open document tabs across Editor Grid panes (with pinned, preview, and active status plus close/pin actions) without altering underlying split-pane geometry.
+_Avoid_: Tab list, open files drawer, mobile tab bar
 
 **Editor Grid**:
 A dynamic binary space partitioning (BSP) pane container managing arbitrary horizontal and vertical splits, tab stacks, and docking zones for active document editors.
