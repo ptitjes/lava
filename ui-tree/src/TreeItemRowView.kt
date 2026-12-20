@@ -1,8 +1,12 @@
+@file:Suppress("ForbiddenImport", "LongMethod", "CyclomaticComplexMethod")
+
 package io.github.ptitjes.lava.ui.tree
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -48,6 +52,7 @@ import io.github.ptitjes.lava.ui.contracts.TreeDropPosition
 import io.github.ptitjes.lava.ui.contracts.TreeDropTarget
 import io.github.ptitjes.lava.ui.contracts.TreeItemRow
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.screens.tree.ChevronDownIcon
 import io.github.ptitjes.lava.ui.screens.tree.ChevronRightIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreeBrokenAliasWarningIcon
@@ -56,10 +61,12 @@ import io.github.ptitjes.lava.ui.screens.tree.TreeDocumentIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreeFolderClosedIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreeFolderOpenIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreeInheritedPinIcon
+import io.github.ptitjes.lava.ui.screens.tree.TreeMoreActionsIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreePinIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreeRootIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 public fun TreeItemRowView(
     row: TreeItemRow,
@@ -77,12 +84,17 @@ public fun TreeItemRowView(
     onRelinkAlias: (String) -> Unit = {},
     onRemoveAlias: () -> Unit = {},
     onShareRoot: () -> Unit = {},
+    onOpenActionSheet: () -> Unit = {},
     dropTarget: TreeDropTarget? = null,
     isDragged: Boolean = false,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
+    val capabilities = LocalLavaUiCapabilities.current
+    val isTouch = capabilities.isTouchPlatform
+    val rowHeight = if (isTouch) 44.dp else 28.dp
+    val chevronBoxSize = if (isTouch) 44.dp else 20.dp
 
     val isTarget = dropTarget != null && dropTarget.targetNodeId == row.id
     val isCycleForbidden = isTarget && !dropTarget.isValid
@@ -113,8 +125,18 @@ public fun TreeItemRowView(
             else -> Modifier
         }
 
+    val clickModifier =
+        if (isTouch) {
+            Modifier.combinedClickable(
+                onClick = onSelect,
+                onLongClick = onOpenActionSheet,
+            )
+        } else {
+            Modifier.clickable { onSelect() }
+        }
+
     Box(
-        modifier = modifier.fillMaxWidth().height(28.dp),
+        modifier = modifier.fillMaxWidth().height(rowHeight),
     ) {
         // Insertion indicator above
         if (isTarget && dropTarget.isValid && dropTarget.position == TreeDropPosition.Above) {
@@ -130,12 +152,12 @@ public fun TreeItemRowView(
         Row(
             modifier =
                 Modifier.fillMaxWidth()
-                    .height(28.dp)
+                    .height(rowHeight)
                     .then(borderModifier)
                     .clip(RoundedCornerShape(4.dp))
                     .background(backgroundColor)
-                    .clickable { onSelect() }
-                    .padding(end = spacing.sm)
+                    .then(clickModifier)
+                    .padding(end = if (isTouch) 0.dp else spacing.sm)
                     .testTag("tree_row_${row.id}"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -152,7 +174,7 @@ public fun TreeItemRowView(
             // Chevron expand/collapse toggle for roots & folders
             Box(
                 modifier =
-                    Modifier.size(20.dp)
+                    Modifier.size(chevronBoxSize)
                         .clickable(
                             enabled = row is TreeItemRow.RootRow || row is TreeItemRow.FolderRow,
                             onClick = onToggleExpand,
@@ -220,7 +242,7 @@ public fun TreeItemRowView(
                     is TreeItemRow.DocAliasRow -> row.name
                 }
 
-            if (isRenaming) {
+            if (isRenaming && !isTouch) {
                 val renameTextState =
                     remember(renamingInitialText, renamingSelectionStart, renamingSelectionEnd) {
                         val initial = renamingInitialText ?: name
@@ -349,7 +371,7 @@ public fun TreeItemRowView(
                     TreeInheritedPinIcon(tint = colors.textMuted.copy(alpha = 0.6f), size = 12.dp)
                 }
 
-                if (row is TreeItemRow.RootRow) {
+                if (!isTouch && row is TreeItemRow.RootRow) {
                     StatusBadge(
                         text = "Share",
                         modifier = Modifier.testTag("btn_share_root_${row.rootId}"),
@@ -389,26 +411,40 @@ public fun TreeItemRowView(
                             color = colors.warning,
                         )
                     }
-                    StatusBadge(
-                        text = "Relink",
-                        textColor = colors.accentPrimary,
-                        backgroundColor = colors.surfaceContainer,
-                        style = typography.labelSmall.copy(fontSize = 9.sp),
-                        cornerRadius = 3.dp,
-                        horizontalPadding = 4.dp,
-                        verticalPadding = 1.dp,
-                        onClick = { onRelinkAlias("") },
-                    )
-                    StatusBadge(
-                        text = "Remove",
-                        textColor = colors.error,
-                        backgroundColor = colors.surfaceContainer,
-                        style = typography.labelSmall.copy(fontSize = 9.sp),
-                        cornerRadius = 3.dp,
-                        horizontalPadding = 4.dp,
-                        verticalPadding = 1.dp,
-                        onClick = onRemoveAlias,
-                    )
+                    if (!isTouch) {
+                        StatusBadge(
+                            text = "Relink",
+                            textColor = colors.accentPrimary,
+                            backgroundColor = colors.surfaceContainer,
+                            style = typography.labelSmall.copy(fontSize = 9.sp),
+                            cornerRadius = 3.dp,
+                            horizontalPadding = 4.dp,
+                            verticalPadding = 1.dp,
+                            onClick = { onRelinkAlias("") },
+                        )
+                        StatusBadge(
+                            text = "Remove",
+                            textColor = colors.error,
+                            backgroundColor = colors.surfaceContainer,
+                            style = typography.labelSmall.copy(fontSize = 9.sp),
+                            cornerRadius = 3.dp,
+                            horizontalPadding = 4.dp,
+                            verticalPadding = 1.dp,
+                            onClick = onRemoveAlias,
+                        )
+                    }
+                }
+
+                if (isTouch) {
+                    Box(
+                        modifier =
+                            Modifier.size(44.dp)
+                                .clickable(onClick = onOpenActionSheet)
+                                .testTag("tree_row_overflow_${row.id}"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        TreeMoreActionsIcon(tint = colors.textMuted, size = 16.dp)
+                    }
                 }
             }
         }

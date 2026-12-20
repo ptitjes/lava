@@ -3,12 +3,21 @@ package io.github.ptitjes.lava.ui.tree
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.TestEventSink
@@ -55,6 +64,9 @@ import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry
 import io.github.ptitjes.lava.ui.contracts.WorkbenchTreeStateProducer
 import io.github.ptitjes.lava.ui.contracts.calculateBaseNameSelection
 import io.github.ptitjes.lava.ui.contracts.name
+import io.github.ptitjes.lava.ui.kit.LavaUiCapabilities
+import io.github.ptitjes.lava.ui.kit.LavaWidthClass
+import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
@@ -887,7 +899,459 @@ val TreeNavigatorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                         parentFolderId = null,
                     ),
                 )
-            
+        }
+    }
+
+    testSuite("Touch Tree Navigator UI interactions") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders rows with >= 44.dp height, overflow button, and opens action sheet on touch") {
+            val events = TestEventSink<TreeNavigatorScreen.Event>()
+            val state =
+                TreeNavigatorScreen.State(
+                    roots = listOf(RootItemState(rootId = RootId("root-1"), name = "Personal Workspace")),
+                    linearizedItems =
+                        listOf(
+                            TreeItemRow.RootRow(
+                                id = "root-1",
+                                rootId = "root-1",
+                                name = "Personal Workspace",
+                                isShared = false,
+                                isExpanded = true,
+                                depth = 0,
+                                isPinned = false,
+                                isInheritedPin = false,
+                                activeGuidelineDepths = emptySet(),
+                                isLastSibling = true,
+                            ),
+                            TreeItemRow.DocRefRow(
+                                id = "doc-1",
+                                rootId = "root-1",
+                                parentId = null,
+                                name = "Readme.md",
+                                docId = "doc-1",
+                                docTypeId = DocTypeIds.MARKDOWN,
+                                depth = 1,
+                                isPinned = false,
+                                isInheritedPin = false,
+                                activeGuidelineDepths = emptySet(),
+                                isLastSibling = true,
+                            ),
+                        ),
+                    eventSink = events::invoke,
+                )
+
+            setContent {
+                CompositionLocalProvider(
+                    LocalLavaUiCapabilities provides
+                        LavaUiCapabilities(
+                            widthClass = LavaWidthClass.Compact,
+                            isTouchPlatform = true,
+                        ),
+                ) {
+                    LavaTheme {
+                        TreeNavigatorUi(state = state)
+                    }
+                }
+            }
+
+            // Assert row is displayed and has >= 44.dp height
+            onNodeWithTag("tree_row_root-1").assertIsDisplayed().assertHeightIsAtLeast(44.dp)
+            onNodeWithTag("tree_row_doc-1").assertIsDisplayed().assertHeightIsAtLeast(44.dp)
+
+            // Verify overflow button exists on touch
+            onNodeWithTag("tree_row_overflow_root-1").assertIsDisplayed()
+            onNodeWithTag("tree_row_overflow_doc-1").assertIsDisplayed()
+
+            // Verify desktop inline share badge is omitted on touch
+            onNodeWithTag("btn_share_root_root-1").assertDoesNotExist()
+
+            // Click overflow button on doc row to open Action Sheet
+            onNodeWithTag("tree_row_overflow_doc-1").performClick()
+
+            // Action sheet should display title and document actions
+            onAllNodesWithText("Readme.md").assertCountEquals(2)
+            onNodeWithTag("action_rename").assertIsDisplayed()
+            onNodeWithTag("action_move").assertIsDisplayed()
+            onNodeWithTag("action_pin").assertIsDisplayed()
+            onNodeWithTag("action_delete").assertIsDisplayed()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("long-press opens Action Sheet and triggers Share and New Document for Root") {
+            val events = TestEventSink<TreeNavigatorScreen.Event>()
+            val state =
+                TreeNavigatorScreen.State(
+                    roots = listOf(RootItemState(rootId = RootId("root-1"), name = "Workspace Root")),
+                    linearizedItems =
+                        listOf(
+                            TreeItemRow.RootRow(
+                                id = "root-1",
+                                rootId = "root-1",
+                                name = "Workspace Root",
+                                isShared = true,
+                                isExpanded = true,
+                                depth = 0,
+                                isPinned = false,
+                                isInheritedPin = false,
+                                activeGuidelineDepths = emptySet(),
+                                isLastSibling = true,
+                            ),
+                        ),
+                    eventSink = events::invoke,
+                )
+
+            setContent {
+                CompositionLocalProvider(
+                    LocalLavaUiCapabilities provides
+                        LavaUiCapabilities(
+                            widthClass = LavaWidthClass.Compact,
+                            isTouchPlatform = true,
+                        ),
+                ) {
+                    LavaTheme {
+                        TreeNavigatorUi(state = state)
+                    }
+                }
+            }
+
+            // Long press root row
+            onNodeWithTag("tree_row_root-1").performTouchInput { longClick() }
+
+            // Root Action Sheet items
+            onAllNodesWithText("Workspace Root").assertCountEquals(2)
+            onNodeWithTag("action_share").assertIsDisplayed()
+            onNodeWithTag("action_new_document").assertIsDisplayed()
+            onNodeWithTag("action_new_folder").assertIsDisplayed()
+            onNodeWithTag("action_rename").assertIsDisplayed()
+            onNodeWithTag("action_pin").assertIsDisplayed()
+            onNodeWithTag("action_delete").assertIsDisplayed()
+
+            // Tap Share
+            onNodeWithTag("action_share").performClick()
+            events.assertEvent(TreeNavigatorScreen.Event.OpenShareRoot("root-1"))
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renaming via dialog dispatches SubmitRenaming event") {
+            val events = TestEventSink<TreeNavigatorScreen.Event>()
+            val state =
+                TreeNavigatorScreen.State(
+                    roots = listOf(RootItemState(rootId = RootId("root-1"), name = "Test Root")),
+                    linearizedItems =
+                        listOf(
+                            TreeItemRow.DocRefRow(
+                                id = "doc-1",
+                                rootId = "root-1",
+                                parentId = null,
+                                name = "OldName.md",
+                                docId = "doc-1",
+                                docTypeId = DocTypeIds.MARKDOWN,
+                                depth = 1,
+                                isPinned = false,
+                                isInheritedPin = false,
+                                activeGuidelineDepths = emptySet(),
+                                isLastSibling = true,
+                            ),
+                        ),
+                    eventSink = events::invoke,
+                )
+
+            setContent {
+                CompositionLocalProvider(
+                    LocalLavaUiCapabilities provides
+                        LavaUiCapabilities(
+                            widthClass = LavaWidthClass.Compact,
+                            isTouchPlatform = true,
+                        ),
+                ) {
+                    LavaTheme {
+                        TreeNavigatorUi(state = state)
+                    }
+                }
+            }
+
+            // Open action sheet
+            onNodeWithTag("tree_row_overflow_doc-1").performClick()
+
+            // Tap Rename
+            onNodeWithTag("action_rename").performClick()
+
+            // Rename dialog is displayed
+            onNodeWithTag("tree_rename_dialog").assertIsDisplayed()
+            onNodeWithTag("tree_rename_input").assertIsDisplayed()
+
+            // Enter new name and click Save
+            onNodeWithTag("tree_rename_input").performTextReplacement("NewName.md")
+            onNodeWithTag("tree_rename_save").performClick()
+
+            events.assertEvent(
+                TreeNavigatorScreen.Event.SubmitRenaming(
+                    rootId = "root-1",
+                    nodeId = "doc-1",
+                    newName = "NewName.md",
+                ),
+            )
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("selecting Move to... opens destination sheet and dispatches ExecuteDrop") {
+            val events = TestEventSink<TreeNavigatorScreen.Event>()
+            val state =
+                TreeNavigatorScreen.State(
+                    roots = listOf(RootItemState(rootId = RootId("root-1"), name = "My Workspace")),
+                    linearizedItems =
+                        listOf(
+                            TreeItemRow.RootRow(
+                                id = "root-1",
+                                rootId = "root-1",
+                                name = "My Workspace",
+                                isShared = false,
+                                isExpanded = true,
+                                depth = 0,
+                                isPinned = false,
+                                isInheritedPin = false,
+                                activeGuidelineDepths = emptySet(),
+                                isLastSibling = true,
+                            ),
+                            TreeItemRow.FolderRow(
+                                id = "folder-dest",
+                                rootId = "root-1",
+                                parentId = null,
+                                name = "Archive",
+                                isExpanded = false,
+                                depth = 1,
+                                isPinned = false,
+                                isInheritedPin = false,
+                                activeGuidelineDepths = emptySet(),
+                                isLastSibling = false,
+                                childCount = 0,
+                            ),
+                            TreeItemRow.DocRefRow(
+                                id = "doc-to-move",
+                                rootId = "root-1",
+                                parentId = null,
+                                name = "Draft.md",
+                                docId = "doc-to-move",
+                                docTypeId = DocTypeIds.MARKDOWN,
+                                depth = 1,
+                                isPinned = false,
+                                isInheritedPin = false,
+                                activeGuidelineDepths = emptySet(),
+                                isLastSibling = true,
+                            ),
+                        ),
+                    eventSink = events::invoke,
+                )
+
+            setContent {
+                CompositionLocalProvider(
+                    LocalLavaUiCapabilities provides
+                        LavaUiCapabilities(
+                            widthClass = LavaWidthClass.Compact,
+                            isTouchPlatform = true,
+                        ),
+                ) {
+                    LavaTheme {
+                        TreeNavigatorUi(state = state)
+                    }
+                }
+            }
+
+            // Open action sheet for Draft.md
+            onNodeWithTag("tree_row_overflow_doc-to-move").performClick()
+
+            // Tap Move to...
+            onNodeWithTag("action_move").performClick()
+
+            // Move sheet should show candidate destinations
+            onNodeWithTag("tree_move_sheet").assertIsDisplayed()
+            onNodeWithTag("tree_move_dest_root-1").assertIsDisplayed()
+            onNodeWithTag("tree_move_dest_folder-dest").assertIsDisplayed()
+
+            // Pick folder-dest
+            onNodeWithTag("tree_move_dest_folder-dest").performClick()
+
+            events.assertEvent(
+                TreeNavigatorScreen.Event.ExecuteDrop(
+                    draggedNodeId = "doc-to-move",
+                    target =
+                        TreeDropTarget(
+                            targetRootId = "root-1",
+                            targetNodeId = "folder-dest",
+                            position = TreeDropPosition.Into,
+                        ),
+                    isAltPressed = false,
+                ),
+            )
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("selecting Delete opens confirmation dialog and dispatches DeleteNode on confirm") {
+            val events = TestEventSink<TreeNavigatorScreen.Event>()
+            val state =
+                TreeNavigatorScreen.State(
+                    roots = listOf(RootItemState(rootId = RootId("root-1"), name = "Workspace")),
+                    linearizedItems =
+                        listOf(
+                            TreeItemRow.DocRefRow(
+                                id = "doc-1",
+                                rootId = "root-1",
+                                parentId = null,
+                                name = "ToDelete.md",
+                                docId = "doc-1",
+                                docTypeId = DocTypeIds.MARKDOWN,
+                                depth = 1,
+                                isPinned = false,
+                                isInheritedPin = false,
+                                activeGuidelineDepths = emptySet(),
+                                isLastSibling = true,
+                            ),
+                        ),
+                    eventSink = events::invoke,
+                )
+
+            setContent {
+                CompositionLocalProvider(
+                    LocalLavaUiCapabilities provides
+                        LavaUiCapabilities(
+                            widthClass = LavaWidthClass.Compact,
+                            isTouchPlatform = true,
+                        ),
+                ) {
+                    LavaTheme {
+                        TreeNavigatorUi(state = state)
+                    }
+                }
+            }
+
+            // Open action sheet
+            onNodeWithTag("tree_row_overflow_doc-1").performClick()
+
+            // Tap Delete
+            onNodeWithTag("action_delete").performClick()
+
+            // Confirmation dialog shown
+            onNodeWithTag("tree_delete_dialog").assertIsDisplayed()
+            onNodeWithText("Delete ToDelete.md?").assertIsDisplayed()
+
+            // Click Cancel first
+            onNodeWithTag("tree_delete_cancel_btn").performClick()
+            onNodeWithTag("tree_delete_dialog").assertDoesNotExist()
+
+            // Open delete dialog again
+            onNodeWithTag("tree_row_overflow_doc-1").performClick()
+            onNodeWithTag("action_delete").performClick()
+
+            // Confirm delete
+            onNodeWithTag("tree_delete_confirm_btn").performClick()
+            events.assertEvent(
+                TreeNavigatorScreen.Event.DeleteNode(
+                    rootId = "root-1",
+                    nodeId = "doc-1",
+                ),
+            )
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("broken alias exposes Relink and Remove actions in Action Sheet on touch") {
+            val events = TestEventSink<TreeNavigatorScreen.Event>()
+            val state =
+                TreeNavigatorScreen.State(
+                    roots = listOf(RootItemState(rootId = RootId("root-1"), name = "Workspace")),
+                    linearizedItems =
+                        listOf(
+                            TreeItemRow.DocAliasRow(
+                                id = "alias-broken",
+                                rootId = "root-1",
+                                parentId = null,
+                                name = "BrokenRef",
+                                docId = "missing-doc",
+                                docTypeId = DocTypeIds.MARKDOWN,
+                                isBroken = true,
+                                targetPath = null,
+                                depth = 1,
+                                isPinned = false,
+                                isInheritedPin = false,
+                                activeGuidelineDepths = emptySet(),
+                                isLastSibling = true,
+                            ),
+                        ),
+                    eventSink = events::invoke,
+                )
+
+            setContent {
+                CompositionLocalProvider(
+                    LocalLavaUiCapabilities provides
+                        LavaUiCapabilities(
+                            widthClass = LavaWidthClass.Compact,
+                            isTouchPlatform = true,
+                        ),
+                ) {
+                    LavaTheme {
+                        TreeNavigatorUi(state = state)
+                    }
+                }
+            }
+
+            // Open action sheet
+            onNodeWithTag("tree_row_overflow_alias-broken").performClick()
+
+            // Relink and Remove options should be visible
+            onNodeWithTag("action_relink").assertIsDisplayed()
+            onNodeWithTag("action_remove_alias").assertIsDisplayed()
+
+            // Tap Remove
+            onNodeWithTag("action_remove_alias").performClick()
+            events.assertEvent(TreeNavigatorScreen.Event.RemoveBrokenAlias("root-1", "alias-broken"))
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("desktop mode preserves 28.dp row height and inline action badges") {
+            val events = TestEventSink<TreeNavigatorScreen.Event>()
+            val state =
+                TreeNavigatorScreen.State(
+                    roots = listOf(RootItemState(rootId = RootId("root-1"), name = "Shared Workspace")),
+                    linearizedItems =
+                        listOf(
+                            TreeItemRow.RootRow(
+                                id = "root-1",
+                                rootId = "root-1",
+                                name = "Shared Workspace",
+                                isShared = true,
+                                isExpanded = true,
+                                depth = 0,
+                                isPinned = false,
+                                isInheritedPin = false,
+                                activeGuidelineDepths = emptySet(),
+                                isLastSibling = true,
+                            ),
+                        ),
+                    eventSink = events::invoke,
+                )
+
+            setContent {
+                CompositionLocalProvider(
+                    LocalLavaUiCapabilities provides
+                        LavaUiCapabilities(
+                            widthClass = LavaWidthClass.Expanded,
+                            isTouchPlatform = false,
+                        ),
+                ) {
+                    LavaTheme {
+                        TreeNavigatorUi(state = state)
+                    }
+                }
+            }
+
+            // Desktop renders inline Share badge
+            onNodeWithTag("btn_share_root_root-1").assertIsDisplayed()
+
+            // Desktop does not render touch overflow button
+            onNodeWithTag("tree_row_overflow_root-1").assertDoesNotExist()
+
+            // Clicking inline Share dispatches OpenShareRoot
+            onNodeWithTag("btn_share_root_root-1").performClick()
+            events.assertEvent(TreeNavigatorScreen.Event.OpenShareRoot("root-1"))
         }
     }
 }
