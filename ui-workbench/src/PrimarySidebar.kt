@@ -39,7 +39,6 @@ public fun PrimarySidebar(
             ActivityItem.EXPLORER -> "EXPLORER"
             ActivityItem.SEARCH -> "SEARCH"
             ActivityItem.KEYRING -> "KEYRING & PEERS"
-            ActivityItem.BACKLINKS -> "BACKLINKS"
         }
 
     ToolWindow(
@@ -124,13 +123,6 @@ private fun DefaultSidebarContent(
             ActivityItem.KEYRING -> {
                 LavaText(
                     text = "Local Peer & Trusted Keys",
-                    style = typography.bodySmall,
-                    color = colors.textSecondary,
-                )
-            }
-            ActivityItem.BACKLINKS -> {
-                LavaText(
-                    text = "Linked References",
                     style = typography.bodySmall,
                     color = colors.textSecondary,
                 )

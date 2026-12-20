@@ -28,7 +28,6 @@ public enum class ActivityItem {
     EXPLORER,
     SEARCH,
     KEYRING,
-    BACKLINKS,
 }
 
 @Serializable

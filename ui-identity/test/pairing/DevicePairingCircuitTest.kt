@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.ui.identity.pairing
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -20,6 +21,7 @@ import dev.mokkery.everySuspend
 import dev.mokkery.matcher.any
 import dev.mokkery.mock
 import io.github.ptitjes.lava.core.identity.DevicePairingCoordinator
+import io.github.ptitjes.lava.core.identity.DevicePairingSession
 import io.github.ptitjes.lava.core.identity.DevicePairingState
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.DeviceRevocationResult
@@ -39,11 +41,13 @@ import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.util.defaultDeviceName
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
@@ -528,6 +532,76 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                     matchSasState = awaitItem()
                 }
                 assertTrue(matchSasState.isSasValid)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+        test("sets isAuthorizing immediately and clears placeholder name before handshake.") {
+            val hostPayload = samplePayload("early-confirm")
+            val identityStore = mockIdentityStore("peer-early-confirm")
+            val devicesFlow = MutableStateFlow<List<EnrolledDeviceState>>(emptyList())
+            val deviceRegistryStore = mockDeviceRegistryStore(devicesFlow)
+            val confirmedNames = mutableListOf<String?>()
+            val sessionStateFlow =
+                MutableStateFlow<DevicePairingState>(
+                    DevicePairingState.WaitingForEnrollingDevice(hostPayload.rendezvousToken),
+                )
+            val pendingSession =
+                object : DevicePairingSession {
+                    override val state: StateFlow<DevicePairingState> = sessionStateFlow
+
+                    override suspend fun awaitCompletion(timeout: Duration): Result<Unit> =
+                        Result.success(Unit)
+
+                    override suspend fun confirmDelegation(
+                        customDeviceName: String?,
+                        verifiedSasCode: String?,
+                    ) {
+                        confirmedNames.add(customDeviceName)
+                    }
+
+                    override fun close() {}
+                }
+            val coordinator = mock<DevicePairingCoordinator>()
+            everySuspend { coordinator.createPairingJoinerSession(any<PairingPayloadState>()) } returns
+                pendingSession
+
+            val presenter = DevicePairingPresenter(
+                identityStore = identityStore,
+                deviceRegistryStore = deviceRegistryStore,
+                devicePairingCoordinator = coordinator,
+                screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE),
+            )
+
+            presenter.test {
+                var state = awaitItem()
+                while (state.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
+                    state = awaitItem()
+                }
+
+                state.eventSink(DevicePairingScreen.Event.ScanQrPayload(hostPayload.pairingUri))
+                var scannedState = awaitItem()
+                while (scannedState.scannedPayload == null) {
+                    scannedState = awaitItem()
+                }
+
+                scannedState.eventSink(
+                    DevicePairingScreen.Event.ConfirmAuthorization("New Secondary Device"),
+                )
+                var authorizingState = awaitItem()
+                while (!authorizingState.isAuthorizing) {
+                    authorizingState = awaitItem()
+                }
+                assertTrue(authorizingState.isAuthorizing)
+                assertTrue(confirmedNames.isNotEmpty())
+                assertEquals(null, confirmedNames.first())
+
+                sessionStateFlow.value = DevicePairingState.Cancelled
+                var cancelledState = awaitItem()
+                while (cancelledState.isAuthorizing) {
+                    cancelledState = awaitItem()
+                }
+                assertFalse(cancelledState.isAuthorizing)
                 cancelAndIgnoreRemainingEvents()
             }
         }
@@ -1177,6 +1251,35 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
         }
 
         @OptIn(ExperimentalTestApi::class)
+        composeUiTest("shows waiting handshake status when SAS code is not yet received.") {
+            val samplePayload = PairingPayloadState(
+                rendezvousToken = "token-wait",
+                sasCode = "1234-5678",
+                expiresAt = 1000L,
+                pairingUri = "lava:pair?k=1&r=2&t=3",
+                ephemeralPublicKeyHex = "key",
+                deviceFingerprint = "fp-wait",
+            )
+            val state = DevicePairingScreen.State.ScannerAuthorize(
+                scannedPayload = samplePayload,
+                targetDeviceFingerprint = "fp-wait",
+                sasCode = "",
+                isSasValid = true,
+                isAuthorizing = true,
+                eventSink = {},
+            )
+
+            setContent {
+                LavaTheme {
+                    DevicePairingUi(state = state)
+                }
+            }
+
+            onNodeWithText("Waiting for enrolling device to complete authorization...").assertExists()
+            onNodeWithText("Authorizing & Endorsing...").assertExists()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
         composeUiTest("renders revocation feedback with hostsToTell in DeviceManagement panel.") {
             val events = TestEventSink<DevicePairingScreen.Event>()
             val state = DevicePairingScreen.State.DeviceManagement(
@@ -1280,6 +1383,65 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 onNodeWithText("My Laptop").assertExists()
                 onNodeWithText("Authorize another device").assertDoesNotExist()
             
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("DeviceManagement shows device name editor and enrolled devices and opens workflow dialogs for Pair New Device and Authorize Device.") {
+            val events = TestEventSink<DevicePairingScreen.Event>()
+            val openedModes = mutableListOf<DevicePairingScreen.Mode>()
+            var dismissAction: (() -> Unit)? = null
+            val state = DevicePairingScreen.State.DeviceManagement(
+                currentDeviceName = "Primary Laptop",
+                enrolledDevices = listOf(
+                    EnrolledDeviceState(
+                        deviceId = "did:key:zPrimary",
+                        deviceDidKey = "did:key:zPrimary",
+                        deviceName = "Primary Laptop",
+                        deviceEncryptionPublicKeyHex = "1122",
+                        isCurrentDevice = true,
+                    ),
+                ),
+                eventSink = events::invoke,
+            )
+
+            setContent {
+                LavaTheme {
+                    DevicePairingUi(
+                        state = state,
+                        workflowDialogContent = { mode, onDismiss ->
+                            openedModes.add(mode)
+                            dismissAction = onDismiss
+                        },
+                    )
+                }
+            }
+
+            onNodeWithText("This Device Name").assertExists()
+            onNodeWithText("Enrolled Devices").assertDoesNotExist()
+            onNodeWithText("Active Persona Devices (1)").assertExists()
+            onAllNodesWithText("Primary Laptop").assertCountEquals(2)
+
+            onNodeWithText("Edit Name").performClick()
+            onNode(hasSetTextAction()).performTextReplacement("Renamed Laptop")
+            onNodeWithText("Save").performClick()
+
+            onNodeWithText("Pair New Device").performClick()
+            waitForIdle()
+            assertEquals(DevicePairingScreen.Mode.HOST_ENROLL, openedModes.last())
+            dismissAction?.invoke()
+            waitForIdle()
+
+            onNodeWithText("Authorize Device").performClick()
+            waitForIdle()
+            assertEquals(DevicePairingScreen.Mode.SCANNER_AUTHORIZE, openedModes.last())
+            dismissAction?.invoke()
+            waitForIdle()
+
+            events.assertEvents(
+                DevicePairingScreen.Event.UpdateCurrentDeviceName("Renamed Laptop"),
+                DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.DEVICE_MANAGEMENT),
+                DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.DEVICE_MANAGEMENT),
+            )
         }
     }
 }

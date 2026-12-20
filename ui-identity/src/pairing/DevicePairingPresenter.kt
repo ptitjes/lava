@@ -190,6 +190,17 @@ public class DevicePairingPresenter(
         return current to updater
     }
 
+    internal class HostEnrollHolder {
+        var selectedTab by mutableStateOf(DevicePairingScreen.Tab.QR_CODE)
+        var totalTtlSeconds by mutableStateOf(180)
+        var remainingSeconds by mutableStateOf(180)
+        var isPairingSuccessful by mutableStateOf(false)
+        var errorMessage by mutableStateOf<String?>(null)
+        var pairingPayload by mutableStateOf<PairingPayloadState?>(null)
+        var hostSasOverride by mutableStateOf<String?>(null)
+        var refreshTrigger by mutableStateOf(0L)
+    }
+
     @Composable
     internal fun presentHostEnroll(
         currentDeviceName: String,
@@ -200,64 +211,62 @@ public class DevicePairingPresenter(
         onSessionChanged: (DevicePairingSession?) -> Unit,
         onEnrollCompleted: () -> Unit,
     ): DevicePairingScreen.State.HostEnroll {
-        var selectedTab by retain { mutableStateOf(DevicePairingScreen.Tab.QR_CODE) }
-        var totalTtlSeconds by retain { mutableStateOf(180) }
-        var remainingSeconds by retain { mutableStateOf(180) }
-        var isPairingSuccessful by retain { mutableStateOf(false) }
-        var errorMessage by retain { mutableStateOf<String?>(null) }
-        var pairingPayload by retain { mutableStateOf<PairingPayloadState?>(null) }
-        var hostSasOverride by retain { mutableStateOf<String?>(null) }
-        var refreshTrigger by retain { mutableStateOf(0L) }
+        val state = retain { HostEnrollHolder() }
 
         HostEnrollEffects(
-            refreshTrigger = refreshTrigger,
-            totalTtlSeconds = totalTtlSeconds,
-            pairingPayload = pairingPayload,
-            isPairingSuccessful = isPairingSuccessful,
+            refreshTrigger = state.refreshTrigger,
+            totalTtlSeconds = state.totalTtlSeconds,
+            pairingPayload = state.pairingPayload,
+            isPairingSuccessful = state.isPairingSuccessful,
             currentDeviceName = currentDeviceName,
-            getRemainingSeconds = { remainingSeconds },
-            setRemainingSeconds = { remainingSeconds = it },
+            getRemainingSeconds = { state.remainingSeconds },
+            setRemainingSeconds = { state.remainingSeconds = it },
             setPairingPayload = {
-                pairingPayload = it
-                hostSasOverride = null
+                state.pairingPayload = it
+                state.hostSasOverride = null
             },
-            setHostSasOverride = { hostSasOverride = it },
+            setHostSasOverride = { state.hostSasOverride = it },
             setPairingSuccessful = {
-                isPairingSuccessful = it
+                state.isPairingSuccessful = it
                 if (it) onEnrollCompleted()
             },
-            setErrorMessage = { errorMessage = it },
+            setErrorMessage = { state.errorMessage = it },
             onSessionChanged = onSessionChanged,
         )
 
         val countdownProgress =
-            if (totalTtlSeconds > 0) remainingSeconds.toFloat() / totalTtlSeconds.toFloat() else 0f
+            if (state.totalTtlSeconds > 0) {
+                state.remainingSeconds.toFloat() / state.totalTtlSeconds.toFloat()
+            } else {
+                0f
+            }
 
         return DevicePairingScreen.State.HostEnroll(
             currentDeviceName = currentDeviceName,
             localUser = localUser,
             scrollable = screen.scrollable,
             enrollOnly = screen.enrollOnly,
-            selectedTab = selectedTab,
-            pairingPayload = pairingPayload,
-            remainingSeconds = remainingSeconds,
-            totalTtlSeconds = totalTtlSeconds,
+            showModeHeader = screen.showModeHeader,
+            selectedTab = state.selectedTab,
+            pairingPayload = state.pairingPayload,
+            remainingSeconds = state.remainingSeconds,
+            totalTtlSeconds = state.totalTtlSeconds,
             countdownProgress = countdownProgress,
-            isExpired = remainingSeconds <= 0,
-            sasCode = hostSasOverride ?: pairingPayload?.sasCode.orEmpty(),
-            targetDeviceFingerprint = pairingPayload?.deviceFingerprint,
-            isPairingSuccessful = isPairingSuccessful,
-            errorMessage = errorMessage,
+            isExpired = state.remainingSeconds <= 0,
+            sasCode = state.hostSasOverride ?: state.pairingPayload?.sasCode.orEmpty(),
+            targetDeviceFingerprint = state.pairingPayload?.deviceFingerprint,
+            isPairingSuccessful = state.isPairingSuccessful,
+            errorMessage = state.errorMessage,
             eventSink = { event ->
                 handleHostEnrollEvent(
                     event = event,
                     onSetMode = onSetMode,
                     onUpdateCurrentDeviceName = onUpdateCurrentDeviceName,
                     onRevokeDevice = onRevokeDevice,
-                    setSelectedTab = { selectedTab = it },
-                    setTotalTtlSeconds = { totalTtlSeconds = it },
-                    setRemainingSeconds = { remainingSeconds = it },
-                    incrementRefreshTrigger = { refreshTrigger++ },
+                    setSelectedTab = { state.selectedTab = it },
+                    setTotalTtlSeconds = { state.totalTtlSeconds = it },
+                    setRemainingSeconds = { state.remainingSeconds = it },
+                    incrementRefreshTrigger = { state.refreshTrigger++ },
                 )
             },
         )
@@ -403,6 +412,7 @@ public class DevicePairingPresenter(
             currentDeviceName = currentDeviceName,
             localUser = localUser,
             scrollable = screen.scrollable,
+            showModeHeader = screen.showModeHeader,
             selectedTab = state.selectedTab,
             scannedPayload = state.scannedPayload,
             targetDeviceFingerprint =
@@ -527,6 +537,9 @@ public class DevicePairingPresenter(
             is DevicePairingState.Failed -> {
                 state.isAuthorizing = false
                 state.errorMessage = sessionState.message
+            }
+            is DevicePairingState.Cancelled -> {
+                state.isAuthorizing = false
             }
             else -> {}
         }
@@ -668,6 +681,10 @@ private fun handleScanQrPayload(
     val payload = LavaRendezvous.parsePairingUri(rawUri.trim())
     if (payload != null) {
         state.pendingConfirmDeviceName = null
+        state.targetDeviceName = null
+        state.sasCode = ""
+        state.isAuthorizing = false
+        state.isPairingSuccessful = false
         state.scannedPayload = payload
         state.isSasValid = true
         state.targetDeviceFingerprint = payload.deviceFingerprint
@@ -708,8 +725,12 @@ private fun handleConfirmAuthorization(
     val name =
         eventDeviceName
             .ifBlank { state.targetDeviceName?.ifBlank { null } ?: state.deviceNameInput }
-            .takeIf { it.isNotBlank() }
+            .takeIf {
+                it.isNotBlank() && (state.targetDeviceName != null || it != "New Secondary Device")
+            }
     state.pendingConfirmDeviceName = name
+    state.isAuthorizing = true
+    state.errorMessage = null
     val verifiedSas = state.sasCode.ifBlank { null }
     scope.launch(start = CoroutineStart.UNDISPATCHED) {
         state.session?.confirmDelegation(name, verifiedSas)

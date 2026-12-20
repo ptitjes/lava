@@ -745,7 +745,7 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             onNode(androidx.compose.ui.test.hasContentDescription("Explorer")).assertExists()
             onNode(androidx.compose.ui.test.hasContentDescription("Search")).assertExists()
             onNode(androidx.compose.ui.test.hasContentDescription("Keyring")).assertExists()
-            onNode(androidx.compose.ui.test.hasContentDescription("Backlinks")).assertExists()
+            onNode(androidx.compose.ui.test.hasContentDescription("Backlinks")).assertDoesNotExist()
     }
 
     composeUiTest("compact shell auto-closes navigation drawer when document is selected") {

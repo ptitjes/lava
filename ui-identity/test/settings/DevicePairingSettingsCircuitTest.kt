@@ -79,7 +79,8 @@ val DevicePairingSettingsCircuitTest by testSuite {
             val panel = DevicePairingSettingsModule.provideDevicePairingSettingsPanel()
             assertEquals(SettingsPanelId("devices.pairing"), panel.id)
             assertEquals(SettingsNodeId("devices"), panel.nodeId)
-            assertTrue(panel.screen is DevicePairingScreen)
+            val pairingScreen = panel.screen as DevicePairingScreen
+            assertEquals(DevicePairingScreen.Mode.DEVICE_MANAGEMENT, pairingScreen.initialMode)
 
             val backupPanel = DevicePairingSettingsModule.providePersonaBackupSettingsPanel()
             assertEquals(SettingsPanelId("devices.backup"), backupPanel.id)

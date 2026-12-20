@@ -23,6 +23,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.identity.EnrolledDeviceState
 import io.github.ptitjes.lava.core.identity.PersonaAnomalyKind
+import io.github.ptitjes.lava.ui.components.SectionCard
+import io.github.ptitjes.lava.ui.components.SectionCardItem
+import io.github.ptitjes.lava.ui.components.SettingBox
 import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
 import io.github.ptitjes.lava.ui.contracts.PersonaAnomalyBannerItem
 import io.github.ptitjes.lava.ui.kit.LavaButton
@@ -36,54 +39,93 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 @Composable
 internal fun DeviceManagementPanel(
     state: DevicePairingScreen.State.DeviceManagement,
+    onPairNewDevice: () -> Unit = {},
+    onAuthorizeDevice: () -> Unit = {},
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+    SectionCard(
+        title = "Active Persona Devices (${state.enrolledDevices.size})",
     ) {
-        LavaText(
-            text = "Active Persona Devices (${state.enrolledDevices.size})",
-            style =
-                typography.titleMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textPrimary,
-                ),
-        )
-        Spacer(modifier = Modifier.height(spacing.xs))
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            state.revocationFeedback?.let { feedback ->
+                RevocationFeedbackBanner(feedback = feedback)
+            }
 
-        state.revocationFeedback?.let { feedback ->
-            RevocationFeedbackBanner(feedback = feedback)
-            Spacer(modifier = Modifier.height(spacing.xs))
+            if (state.personaAnomalies.isNotEmpty()) {
+                PersonaAnomaliesSection(
+                    anomalies = state.personaAnomalies,
+                    currentDeviceDidKeys =
+                        state.enrolledDevices
+                            .filter { it.isCurrentDevice }
+                            .flatMap { listOf(it.deviceId, it.deviceDidKey) }
+                            .toSet(),
+                    onRevokeKey = { didKey ->
+                        state.eventSink(DevicePairingScreen.Event.RevokeDevice(didKey))
+                    },
+                    onAcknowledge = { anomalyId ->
+                        state.eventSink(DevicePairingScreen.Event.AcknowledgeAnomaly(anomalyId))
+                    },
+                )
+            }
+
+            state.errorMessage?.let { err ->
+                LavaText(text = err, style = typography.bodySmall.copy(color = colors.error))
+            }
+
+            EnrolledDevicesList(state = state)
+
+            SettingBox(
+                labelKey = "Enroll or Authorize",
+                descriptionKey = "Pair a new device or authorize a pairing request.",
+                modifier = Modifier.padding(top = spacing.xs),
+            ) {
+                DeviceManagementActions(
+                    onPairNewDevice = onPairNewDevice,
+                    onAuthorizeDevice = onAuthorizeDevice,
+                )
+            }
         }
+    }
+}
 
-        if (state.personaAnomalies.isNotEmpty()) {
-            PersonaAnomaliesSection(
-                anomalies = state.personaAnomalies,
-                currentDeviceDidKeys =
-                    state.enrolledDevices
-                        .filter { it.isCurrentDevice }
-                        .flatMap { listOf(it.deviceId, it.deviceDidKey) }
-                        .toSet(),
-                onRevokeKey = { didKey ->
-                    state.eventSink(DevicePairingScreen.Event.RevokeDevice(didKey))
-                },
-                onAcknowledge = { anomalyId ->
-                    state.eventSink(DevicePairingScreen.Event.AcknowledgeAnomaly(anomalyId))
-                },
+@Composable
+private fun DeviceManagementActions(
+    onPairNewDevice: () -> Unit,
+    onAuthorizeDevice: () -> Unit,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    val spacing = LavaTheme.spacing
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        LavaButton(onClick = onPairNewDevice) {
+            LavaText(
+                text = "Pair New Device",
+                style =
+                    typography.bodySmall.copy(
+                        color = colors.textOnAccent,
+                        fontWeight = FontWeight.Medium,
+                    ),
             )
-            Spacer(modifier = Modifier.height(spacing.xs))
         }
-
-        state.errorMessage?.let { err ->
-            LavaText(text = err, style = typography.bodySmall.copy(color = colors.error))
-            Spacer(modifier = Modifier.height(spacing.xs))
+        LavaOutlinedButton(onClick = onAuthorizeDevice) {
+            LavaText(
+                text = "Authorize Device",
+                style =
+                    typography.bodySmall.copy(
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.Medium,
+                    ),
+            )
         }
-
-        EnrolledDevicesList(state = state)
     }
 }
 
@@ -307,36 +349,28 @@ private fun EnrolledDeviceRow(
             else -> colors.borderDefault
         }
 
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.surfaceContainer)
-                .border(1.dp, borderColor, RoundedCornerShape(8.dp))
-                .padding(spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (device.isCurrentDevice) {
-                DeviceLaptopIcon(tint = colors.accentPrimary, size = 22.dp)
+    SectionCardItem(
+        modifier = Modifier.border(1.dp, borderColor, RoundedCornerShape(8.dp)),
+        verticalPadding = spacing.md,
+        trailing =
+            if (!device.isCurrentDevice && !device.isRevoked) {
+                { RevokeDeviceButton(onRevoke = onRevoke) }
             } else {
-                DevicePhoneIcon(tint = colors.textSecondary, size = 22.dp)
-            }
-            Spacer(modifier = Modifier.width(spacing.md))
-            Column {
-                EnrolledDeviceHeader(device = device, hasAnomaly = hasAnomaly, hasFork = hasFork)
-                Spacer(modifier = Modifier.height(2.dp))
-                LavaText(
-                    text = "ID: ${device.deviceId}",
-                    style =
-                        typography.codeMono.copy(fontSize = 11.sp, color = colors.textSecondary),
-                )
-            }
+                null
+            },
+    ) {
+        if (device.isCurrentDevice) {
+            DeviceLaptopIcon(tint = colors.accentPrimary, size = 22.dp)
+        } else {
+            DevicePhoneIcon(tint = colors.textSecondary, size = 22.dp)
         }
-
-        if (!device.isCurrentDevice && !device.isRevoked) {
-            RevokeDeviceButton(onRevoke = onRevoke)
+        Column {
+            EnrolledDeviceHeader(device = device, hasAnomaly = hasAnomaly, hasFork = hasFork)
+            Spacer(modifier = Modifier.height(2.dp))
+            LavaText(
+                text = "ID: ${device.deviceId}",
+                style = typography.codeMono.copy(fontSize = 11.sp, color = colors.textSecondary),
+            )
         }
     }
 }
