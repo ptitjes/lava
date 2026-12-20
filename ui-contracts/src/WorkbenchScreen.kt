@@ -194,6 +194,7 @@ public data class WorkbenchScreen(
         val activeRootId: String? = null,
         val activeDocId: String? = null,
         val activeDocumentTitle: String = "Untitled",
+        val openDocumentCount: Int = 1,
         val activeHeading: String? = null,
         val breadcrumbSegments: List<BreadcrumbSegment> = emptyList(),
         val canGoBack: Boolean = false,

@@ -104,6 +104,20 @@ public fun MoreVerticalIcon(
 }
 
 @Composable
+public fun MenuIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = LavaTheme.colors.textPrimary,
+    size: Dp = 18.dp,
+) {
+    LavaVectorIcon(
+        imageVector = LavaIcons.menu,
+        contentDescription = null,
+        modifier = modifier.size(size),
+        tint = tint,
+    )
+}
+
+@Composable
 public fun SettingsIcon(
     modifier: Modifier = Modifier,
     tint: Color = LavaTheme.colors.textPrimary,

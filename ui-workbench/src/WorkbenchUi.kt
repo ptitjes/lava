@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,7 +15,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
@@ -29,16 +30,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import com.slack.circuit.foundation.CircuitContent
 import com.slack.circuit.foundation.NavEvent
 import com.slack.circuit.runtime.screen.Screen
 import dev.zacsweers.metro.AppScope
-import io.github.ptitjes.lava.ui.components.DrawerCard
 import io.github.ptitjes.lava.ui.contracts.ActivityItem
 import io.github.ptitjes.lava.ui.contracts.DefaultWorkbenchShellHost
 import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
@@ -51,6 +49,7 @@ import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen
 import io.github.ptitjes.lava.ui.contracts.WorkbenchOverlay
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.contracts.WorkbenchShellHost
+import io.github.ptitjes.lava.ui.kit.LavaBackHandler
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.workbench.DraggableSplitter
@@ -373,14 +372,28 @@ private fun CompactWorkbenchShell(
         @Composable
         (screen: Screen, key: String?, onNavEvent: (NavEvent) -> Unit) -> Unit,
 ) {
-    var activeSheetActivity by remember { mutableStateOf<ActivityItem?>(null) }
+    var isLeftDrawerOpen by remember { mutableStateOf(false) }
+
+    LavaBackHandler(enabled = isLeftDrawerOpen || state.isInspectorVisible) {
+        if (state.isInspectorVisible) {
+            state.eventSink(WorkbenchScreen.Event.ToggleInspector)
+        } else if (isLeftDrawerOpen) {
+            isLeftDrawerOpen = false
+        }
+    }
+
+    val spacing = LavaTheme.spacing
 
     Box(
-        modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+        modifier =
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (shellHost.embedsTopBarInWindowContent) {
-                WorkbenchTopBarContent(state = state)
+                CompactWorkbenchTopBar(
+                    state = state,
+                    onToggleDrawer = { isLeftDrawerOpen = !isLeftDrawerOpen },
+                )
             }
 
             if (state.personaAnomalies.isNotEmpty()) {
@@ -388,8 +401,8 @@ private fun CompactWorkbenchShell(
                     state = state,
                     modifier =
                         Modifier.padding(
-                            horizontal = LavaTheme.spacing.sm,
-                            vertical = LavaTheme.spacing.xs,
+                            horizontal = spacing.sm,
+                            vertical = spacing.xs,
                         ),
                 )
             }
@@ -400,110 +413,104 @@ private fun CompactWorkbenchShell(
             ) {
                 EditorGridContent(state = state, childContent = childContent)
             }
+        }
 
-            // Bottom Navigation Bar (EXPLORER, EDITOR, SEARCH, KEYRING, SETTINGS)
-            CompactBottomNavigationBar(
-                activeSheetActivity = activeSheetActivity,
-                onSelectEditor = { activeSheetActivity = null },
-                onSelectActivity = { activity ->
-                    activeSheetActivity = if (activeSheetActivity == activity) null else activity
-                },
+        if (isLeftDrawerOpen) {
+            CompactNavigationDrawer(
+                state = state,
+                childContent = childContent,
+                onDismiss = { isLeftDrawerOpen = false },
             )
         }
 
-        CompactWorkbenchSheets(
-            activeSheetActivity = activeSheetActivity,
-            onDismissActivitySheet = { activeSheetActivity = null },
-            state = state,
-            childContent = childContent,
-        )
+        if (state.isInspectorVisible) {
+            CompactInspectorDrawer(
+                state = state,
+                onDismiss = { state.eventSink(WorkbenchScreen.Event.ToggleInspector) },
+            )
+        }
     }
 }
 
 @Composable
-private fun CompactWorkbenchSheets(
-    activeSheetActivity: ActivityItem?,
-    onDismissActivitySheet: () -> Unit,
+private fun CompactNavigationDrawer(
     state: WorkbenchScreen.State,
     childContent:
         @Composable
         (screen: Screen, key: String?, onNavEvent: (NavEvent) -> Unit) -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    activeSheetActivity?.let { activity ->
-        DrawerCard(onDismissRequest = onDismissActivitySheet) {
-            ActivitySidebarContent(
-                activity = activity,
-                state = state,
-                childContent = childContent,
-                onDocumentSelected = onDismissActivitySheet,
-            )
-        }
-    }
-
-    if (state.isInspectorVisible) {
-        DrawerCard(
-            onDismissRequest = { state.eventSink(WorkbenchScreen.Event.ToggleInspector) },
+    val colors = LavaTheme.colors
+    Box(
+        modifier =
+            Modifier.fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.5f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+    ) {
+        Box(
+            modifier =
+                Modifier.fillMaxHeight()
+                    .widthIn(max = 320.dp)
+                    .fillMaxWidth(0.85f)
+                    .background(colors.surfaceSidebar)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
         ) {
-            SecondaryInspectorPanel(state = state, modifier = Modifier.fillMaxSize())
+            Row(modifier = Modifier.fillMaxSize()) {
+                ActivityBar(state = state)
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    ActivitySidebarContent(
+                        activity = state.activeActivity,
+                        state = state,
+                        childContent = childContent,
+                        onDocumentSelected = onDismiss,
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun CompactBottomNavigationBar(
-    activeSheetActivity: ActivityItem?,
-    onSelectEditor: () -> Unit,
-    onSelectActivity: (ActivityItem) -> Unit,
+private fun CompactInspectorDrawer(
+    state: WorkbenchScreen.State,
+    onDismiss: () -> Unit,
 ) {
     val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-    val spacing = LavaTheme.spacing
-
-    val items =
-        listOf(
-            "EXPLORER" to ActivityItem.EXPLORER,
-            "EDITOR" to null,
-            "SEARCH" to ActivityItem.SEARCH,
-            "KEYRING" to ActivityItem.KEYRING,
-        )
-
-    Row(
+    Box(
         modifier =
-            Modifier.fillMaxWidth()
-                .height(52.dp)
-                .background(colors.surfaceTitleBar)
-                .padding(horizontal = spacing.sm),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
+            Modifier.fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.5f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+        contentAlignment = Alignment.CenterEnd,
     ) {
-        items.forEach { (label, activity) ->
-            val isSelected =
-                if (activity == null) activeSheetActivity == null
-                else activeSheetActivity == activity
-            Box(
-                modifier =
-                    Modifier.clip(RoundedCornerShape(6.dp))
-                        .background(if (isSelected) colors.accentMuted else colors.surfaceTitleBar)
-                        .clickable {
-                            if (activity == null) {
-                                onSelectEditor()
-                            } else {
-                                onSelectActivity(activity)
-                            }
-                        }
-                        .padding(horizontal = spacing.sm, vertical = spacing.xs)
-                        .semantics { contentDescription = label },
-                contentAlignment = Alignment.Center,
-            ) {
-                LavaText(
-                    text = label,
-                    style =
-                        typography.labelSmall.copy(
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        ),
-                    color = if (isSelected) colors.accentPrimary else colors.textSecondary,
-                )
-            }
+        Box(
+            modifier =
+                Modifier.fillMaxHeight()
+                    .widthIn(max = 320.dp)
+                    .fillMaxWidth(0.85f)
+                    .background(colors.surfaceSidebar)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+        ) {
+            SecondaryInspectorPanel(
+                state = state,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }

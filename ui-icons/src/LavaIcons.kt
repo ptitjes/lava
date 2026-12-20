@@ -756,6 +756,49 @@ object LavaIcons {
             .build()
     }
 
+    public val menu: ImageVector by lazy {
+        ImageVector.Builder(
+                name = "menu",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            )
+            .apply {
+                path(
+                    fill = SolidColor(Color.Black),
+                    fillAlpha = 1f,
+                    stroke = null,
+                    strokeAlpha = 1f,
+                    strokeLineWidth = 1f,
+                    strokeLineCap = StrokeCap.Butt,
+                    strokeLineJoin = StrokeJoin.Bevel,
+                    strokeLineMiter = 1f,
+                    pathFillType = PathFillType.Companion.NonZero,
+                ) {
+                    moveTo(3f, 18f)
+                    horizontalLineToRelative(18f)
+                    verticalLineToRelative(-2f)
+                    horizontalLineTo(3f)
+                    verticalLineToRelative(2f)
+                    close()
+                    moveTo(3f, 13f)
+                    horizontalLineToRelative(18f)
+                    verticalLineToRelative(-2f)
+                    horizontalLineTo(3f)
+                    verticalLineToRelative(2f)
+                    close()
+                    moveTo(3f, 6f)
+                    verticalLineToRelative(2f)
+                    horizontalLineToRelative(18f)
+                    verticalLineTo(6f)
+                    horizontalLineTo(3f)
+                    close()
+                }
+            }
+            .build()
+    }
+
     public val close: ImageVector by lazy {
         ImageVector.Builder(
                 name = "close",
