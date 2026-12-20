@@ -24,6 +24,9 @@ dependencies@jvm:
   - $libs.jewel.int.ui.standalone
   - $libs.intellij.platform.icons
 
+dependencies@android:
+  - $libs.androidx.activity.compose
+
 settings:
   compose:
     resources:

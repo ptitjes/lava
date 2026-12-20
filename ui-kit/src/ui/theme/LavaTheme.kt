@@ -9,6 +9,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import io.github.ptitjes.lava.core.foundation.ThemeMode
+import io.github.ptitjes.lava.ui.kit.LavaUiCapabilities
+import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 
 public typealias ThemeMode = io.github.ptitjes.lava.core.foundation.ThemeMode
 
@@ -21,6 +23,9 @@ public object LavaTheme {
 
     public val spacing: LavaSpacing
         @Composable @ReadOnlyComposable get() = LocalLavaSpacing.current
+
+    public val capabilities: LavaUiCapabilities
+        @Composable @ReadOnlyComposable get() = LocalLavaUiCapabilities.current
 }
 
 @Composable
