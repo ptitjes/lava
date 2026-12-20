@@ -49,9 +49,11 @@ import io.github.ptitjes.lava.ui.contracts.parseContactCardUri
 import io.github.ptitjes.lava.ui.identity.keyring.ContactsStateProducer
 import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringPresenter
 import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringUi
+import io.github.ptitjes.lava.ui.identity.keyring.isContactCardPayload
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -320,6 +322,28 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
                 }
                 assertTrue(contactRemoved.contactItems.isEmpty())
                 assertNull(contactRemoved.selectedContact)
+
+                // Import valid contact card via JSON payload
+                val (carolPersona, carolInception, carolAnnouncement) = createSamplePersona()
+                val carolCard = ContactCard.of(
+                    personaId = carolPersona.id,
+                    inception = carolInception,
+                    displayName = "Carol",
+                    activeDeviceSealAnnouncements = listOf(carolAnnouncement),
+                )
+                val validCardJson = """{"personaId":"${carolPersona.id.value}","compactInceptionHex":"${carolCard.compactInceptionHex}","displayName":"Carol"}"""
+                contactRemoved.eventSink(OpenImportDialog)
+                val importCarolOpen = awaitItem()
+                importCarolOpen.eventSink(ImportContact(validCardJson))
+
+                var withCarol = awaitItem()
+                while (withCarol.contactItems.none { it.personaId == carolPersona.id.value } || withCarol.dialog != null) {
+                    withCarol = awaitItem()
+                }
+                assertEquals(1, withCarol.contactItems.size)
+                assertEquals("Carol", withCarol.contactItems.first().displayName)
+                assertEquals(formatFingerprint(carolPersona.id.value), withCarol.contactItems.first().formattedFingerprint)
+                assertNull(withCarol.dialog)
             }
         }
 
@@ -488,6 +512,50 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
 
             onNodeWithText("Import Contact Card").assertExists()
             onNodeWithText("Invalid Contact Card invite link or payload.").assertExists()
+            onNodeWithText("Scan QR").assertDoesNotExist()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders import contact card dialog on Paste Link tab and submits valid payload.") {
+            val events = TestEventSink<PeerKeyringScreen.Event>()
+            val sampleUri = "lava:user?p=persona:bob&i=abcd&n=Bob"
+            val state = PeerKeyringScreen.State(
+                dialog = PeerKeyringScreen.Dialog.ImportCard(
+                    form = ImportContactFormState(),
+                    inputText = sampleUri,
+                ),
+                eventSink = events::invoke,
+            )
+
+            setContent {
+                LavaTheme {
+                    PeerKeyringUi(state = state)
+                }
+            }
+
+            onNodeWithText("Import Contact Card").assertExists()
+            onNodeWithText("Scan QR").assertDoesNotExist()
+            onNodeWithText("Import & Verify").performClick()
+            events.assertEvent(ImportContact(sampleUri))
+        }
+
+        test("isContactCardPayload filters Contact Card URIs and JSON while rejecting pairing codes") {
+            val (bobPersona, bobInception, bobAnnouncement) = createSamplePersona()
+            val card = ContactCard.of(
+                personaId = bobPersona.id,
+                inception = bobInception,
+                displayName = "Bob",
+                activeDeviceSealAnnouncements = listOf(bobAnnouncement),
+            )
+            val uri = card.toUri()
+            val json = """{"personaId":"${bobPersona.id.value}","compactInceptionHex":"${card.compactInceptionHex}","displayName":"Bob"}"""
+
+            assertTrue(isContactCardPayload(uri))
+            assertTrue(isContactCardPayload(json))
+            assertFalse(isContactCardPayload("lava:pair?id=session123&sas=8A3F"))
+            assertFalse(isContactCardPayload("https://example.com"))
+            assertFalse(isContactCardPayload("""{"pairingId":"123"}"""))
+            assertFalse(isContactCardPayload(""))
         }
 
         @OptIn(ExperimentalTestApi::class)
