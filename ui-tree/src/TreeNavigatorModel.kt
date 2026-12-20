@@ -209,6 +209,28 @@ public fun isAncestorOf(
     return false
 }
 
+public fun isAncestorOfRow(
+    linearizedItems: List<TreeItemRow>,
+    ancestorId: String,
+    candidateDescendantId: String,
+): Boolean {
+    if (ancestorId == candidateDescendantId) return true
+    val itemsById = linearizedItems.associateBy { it.id }
+    var current = itemsById[candidateDescendantId]
+    while (current != null) {
+        val parentId =
+            when (current) {
+                is TreeItemRow.FolderRow -> current.parentId
+                is TreeItemRow.DocRefRow -> current.parentId
+                is TreeItemRow.DocAliasRow -> current.parentId
+                is TreeItemRow.RootRow -> null
+            }
+        if (parentId == ancestorId) return true
+        current = if (parentId != null) itemsById[parentId] else null
+    }
+    return false
+}
+
 public fun validateTreeDrop(
     sourceRootId: String,
     draggedNodeId: String,

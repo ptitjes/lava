@@ -1,3 +1,5 @@
+@file:Suppress("ForbiddenImport", "LongMethod", "CyclomaticComplexMethod")
+
 package io.github.ptitjes.lava.ui.tree
 
 import androidx.compose.foundation.background
@@ -41,9 +43,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
+import io.github.ptitjes.lava.ui.contracts.TreeDropPosition
+import io.github.ptitjes.lava.ui.contracts.TreeDropTarget
 import io.github.ptitjes.lava.ui.contracts.TreeItemRow
 import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen
 import io.github.ptitjes.lava.ui.contracts.name
+import io.github.ptitjes.lava.ui.kit.LavaActionSheet
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaDialog
 import io.github.ptitjes.lava.ui.kit.LavaDropdownMenu
@@ -51,9 +56,12 @@ import io.github.ptitjes.lava.ui.kit.LavaInputOutline
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
+import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
+import io.github.ptitjes.lava.ui.screens.tree.TreeFolderClosedIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreeFolderIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreePersonalRootIcon
+import io.github.ptitjes.lava.ui.screens.tree.TreeRootIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreeSharedRootIcon
 import io.github.ptitjes.lava.ui.screens.workbench.LocalToolWindowHeaderActions
 import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowActionButton
@@ -73,8 +81,14 @@ public fun TreeNavigatorUi(
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
+    val capabilities = LocalLavaUiCapabilities.current
     val focusRequester = remember { FocusRequester() }
     val lazyListState = rememberLazyListState()
+
+    var actionSheetRow by remember { mutableStateOf<TreeItemRow?>(null) }
+    var renameDialogRow by remember { mutableStateOf<TreeItemRow?>(null) }
+    var deleteConfirmRow by remember { mutableStateOf<TreeItemRow?>(null) }
+    var moveSheetRow by remember { mutableStateOf<TreeItemRow?>(null) }
 
     // Scroll selected item into view
     LaunchedEffect(state.selectedNodeId) {
@@ -122,9 +136,12 @@ public fun TreeNavigatorUi(
             modifier = Modifier.fillMaxSize().background(colors.surfaceSidebar),
         ) {
             if (headerActionsState == null) {
+                val headerHeight = if (capabilities.isTouchPlatform) 44.dp else 30.dp
                 Row(
                     modifier =
-                        Modifier.fillMaxWidth().height(30.dp).padding(horizontal = spacing.md),
+                        Modifier.fillMaxWidth()
+                            .height(headerHeight)
+                            .padding(horizontal = spacing.md),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.End,
                 ) {
@@ -278,9 +295,407 @@ public fun TreeNavigatorUi(
                         onShareRoot = {
                             state.eventSink(TreeNavigatorScreen.Event.OpenShareRoot(row.rootId))
                         },
+                        onOpenActionSheet = {
+                            actionSheetRow = row
+                        },
                         dropTarget = drag?.dropTarget,
                         isDragged = drag?.draggedNodeId == row.id,
                     )
+                }
+            }
+        }
+
+        // Action Sheet
+        val currentActionRow = actionSheetRow
+        LavaActionSheet(
+            expanded = currentActionRow != null,
+            onDismissRequest = { actionSheetRow = null },
+            title = currentActionRow?.name,
+            modifier = Modifier.testTag("tree_action_sheet"),
+        ) {
+            if (currentActionRow != null) {
+                when (currentActionRow) {
+                    is TreeItemRow.RootRow -> {
+                        item(
+                            modifier = Modifier.testTag("action_share"),
+                            onClick = {
+                                actionSheetRow = null
+                                state.eventSink(
+                                    TreeNavigatorScreen.Event.OpenShareRoot(
+                                        currentActionRow.rootId,
+                                    ),
+                                )
+                            },
+                        ) {
+                            LavaText("Share")
+                        }
+                        item(
+                            modifier = Modifier.testTag("action_new_document"),
+                            onClick = {
+                                actionSheetRow = null
+                                state.eventSink(
+                                    TreeNavigatorScreen.Event.CreateDocument(
+                                        rootId = currentActionRow.rootId,
+                                    ),
+                                )
+                            },
+                        ) {
+                            LavaText("New Document here")
+                        }
+                        item(
+                            modifier = Modifier.testTag("action_new_folder"),
+                            onClick = {
+                                actionSheetRow = null
+                                state.eventSink(
+                                    TreeNavigatorScreen.Event.CreateFolder(
+                                        rootId = currentActionRow.rootId,
+                                    ),
+                                )
+                            },
+                        ) {
+                            LavaText("New Folder here")
+                        }
+                        item(
+                            modifier = Modifier.testTag("action_rename"),
+                            onClick = {
+                                actionSheetRow = null
+                                renameDialogRow = currentActionRow
+                            },
+                        ) {
+                            LavaText("Rename")
+                        }
+                        item(
+                            modifier = Modifier.testTag("action_pin"),
+                            onClick = {
+                                actionSheetRow = null
+                                state.eventSink(
+                                    TreeNavigatorScreen.Event.TogglePin(
+                                        rootId = currentActionRow.rootId,
+                                        docId = currentActionRow.rootId,
+                                    ),
+                                )
+                            },
+                        ) {
+                            LavaText(if (currentActionRow.isPinned) "Unpin" else "Pin")
+                        }
+                        separator()
+                        item(
+                            modifier = Modifier.testTag("action_delete"),
+                            destructive = true,
+                            onClick = {
+                                actionSheetRow = null
+                                deleteConfirmRow = currentActionRow
+                            },
+                        ) {
+                            LavaText("Delete")
+                        }
+                    }
+                    is TreeItemRow.FolderRow -> {
+                        item(
+                            modifier = Modifier.testTag("action_new_document"),
+                            onClick = {
+                                actionSheetRow = null
+                                state.eventSink(
+                                    TreeNavigatorScreen.Event.CreateDocument(
+                                        rootId = currentActionRow.rootId,
+                                        parentFolderId = currentActionRow.id,
+                                    ),
+                                )
+                            },
+                        ) {
+                            LavaText("New Document here")
+                        }
+                        item(
+                            modifier = Modifier.testTag("action_new_folder"),
+                            onClick = {
+                                actionSheetRow = null
+                                state.eventSink(
+                                    TreeNavigatorScreen.Event.CreateFolder(
+                                        rootId = currentActionRow.rootId,
+                                        parentFolderId = currentActionRow.id,
+                                    ),
+                                )
+                            },
+                        ) {
+                            LavaText("New Folder here")
+                        }
+                        item(
+                            modifier = Modifier.testTag("action_rename"),
+                            onClick = {
+                                actionSheetRow = null
+                                renameDialogRow = currentActionRow
+                            },
+                        ) {
+                            LavaText("Rename")
+                        }
+                        item(
+                            modifier = Modifier.testTag("action_move"),
+                            onClick = {
+                                actionSheetRow = null
+                                moveSheetRow = currentActionRow
+                            },
+                        ) {
+                            LavaText("Move to...")
+                        }
+                        item(
+                            modifier = Modifier.testTag("action_pin"),
+                            onClick = {
+                                actionSheetRow = null
+                                state.eventSink(
+                                    TreeNavigatorScreen.Event.TogglePin(
+                                        rootId = currentActionRow.rootId,
+                                        docId = currentActionRow.id,
+                                    ),
+                                )
+                            },
+                        ) {
+                            LavaText(if (currentActionRow.isPinned) "Unpin" else "Pin")
+                        }
+                        separator()
+                        item(
+                            modifier = Modifier.testTag("action_delete"),
+                            destructive = true,
+                            onClick = {
+                                actionSheetRow = null
+                                deleteConfirmRow = currentActionRow
+                            },
+                        ) {
+                            LavaText("Delete")
+                        }
+                    }
+                    is TreeItemRow.DocRefRow -> {
+                        item(
+                            modifier = Modifier.testTag("action_rename"),
+                            onClick = {
+                                actionSheetRow = null
+                                renameDialogRow = currentActionRow
+                            },
+                        ) {
+                            LavaText("Rename")
+                        }
+                        item(
+                            modifier = Modifier.testTag("action_move"),
+                            onClick = {
+                                actionSheetRow = null
+                                moveSheetRow = currentActionRow
+                            },
+                        ) {
+                            LavaText("Move to...")
+                        }
+                        item(
+                            modifier = Modifier.testTag("action_pin"),
+                            onClick = {
+                                actionSheetRow = null
+                                state.eventSink(
+                                    TreeNavigatorScreen.Event.TogglePin(
+                                        rootId = currentActionRow.rootId,
+                                        docId = currentActionRow.docId,
+                                    ),
+                                )
+                            },
+                        ) {
+                            LavaText(if (currentActionRow.isPinned) "Unpin" else "Pin")
+                        }
+                        separator()
+                        item(
+                            modifier = Modifier.testTag("action_delete"),
+                            destructive = true,
+                            onClick = {
+                                actionSheetRow = null
+                                deleteConfirmRow = currentActionRow
+                            },
+                        ) {
+                            LavaText("Delete")
+                        }
+                    }
+                    is TreeItemRow.DocAliasRow -> {
+                        if (currentActionRow.isBroken) {
+                            item(
+                                modifier = Modifier.testTag("action_relink"),
+                                onClick = {
+                                    actionSheetRow = null
+                                    state.eventSink(
+                                        TreeNavigatorScreen.Event.RelinkAlias(
+                                            rootId = currentActionRow.rootId,
+                                            aliasId = currentActionRow.id,
+                                            newTargetDocId = "",
+                                        ),
+                                    )
+                                },
+                            ) {
+                                LavaText("Relink")
+                            }
+                            item(
+                                modifier = Modifier.testTag("action_remove_alias"),
+                                destructive = true,
+                                onClick = {
+                                    actionSheetRow = null
+                                    state.eventSink(
+                                        TreeNavigatorScreen.Event.RemoveBrokenAlias(
+                                            rootId = currentActionRow.rootId,
+                                            aliasId = currentActionRow.id,
+                                        ),
+                                    )
+                                },
+                            ) {
+                                LavaText("Remove")
+                            }
+                        }
+                        item(
+                            modifier = Modifier.testTag("action_rename"),
+                            onClick = {
+                                actionSheetRow = null
+                                renameDialogRow = currentActionRow
+                            },
+                        ) {
+                            LavaText("Rename")
+                        }
+                        item(
+                            modifier = Modifier.testTag("action_move"),
+                            onClick = {
+                                actionSheetRow = null
+                                moveSheetRow = currentActionRow
+                            },
+                        ) {
+                            LavaText("Move to...")
+                        }
+                        item(
+                            modifier = Modifier.testTag("action_pin"),
+                            onClick = {
+                                actionSheetRow = null
+                                state.eventSink(
+                                    TreeNavigatorScreen.Event.TogglePin(
+                                        rootId = currentActionRow.rootId,
+                                        docId = currentActionRow.docId,
+                                    ),
+                                )
+                            },
+                        ) {
+                            LavaText(if (currentActionRow.isPinned) "Unpin" else "Pin")
+                        }
+                        separator()
+                        item(
+                            modifier = Modifier.testTag("action_delete"),
+                            destructive = true,
+                            onClick = {
+                                actionSheetRow = null
+                                deleteConfirmRow = currentActionRow
+                            },
+                        ) {
+                            LavaText("Delete")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Rename Dialog
+        val currentRenameRow = renameDialogRow
+        if (currentRenameRow != null) {
+            TreeRenameDialog(
+                row = currentRenameRow,
+                onDismissRequest = { renameDialogRow = null },
+                onSubmit = { newName ->
+                    state.eventSink(
+                        TreeNavigatorScreen.Event.SubmitRenaming(
+                            rootId = currentRenameRow.rootId,
+                            nodeId = currentRenameRow.id,
+                            newName = newName,
+                        ),
+                    )
+                    renameDialogRow = null
+                },
+            )
+        }
+
+        // Delete Confirmation Dialog
+        val currentDeleteRow = deleteConfirmRow
+        if (currentDeleteRow != null) {
+            TreeDeleteConfirmDialog(
+                row = currentDeleteRow,
+                onDismissRequest = { deleteConfirmRow = null },
+                onConfirm = {
+                    state.eventSink(
+                        TreeNavigatorScreen.Event.DeleteNode(
+                            rootId = currentDeleteRow.rootId,
+                            nodeId = currentDeleteRow.id,
+                        ),
+                    )
+                    deleteConfirmRow = null
+                },
+            )
+        }
+
+        // Move to Destination Sheet
+        val currentMoveRow = moveSheetRow
+        LavaActionSheet(
+            expanded = currentMoveRow != null,
+            onDismissRequest = { moveSheetRow = null },
+            title = currentMoveRow?.let { "Move '${it.name}' to..." },
+            modifier = Modifier.testTag("tree_move_sheet"),
+        ) {
+            if (currentMoveRow != null) {
+                val destinations =
+                    state.linearizedItems.filter { item ->
+                        (item is TreeItemRow.RootRow || item is TreeItemRow.FolderRow) &&
+                            item.id != currentMoveRow.id &&
+                            !isAncestorOfRow(
+                                linearizedItems = state.linearizedItems,
+                                ancestorId = currentMoveRow.id,
+                                candidateDescendantId = item.id,
+                            )
+                    }
+                for (dest in destinations) {
+                    item(
+                        modifier = Modifier.testTag("tree_move_dest_${dest.id}"),
+                        onClick = {
+                            val target =
+                                TreeDropTarget(
+                                    targetRootId = dest.rootId,
+                                    targetNodeId = dest.id,
+                                    position = TreeDropPosition.Into,
+                                )
+                            state.eventSink(
+                                TreeNavigatorScreen.Event.ExecuteDrop(
+                                    draggedNodeId = currentMoveRow.id,
+                                    target = target,
+                                    isAltPressed = false,
+                                ),
+                            )
+                            moveSheetRow = null
+                        },
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        ) {
+                            if (dest.depth > 0) {
+                                Spacer(modifier = Modifier.width((dest.depth * 12).dp))
+                            }
+                            when (dest) {
+                                is TreeItemRow.RootRow -> {
+                                    TreeRootIcon(
+                                        tint =
+                                            if (dest.isShared) colors.accentPrimary
+                                            else colors.textPrimary,
+                                        size = 14.dp,
+                                    )
+                                }
+                                is TreeItemRow.FolderRow -> {
+                                    TreeFolderClosedIcon(
+                                        tint = colors.textSecondary,
+                                        size = 14.dp,
+                                    )
+                                }
+                                else -> {}
+                            }
+                            LavaText(
+                                text = dest.name,
+                                style = typography.bodySmall,
+                                color = colors.textPrimary,
+                            )
+                        }
+                    }
                 }
             }
         }
