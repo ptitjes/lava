@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -60,6 +61,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -80,6 +82,7 @@ import io.github.ptitjes.lava.ui.editor.toolbar.EditorInlineActionBar
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.util.shortcutKey
 import kotlin.time.Clock
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -548,172 +551,247 @@ public fun Modifier.editorPointerSelectionInput(
 ): Modifier {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val hapticFeedback = LocalHapticFeedback.current
     val edgeThresholdPx = with(density) { 32.dp.toPx() }
     var lastClickTimestampMs by remember { mutableLongStateOf(0L) }
     var lastClickOffset by remember { mutableStateOf(Offset.Zero) }
     var clickCount by remember { mutableIntStateOf(0) }
 
     return this.pointerHoverIcon(PointerIcon.Text).pointerInput(controller, layoutRegistry) {
+        val touchSlop = viewConfiguration.touchSlop
+        val longPressTimeoutMs = viewConfiguration.longPressTimeoutMillis
         awaitPointerEventScope {
             var dragAnchorIndex: Int? = null
             var dragInitialWordRange: IntRange? = null
             var isDragging = false
+            var longPressJob: Job? = null
+            var longPressStartPos: Offset? = null
 
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Main)
-                val change = event.changes.firstOrNull() ?: continue
+            fun cancelLongPress() {
+                longPressJob?.cancel()
+                longPressJob = null
+                longPressStartPos = null
+            }
 
-                when (event.type) {
-                    PointerEventType.Press -> {
-                        onRequestFocus()
-                        val pos = change.position
-                        val hit = layoutRegistry.hitTestInViewport(pos) ?: continue
+            try {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Main)
+                    val change = event.changes.firstOrNull() ?: continue
 
-                        if (event.buttons.isSecondaryPressed) {
-                            if (controller.selection.value.isCollapsed) {
-                                controller.setCollapsedCaret(hit.documentIndex)
+                    when (event.type) {
+                        PointerEventType.Press -> {
+                            cancelLongPress()
+                            onRequestFocus()
+                            val pos = change.position
+                            val hit = layoutRegistry.hitTestInViewport(pos) ?: continue
+
+                            if (event.buttons.isSecondaryPressed) {
+                                if (controller.selection.value.isCollapsed) {
+                                    controller.setCollapsedCaret(hit.documentIndex)
+                                }
+                                controller.showInlineActionBar()
+                                continue
                             }
-                            controller.showInlineActionBar()
-                            continue
-                        }
 
-                        if (change.type != PointerType.Touch && !event.buttons.isPrimaryPressed) {
-                            continue
-                        }
-
-                        val isModPressed =
-                            event.keyboardModifiers.isCtrlPressed ||
-                                event.keyboardModifiers.isMetaPressed
-                        if (onCustomClick != null && onCustomClick(hit, isModPressed)) {
-                            dragAnchorIndex = null
-                            dragInitialWordRange = null
-                            isDragging = false
-                            continue
-                        }
-
-                        val nowMs = Clock.System.now().toEpochMilliseconds()
-                        val dist = (pos - lastClickOffset).getDistance()
-                        if (nowMs - lastClickTimestampMs <= 400L && dist <= 16f) {
-                            clickCount = (clickCount % 3) + 1
-                        } else {
-                            clickCount = 1
-                        }
-                        lastClickTimestampMs = nowMs
-                        lastClickOffset = pos
-
-                        val isShift = event.keyboardModifiers.isShiftPressed
-                        when {
-                            isShift -> {
-                                val existingAnchor = controller.selection.value.anchor.index
-                                controller.setSelection(existingAnchor, hit.documentIndex)
-                                dragAnchorIndex = existingAnchor
-                                dragInitialWordRange = null
-                                isDragging = true
+                            val isTouch = change.type == PointerType.Touch
+                            if (!isTouch && !event.buttons.isPrimaryPressed) {
+                                continue
                             }
-                            clickCount == 2 -> {
-                                val wordRange = controller.resolveWordRangeAt(hit.documentIndex)
-                                val wordStart = wordRange.first
-                                val wordEnd = wordRange.last + 1
-                                controller.setSelection(
-                                    anchorIndex = wordStart,
-                                    focusIndex = wordEnd,
-                                    triggerInlineBarSettle = true,
-                                )
-                                dragAnchorIndex = wordStart
-                                dragInitialWordRange = wordStart until wordEnd
-                                isDragging = true
-                            }
-                            clickCount == 3 -> {
-                                controller.selectBlockAt(hit.documentIndex)
-                                dragAnchorIndex = controller.selection.value.anchor.index
+
+                            val isModPressed =
+                                event.keyboardModifiers.isCtrlPressed ||
+                                    event.keyboardModifiers.isMetaPressed
+                            if (onCustomClick != null && onCustomClick(hit, isModPressed)) {
+                                dragAnchorIndex = null
                                 dragInitialWordRange = null
                                 isDragging = false
+                                continue
                             }
-                            else -> {
-                                controller.setCollapsedCaret(hit.documentIndex)
-                                dragAnchorIndex = hit.documentIndex
-                                dragInitialWordRange = null
-                                isDragging = true
+
+                            val nowMs = Clock.System.now().toEpochMilliseconds()
+                            val dist = (pos - lastClickOffset).getDistance()
+                            val maxClickDist = if (isTouch) touchSlop else 16f
+                            if (nowMs - lastClickTimestampMs <= 400L && dist <= maxClickDist) {
+                                clickCount = (clickCount % 3) + 1
+                            } else {
+                                clickCount = 1
+                            }
+                            lastClickTimestampMs = nowMs
+                            lastClickOffset = pos
+
+                            val isShift = event.keyboardModifiers.isShiftPressed
+                            when {
+                                isShift -> {
+                                    val existingAnchor = controller.selection.value.anchor.index
+                                    controller.setSelection(existingAnchor, hit.documentIndex)
+                                    dragAnchorIndex = existingAnchor
+                                    dragInitialWordRange = null
+                                    isDragging = true
+                                }
+                                clickCount == 2 -> {
+                                    val wordRange = controller.resolveWordRangeAt(hit.documentIndex)
+                                    val wordStart = wordRange.first
+                                    val wordEnd = wordRange.last + 1
+                                    controller.setSelection(
+                                        anchorIndex = wordStart,
+                                        focusIndex = wordEnd,
+                                        triggerInlineBarSettle = true,
+                                    )
+                                    dragAnchorIndex = wordStart
+                                    dragInitialWordRange = wordStart until wordEnd
+                                    isDragging = true
+                                }
+                                clickCount == 3 -> {
+                                    controller.selectBlockAt(hit.documentIndex)
+                                    dragAnchorIndex = controller.selection.value.anchor.index
+                                    dragInitialWordRange = null
+                                    isDragging = false
+                                }
+                                isTouch -> {
+                                    controller.setCollapsedCaret(hit.documentIndex)
+                                    dragAnchorIndex = null
+                                    dragInitialWordRange = null
+                                    isDragging = false
+                                    longPressStartPos = pos
+                                    val pressHitIndex = hit.documentIndex
+                                    longPressJob =
+                                        scope.launch {
+                                            delay(longPressTimeoutMs)
+                                            longPressJob = null
+                                            longPressStartPos = null
+                                            hapticFeedback.performHapticFeedback(
+                                                HapticFeedbackType.LongPress,
+                                            )
+                                            val currentRope = controller.rope.value
+                                            val wordRange =
+                                                controller.resolveWordRangeAt(pressHitIndex)
+                                            val hasSelectableWord =
+                                                !wordRange.isEmpty() &&
+                                                    wordRange.first < currentRope.length &&
+                                                    !currentRope[wordRange.first].isWhitespace()
+                                            if (hasSelectableWord) {
+                                                val wordStart = wordRange.first
+                                                val wordEnd = wordRange.last + 1
+                                                controller.setSelection(
+                                                    anchorIndex = wordStart,
+                                                    focusIndex = wordEnd,
+                                                    triggerInlineBarSettle = false,
+                                                )
+                                                controller.showInlineActionBar()
+                                                dragAnchorIndex = wordStart
+                                                dragInitialWordRange = wordStart until wordEnd
+                                                isDragging = true
+                                            } else {
+                                                controller.setCollapsedCaret(pressHitIndex)
+                                                controller.showInlineActionBar()
+                                            }
+                                        }
+                                }
+                                else -> {
+                                    controller.setCollapsedCaret(hit.documentIndex)
+                                    dragAnchorIndex = hit.documentIndex
+                                    dragInitialWordRange = null
+                                    isDragging = true
+                                }
                             }
                         }
-                    }
 
-                    PointerEventType.Move -> {
-                        if (isDragging && event.buttons.isPrimaryPressed) {
-                            val pos = change.position
-                            val hit = layoutRegistry.hitTestInViewport(pos)
-                            if (hit != null) {
-                                val initialWord = dragInitialWordRange
-                                if (initialWord != null) {
-                                    val currentWord =
-                                        controller.resolveWordRangeAt(hit.documentIndex)
-                                    val currentWordStart = currentWord.first
-                                    val currentWordEnd = currentWord.last + 1
-                                    if (hit.documentIndex < initialWord.first) {
-                                        controller.setSelection(
-                                            anchorIndex = initialWord.last + 1,
-                                            focusIndex = currentWordStart,
-                                            triggerInlineBarSettle = false,
-                                        )
-                                    } else {
-                                        controller.setSelection(
-                                            anchorIndex = initialWord.first,
-                                            focusIndex = currentWordEnd,
-                                            triggerInlineBarSettle = false,
-                                        )
-                                    }
-                                } else {
-                                    val anchorIdx = dragAnchorIndex ?: continue
-                                    controller.setSelection(
-                                        anchorIndex = anchorIdx,
-                                        focusIndex = hit.documentIndex,
-                                        triggerInlineBarSettle = false,
-                                    )
+                        PointerEventType.Move -> {
+                            val startPos = longPressStartPos
+                            if (startPos != null) {
+                                if (
+                                    change.isConsumed ||
+                                        (change.position - startPos).getDistance() > touchSlop
+                                ) {
+                                    cancelLongPress()
                                 }
                             }
 
-                            // Auto-scroll when pointer is within 32.dp of top or bottom edge of
-                            // viewport
-                            val vpHeight = size.height.toFloat()
-                            if (vpHeight > 0f) {
-                                when {
-                                    pos.y < edgeThresholdPx && listState.canScrollBackward -> {
-                                        scope.launch {
-                                            val firstIdx =
-                                                (listState.firstVisibleItemIndex - 1).coerceAtLeast(
-                                                    0,
-                                                )
-                                            listState.scrollToItem(firstIdx)
-                                        }
-                                    }
-                                    pos.y > vpHeight - edgeThresholdPx &&
-                                        listState.canScrollForward -> {
-                                        scope.launch {
-                                            listState.scrollToItem(
-                                                listState.firstVisibleItemIndex + 1,
+                            val isTouch = change.type == PointerType.Touch
+                            val isActiveDrag =
+                                isDragging &&
+                                    if (isTouch) change.pressed else event.buttons.isPrimaryPressed
+                            if (isActiveDrag) {
+                                if (isTouch) {
+                                    change.consume()
+                                }
+                                val pos = change.position
+                                val hit = layoutRegistry.hitTestInViewport(pos)
+                                if (hit != null) {
+                                    val initialWord = dragInitialWordRange
+                                    if (initialWord != null) {
+                                        val currentWord =
+                                            controller.resolveWordRangeAt(hit.documentIndex)
+                                        val currentWordStart = currentWord.first
+                                        val currentWordEnd = currentWord.last + 1
+                                        if (hit.documentIndex < initialWord.first) {
+                                            controller.setSelection(
+                                                anchorIndex = initialWord.last + 1,
+                                                focusIndex = currentWordStart,
+                                                triggerInlineBarSettle = false,
+                                            )
+                                        } else {
+                                            controller.setSelection(
+                                                anchorIndex = initialWord.first,
+                                                focusIndex = currentWordEnd,
+                                                triggerInlineBarSettle = false,
                                             )
                                         }
+                                    } else {
+                                        val anchorIdx = dragAnchorIndex ?: continue
+                                        controller.setSelection(
+                                            anchorIndex = anchorIdx,
+                                            focusIndex = hit.documentIndex,
+                                            triggerInlineBarSettle = false,
+                                        )
+                                    }
+                                }
+
+                                // Auto-scroll when pointer is within 32.dp of top or bottom edge of
+                                // viewport
+                                val vpHeight = size.height.toFloat()
+                                if (vpHeight > 0f) {
+                                    when {
+                                        pos.y < edgeThresholdPx && listState.canScrollBackward -> {
+                                            scope.launch {
+                                                val firstIdx =
+                                                    (listState.firstVisibleItemIndex - 1)
+                                                        .coerceAtLeast(0)
+                                                listState.scrollToItem(firstIdx)
+                                            }
+                                        }
+                                        pos.y > vpHeight - edgeThresholdPx &&
+                                            listState.canScrollForward -> {
+                                            scope.launch {
+                                                listState.scrollToItem(
+                                                    listState.firstVisibleItemIndex + 1,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    PointerEventType.Release -> {
-                        if (isDragging) {
-                            isDragging = false
-                            dragAnchorIndex = null
-                            dragInitialWordRange = null
-                            if (!controller.selection.value.isCollapsed) {
-                                controller.setSelection(
-                                    anchorIndex = controller.selection.value.anchor.index,
-                                    focusIndex = controller.selection.value.focus.index,
-                                    triggerInlineBarSettle = true,
-                                )
+                        PointerEventType.Release -> {
+                            cancelLongPress()
+                            if (isDragging) {
+                                isDragging = false
+                                dragAnchorIndex = null
+                                dragInitialWordRange = null
+                                if (!controller.selection.value.isCollapsed) {
+                                    controller.setSelection(
+                                        anchorIndex = controller.selection.value.anchor.index,
+                                        focusIndex = controller.selection.value.focus.index,
+                                        triggerInlineBarSettle = true,
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            } finally {
+                cancelLongPress()
             }
         }
     }

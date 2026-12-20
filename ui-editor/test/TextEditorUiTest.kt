@@ -1,12 +1,15 @@
 package io.github.ptitjes.lava.ui.editor
 
 import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTouchInput
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.editor.controller.TextEditorController
@@ -435,6 +438,68 @@ val TextEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 assertEquals(initialMisses, controller.layoutCache.missCount)
                 assertTrue(controller.layoutCache.hitCount >= initialHits)
             
+            } finally {
+                controller.close()
+            }
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("long-pressing a word on touch selects the word and opens the inline action bar with Paste.") {
+            val doc = Text(replicaId = "peer-a")
+            doc.edit(coalesce = false) {
+                insert(0, "Hello world")
+            }
+            val controller = TextEditorController(document = doc, inlineActionBarDebounceMs = 10L)
+
+            try {
+                setContent {
+                    LavaTheme {
+                        TextEditorView(controller = controller)
+                    }
+                }
+
+                waitForIdle()
+                onNodeWithText("Hello world").assertExists()
+
+                // Long-press on the first word ("Hello")
+                onNodeWithText("Hello world").performTouchInput {
+                    longClick(Offset(x = 20f, y = centerY))
+                }
+                waitForIdle()
+
+                assertEquals(0, controller.selection.value.minIndex)
+                assertEquals(5, controller.selection.value.maxIndex)
+                onNodeWithTag("editor_inline_action_bar").assertExists()
+                onNodeWithTag("inline_cut").assertExists()
+                onNodeWithTag("inline_copy").assertExists()
+                onNodeWithTag("inline_paste").assertExists()
+            } finally {
+                controller.close()
+            }
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("long-pressing an empty document on touch opens the inline action bar with Paste.") {
+            val doc = Text(replicaId = "peer-a")
+            val controller = TextEditorController(document = doc, inlineActionBarDebounceMs = 10L)
+
+            try {
+                setContent {
+                    LavaTheme {
+                        TextEditorView(controller = controller)
+                    }
+                }
+
+                waitForIdle()
+
+                onNodeWithTag("text_editor_viewport").performTouchInput {
+                    longClick(Offset(x = 40f, y = 40f))
+                }
+                waitForIdle()
+
+                assertTrue(controller.selection.value.isCollapsed)
+                onNodeWithTag("editor_inline_action_bar").assertExists()
+                onNodeWithTag("inline_paste").assertExists()
             } finally {
                 controller.close()
             }

@@ -1,5 +1,8 @@
 package io.github.ptitjes.lava.ui.editor.ime
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
@@ -45,7 +48,7 @@ internal actual suspend fun PlatformTextInputSessionScope.startEditorTextInputSe
 }
 
 private class EditorAndroidInputConnection(
-    targetView: View,
+    private val targetView: View,
     private val controller: BaseEditorController<*, *, *, *>,
     private val applyEditCommands: (List<EditCommand>) -> Unit,
 ) : BaseInputConnection(targetView, false) {
@@ -133,6 +136,46 @@ private class EditorAndroidInputConnection(
             }
         }
         return super.sendKeyEvent(event)
+    }
+
+    override fun performContextMenuAction(id: Int): Boolean {
+        val context = targetView.context
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        return when (id) {
+            android.R.id.selectAll -> {
+                controller.selectAll()
+                true
+            }
+            android.R.id.cut -> {
+                if (controller.mode.value != EditorMode.Edit) return false
+                controller.cutSelection()?.let { text ->
+                    clipboard?.setPrimaryClip(ClipData.newPlainText("", text))
+                }
+                true
+            }
+            android.R.id.copy -> {
+                controller.copySelection()?.let { text ->
+                    clipboard?.setPrimaryClip(ClipData.newPlainText("", text))
+                }
+                true
+            }
+            android.R.id.paste,
+            android.R.id.pasteAsPlainText -> {
+                if (controller.mode.value != EditorMode.Edit) return false
+                val text =
+                    clipboard
+                        ?.primaryClip
+                        ?.takeIf { it.itemCount > 0 }
+                        ?.getItemAt(0)
+                        ?.coerceToText(context)
+                        ?.toString()
+                if (text != null) {
+                    controller.pastePlainText(text)
+                }
+                true
+            }
+            else -> super.performContextMenuAction(id)
+        }
     }
 
     override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence {
