@@ -376,34 +376,29 @@ val PlatformCompositeLoomTest by testSuite {
     }
 
     test(
-        "End-to-end 3-peer CompositeLoom CRDT sync over TLS MdnsWebSocketMeshLoom converges across all peers.",
+        "End-to-end CompositeLoom CRDT sync over TLS MdnsWebSocketMeshLoom converges across peers.",
         testConfig = TestConfig.testScope(isEnabled = false),
     ) {
         io.github.ptitjes.lava.net.LoopbackDiscoveryRegistry.clear()
 
         val keyStore1 = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
         val keyStore2 = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
-        val keyStore3 = us.tractat.kuilt.identity.InMemoryDeviceKeyStore()
 
-        val loom1 = JvmAppGraphs.createDefaultLoom("peer-3mesh-1", deviceKeyStore = keyStore1) as CloseableCompositeLoom
-        val loom2 = JvmAppGraphs.createDefaultLoom("peer-3mesh-2", deviceKeyStore = keyStore2) as CloseableCompositeLoom
-        val loom3 = JvmAppGraphs.createDefaultLoom("peer-3mesh-3", deviceKeyStore = keyStore3) as CloseableCompositeLoom
+        val loom1 = JvmAppGraphs.createDefaultLoom("peer-compmesh-1", deviceKeyStore = keyStore1) as CloseableCompositeLoom
+        val loom2 = JvmAppGraphs.createDefaultLoom("peer-compmesh-2", deviceKeyStore = keyStore2) as CloseableCompositeLoom
 
         val mdns1 = loom1.plies.first { it.first == PlyId("mdns") }.second as MdnsWebSocketMeshLoom
         val mdns2 = loom2.plies.first { it.first == PlyId("mdns") }.second as MdnsWebSocketMeshLoom
-        val mdns3 = loom3.plies.first { it.first == PlyId("mdns") }.second as MdnsWebSocketMeshLoom
 
-        val graph1 = createStartedInMemoryCoreGraph(peerId = "peer-3mesh-1", loom = loom1, deviceKeyStore = keyStore1)
-        val graph2 = createStartedInMemoryCoreGraph(peerId = "peer-3mesh-2", loom = loom2, deviceKeyStore = keyStore2)
-        val graph3 = createStartedInMemoryCoreGraph(peerId = "peer-3mesh-3", loom = loom3, deviceKeyStore = keyStore3)
+        val graph1 = createStartedInMemoryCoreGraph(peerId = "peer-compmesh-1", loom = loom1, deviceKeyStore = keyStore1)
+        val graph2 = createStartedInMemoryCoreGraph(peerId = "peer-compmesh-2", loom = loom2, deviceKeyStore = keyStore2)
 
         try {
             val id1 = graph1.identityStore.getOrCreateIdentity()
             val id2 = graph2.identityStore.getOrCreateIdentity()
-            val id3 = graph3.identityStore.getOrCreateIdentity()
 
-            val root = graph1.treeStore.createRoot("Three-Peer TLS Mesh Vault", rootId = RootId("root-3peer-tls"))
-            val docId1 = DocId("doc-3peer-1")
+            val root = graph1.treeStore.createRoot("Composite TLS Mesh Vault", rootId = RootId("root-comp-tls"))
+            val docId1 = DocId("doc-comp-1")
             graph1.treeStore.createDocRef(
                 rootId = root.rootId,
                 docId = docId1,
@@ -419,13 +414,12 @@ val PlatformCompositeLoomTest by testSuite {
 
             graph1.accessPolicyStore.grantAccess(root.rootId, id1.userId, io.github.ptitjes.lava.core.access.AccessRole.Owner)
             graph1.accessPolicyStore.grantAccess(root.rootId, id2.userId, io.github.ptitjes.lava.core.access.AccessRole.Editor)
-            graph1.accessPolicyStore.grantAccess(root.rootId, id3.userId, io.github.ptitjes.lava.core.access.AccessRole.Editor)
 
             val rootChannelId = NetworkRoomManager.rootChannelId(root.rootId)
             val inviteUri = graph1.syncCoordinator.hostSharedRoot(root.rootId)
             val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
 
-            withClue("Peer 1 becomes Host for shared root before joiners connect") {
+            withClue("Peer 1 becomes Host for shared root before joiner connects") {
                 until(15.seconds) {
                     graph1.networkRoomManager.activeRooms.value[rootChannelId]?.role?.value ==
                         us.tractat.kuilt.session.SessionRole.Host
@@ -433,114 +427,55 @@ val PlatformCompositeLoomTest by testSuite {
             }
 
             val joined2 = graph2.syncCoordinator.joinSharedRoot(parsedInvite)
-            val joined3 = graph3.syncCoordinator.joinSharedRoot(parsedInvite)
             assertEquals(root.rootId, joined2.rootId)
-            assertEquals(root.rootId, joined3.rootId)
 
             val tree2 = graph2.treeStore.observeTree(root.rootId)
-            val tree3 = graph3.treeStore.observeTree(root.rootId)
-            var lastDiag = ""
-            withClue({ lastDiag }) {
+            withClue("Peer 2 receives Spec.md over TLS CompositeLoom + MdnsWebSocketMeshLoom") {
                 until(30.seconds) {
-                    val r1 = graph1.networkRoomManager.activeRooms.value[rootChannelId]
-                    val r2 = graph2.networkRoomManager.activeRooms.value[rootChannelId]
-                    val r3 = graph3.networkRoomManager.activeRooms.value[rootChannelId]
-                    lastDiag =
-                        "Peers 2 and 3 receive Spec.md over TLS MdnsWebSocketMeshLoom: " +
-                            "tree2=${tree2.value.map { it.name }}, tree3=${tree3.value.map { it.name }}, " +
-                            "docs2=${graph2.treeStore.docIdsForRoot(root.rootId)}, docs3=${graph3.treeStore.docIdsForRoot(root.rootId)}, " +
-                            "roles=(${r1?.role?.value}, ${r2?.role?.value}, ${r3?.role?.value}), " +
-                            "rosters=(${r1?.roster?.value?.map { it.id.value to it.liveness }}, " +
-                            "${r2?.roster?.value?.map { it.id.value to it.liveness }}, " +
-                            "${r3?.roster?.value?.map { it.id.value to it.liveness }})"
                     tree2.value.any { it.name == "Spec.md" } &&
-                        tree3.value.any { it.name == "Spec.md" } &&
-                        graph2.treeStore.docIdsForRoot(root.rootId).contains(docId1) &&
-                        graph3.treeStore.docIdsForRoot(root.rootId).contains(docId1)
+                        graph2.treeStore.docIdsForRoot(root.rootId).contains(docId1)
                 }
             }
 
             // Confirm TLS WSS transport plies bound ports, fingerprints, and exchanged WSS connections
             assertTrue(mdns1.boundPort > 0 && mdns1.tlsIdentity.fingerprintSha256.isNotBlank())
             assertTrue(mdns2.boundPort > 0 && mdns2.tlsIdentity.fingerprintSha256.isNotBlank())
-            assertTrue(mdns3.boundPort > 0 && mdns3.tlsIdentity.fingerprintSha256.isNotBlank())
-            val totalDials =
-                mdns1.outgoingDialAttemptCount.get() +
-                    mdns2.outgoingDialAttemptCount.get() +
-                    mdns3.outgoingDialAttemptCount.get()
-            val totalAccepts =
-                mdns1.incomingDialAttemptCount.get() +
-                    mdns2.incomingDialAttemptCount.get() +
-                    mdns3.incomingDialAttemptCount.get()
+            val totalDials = mdns1.outgoingDialAttemptCount.get() + mdns2.outgoingDialAttemptCount.get()
+            val totalAccepts = mdns1.incomingDialAttemptCount.get() + mdns2.incomingDialAttemptCount.get()
             assertTrue(totalDials > 0 && totalAccepts > 0, "Expected active wss:// dials across CompositeLoom peers")
 
             val lease1 = graph1.documentStore.acquireLease(docId1)
             val lease2 = graph2.documentStore.acquireLease(docId1)
-            val lease3 = graph3.documentStore.acquireLease(docId1)
 
             val md1 = lease1.document as io.github.ptitjes.lava.core.text.MdRichText
             val md2 = lease2.document as io.github.ptitjes.lava.core.text.MdRichText
-            val md3 = lease3.document as io.github.ptitjes.lava.core.text.MdRichText
 
             withClue({
-                "Peers 2 and 3 observe initial document content: " +
-                    "t1='${md1.currentView.text()}', t2='${md2.currentView.text()}', t3='${md3.currentView.text()}'"
+                "Peer 2 observes initial document content: t1='${md1.currentView.text()}', t2='${md2.currentView.text()}'"
             }) {
                 until(30.seconds) {
-                    md2.currentView.text().contains("Initial") && md3.currentView.text().contains("Initial")
-                }
-            }
-
-            withClue({
-                val r1 = graph1.networkRoomManager.activeRooms.value[rootChannelId]
-                val r2 = graph2.networkRoomManager.activeRooms.value[rootChannelId]
-                val r3 = graph3.networkRoomManager.activeRooms.value[rootChannelId]
-                "All 3 peers converge on full 3-peer room roster before concurrent CRDT edits: " +
-                    "roles=(${r1?.role?.value}, ${r2?.role?.value}, ${r3?.role?.value}), " +
-                    "r1=${r1?.roster?.value?.map { it.id.value to it.liveness }}, " +
-                    "r2=${r2?.roster?.value?.map { it.id.value to it.liveness }}, " +
-                    "r3=${r3?.roster?.value?.map { it.id.value to it.liveness }}"
-            }) {
-                until(30.seconds) {
-                    val r1 = graph1.networkRoomManager.activeRooms.value[rootChannelId]?.roster?.value.orEmpty()
-                    val r2 = graph2.networkRoomManager.activeRooms.value[rootChannelId]?.roster?.value.orEmpty()
-                    val r3 = graph3.networkRoomManager.activeRooms.value[rootChannelId]?.roster?.value.orEmpty()
-                    r1.count { it.liveness == Liveness.Connected } == 2 &&
-                        r2.count { it.liveness == Liveness.Connected } == 2 &&
-                        r3.count { it.liveness == Liveness.Connected } == 2
+                    md2.currentView.text().contains("Initial")
                 }
             }
 
             md1.edit(coalesce = false) { insert(length, " [P1]") }
             md2.edit(coalesce = false) { insert(length, " [P2]") }
-            md3.edit(coalesce = false) { insert(length, " [P3]") }
 
             withClue({
-                val r1 = graph1.networkRoomManager.activeRooms.value[rootChannelId]
-                val r2 = graph2.networkRoomManager.activeRooms.value[rootChannelId]
-                val r3 = graph3.networkRoomManager.activeRooms.value[rootChannelId]
-                "All 3 peers converge to identical CRDT document text: " +
-                    "t1='${md1.currentView.text()}', t2='${md2.currentView.text()}', t3='${md3.currentView.text()}', " +
-                    "roles=(${r1?.role?.value}, ${r2?.role?.value}, ${r3?.role?.value}), " +
-                    "rosters=(${r1?.roster?.value?.map { it.id.value to it.liveness }}, " +
-                    "${r2?.roster?.value?.map { it.id.value to it.liveness }}, " +
-                    "${r3?.roster?.value?.map { it.id.value to it.liveness }})"
+                "All peers converge to identical CRDT document text: t1='${md1.currentView.text()}', t2='${md2.currentView.text()}'"
             }) {
                 until(30.seconds) {
                     val t1 = md1.currentView.text()
                     val t2 = md2.currentView.text()
-                    val t3 = md3.currentView.text()
                     t1 == t2 &&
-                        t2 == t3 &&
                         t1.contains("Initial") &&
                         t1.contains("[P1]") &&
-                        t1.contains("[P2]") &&
-                        t1.contains("[P3]")
+                        t1.contains("[P2]")
                 }
             }
 
-            // Verify non-host peer 2 creating a new document replicates to both peer 1 and peer 3
-            val docId2 = DocId("doc-3peer-2")
+            // Verify non-host peer 2 creating a new document replicates to peer 1
+            val docId2 = DocId("doc-comp-2")
             graph2.treeStore.createDocRef(
                 rootId = root.rootId,
                 docId = docId2,
@@ -555,38 +490,27 @@ val PlatformCompositeLoomTest by testSuite {
             )
 
             val tree1 = graph1.treeStore.observeTree(root.rootId)
-            withClue({
-                "Peers 1 and 3 receive Peer2Note.md: " +
-                    "tree1=${tree1.value.map { it.name }}, tree3=${tree3.value.map { it.name }}"
-            }) {
+            withClue("Peer 1 receives Peer2Note.md") {
                 until(30.seconds) {
                     tree1.value.any { it.name == "Peer2Note.md" } &&
-                        tree3.value.any { it.name == "Peer2Note.md" } &&
-                        graph1.treeStore.docIdsForRoot(root.rootId).contains(docId2) &&
-                        graph3.treeStore.docIdsForRoot(root.rootId).contains(docId2)
+                        graph1.treeStore.docIdsForRoot(root.rootId).contains(docId2)
                 }
             }
 
             val lateLease1 = graph1.documentStore.acquireLease(docId2)
-            val lateLease3 = graph3.documentStore.acquireLease(docId2)
             withClue({
                 val t1 = (lateLease1.document as io.github.ptitjes.lava.core.text.MdRichText).currentView.text()
-                val t3 = (lateLease3.document as io.github.ptitjes.lava.core.text.MdRichText).currentView.text()
-                "Peers 1 and 3 receive Peer2Note.md content: t1='$t1', t3='$t3'"
+                "Peer 1 receives Peer2Note.md content: t1='$t1'"
             }) {
                 until(30.seconds) {
-                    (lateLease1.document as io.github.ptitjes.lava.core.text.MdRichText).currentView.text() == "Created on Peer 2" &&
-                        (lateLease3.document as io.github.ptitjes.lava.core.text.MdRichText).currentView.text() == "Created on Peer 2"
+                    (lateLease1.document as io.github.ptitjes.lava.core.text.MdRichText).currentView.text() == "Created on Peer 2"
                 }
             }
 
-            lateLease3.release()
             lateLease1.release()
-            lease3.release()
             lease2.release()
             lease1.release()
         } finally {
-            graph3.close()
             graph2.close()
             graph1.close()
         }

@@ -305,16 +305,16 @@ public class MdnsWebSocketMeshLoom(
                 ?: PeerId("anon-${UUID.randomUUID()}")
         val querySession = queryParams["session"]?.takeIf { it.isNotBlank() }
         val queryRoom = queryParams["room"]?.takeIf { it.isNotBlank() }
+        val targetPeerId = queryParams["target"]?.takeIf { it.isNotBlank() }?.let(::PeerId)
         val remoteInstanceId = queryParams["instance"]?.takeIf { it.isNotBlank() }
 
         val seam =
-            activeSeams.firstOrNull {
-                !it.isClosed.get() &&
-                    (querySession == null || it.sessionName == querySession) &&
-                    (queryRoom == null ||
-                        it.roomKey == queryRoom ||
-                        (it.roomKey.isNullOrEmpty() && queryRoom.isEmpty()))
-            } ?: if (querySession == null) activeSeams.lastOrNull { !it.isClosed.get() } else null
+            findMatchingSeam(
+                clientPeerId = clientPeerId,
+                targetPeerId = targetPeerId,
+                querySession = querySession,
+                queryRoom = queryRoom,
+            )
 
         if (seam == null) {
             runSuspendCatching {
@@ -330,6 +330,27 @@ public class MdnsWebSocketMeshLoom(
 
         seam.handleIncomingConnection(clientPeerId, wsSession, remoteInstanceId)
     }
+
+    private fun findMatchingSeam(
+        clientPeerId: PeerId,
+        targetPeerId: PeerId?,
+        querySession: String?,
+        queryRoom: String?,
+    ): MdnsWebSocketMeshSeam? =
+        activeSeams.firstOrNull { seam ->
+            !seam.isClosed.get() &&
+                clientPeerId != seam.selfId &&
+                (targetPeerId == null || targetPeerId == seam.selfId) &&
+                (querySession == null || seam.sessionName == querySession) &&
+                (queryRoom == null ||
+                    seam.roomKey == queryRoom ||
+                    (seam.roomKey.isNullOrEmpty() && queryRoom.isEmpty()))
+        }
+            ?: if (querySession == null && targetPeerId == null) {
+                activeSeams.lastOrNull { !it.isClosed.get() && clientPeerId != it.selfId }
+            } else {
+                null
+            }
 
     override fun close() {
         if (closed.compareAndSet(false, true)) {
@@ -533,7 +554,7 @@ internal class MdnsWebSocketMeshSeam(
     private suspend fun runConnectLoop(ad: MDNSAdvertisement) {
         while (!isClosed.get()) {
             if (selfId.value < ad.serverPeerId.value) {
-                delay(50)
+                delay(250)
             }
             val latestAd = latestAds[ad.serverPeerId] ?: break
             val latestInstance = latestAd.txtExtensions["instance"]
@@ -604,6 +625,7 @@ internal class MdnsWebSocketMeshSeam(
                 val queryParams =
                     mutableListOf(
                         "peer=${selfId.value}",
+                        "target=${ad.serverPeerId.value}",
                         "session=${sessionName}",
                         "room=${roomKey.orEmpty()}",
                         "instance=$instanceId",
@@ -623,14 +645,16 @@ internal class MdnsWebSocketMeshSeam(
                     backoffMs = (backoffMs * 2).coerceAtMost(1000L)
                     continue
                 }
-                pumpSessionFrames(
-                    ad.serverPeerId,
-                    session,
-                    isOutgoing = true,
-                    remoteInstanceId = adInstance,
-                )
+                val shouldRetry =
+                    pumpSessionFrames(
+                        ad.serverPeerId,
+                        session,
+                        isOutgoing = true,
+                        remoteInstanceId = adInstance,
+                    )
                 if (
-                    isClosed.get() ||
+                    !shouldRetry ||
+                        isClosed.get() ||
                         links[ad.serverPeerId] != null ||
                         isSupersededAd(latestAds, ad)
                 ) {
@@ -671,12 +695,12 @@ internal class MdnsWebSocketMeshSeam(
         wsSession: WebSocketSession,
         isOutgoing: Boolean,
         remoteInstanceId: String? = null,
-    ) {
+    ): Boolean {
         if (isClosed.get() || !wsSession.isActive || wsSession.incoming.isClosedForReceive) {
             runSuspendCatching {
                 wsSession.close(KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Seam closed"))
             }
-            return
+            return false
         }
 
         var shouldCloseSession = false
@@ -760,7 +784,7 @@ internal class MdnsWebSocketMeshSeam(
                     ),
                 )
             }
-            return
+            return false
         }
 
         if (replacedRestartedRemote) {
@@ -774,12 +798,19 @@ internal class MdnsWebSocketMeshSeam(
         }
 
         var cancelled = false
+        var shouldRetryAfterClose = true
         try {
             for (frame in wsSession.incoming) {
                 if (frame is Frame.Binary) {
                     val payload = frame.readBytes()
                     val seq = sequenceCounter.incrementAndGet()
-                    incomingChannel.send(Swatch(sender = peerId, payload = payload, sequence = seq))
+                    try {
+                        incomingChannel.send(
+                            Swatch(sender = peerId, payload = payload, sequence = seq),
+                        )
+                    } catch (_: kotlinx.coroutines.channels.ClosedSendChannelException) {
+                        break
+                    }
                 }
             }
         } catch (c: CancellationException) {
@@ -816,15 +847,23 @@ internal class MdnsWebSocketMeshSeam(
                             )
                         }
                     }
-                    val intentionalRemoteClose =
-                        remoteReason?.message == "Link pump stopped" ||
-                            remoteReason?.message == "Seam closed"
-                    if (!cancelled && !isClosed.get() && !intentionalRemoteClose) {
+                    val shouldRedial =
+                        remoteReason == null ||
+                            (remoteReason.code != KtorCloseReason.Codes.NORMAL.code &&
+                                remoteReason.code != KtorCloseReason.Codes.TRY_AGAIN_LATER.code) ||
+                            remoteReason.message ==
+                                "Superseded by tie-break preferred connection" ||
+                            remoteReason.message == "Superseded by new instance session" ||
+                            remoteReason.message ==
+                                "Deduplicated connection in favor of existing link"
+                    shouldRetryAfterClose = shouldRedial
+                    if (!isOutgoing && !cancelled && !isClosed.get() && shouldRedial) {
                         latestAds[peerId]?.let(::launchOutgoingConnectJob)
                     }
                 }
             }
         }
+        return shouldRetryAfterClose
     }
 
     override suspend fun sendTo(peer: PeerId, payload: ByteArray) {
@@ -883,15 +922,9 @@ internal class MdnsWebSocketMeshSeam(
             _state.value = SeamState.Torn(reason)
             LoopbackDiscoveryRegistry.unregister(advertisement)
             registerJob?.cancel()
-            if (advertiser != null && registerJob?.isCompleted == true) {
-                withContext(NonCancellable + Dispatchers.IO) {
+            if (advertiser != null) {
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                     runSuspendCatching { advertiser.unregister() }
-                }
-            } else if (advertiser != null) {
-                scope.launch(Dispatchers.IO) {
-                    withContext(NonCancellable + Dispatchers.IO) {
-                        runSuspendCatching { advertiser.unregister() }
-                    }
                 }
             }
             incomingChannel.close()
