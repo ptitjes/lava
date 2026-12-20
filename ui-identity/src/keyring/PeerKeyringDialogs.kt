@@ -26,10 +26,8 @@ import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaDialog
-import io.github.ptitjes.lava.ui.kit.LavaInputOutline
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaText
-import io.github.ptitjes.lava.ui.kit.LavaTextArea
 import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.kit.qr.LavaQrCode
 import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
@@ -194,97 +192,6 @@ private fun ShareDialogActions(
         LavaButton(onClick = onCopy) {
             LavaText(
                 text = if (isCopied) "Copied!" else "Copy Link",
-                style = typography.bodyMedium.copy(color = colors.textOnAccent),
-            )
-        }
-    }
-}
-
-@Composable
-internal fun ImportContactCardDialog(
-    inputText: String,
-    errorMessage: String?,
-    onInputChange: (String) -> Unit,
-    onImport: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val colors = LavaTheme.colors
-    val spacing = LavaTheme.spacing
-    val typography = LavaTheme.typography
-
-    val importState =
-        rememberSyncedTextFieldState(
-            value = inputText,
-            onValueChange = onInputChange,
-        )
-
-    LavaDialog(
-        onDismissRequest = onDismiss,
-        title = "Import Contact Card",
-        subtitle =
-            "Paste a 'lava:user?...' contact link or JSON payload to verify its Inception and device keys.",
-    ) {
-        LavaTextArea(
-            state = importState,
-            placeholder = {
-                LavaText(
-                    "lava:user?p=persona:...&i=...&n=...",
-                    style = typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                )
-            },
-            outline =
-                if (!errorMessage.isNullOrBlank()) LavaInputOutline.Error
-                else LavaInputOutline.Normal,
-            modifier = Modifier.fillMaxWidth().height(96.dp),
-        )
-
-        if (!errorMessage.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(spacing.xs))
-            LavaText(
-                text = errorMessage,
-                style = typography.bodySmall.copy(color = colors.error, fontSize = 11.sp),
-            )
-        }
-
-        Spacer(modifier = Modifier.height(spacing.lg))
-
-        ImportDialogActions(
-            canImport = inputText.isNotBlank(),
-            onDismiss = onDismiss,
-            onImport = { onImport(inputText) },
-        )
-    }
-}
-
-@Composable
-private fun ImportDialogActions(
-    canImport: Boolean,
-    onDismiss: () -> Unit,
-    onImport: () -> Unit,
-) {
-    val colors = LavaTheme.colors
-    val spacing = LavaTheme.spacing
-    val typography = LavaTheme.typography
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End,
-    ) {
-        LavaOutlinedButton(onClick = onDismiss) {
-            LavaText(
-                text = "Cancel",
-                style = typography.bodyMedium.copy(color = colors.textPrimary),
-            )
-        }
-
-        Spacer(modifier = Modifier.width(spacing.sm))
-
-        LavaButton(
-            onClick = onImport,
-            enabled = canImport,
-        ) {
-            LavaText(
-                text = "Import & Verify",
                 style = typography.bodyMedium.copy(color = colors.textOnAccent),
             )
         }
