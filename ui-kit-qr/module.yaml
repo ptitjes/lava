@@ -15,6 +15,16 @@ dependencies:
   - $compose.ui
   - $libs.qrose
 
+dependencies@android:
+  - $libs.kscan
+  - $libs.androidx.activity.compose
+
+dependencies@iosArm64:
+  - $libs.kscan
+
+dependencies@iosSimulatorArm64:
+  - $libs.kscan
+
 test-dependencies:
   - //ui-testing
   - $compose.uiTest
