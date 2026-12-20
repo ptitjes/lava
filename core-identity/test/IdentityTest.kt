@@ -366,19 +366,94 @@ val IdentityTest by testSuite {
             assertTrue(card.verify())
         }
 
-        test("encodes contact card to lava:user URI and parses it back.") {
+        test("encodes contact card to compact lava:user URI and parses it back.") {
             val (card, _) =
                 createSamplePersonaAndCard(2, "Bob", rendezvousHint = "192.168.1.10:8888")
 
             val uri = card.toUri()
             assertTrue(uri.startsWith("lava:user?"))
+            assertFalse(uri.contains("&a="))
+            assertTrue(uri.length in 300..450, "Expected compact URI between 300 and 450 bytes, was ${uri.length}")
 
             val parsed = parseContactCardUri(uri)
             assertEquals(card.personaId, parsed.personaId)
             assertTrue(card.compactInception.contentEquals(parsed.compactInception))
             assertEquals(card.displayName, parsed.displayName)
             assertEquals(card.rendezvousHint, parsed.rendezvousHint)
-            assertEquals(card.activeDeviceSealAnnouncements, parsed.activeDeviceSealAnnouncements)
+            assertTrue(parsed.activeDeviceSealAnnouncements.isEmpty())
+            assertTrue(parsed.verify())
+        }
+
+        test("contact card URI remains compact (~300–450 bytes) even with multiple enrolled devices.") {
+            val (card, announcement1) =
+                createSamplePersonaAndCard(20, "MultiDeviceUser", rendezvousHint = "relay.example.com")
+            val keyStore = InMemoryDeviceKeyStore()
+            val personaStore = PersonaStore.open(InMemoryDurableStore(), keyStore)
+            val persona = personaStore.mint(random = Random(21))
+            val announcement2 =
+                DeviceSealAnnouncement.create(
+                    deviceKey = persona.key,
+                    personaId = card.parsedPersonaId!!,
+                    sealPublicKey = SealPrivateKey.generate().publicKey,
+                    friendlyName = "Tablet",
+                )
+            val announcement3 =
+                DeviceSealAnnouncement.create(
+                    deviceKey = persona.key,
+                    personaId = card.parsedPersonaId!!,
+                    sealPublicKey = SealPrivateKey.generate().publicKey,
+                    friendlyName = "Workstation",
+                )
+            val multiDeviceCard = card.copy(
+                activeDeviceSealAnnouncements = listOf(announcement1, announcement2, announcement3),
+            )
+
+            val uri = multiDeviceCard.toUri()
+            assertTrue(uri.startsWith("lava:user?"))
+            assertFalse(uri.contains("&a="))
+            assertTrue(uri.length in 300..480, "Expected compact URI between 300 and 480 bytes, was ${uri.length}")
+
+            val parsed = parseContactCardUri(uri)
+            assertEquals(multiDeviceCard.personaId, parsed.personaId)
+            assertTrue(multiDeviceCard.compactInception.contentEquals(parsed.compactInception))
+            assertEquals(multiDeviceCard.displayName, parsed.displayName)
+            assertEquals(multiDeviceCard.rendezvousHint, parsed.rendezvousHint)
+            assertTrue(parsed.activeDeviceSealAnnouncements.isEmpty())
+        }
+
+        test("parses legacy lava:user URI containing active device seal announcements.") {
+            val (card, announcement) =
+                createSamplePersonaAndCard(22, "LegacyBob", rendezvousHint = "192.168.1.10:8888")
+            val compactUri = card.toUri()
+            val announcementsJson =
+                kotlinx.serialization.json.Json.encodeToString(
+                    kotlinx.serialization.builtins.ListSerializer(DeviceSealAnnouncement.serializer()),
+                    listOf(announcement),
+                )
+            @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+            val encodedAnnouncements =
+                kotlin.io.encoding.Base64.UrlSafe.encode(announcementsJson.encodeToByteArray())
+            val legacyUri = "$compactUri&a=$encodedAnnouncements"
+
+            val parsed = parseContactCardUri(legacyUri)
+            assertEquals(card.personaId, parsed.personaId)
+            assertTrue(card.compactInception.contentEquals(parsed.compactInception))
+            assertEquals(card.displayName, parsed.displayName)
+            assertEquals(card.rendezvousHint, parsed.rendezvousHint)
+            assertEquals(listOf(announcement), parsed.activeDeviceSealAnnouncements)
+            assertTrue(parsed.verify())
+        }
+
+        test("ContactCard.toJson() continues to serialize all fields including active device seal announcements.") {
+            val (card, announcement) =
+                createSamplePersonaAndCard(23, "FullCard", rendezvousHint = "relay.local")
+            val json = card.toJson()
+            assertTrue(json.contains("activeDeviceSealAnnouncements"))
+            assertTrue(json.contains("FullCard's Device"))
+
+            val parsed = ContactCard.parse(json)
+            assertEquals(card, parsed)
+            assertEquals(listOf(announcement), parsed.activeDeviceSealAnnouncements)
             assertTrue(parsed.verify())
         }
 
