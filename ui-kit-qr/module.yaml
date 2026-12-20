@@ -25,6 +25,9 @@ dependencies@iosArm64:
 dependencies@iosSimulatorArm64:
   - $libs.kscan
 
+dependencies@wasmJs:
+  - $libs.kscan
+
 test-dependencies:
   - //ui-testing
   - $compose.uiTest

@@ -1,9 +1,32 @@
 package io.github.ptitjes.lava.ui.kit.qr
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.theme.LavaTheme
+import org.ncgroup.kscan.BarcodeFormat
+import org.ncgroup.kscan.BarcodeResult
+import org.ncgroup.kscan.ScannerController
+import org.ncgroup.kscan.ScannerView
 
-public actual val isCameraQrScanningSupported: Boolean = false
+public actual val isCameraQrScanningSupported: Boolean = true
 
 @Composable
 public actual fun LavaQrScanner(
@@ -13,8 +36,65 @@ public actual fun LavaQrScanner(
     onScanError: ((Throwable) -> Unit)?,
     onFallbackToManual: (() -> Unit)?,
 ) {
-    QrScannerUnsupportedCard(
-        onFallbackToManual = onFallbackToManual,
+    val colors = LavaTheme.colors
+    val spacing = LavaTheme.spacing
+
+    val scannerController = remember { ScannerController() }
+    var scanSessionKey by remember { mutableIntStateOf(0) }
+    var statusText by remember { mutableStateOf("Align QR code within frame") }
+    var hasScanned by remember { mutableStateOf(false) }
+
+    Column(
         modifier = modifier,
-    )
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val shape = RoundedCornerShape(16.dp)
+        Box(
+            modifier =
+                Modifier
+                    .size(220.dp)
+                    .clip(shape)
+                    .background(Color(0xFF1E1E1E))
+                    .border(2.dp, colors.accentPrimary.copy(alpha = 0.8f), shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            key(scanSessionKey) {
+                ScannerView(
+                    codeTypes = listOf(BarcodeFormat.FORMAT_QR_CODE),
+                    scannerController = scannerController,
+                    filter = { barcode -> filter(barcode.data) },
+                    result = { result ->
+                        when (result) {
+                            is BarcodeResult.OnSuccess -> {
+                                if (filter(result.barcode.data)) {
+                                    hasScanned = true
+                                    statusText = "QR code scanned"
+                                    onScanSuccess(result.barcode.data)
+                                }
+                            }
+                            is BarcodeResult.OnFailed -> {
+                                statusText = "Scan failed: ${result.exception.message ?: "Unknown error"}"
+                                onScanError?.invoke(result.exception)
+                            }
+                        }
+                    },
+                )
+            }
+            QrScannerViewfinderOverlay()
+        }
+
+        Spacer(modifier = Modifier.height(spacing.sm))
+
+        QrScannerControlBar(
+            statusText = statusText,
+            isTorchSupported = false,
+            isTorchEnabled = false,
+            onToggleTorch = {},
+            onScanAgain = {
+                hasScanned = false
+                statusText = "Align QR code within frame"
+                scanSessionKey++
+            },
+        )
+    }
 }
