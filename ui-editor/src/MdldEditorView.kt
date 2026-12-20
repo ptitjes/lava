@@ -87,6 +87,7 @@ import io.github.ptitjes.lava.ui.editor.toolbar.QuoteIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.StrikethroughIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.TaskListIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.UnderlineIcon
+import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.util.shortcutKey
 import kotlinx.coroutines.delay
@@ -120,8 +121,11 @@ public fun MdLdEditorView(
         }
     }
 
-    LaunchedEffect(controller) {
-        onRequestFocus()
+    val isTouchPlatform = LocalLavaUiCapabilities.current.isTouchPlatform
+    LaunchedEffect(controller, isTouchPlatform) {
+        if (!isTouchPlatform) {
+            onRequestFocus()
+        }
     }
 
     val rope by controller.rope.collectAsState()

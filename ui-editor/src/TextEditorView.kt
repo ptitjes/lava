@@ -79,6 +79,7 @@ import io.github.ptitjes.lava.ui.editor.canvas.rememberCaretBlinkAlpha
 import io.github.ptitjes.lava.ui.editor.ime.editorTextInput
 import io.github.ptitjes.lava.ui.editor.toolbar.EditorActionToolbar
 import io.github.ptitjes.lava.ui.editor.toolbar.EditorInlineActionBar
+import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.util.shortcutKey
 import kotlin.time.Clock
@@ -118,8 +119,11 @@ public fun TextEditorView(
         }
     }
 
-    LaunchedEffect(controller) {
-        onRequestFocus()
+    val isTouchPlatform = LocalLavaUiCapabilities.current.isTouchPlatform
+    LaunchedEffect(controller, isTouchPlatform) {
+        if (!isTouchPlatform) {
+            onRequestFocus()
+        }
     }
 
     val rope by controller.rope.collectAsState()
@@ -654,38 +658,36 @@ public fun Modifier.editorPointerSelectionInput(
                                     isDragging = false
                                     longPressStartPos = pos
                                     val pressHitIndex = hit.documentIndex
-                                    longPressJob =
-                                        scope.launch {
-                                            delay(longPressTimeoutMs)
-                                            longPressJob = null
-                                            longPressStartPos = null
-                                            hapticFeedback.performHapticFeedback(
-                                                HapticFeedbackType.LongPress,
+                                    longPressJob = scope.launch {
+                                        delay(longPressTimeoutMs)
+                                        longPressJob = null
+                                        longPressStartPos = null
+                                        hapticFeedback.performHapticFeedback(
+                                            HapticFeedbackType.LongPress,
+                                        )
+                                        val currentRope = controller.rope.value
+                                        val wordRange = controller.resolveWordRangeAt(pressHitIndex)
+                                        val hasSelectableWord =
+                                            !wordRange.isEmpty() &&
+                                                wordRange.first < currentRope.length &&
+                                                !currentRope[wordRange.first].isWhitespace()
+                                        if (hasSelectableWord) {
+                                            val wordStart = wordRange.first
+                                            val wordEnd = wordRange.last + 1
+                                            controller.setSelection(
+                                                anchorIndex = wordStart,
+                                                focusIndex = wordEnd,
+                                                triggerInlineBarSettle = false,
                                             )
-                                            val currentRope = controller.rope.value
-                                            val wordRange =
-                                                controller.resolveWordRangeAt(pressHitIndex)
-                                            val hasSelectableWord =
-                                                !wordRange.isEmpty() &&
-                                                    wordRange.first < currentRope.length &&
-                                                    !currentRope[wordRange.first].isWhitespace()
-                                            if (hasSelectableWord) {
-                                                val wordStart = wordRange.first
-                                                val wordEnd = wordRange.last + 1
-                                                controller.setSelection(
-                                                    anchorIndex = wordStart,
-                                                    focusIndex = wordEnd,
-                                                    triggerInlineBarSettle = false,
-                                                )
-                                                controller.showInlineActionBar()
-                                                dragAnchorIndex = wordStart
-                                                dragInitialWordRange = wordStart until wordEnd
-                                                isDragging = true
-                                            } else {
-                                                controller.setCollapsedCaret(pressHitIndex)
-                                                controller.showInlineActionBar()
-                                            }
+                                            controller.showInlineActionBar()
+                                            dragAnchorIndex = wordStart
+                                            dragInitialWordRange = wordStart until wordEnd
+                                            isDragging = true
+                                        } else {
+                                            controller.setCollapsedCaret(pressHitIndex)
+                                            controller.showInlineActionBar()
                                         }
+                                    }
                                 }
                                 else -> {
                                     controller.setCollapsedCaret(hit.documentIndex)
