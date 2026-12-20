@@ -1,3 +1,5 @@
+@file:Suppress("LongMethod", "CyclomaticComplexMethod")
+
 package io.github.ptitjes.lava.ui.workbench
 
 import androidx.compose.foundation.BorderStroke
