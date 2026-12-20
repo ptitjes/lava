@@ -1,9 +1,13 @@
 package io.github.ptitjes.lava.search
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
@@ -554,6 +558,27 @@ val OmnisearchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
                 onNodeWithText("No matching commands found").assertExists()
                 onNodeWithText("Commands").assertExists()
             
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders cleanly without overflow at compact phone width") {
+            val events = TestEventSink<OmnisearchScreen.Event>()
+            val state = OmnisearchScreen.State(
+                query = "",
+                mode = OmnisearchMode.DocumentSearch(results = emptyList()),
+                selectedIndex = 0,
+                eventSink = events::invoke,
+            )
+
+            setContent {
+                LavaTheme {
+                    Box(modifier = Modifier.size(360.dp, 640.dp)) {
+                        OmnisearchUi(state = state)
+                    }
+                }
+            }
+
+            onNodeWithText("Type to search workspace documents…").assertExists()
         }
     }
 }

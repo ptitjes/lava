@@ -51,6 +51,7 @@ public fun LavaDialog(
     width: Dp = 440.dp,
     content: @Composable () -> Unit,
 ) {
+    LavaBackHandler(enabled = true, onBack = onDismissRequest)
     val host = LocalLavaDialogHost.current
     if (host != null) {
         host.Dialog(

@@ -1,8 +1,20 @@
 package io.github.ptitjes.lava.ui.contracts
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.testing.composeUiTest
+import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -12,7 +24,7 @@ import us.tractat.kuilt.identity.Inception
 import us.tractat.kuilt.identity.PersonaStore
 import us.tractat.kuilt.store.InMemoryDurableStore
 
-val UiContractsTest by testSuite {
+val UiContractsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
     testSuite("AppLifecycle") {
         test("closes registered closeables idempotently.") {
             val lifecycle = AppLifecycle()
@@ -134,6 +146,35 @@ val UiContractsTest by testSuite {
             val afterClose = split.closeTab("tab-2")
             assertNotNull(afterClose)
             assertEquals(listOf("tab-1"), afterClose.allTabs().map { it.id })
+        }
+    }
+
+    testSuite("DefaultWorkbenchShellHost OverlayHost") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("presents compact overlays as full-screen modals with Back and Close headers.") {
+            var dismissed = false
+            setContent {
+                LavaTheme {
+                    Box(modifier = Modifier.size(360.dp, 640.dp)) {
+                        DefaultWorkbenchShellHost.OverlayHost(
+                            overlay = WorkbenchOverlay.QuickSwitcher,
+                            onDismiss = { dismissed = true },
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                LavaText("Search Content")
+                            }
+                        }
+                    }
+                }
+            }
+
+            onNodeWithText("Quick Switcher").assertExists()
+            onNodeWithText("Back").assertExists()
+            onNodeWithText("✕").assertExists()
+            onNodeWithText("Search Content").assertExists()
+
+            onNodeWithText("Back").performClick()
+            assertTrue(dismissed)
         }
     }
 }
