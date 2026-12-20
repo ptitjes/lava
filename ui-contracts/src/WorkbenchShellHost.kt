@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -27,7 +29,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import io.github.ptitjes.lava.ui.components.DrawerCard
 import io.github.ptitjes.lava.ui.kit.LavaBackHandler
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextButton
@@ -156,17 +157,49 @@ private fun ExpandedOverlayHost(
                 }
             }
         }
-        is WorkbenchOverlay.DiagnosticsDrawer -> {
-            DrawerCard(onDismissRequest = onDismiss) { content(overlay) }
+        is WorkbenchOverlay.DiagnosticsDrawer,
+        is WorkbenchOverlay.Settings,
+        is WorkbenchOverlay.DeviceManagement -> {
+            ExpandedCenteredModal(onDismiss = onDismiss) { content(overlay) }
         }
         is WorkbenchOverlay.ShareRoot -> {
             content(overlay)
         }
-        is WorkbenchOverlay.Settings -> {
-            DrawerCard(onDismissRequest = onDismiss) { content(overlay) }
-        }
-        is WorkbenchOverlay.DeviceManagement -> {
-            DrawerCard(onDismissRequest = onDismiss) { content(overlay) }
+    }
+}
+
+@Composable
+private fun ExpandedCenteredModal(
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val colors = LavaTheme.colors
+    Box(
+        modifier =
+            Modifier.fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.5f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier =
+                Modifier.padding(24.dp)
+                    .widthIn(max = 680.dp)
+                    .fillMaxHeight(0.85f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .shadow(16.dp, RoundedCornerShape(12.dp))
+                    .background(colors.surfaceElevated)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+        ) {
+            content()
         }
     }
 }

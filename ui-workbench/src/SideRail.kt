@@ -12,6 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.ui.kit.LavaSelectableIconButton
@@ -60,7 +62,10 @@ internal fun SideRailItem(
         LavaSelectableIconButton(
             selected = selected,
             onClick = onClick,
-            modifier = modifier.size(28.dp),
+            modifier =
+                modifier.size(28.dp).semantics {
+                    contentDescription = tooltip
+                },
         ) {
             icon(if (selected) colors.textPrimary else colors.textSecondary)
         }

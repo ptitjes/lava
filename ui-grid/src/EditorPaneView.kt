@@ -1,9 +1,12 @@
 package io.github.ptitjes.lava.ui.grid
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
@@ -16,7 +19,10 @@ import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.contracts.EditorGridScreen
 import io.github.ptitjes.lava.ui.contracts.EditorTab
 import io.github.ptitjes.lava.ui.contracts.PaneNode
+import io.github.ptitjes.lava.ui.kit.LavaButton
+import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
@@ -100,15 +106,49 @@ private fun EmptyPanePlaceholder(
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
+    val spacing = LavaTheme.spacing
+    val capabilities = LocalLavaUiCapabilities.current
 
     Box(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().padding(spacing.md),
         contentAlignment = Alignment.Center,
     ) {
-        LavaText(
-            text = "No open documents in this pane",
-            style = typography.bodyMedium,
-            color = colors.textMuted,
-        )
+        if (capabilities.isCompact || capabilities.isTouchPlatform) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(spacing.md),
+            ) {
+                LavaText(
+                    text = "No open document",
+                    style = typography.titleSmall,
+                    color = colors.textPrimary,
+                )
+                LavaText(
+                    text = "Choose an action to start writing",
+                    style = typography.bodySmall,
+                    color = colors.textMuted,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LavaButton(onClick = {}) {
+                        LavaText("Open Explorer", style = typography.labelMedium)
+                    }
+                    LavaOutlinedButton(onClick = {}) {
+                        LavaText("New Document", style = typography.labelMedium)
+                    }
+                    LavaOutlinedButton(onClick = {}) {
+                        LavaText("Search", style = typography.labelMedium)
+                    }
+                }
+            }
+        } else {
+            LavaText(
+                text = "No open documents in this pane",
+                style = typography.bodyMedium,
+                color = colors.textMuted,
+            )
+        }
     }
 }

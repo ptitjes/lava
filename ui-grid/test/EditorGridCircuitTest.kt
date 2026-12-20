@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.ui.grid
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -51,6 +52,9 @@ import io.github.ptitjes.lava.ui.contracts.WorkbenchGeometrySerializer
 import io.github.ptitjes.lava.ui.contracts.allLeaves
 import io.github.ptitjes.lava.ui.contracts.allTabs
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LavaUiCapabilities
+import io.github.ptitjes.lava.ui.kit.LavaWidthClass
+import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
@@ -881,6 +885,31 @@ val EditorGridCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
 
                     cancelAndIgnoreRemainingEvents()
                 }
+        }
+    }
+
+    testSuite("Compact empty editor state") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders touch CTA buttons in compact capabilities mode") {
+            setContent {
+                CompositionLocalProvider(
+                    LocalLavaUiCapabilities provides LavaUiCapabilities(widthClass = LavaWidthClass.Compact),
+                ) {
+                    LavaTheme {
+                        EditorPaneView(
+                            leaf = PaneNode.Leaf(id = "leaf-1", tabs = emptyList(), activeTabId = null),
+                            draggedTab = null,
+                            hoveredLeafId = null,
+                            draggedTabQuadrant = null,
+                            eventSink = {},
+                        )
+                    }
+                }
+            }
+
+            onNodeWithText("Open Explorer").assertExists()
+            onNodeWithText("New Document").assertExists()
+            onNodeWithText("Search").assertExists()
         }
     }
 }

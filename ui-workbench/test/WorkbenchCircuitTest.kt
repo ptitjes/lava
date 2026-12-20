@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.ui.workbench
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.contentDescription
@@ -696,7 +697,7 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         
     }
 
-    composeUiTest("renders compact mobile shell with bottom navigation bar and DrawerCard sheets below 600dp") {
+    composeUiTest("renders compact mobile shell with compact top bar below 600dp") {
             setContent {
                 LavaTheme {
                     androidx.compose.foundation.layout.Box(
@@ -712,6 +713,7 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                                     activeRootId = "vault-1",
                                     activeDocId = "doc-1",
                                     activeDocumentTitle = "Mobile Doc",
+                                    openDocumentCount = 3,
                                 ),
                             childContent = { screen, _, _ ->
                                 androidx.compose.foundation.layout.Box(
@@ -726,13 +728,108 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 }
             }
 
-            onNode(androidx.compose.ui.test.hasContentDescription("EXPLORER")).assertExists()
-            onNode(androidx.compose.ui.test.hasContentDescription("EDITOR")).assertExists()
-            onNode(androidx.compose.ui.test.hasContentDescription("SEARCH")).assertExists()
-            onNode(androidx.compose.ui.test.hasContentDescription("KEYRING")).assertExists()
-            onNode(androidx.compose.ui.test.hasContentDescription("SETTINGS")).assertDoesNotExist()
+            onNode(androidx.compose.ui.test.hasContentDescription("Toggle Navigation Drawer")).assertExists()
+            onNode(androidx.compose.ui.test.hasText("Mobile Doc")).assertExists()
+            onNode(androidx.compose.ui.test.hasText("3")).assertExists()
             onNode(androidx.compose.ui.test.hasContentDescription("Settings")).assertExists()
-        
+
+            // Bottom navigation bar should not exist
+            onNode(androidx.compose.ui.test.hasContentDescription("EDITOR")).assertDoesNotExist()
+
+            // Open left navigation drawer
+            onNode(androidx.compose.ui.test.hasContentDescription("Toggle Navigation Drawer")).performClick()
+            onNode(androidx.compose.ui.test.hasContentDescription("Explorer")).assertExists()
+            onNode(androidx.compose.ui.test.hasContentDescription("Search")).assertExists()
+            onNode(androidx.compose.ui.test.hasContentDescription("Keyring")).assertExists()
+            onNode(androidx.compose.ui.test.hasContentDescription("Backlinks")).assertExists()
+    }
+
+    composeUiTest("compact shell auto-closes navigation drawer when document is selected") {
+            var selectedDocId: String? = null
+            setContent {
+                LavaTheme {
+                    androidx.compose.foundation.layout.Box(
+                        modifier =
+                            androidx.compose.ui.Modifier.size(
+                                width = 420.dp,
+                                height = 800.dp,
+                            ),
+                    ) {
+                        WorkbenchUi(
+                            state =
+                                WorkbenchScreen.State(
+                                    activeRootId = "vault-1",
+                                    activeDocId = "doc-1",
+                                    activeDocumentTitle = "Mobile Doc",
+                                    eventSink = { event ->
+                                        if (event is WorkbenchScreen.Event.SelectDocument) {
+                                            selectedDocId = event.docId
+                                        }
+                                    },
+                                ),
+                            childContent = { screen, _, onNavEvent ->
+                                if (screen is io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen) {
+                                    androidx.compose.foundation.layout.Box(
+                                        modifier =
+                                            androidx.compose.ui.Modifier.clickable {
+                                                onNavEvent(
+                                                    com.slack.circuit.foundation.NavEvent.GoTo(
+                                                        io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen(
+                                                            rootId = io.github.ptitjes.lava.core.foundation.RootId("vault-1"),
+                                                            docId = io.github.ptitjes.lava.core.foundation.DocId("doc-2"),
+                                                        ),
+                                                    ),
+                                                )
+                                            }.semantics {
+                                                contentDescription = "mock-tree-item"
+                                            },
+                                    ) {
+                                        io.github.ptitjes.lava.ui.kit.LavaText("Select Doc 2")
+                                    }
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+
+            // Open drawer
+            onNode(androidx.compose.ui.test.hasContentDescription("Toggle Navigation Drawer")).performClick()
+            onNode(androidx.compose.ui.test.hasContentDescription("mock-tree-item")).assertExists()
+
+            // Click document item
+            onNode(androidx.compose.ui.test.hasContentDescription("mock-tree-item")).performClick()
+            assertEquals("doc-2", selectedDocId)
+
+            // Drawer should now be closed
+            onNode(androidx.compose.ui.test.hasContentDescription("mock-tree-item")).assertDoesNotExist()
+    }
+
+    composeUiTest("compact shell renders inspector panel as right drawer when isInspectorVisible is true") {
+            setContent {
+                LavaTheme {
+                    androidx.compose.foundation.layout.Box(
+                        modifier =
+                            androidx.compose.ui.Modifier.size(
+                                width = 420.dp,
+                                height = 800.dp,
+                            ),
+                    ) {
+                        WorkbenchUi(
+                            state =
+                                WorkbenchScreen.State(
+                                    activeRootId = "vault-1",
+                                    activeDocId = "doc-1",
+                                    activeDocumentTitle = "Mobile Doc",
+                                    isInspectorVisible = true,
+                                ),
+                            childContent = { _, _, _ -> },
+                        )
+                    }
+                }
+            }
+
+            onNode(androidx.compose.ui.test.hasText("INFO")).assertExists()
     }
 
     composeUiTest("clicking Settings button in top bar triggers OpenSettings event") {
