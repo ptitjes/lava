@@ -471,6 +471,7 @@ public class LavaNetworkRoomManager(
                 var justFastReelect = false
                 var justLostHost = false
                 var silentPeerBackoffMs: Long? = null
+                var silentPeerBackoffCount = 0
                 while (isActive) {
                     if (justSteppedDown) {
                         delay(150.milliseconds)
@@ -571,6 +572,7 @@ public class LavaNetworkRoomManager(
                     }
 
                     if (joinedRoom != null) {
+                        silentPeerBackoffCount = 0
                         runActiveRoomSession(joinedRoom, rKey)
                         justSteppedDown = steppedDownForHandoff.exchange(false)
                         justFastReelect = fastReelectForHandoff.exchange(false)
@@ -613,10 +615,12 @@ public class LavaNetworkRoomManager(
                         val prioritiesAfterSettle = lobby.priorities.value
                         if (
                             peersAfterSettle.size > 1 &&
-                                !prioritiesAfterSettle.keys.containsAll(peersAfterSettle)
+                                !prioritiesAfterSettle.keys.containsAll(peersAfterSettle) &&
+                                silentPeerBackoffCount == 0
                         ) {
                             val minPeer = peersAfterSettle.minByOrNull { it.value }
                             silentPeerBackoffMs = if (lobby.selfId == minPeer) 150L else 450L
+                            silentPeerBackoffCount++
                             continue
                         }
                         val hostAdmission =
@@ -682,6 +686,7 @@ public class LavaNetworkRoomManager(
                     }
 
                     if (adoptedRoom != null) {
+                        silentPeerBackoffCount = 0
                         runActiveRoomSession(adoptedRoom, rKey)
                         justSteppedDown = steppedDownForHandoff.exchange(false)
                         justFastReelect = fastReelectForHandoff.exchange(false)
