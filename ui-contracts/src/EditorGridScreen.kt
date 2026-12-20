@@ -24,6 +24,10 @@ public data class EditorGridScreen(
 
         public data class CloseTab(val tabId: String) : Event
 
+        public data class CloseOtherTabs(val keepTabId: String) : Event
+
+        public data object CloseAllTabs : Event
+
         public data class SelectTab(val leafId: String, val tabId: String) : Event
 
         public data class FocusPane(val leafId: String) : Event

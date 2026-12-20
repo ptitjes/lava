@@ -43,6 +43,10 @@ public interface WorkbenchWindowCoordinator : AutoCloseable {
 
     public fun closeTab(tabId: String, windowId: String? = null)
 
+    public fun closeOtherTabs(keepTabId: String, windowId: String? = null)
+
+    public fun closeAllTabs(windowId: String? = null)
+
     public fun selectTab(tabId: String, leafId: String, windowId: String? = null)
 
     public fun pinTab(tabId: String, windowId: String? = null)
@@ -177,6 +181,24 @@ public class InMemoryWorkbenchWindowCoordinator(
                 } else {
                     nextPane.allLeaves().firstOrNull()?.id
                 }
+            nextPane to nextLeafId
+        }
+    }
+
+    override fun closeOtherTabs(keepTabId: String, windowId: String?) {
+        updatePaneTree(windowId) { pane, _ ->
+            val nextPane = pane.closeOtherTabs(keepTabId).pruneEmptyLeaves()
+            val nextLeafId =
+                nextPane.findLeafContainingTab(keepTabId)?.id
+                    ?: nextPane.allLeaves().firstOrNull()?.id
+            nextPane to nextLeafId
+        }
+    }
+
+    override fun closeAllTabs(windowId: String?) {
+        updatePaneTree(windowId) { pane, _ ->
+            val nextPane = pane.closeAllTabs().pruneEmptyLeaves()
+            val nextLeafId = nextPane.allLeaves().firstOrNull()?.id
             nextPane to nextLeafId
         }
     }

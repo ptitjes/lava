@@ -188,6 +188,18 @@ public data class WorkbenchScreen(
         public data object StartUsageTour : Event
 
         public data object SkipUsageTour : Event
+
+        public data class CloseTab(val tabId: String) : Event
+
+        public data class PinTab(val tabId: String) : Event
+
+        public data class UnpinTab(val tabId: String) : Event
+
+        public data class CloseOtherTabs(val keepTabId: String) : Event
+
+        public data object CloseAllTabs : Event
+
+        public data object CreateNewDocument : Event
     }
 
     public data class State(
@@ -195,6 +207,8 @@ public data class WorkbenchScreen(
         val activeDocId: String? = null,
         val activeDocumentTitle: String = "Untitled",
         val openDocumentCount: Int = 1,
+        val openTabs: List<EditorTab> = emptyList(),
+        val activeTabId: String? = null,
         val activeHeading: String? = null,
         val breadcrumbSegments: List<BreadcrumbSegment> = emptyList(),
         val canGoBack: Boolean = false,
