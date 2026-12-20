@@ -232,7 +232,10 @@ public class WorkbenchPresenter(
 
         val windowGeometry by
             (coordinator?.geometry ?: flowOf(null)).collectAsRetainedState(initial = null)
-        val openTabs = windowGeometry?.rootPane?.allTabs() ?: emptyList()
+        val openTabs =
+            windowGeometry?.let { geom ->
+                geom.rootPane.allTabs() + geom.detachedWindows.flatMap { it.rootPane.allTabs() }
+            } ?: emptyList()
         val activeTabId =
             windowGeometry?.activeLeafId?.let {
                 windowGeometry?.rootPane?.findLeaf(it)?.activeTabId

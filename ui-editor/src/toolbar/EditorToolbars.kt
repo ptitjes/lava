@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,6 +27,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -128,6 +131,95 @@ public fun EditorActionToolbar(
                 horizontalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
                 trailingActions()
+
+                LavaSegmentedControl(
+                    segments =
+                        listOf(
+                            LavaSegment(
+                                value = EditorMode.Edit,
+                                tooltip = "Edit Mode",
+                                testTag = "toolbar_mode_edit",
+                                content = { EditModeIcon() },
+                            ),
+                            LavaSegment(
+                                value = EditorMode.View,
+                                tooltip = "View Mode (Read-Only)",
+                                testTag = "toolbar_mode_view",
+                                content = { ViewModeIcon() },
+                            ),
+                        ),
+                    selected = mode,
+                    onSelect = onModeChange,
+                )
+            }
+        }
+    }
+}
+
+private val LocalCompactIslandToolbar = compositionLocalOf { false }
+
+/**
+ * Floating pill-shaped editing toolbar island rendered as a bottom overlay on compact (phone)
+ * viewports when the editor has cursor focus or an active selection.
+ */
+@Composable
+public fun CompactEditorToolbarIsland(
+    mode: EditorMode,
+    canUndo: Boolean,
+    canRedo: Boolean,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onModeChange: (EditorMode) -> Unit,
+    modifier: Modifier = Modifier,
+    formattingActions: @Composable RowScope.() -> Unit = {},
+    trailingActions: @Composable RowScope.() -> Unit = {},
+) {
+    val colors = LavaTheme.colors
+    val spacing = LavaTheme.spacing
+    val pillShape = RoundedCornerShape(28.dp)
+
+    Box(
+        modifier =
+            modifier
+                .padding(horizontal = spacing.sm, vertical = spacing.xs)
+                .clip(pillShape)
+                .background(colors.surfaceElevated)
+                .pointerInput(Unit) {}
+                .testTag("compact_editor_toolbar_island"),
+    ) {
+        CompositionLocalProvider(
+            LocalEditorIconSize provides 20.dp,
+            LocalCompactIslandToolbar provides true,
+        ) {
+            Row(
+                modifier =
+                    Modifier.horizontalScroll(rememberScrollState())
+                        .padding(horizontal = spacing.xs, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (mode == EditorMode.Edit) {
+                    EditorToolbarButton(
+                        icon = { UndoIcon() },
+                        tooltip = "Undo",
+                        enabled = canUndo,
+                        testTag = "toolbar_undo",
+                        onClick = onUndo,
+                    )
+                    EditorToolbarButton(
+                        icon = { RedoIcon() },
+                        tooltip = "Redo",
+                        enabled = canRedo,
+                        testTag = "toolbar_redo",
+                        onClick = onRedo,
+                    )
+
+                    formattingActions()
+                }
+
+                trailingActions()
+
+                EditorToolbarDivider()
 
                 LavaSegmentedControl(
                     segments =
@@ -301,17 +393,25 @@ public fun EditorToolbarButton(
             else -> colors.textPrimary
         }
 
+    val isCompactIsland = LocalCompactIslandToolbar.current
     val buttonContent =
         @Composable {
             val tagMod = if (testTag != null) modifier.testTag(testTag) else modifier
-            val hPadding = if (icon != null && label == null) spacing.xs else spacing.sm
+            val hPadding =
+                when {
+                    isCompactIsland && icon != null && label == null -> 2.dp
+                    isCompactIsland -> spacing.xs
+                    icon != null && label == null -> spacing.xs
+                    else -> spacing.sm
+                }
+            val buttonMinSize = if (isCompactIsland) 34.dp else 26.dp
 
             LavaSelectableIconButton(
                 selected = isActive,
                 onClick = onClick,
                 enabled = enabled,
                 modifier =
-                    tagMod.height(26.dp).sizeIn(minWidth = 26.dp).focusProperties {
+                    tagMod.height(buttonMinSize).sizeIn(minWidth = buttonMinSize).focusProperties {
                         canFocus = false
                     },
             ) {
@@ -331,7 +431,7 @@ public fun EditorToolbarButton(
                                         fontStyle = fontStyle,
                                         fontFamily = fontFamily,
                                         textDecoration = textDecoration,
-                                        fontSize = 12.sp,
+                                        fontSize = if (isCompactIsland) 14.sp else 12.sp,
                                     ),
                                 color = contentColor,
                             )
