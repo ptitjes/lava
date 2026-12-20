@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.ui.identity.onboarding
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
@@ -16,6 +17,8 @@ import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.identity.IdentityTestGraph
 import io.github.ptitjes.lava.ui.identity.createTestCoreGraph
+import io.github.ptitjes.lava.ui.kit.LavaUiCapabilities
+import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import us.tractat.kuilt.crdt.ReplicaId
@@ -113,6 +116,32 @@ val OnboardingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
 
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    composeUiTest("OnboardingHubPresenter routes PairExistingDevice to SCANNER_AUTHORIZE on phone") {
+        val navigator = FakeNavigator(OnboardingHubScreen)
+        val presenter = OnboardingHubPresenter(navigator = navigator)
+        lateinit var state: OnboardingHubScreen.State
+
+        setContent {
+            CompositionLocalProvider(
+                LocalLavaUiCapabilities provides LavaUiCapabilities(isTouchPlatform = true),
+            ) {
+                state = presenter.present()
+            }
+        }
+
+        runOnIdle {
+            state.eventSink(OnboardingHubScreen.Event.PairExistingDevice)
+        }
+
+        assertEquals(
+            DevicePairingScreen(
+                initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE,
+                enrollOnly = true,
+            ),
+            navigator.awaitNextScreen(),
+        )
     }
 
     composeUiTest("OnboardingHubUi renders primary tiles and secondary restore action and dispatches events") {

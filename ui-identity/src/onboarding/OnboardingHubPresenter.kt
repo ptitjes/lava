@@ -9,6 +9,7 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
+import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @AssistedInject
 public class OnboardingHubPresenter(
@@ -23,12 +24,18 @@ public class OnboardingHubPresenter(
 
     @Composable
     override fun present(): OnboardingHubScreen.State {
+        val isPhone = LavaTheme.capabilities.isTouchPlatform
         return OnboardingHubScreen.State { event ->
             when (event) {
                 OnboardingHubScreen.Event.PairExistingDevice -> {
                     navigator.goTo(
                         DevicePairingScreen(
-                            initialMode = DevicePairingScreen.Mode.HOST_ENROLL,
+                            initialMode =
+                                if (isPhone) {
+                                    DevicePairingScreen.Mode.SCANNER_AUTHORIZE
+                                } else {
+                                    DevicePairingScreen.Mode.HOST_ENROLL
+                                },
                             enrollOnly = true,
                         ),
                     )

@@ -412,6 +412,7 @@ public class DevicePairingPresenter(
             currentDeviceName = currentDeviceName,
             localUser = localUser,
             scrollable = screen.scrollable,
+            enrollOnly = screen.enrollOnly,
             showModeHeader = screen.showModeHeader,
             selectedTab = state.selectedTab,
             scannedPayload = state.scannedPayload,

@@ -166,6 +166,7 @@ public data class DevicePairingScreen(
             override val currentDeviceName: String = "Lava Device",
             override val localUser: UserIdentityState? = null,
             override val scrollable: Boolean = true,
+            override val enrollOnly: Boolean = false,
             override val showModeHeader: Boolean = true,
             override val selectedTab: Tab = Tab.CAMERA_SCANNER,
             override val scannedPayload: PairingPayloadState? = null,
