@@ -6,9 +6,10 @@ androidx-lifecycle = "2.11.0"
 androidx-sqlite = "2.7.1"
 kotlinx-coroutines = "1.11.0"
 kotlinx-collections-immutable = "0.5.2"
-kotlinx-serialization = "1.11.0"
-kotlinx-io = "0.9.1"
+kotlinx-serialization = "1.13.0"
+kotlinx-io = "0.9.3"
 kuilt = "0.7.9"
+jmdns = "3.6.5"
 cryptography = "0.6.0"
 testBalloon = "1.2.1"
 mokkery = "3.6.0"
@@ -62,7 +63,7 @@ kuilt-session-test = { module = "us.tractat.kuilt:kuilt-session-test", version.r
 kuilt-bolt = { module = "us.tractat.kuilt:kuilt-bolt", version.ref = "kuilt" }
 kuilt-nw = { module = "us.tractat.kuilt:kuilt-nw", version.ref = "kuilt" }
 kuilt-mdns = { module = "us.tractat.kuilt:kuilt-mdns", version.ref = "kuilt" }
-jmdns = { module = "org.jmdns:jmdns", version = "3.6.3" }
+jmdns = { module = "org.jmdns:jmdns", version.ref = "jmdns" }
 kuilt-websocket = { module = "us.tractat.kuilt:kuilt-websocket", version.ref = "kuilt" }
 kuilt-nearby = { module = "us.tractat.kuilt:kuilt-nearby", version.ref = "kuilt" }
 cryptography-core = { module = "dev.whyoleg.cryptography:cryptography-core", version.ref = "cryptography" }
