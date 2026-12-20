@@ -20,7 +20,6 @@ import io.github.ptitjes.lava.core.editor.controller.BaseEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 
 /**
@@ -77,7 +76,10 @@ public class EditorTextInputModifierNode(
                 inputSessionJob = coroutineScope.launch {
                     try {
                         establishTextInputSession {
-                            awaitCancellation()
+                            startEditorTextInputSession(
+                                controller = controller,
+                                applyEditCommands = ::applyEditCommands,
+                            )
                         }
                     } catch (c: CancellationException) {
                         throw c

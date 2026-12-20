@@ -39,6 +39,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -108,11 +109,15 @@ public fun MdLdEditorView(
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
     @Suppress("DEPRECATION") val clipboardManager = LocalClipboardManager.current
+    val softwareKeyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
     val onRequestFocus: () -> Unit = {
         try {
             focusRequester.requestFocus()
         } catch (_: Exception) {}
+        if (controller.mode.value == EditorMode.Edit) {
+            softwareKeyboardController?.show()
+        }
     }
 
     LaunchedEffect(controller) {
@@ -446,11 +451,7 @@ public fun MdLdEditorView(
                         controller = controller,
                         layoutRegistry = layoutRegistry,
                         listState = listState,
-                        onRequestFocus = {
-                            try {
-                                focusRequester.requestFocus()
-                            } catch (_: Exception) {}
-                        },
+                        onRequestFocus = onRequestFocus,
                         onCustomClick = { hit, isModPressed ->
                             // 1. Check if click hits a Semantic Pill
                             val pillSpanId =

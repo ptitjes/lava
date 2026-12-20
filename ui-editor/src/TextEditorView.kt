@@ -49,6 +49,7 @@ import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isPrimaryPressed
@@ -59,6 +60,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
@@ -102,11 +104,15 @@ public fun TextEditorView(
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
     @Suppress("DEPRECATION") val clipboardManager = LocalClipboardManager.current
+    val softwareKeyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
     val onRequestFocus: () -> Unit = {
         try {
             focusRequester.requestFocus()
         } catch (_: Exception) {}
+        if (controller.mode.value == EditorMode.Edit) {
+            softwareKeyboardController?.show()
+        }
     }
 
     LaunchedEffect(controller) {
@@ -201,11 +207,7 @@ public fun TextEditorView(
                         controller = controller,
                         layoutRegistry = layoutRegistry,
                         listState = listState,
-                        onRequestFocus = {
-                            try {
-                                focusRequester.requestFocus()
-                            } catch (_: Exception) {}
-                        },
+                        onRequestFocus = onRequestFocus,
                     )
                     .onGloballyPositioned { coords ->
                         layoutRegistry.viewportCoordinates = coords
@@ -575,7 +577,9 @@ public fun Modifier.editorPointerSelectionInput(
                             continue
                         }
 
-                        if (!event.buttons.isPrimaryPressed) continue
+                        if (change.type != PointerType.Touch && !event.buttons.isPrimaryPressed) {
+                            continue
+                        }
 
                         val isModPressed =
                             event.keyboardModifiers.isCtrlPressed ||
