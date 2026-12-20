@@ -383,6 +383,19 @@ public class MdnsWebSocketMeshLoom(
     }
 }
 
+private fun mdnsServiceDisplayName(sessionName: String, selfId: PeerId): String {
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    val sessionHash =
+        digest.digest(sessionName.encodeToByteArray()).take(6).joinToString("") {
+            "%02x".format(it)
+        }
+    val peerHash =
+        digest.digest(selfId.value.encodeToByteArray()).take(6).joinToString("") {
+            "%02x".format(it)
+        }
+    return "lava-$sessionHash-$peerHash"
+}
+
 internal class MdnsWebSocketMeshSeam(
     override val selfId: PeerId,
     val sessionName: String,
@@ -418,7 +431,7 @@ internal class MdnsWebSocketMeshSeam(
         MDNSServiceAdvertiser(
             serviceType = MDNSServiceType(LavaRendezvous.SERVICE_TYPE),
             jmdns = it,
-            displayName = "$sessionName (${selfId.value})",
+            displayName = mdnsServiceDisplayName(sessionName, selfId),
             port = boundPort,
             selfId = selfId,
             wsPath = wsPath,
