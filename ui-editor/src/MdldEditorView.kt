@@ -1,8 +1,13 @@
 package io.github.ptitjes.lava.ui.editor
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -10,23 +15,31 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -43,6 +56,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.core.editor.controller.MdLdEditorController
 import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
 import io.github.ptitjes.lava.core.editor.model.BlockImeOverlay
@@ -61,6 +75,7 @@ import io.github.ptitjes.lava.core.text.mdld.MdLdSemanticRole
 import io.github.ptitjes.lava.core.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.ui.contracts.BlockBadgeKind
 import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry
+import io.github.ptitjes.lava.ui.editor.canvas.EditorSelectionHandlesOverlay
 import io.github.ptitjes.lava.ui.editor.canvas.RichBlockRow
 import io.github.ptitjes.lava.ui.editor.canvas.rememberCaretBlinkAlpha
 import io.github.ptitjes.lava.ui.editor.ime.editorTextInput
@@ -74,6 +89,7 @@ import io.github.ptitjes.lava.ui.editor.toolbar.BulletListIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.CalloutIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.ClearFormattingIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.CodeBlockIcon
+import io.github.ptitjes.lava.ui.editor.toolbar.CompactEditorToolbarIsland
 import io.github.ptitjes.lava.ui.editor.toolbar.EditorActionToolbar
 import io.github.ptitjes.lava.ui.editor.toolbar.EditorInlineActionBar
 import io.github.ptitjes.lava.ui.editor.toolbar.EditorToolbarButton
@@ -87,6 +103,7 @@ import io.github.ptitjes.lava.ui.editor.toolbar.QuoteIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.StrikethroughIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.TaskListIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.UnderlineIcon
+import io.github.ptitjes.lava.ui.kit.LocalCompactChromeState
 import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.util.shortcutKey
@@ -121,16 +138,31 @@ public fun MdLdEditorView(
         }
     }
 
-    val isTouchPlatform = LocalLavaUiCapabilities.current.isTouchPlatform
+    val capabilities = LocalLavaUiCapabilities.current
+    val isTouchPlatform = capabilities.isTouchPlatform
+    val isCompact = capabilities.isCompact
+    val compactChromeState = LocalCompactChromeState.current
+    var isEditorFocused by remember { mutableStateOf(false) }
+
     LaunchedEffect(controller, isTouchPlatform) {
         if (!isTouchPlatform) {
             onRequestFocus()
         }
     }
 
+    DisposableEffect(compactChromeState) {
+        onDispose {
+            compactChromeState?.isEditorFocused = false
+            compactChromeState?.hasSelection = false
+        }
+    }
+
     val rope by controller.rope.collectAsState()
     val mode by controller.mode.collectAsState()
     val selection by controller.selection.collectAsState()
+    LaunchedEffect(compactChromeState, selection.isCollapsed) {
+        compactChromeState?.hasSelection = !selection.isCollapsed
+    }
     val imeComposition by controller.imeComposition.collectAsState()
     val activeOverlay by controller.activeOverlay.collectAsState()
     val revealRequest by controller.revealRequest.collectAsState()
@@ -206,7 +238,7 @@ public fun MdLdEditorView(
     Column(
         modifier = modifier.fillMaxSize().background(colors.surface).testTag("mdld_editor_view"),
     ) {
-        if (showTopToolbar) {
+        if (showTopToolbar && !isCompact) {
             EditorActionToolbar(
                 mode = mode,
                 canUndo = canUndo,
@@ -442,6 +474,10 @@ public fun MdLdEditorView(
                     .fillMaxWidth()
                     .editorTextInput(controller = controller, enabled = mode == EditorMode.Edit)
                     .focusRequester(focusRequester)
+                    .onFocusChanged { focusState ->
+                        isEditorFocused = focusState.isFocused
+                        compactChromeState?.isEditorFocused = focusState.isFocused
+                    }
                     .focusable()
                     .onPreviewKeyEvent { event ->
                         handleMdLdHardwareKeyEvent(
@@ -451,53 +487,6 @@ public fun MdLdEditorView(
                             onReadFromClipboard = { clipboardManager.getText()?.text },
                         )
                     }
-                    .editorPointerSelectionInput(
-                        controller = controller,
-                        layoutRegistry = layoutRegistry,
-                        listState = listState,
-                        onRequestFocus = onRequestFocus,
-                        onCustomClick = { hit, isModPressed ->
-                            // 1. Check if click hits a Semantic Pill
-                            val pillSpanId =
-                                hit.hitSemanticPillSpanId
-                                    ?: rope
-                                        .spansAt(hit.documentIndex)
-                                        .firstOrNull { it.payload is MdLdSpan.Semantic }
-                                        ?.spanId
-                            if (pillSpanId != null) {
-                                val semSpan =
-                                    rope.spanById(pillSpanId)?.payload as? MdLdSpan.Semantic
-                                val targetIri = semSpan?.payload?.iri.orEmpty()
-                                if (mode == EditorMode.View || isModPressed) {
-                                    if (targetIri.isNotEmpty()) {
-                                        dispatchSemanticNavigation(targetIri)
-                                    } else {
-                                        controller.openQuadInspectorForSpan(
-                                            pillSpanId,
-                                            forceReadOnly = true,
-                                        )
-                                    }
-                                    return@editorPointerSelectionInput true
-                                }
-                            }
-
-                            // 2. Check if click hits a Markdown Link span
-                            val linkUrl =
-                                rope
-                                    .spansAt(hit.documentIndex)
-                                    .mapNotNull {
-                                        ((it.payload as? MdLdSpan.Formatting)?.style
-                                                as? MdSpanStyle.Link)
-                                            ?.url
-                                    }
-                                    .firstOrNull()
-                            if (linkUrl != null && (mode == EditorMode.View || isModPressed)) {
-                                dispatchSemanticNavigation(linkUrl)
-                                return@editorPointerSelectionInput true
-                            }
-                            false
-                        },
-                    )
                     .onGloballyPositioned { coords ->
                         layoutRegistry.viewportCoordinates = coords
                     }
@@ -505,10 +494,72 @@ public fun MdLdEditorView(
         ) {
             val caretAlpha = rememberCaretBlinkAlpha(enabled = mode == EditorMode.Edit)
 
+            val statusBarTopPadding =
+                WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val editorContentPadding =
+                if (isCompact) {
+                    PaddingValues(
+                        start = spacing.md,
+                        end = spacing.md,
+                        top = statusBarTopPadding + 72.dp,
+                        bottom = 96.dp,
+                    )
+                } else {
+                    PaddingValues(horizontal = spacing.xl, vertical = spacing.lg)
+                }
+
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(horizontal = spacing.xl, vertical = spacing.lg),
-                modifier = Modifier.fillMaxSize(),
+                contentPadding = editorContentPadding,
+                modifier =
+                    Modifier.fillMaxSize()
+                        .editorPointerSelectionInput(
+                            controller = controller,
+                            layoutRegistry = layoutRegistry,
+                            listState = listState,
+                            onRequestFocus = onRequestFocus,
+                            onCustomClick = { hit, isModPressed ->
+                                // 1. Check if click hits a Semantic Pill
+                                val pillSpanId =
+                                    hit.hitSemanticPillSpanId
+                                        ?: rope
+                                            .spansAt(hit.documentIndex)
+                                            .firstOrNull { it.payload is MdLdSpan.Semantic }
+                                            ?.spanId
+                                if (pillSpanId != null) {
+                                    val semSpan =
+                                        rope.spanById(pillSpanId)?.payload as? MdLdSpan.Semantic
+                                    val targetIri = semSpan?.payload?.iri.orEmpty()
+                                    if (mode == EditorMode.View || isModPressed) {
+                                        if (targetIri.isNotEmpty()) {
+                                            dispatchSemanticNavigation(targetIri)
+                                        } else {
+                                            controller.openQuadInspectorForSpan(
+                                                pillSpanId,
+                                                forceReadOnly = true,
+                                            )
+                                        }
+                                        return@editorPointerSelectionInput true
+                                    }
+                                }
+
+                                // 2. Check if click hits a Markdown Link span
+                                val linkUrl =
+                                    rope
+                                        .spansAt(hit.documentIndex)
+                                        .mapNotNull {
+                                            ((it.payload as? MdLdSpan.Formatting)?.style
+                                                    as? MdSpanStyle.Link)
+                                                ?.url
+                                        }
+                                        .firstOrNull()
+                                if (linkUrl != null && (mode == EditorMode.View || isModPressed)) {
+                                    dispatchSemanticNavigation(linkUrl)
+                                    return@editorPointerSelectionInput true
+                                }
+                                false
+                            },
+                        ),
             ) {
                 items(
                     items = rope.blocks,
@@ -583,129 +634,172 @@ public fun MdLdEditorView(
                 viewportOverlayContent()
             }
 
+            if (isTouchPlatform && !selection.isCollapsed) {
+                EditorSelectionHandlesOverlay(
+                    controller = controller,
+                    rope = rope,
+                    selection = selection,
+                    layoutRegistry = layoutRegistry,
+                )
+            }
+
+            if (isCompact && showTopToolbar) {
+                val showCompactEditingToolbar =
+                    (isEditorFocused || !selection.isCollapsed) &&
+                        (compactChromeState?.areToolbarsVisible ?: true)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showCompactEditingToolbar,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 },
+                    modifier =
+                        Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding(),
+                ) {
+                    CompactEditorToolbarIsland(
+                        mode = mode,
+                        canUndo = canUndo,
+                        canRedo = canRedo,
+                        onUndo = {
+                            controller.undo()
+                            onRequestFocus()
+                        },
+                        onRedo = {
+                            controller.redo()
+                            onRequestFocus()
+                        },
+                        onModeChange = {
+                            controller.setMode(it)
+                            onRequestFocus()
+                        },
+                        trailingActions = trailingToolbarActions,
+                    )
+                }
+            }
+
             // Render mutually exclusive active overlay
             val vpBounds = layoutRegistry.viewportBoundsInWindow
             when (val overlay = activeOverlay) {
                 is ActiveEditorOverlay.InlineActionBar -> {
-                    val selBounds =
-                        remember(layoutRegistry.layoutRevision, rope, overlay.selectionRange) {
-                            layoutRegistry.selectionAnchorBoundsInWindow(
-                                rope,
-                                overlay.selectionRange,
-                            )
-                        }
-                    EditorInlineActionBar(
-                        mode = mode,
-                        selection = selection,
-                        documentLength = rope.length,
-                        selectionBoundsInWindow = selBounds,
-                        viewportBoundsInWindow = vpBounds,
-                        onCut = {
-                            controller.cutSelectionMdLd()?.let {
-                                clipboardManager.setText(AnnotatedString(it))
+                    if (!isCompact) {
+                        val selBounds =
+                            remember(layoutRegistry.layoutRevision, rope, overlay.selectionRange) {
+                                layoutRegistry.selectionAnchorBoundsInWindow(
+                                    rope,
+                                    overlay.selectionRange,
+                                )
                             }
-                            onRequestFocus()
-                        },
-                        onCopy = {
-                            controller.copySelectionMdLd()?.let {
-                                clipboardManager.setText(AnnotatedString(it))
-                            }
-                            onRequestFocus()
-                        },
-                        onPaste = {
-                            clipboardManager.getText()?.text?.let { controller.pasteMdLd(it) }
-                            onRequestFocus()
-                        },
-                        onSelectAll = {
-                            controller.selectAll()
-                            onRequestFocus()
-                        },
-                        inlineFormattingActions = {
-                            EditorToolbarButton(
-                                icon = { BoldIcon() },
-                                tooltip = "Bold (Ctrl+B / Cmd+B)",
-                                isActive = MdSpanStyle.Bold in activeStyles,
-                                testTag = "inline_bold",
-                                onClick = {
-                                    controller.toggleStyle(MdSpanStyle.Bold)
-                                    onRequestFocus()
-                                },
-                            )
-                            EditorToolbarButton(
-                                icon = { ItalicIcon() },
-                                tooltip = "Italic (Ctrl+I / Cmd+I)",
-                                isActive = MdSpanStyle.Italic in activeStyles,
-                                testTag = "inline_italic",
-                                onClick = {
-                                    controller.toggleStyle(MdSpanStyle.Italic)
-                                    onRequestFocus()
-                                },
-                            )
-                            EditorToolbarButton(
-                                icon = { InlineCodeIcon() },
-                                tooltip = "Inline Code (Ctrl+` / Cmd+`)",
-                                isActive = MdSpanStyle.InlineCode in activeStyles,
-                                testTag = "inline_code",
-                                onClick = {
-                                    controller.toggleStyle(MdSpanStyle.InlineCode)
-                                    onRequestFocus()
-                                },
-                            )
-                            EditorToolbarButton(
-                                icon = { LinkIcon() },
-                                tooltip = "Add or Edit Link (Ctrl+K / Cmd+K)",
-                                isActive = activeStyles.any { it is MdSpanStyle.Link },
-                                testTag = "inline_link",
-                                onClick = { controller.openLinkPopover() },
-                            )
-                            EditorToolbarButton(
-                                icon = { ClearFormattingIcon() },
-                                tooltip = "Clear Formatting",
-                                testTag = "inline_clear",
-                                onClick = {
-                                    controller.clearFormatting()
-                                    onRequestFocus()
-                                },
-                            )
-                            EditorToolbarButton(
-                                label = "=S",
-                                tooltip = "Semantic Subject",
-                                fontFamily = FontFamily.Monospace,
-                                testTag = "inline_semantic_subject",
-                                onClick = {
-                                    controller.annotateSelectionWithSemanticRole(
-                                        MdLdSemanticRole.Subject,
-                                    )
-                                    onRequestFocus()
-                                },
-                            )
-                            EditorToolbarButton(
-                                label = "?P",
-                                tooltip = "Semantic Predicate",
-                                fontFamily = FontFamily.Monospace,
-                                testTag = "inline_semantic_predicate",
-                                onClick = {
-                                    controller.annotateSelectionWithSemanticRole(
-                                        MdLdSemanticRole.Predicate,
-                                    )
-                                    onRequestFocus()
-                                },
-                            )
-                            EditorToolbarButton(
-                                label = ".C",
-                                tooltip = "Semantic Class",
-                                fontFamily = FontFamily.Monospace,
-                                testTag = "inline_semantic_class",
-                                onClick = {
-                                    controller.annotateSelectionWithSemanticRole(
-                                        MdLdSemanticRole.ClassAnnotation,
-                                    )
-                                    onRequestFocus()
-                                },
-                            )
-                            EditorToolbarDivider()
-                        },
-                    )
+                        EditorInlineActionBar(
+                            mode = mode,
+                            selection = selection,
+                            documentLength = rope.length,
+                            selectionBoundsInWindow = selBounds,
+                            viewportBoundsInWindow = vpBounds,
+                            onCut = {
+                                controller.cutSelectionMdLd()?.let {
+                                    clipboardManager.setText(AnnotatedString(it))
+                                }
+                                onRequestFocus()
+                            },
+                            onCopy = {
+                                controller.copySelectionMdLd()?.let {
+                                    clipboardManager.setText(AnnotatedString(it))
+                                }
+                                onRequestFocus()
+                            },
+                            onPaste = {
+                                clipboardManager.getText()?.text?.let { controller.pasteMdLd(it) }
+                                onRequestFocus()
+                            },
+                            onSelectAll = {
+                                controller.selectAll()
+                                onRequestFocus()
+                            },
+                            inlineFormattingActions = {
+                                EditorToolbarButton(
+                                    icon = { BoldIcon() },
+                                    tooltip = "Bold (Ctrl+B / Cmd+B)",
+                                    isActive = MdSpanStyle.Bold in activeStyles,
+                                    testTag = "inline_bold",
+                                    onClick = {
+                                        controller.toggleStyle(MdSpanStyle.Bold)
+                                        onRequestFocus()
+                                    },
+                                )
+                                EditorToolbarButton(
+                                    icon = { ItalicIcon() },
+                                    tooltip = "Italic (Ctrl+I / Cmd+I)",
+                                    isActive = MdSpanStyle.Italic in activeStyles,
+                                    testTag = "inline_italic",
+                                    onClick = {
+                                        controller.toggleStyle(MdSpanStyle.Italic)
+                                        onRequestFocus()
+                                    },
+                                )
+                                EditorToolbarButton(
+                                    icon = { InlineCodeIcon() },
+                                    tooltip = "Inline Code (Ctrl+` / Cmd+`)",
+                                    isActive = MdSpanStyle.InlineCode in activeStyles,
+                                    testTag = "inline_code",
+                                    onClick = {
+                                        controller.toggleStyle(MdSpanStyle.InlineCode)
+                                        onRequestFocus()
+                                    },
+                                )
+                                EditorToolbarButton(
+                                    icon = { LinkIcon() },
+                                    tooltip = "Add or Edit Link (Ctrl+K / Cmd+K)",
+                                    isActive = activeStyles.any { it is MdSpanStyle.Link },
+                                    testTag = "inline_link",
+                                    onClick = { controller.openLinkPopover() },
+                                )
+                                EditorToolbarButton(
+                                    icon = { ClearFormattingIcon() },
+                                    tooltip = "Clear Formatting",
+                                    testTag = "inline_clear",
+                                    onClick = {
+                                        controller.clearFormatting()
+                                        onRequestFocus()
+                                    },
+                                )
+                                EditorToolbarButton(
+                                    label = "=S",
+                                    tooltip = "Semantic Subject",
+                                    fontFamily = FontFamily.Monospace,
+                                    testTag = "inline_semantic_subject",
+                                    onClick = {
+                                        controller.annotateSelectionWithSemanticRole(
+                                            MdLdSemanticRole.Subject,
+                                        )
+                                        onRequestFocus()
+                                    },
+                                )
+                                EditorToolbarButton(
+                                    label = "?P",
+                                    tooltip = "Semantic Predicate",
+                                    fontFamily = FontFamily.Monospace,
+                                    testTag = "inline_semantic_predicate",
+                                    onClick = {
+                                        controller.annotateSelectionWithSemanticRole(
+                                            MdLdSemanticRole.Predicate,
+                                        )
+                                        onRequestFocus()
+                                    },
+                                )
+                                EditorToolbarButton(
+                                    label = ".C",
+                                    tooltip = "Semantic Class",
+                                    fontFamily = FontFamily.Monospace,
+                                    testTag = "inline_semantic_class",
+                                    onClick = {
+                                        controller.annotateSelectionWithSemanticRole(
+                                            MdLdSemanticRole.ClassAnnotation,
+                                        )
+                                        onRequestFocus()
+                                    },
+                                )
+                                EditorToolbarDivider()
+                            },
+                        )
+                    }
                 }
 
                 is ActiveEditorOverlay.SlashCommandMenu -> {

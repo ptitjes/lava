@@ -1,8 +1,13 @@
 package io.github.ptitjes.lava.ui.editor
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -11,16 +16,22 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -30,10 +41,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
@@ -75,10 +88,13 @@ import io.github.ptitjes.lava.core.text.base.BlockId
 import io.github.ptitjes.lava.core.text.base.BlockRange
 import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry
 import io.github.ptitjes.lava.ui.editor.canvas.BlockTextCanvas
+import io.github.ptitjes.lava.ui.editor.canvas.EditorSelectionHandlesOverlay
 import io.github.ptitjes.lava.ui.editor.canvas.rememberCaretBlinkAlpha
 import io.github.ptitjes.lava.ui.editor.ime.editorTextInput
+import io.github.ptitjes.lava.ui.editor.toolbar.CompactEditorToolbarIsland
 import io.github.ptitjes.lava.ui.editor.toolbar.EditorActionToolbar
 import io.github.ptitjes.lava.ui.editor.toolbar.EditorInlineActionBar
+import io.github.ptitjes.lava.ui.kit.LocalCompactChromeState
 import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.util.shortcutKey
@@ -119,16 +135,31 @@ public fun TextEditorView(
         }
     }
 
-    val isTouchPlatform = LocalLavaUiCapabilities.current.isTouchPlatform
+    val capabilities = LocalLavaUiCapabilities.current
+    val isTouchPlatform = capabilities.isTouchPlatform
+    val isCompact = capabilities.isCompact
+    val compactChromeState = LocalCompactChromeState.current
+    var isEditorFocused by remember { mutableStateOf(false) }
+
     LaunchedEffect(controller, isTouchPlatform) {
         if (!isTouchPlatform) {
             onRequestFocus()
         }
     }
 
+    DisposableEffect(compactChromeState) {
+        onDispose {
+            compactChromeState?.isEditorFocused = false
+            compactChromeState?.hasSelection = false
+        }
+    }
+
     val rope by controller.rope.collectAsState()
     val mode by controller.mode.collectAsState()
     val selection by controller.selection.collectAsState()
+    LaunchedEffect(compactChromeState, selection.isCollapsed) {
+        compactChromeState?.hasSelection = !selection.isCollapsed
+    }
     val imeComposition by controller.imeComposition.collectAsState()
     val activeOverlay by controller.activeOverlay.collectAsState()
     val revealRequest by controller.revealRequest.collectAsState()
@@ -170,7 +201,7 @@ public fun TextEditorView(
     Column(
         modifier = modifier.fillMaxSize().background(colors.surface).testTag("text_editor_view"),
     ) {
-        if (showTopToolbar) {
+        if (showTopToolbar && !isCompact) {
             EditorActionToolbar(
                 mode = mode,
                 canUndo = canUndo,
@@ -197,6 +228,10 @@ public fun TextEditorView(
                     .fillMaxWidth()
                     .editorTextInput(controller = controller, enabled = mode == EditorMode.Edit)
                     .focusRequester(focusRequester)
+                    .onFocusChanged { focusState ->
+                        isEditorFocused = focusState.isFocused
+                        compactChromeState?.isEditorFocused = focusState.isFocused
+                    }
                     .focusable()
                     .onPreviewKeyEvent { event ->
                         handleEditorHardwareKeyEvent(
@@ -210,12 +245,6 @@ public fun TextEditorView(
                             },
                         )
                     }
-                    .editorPointerSelectionInput(
-                        controller = controller,
-                        layoutRegistry = layoutRegistry,
-                        listState = listState,
-                        onRequestFocus = onRequestFocus,
-                    )
                     .onGloballyPositioned { coords ->
                         layoutRegistry.viewportCoordinates = coords
                     }
@@ -223,10 +252,31 @@ public fun TextEditorView(
         ) {
             val caretAlpha = rememberCaretBlinkAlpha(enabled = mode == EditorMode.Edit)
 
+            val statusBarTopPadding =
+                WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val editorContentPadding =
+                if (isCompact) {
+                    PaddingValues(
+                        start = spacing.md,
+                        end = spacing.md,
+                        top = statusBarTopPadding + 72.dp,
+                        bottom = 96.dp,
+                    )
+                } else {
+                    PaddingValues(horizontal = spacing.xl, vertical = spacing.lg)
+                }
+
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(horizontal = spacing.xl, vertical = spacing.lg),
-                modifier = Modifier.fillMaxSize(),
+                contentPadding = editorContentPadding,
+                modifier =
+                    Modifier.fillMaxSize()
+                        .editorPointerSelectionInput(
+                            controller = controller,
+                            layoutRegistry = layoutRegistry,
+                            listState = listState,
+                            onRequestFocus = onRequestFocus,
+                        ),
             ) {
                 items(
                     items = rope.blocks,
@@ -291,44 +341,89 @@ public fun TextEditorView(
                 viewportOverlayContent()
             }
 
+            if (isTouchPlatform && !selection.isCollapsed) {
+                EditorSelectionHandlesOverlay(
+                    controller = controller,
+                    rope = rope,
+                    selection = selection,
+                    layoutRegistry = layoutRegistry,
+                )
+            }
+
+            if (isCompact && showTopToolbar) {
+                val showCompactEditingToolbar =
+                    (isEditorFocused || !selection.isCollapsed) &&
+                        (compactChromeState?.areToolbarsVisible ?: true)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showCompactEditingToolbar,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 },
+                    modifier =
+                        Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding(),
+                ) {
+                    CompactEditorToolbarIsland(
+                        mode = mode,
+                        canUndo = canUndo,
+                        canRedo = canRedo,
+                        onUndo = {
+                            controller.undo()
+                            onRequestFocus()
+                        },
+                        onRedo = {
+                            controller.redo()
+                            onRequestFocus()
+                        },
+                        onModeChange = {
+                            controller.setMode(it)
+                            onRequestFocus()
+                        },
+                        trailingActions = trailingToolbarActions,
+                    )
+                }
+            }
+
             // Render active overlay (in Stage 1, InlineActionBar)
             when (val overlay = activeOverlay) {
                 is ActiveEditorOverlay.InlineActionBar -> {
-                    val selBounds =
-                        remember(layoutRegistry.layoutRevision, rope, overlay.selectionRange) {
-                            layoutRegistry.selectionAnchorBoundsInWindow(
-                                rope,
-                                overlay.selectionRange,
-                            )
-                        }
-                    val vpBounds = layoutRegistry.viewportBoundsInWindow
-                    EditorInlineActionBar(
-                        mode = mode,
-                        selection = selection,
-                        documentLength = rope.length,
-                        selectionBoundsInWindow = selBounds,
-                        viewportBoundsInWindow = vpBounds,
-                        onCut = {
-                            controller.cutSelection()?.let {
-                                clipboardManager.setText(AnnotatedString(it))
+                    if (!isCompact) {
+                        val selBounds =
+                            remember(layoutRegistry.layoutRevision, rope, overlay.selectionRange) {
+                                layoutRegistry.selectionAnchorBoundsInWindow(
+                                    rope,
+                                    overlay.selectionRange,
+                                )
                             }
-                            onRequestFocus()
-                        },
-                        onCopy = {
-                            controller.copySelection()?.let {
-                                clipboardManager.setText(AnnotatedString(it))
-                            }
-                            onRequestFocus()
-                        },
-                        onPaste = {
-                            clipboardManager.getText()?.text?.let { controller.pastePlainText(it) }
-                            onRequestFocus()
-                        },
-                        onSelectAll = {
-                            controller.selectAll()
-                            onRequestFocus()
-                        },
-                    )
+                        val vpBounds = layoutRegistry.viewportBoundsInWindow
+                        EditorInlineActionBar(
+                            mode = mode,
+                            selection = selection,
+                            documentLength = rope.length,
+                            selectionBoundsInWindow = selBounds,
+                            viewportBoundsInWindow = vpBounds,
+                            onCut = {
+                                controller.cutSelection()?.let {
+                                    clipboardManager.setText(AnnotatedString(it))
+                                }
+                                onRequestFocus()
+                            },
+                            onCopy = {
+                                controller.copySelection()?.let {
+                                    clipboardManager.setText(AnnotatedString(it))
+                                }
+                                onRequestFocus()
+                            },
+                            onPaste = {
+                                clipboardManager.getText()?.text?.let {
+                                    controller.pastePlainText(it)
+                                }
+                                onRequestFocus()
+                            },
+                            onSelectAll = {
+                                controller.selectAll()
+                                onRequestFocus()
+                            },
+                        )
+                    }
                 }
                 else -> {}
             }
@@ -570,11 +665,18 @@ public fun Modifier.editorPointerSelectionInput(
             var isDragging = false
             var longPressJob: Job? = null
             var longPressStartPos: Offset? = null
+            var pendingTouchTapPos: Offset? = null
+            var pendingTouchTapHitIndex: Int? = null
 
             fun cancelLongPress() {
                 longPressJob?.cancel()
                 longPressJob = null
                 longPressStartPos = null
+            }
+
+            fun cancelPendingTouchTap() {
+                pendingTouchTapPos = null
+                pendingTouchTapHitIndex = null
             }
 
             try {
@@ -585,7 +687,11 @@ public fun Modifier.editorPointerSelectionInput(
                     when (event.type) {
                         PointerEventType.Press -> {
                             cancelLongPress()
-                            onRequestFocus()
+                            cancelPendingTouchTap()
+                            val isTouch = change.type == PointerType.Touch
+                            if (!isTouch) {
+                                onRequestFocus()
+                            }
                             val pos = change.position
                             val hit = layoutRegistry.hitTestInViewport(pos) ?: continue
 
@@ -597,7 +703,6 @@ public fun Modifier.editorPointerSelectionInput(
                                 continue
                             }
 
-                            val isTouch = change.type == PointerType.Touch
                             if (!isTouch && !event.buttons.isPrimaryPressed) {
                                 continue
                             }
@@ -626,6 +731,7 @@ public fun Modifier.editorPointerSelectionInput(
                             val isShift = event.keyboardModifiers.isShiftPressed
                             when {
                                 isShift -> {
+                                    if (isTouch) onRequestFocus()
                                     val existingAnchor = controller.selection.value.anchor.index
                                     controller.setSelection(existingAnchor, hit.documentIndex)
                                     dragAnchorIndex = existingAnchor
@@ -633,6 +739,7 @@ public fun Modifier.editorPointerSelectionInput(
                                     isDragging = true
                                 }
                                 clickCount == 2 -> {
+                                    if (isTouch) onRequestFocus()
                                     val wordRange = controller.resolveWordRangeAt(hit.documentIndex)
                                     val wordStart = wordRange.first
                                     val wordEnd = wordRange.last + 1
@@ -646,13 +753,18 @@ public fun Modifier.editorPointerSelectionInput(
                                     isDragging = true
                                 }
                                 clickCount == 3 -> {
+                                    if (isTouch) onRequestFocus()
                                     controller.selectBlockAt(hit.documentIndex)
                                     dragAnchorIndex = controller.selection.value.anchor.index
                                     dragInitialWordRange = null
                                     isDragging = false
                                 }
                                 isTouch -> {
-                                    controller.setCollapsedCaret(hit.documentIndex)
+                                    // Defer caret placement and focus/keyboard activation until
+                                    // Release so scrolling the LazyColumn does not focus the
+                                    // editor.
+                                    pendingTouchTapPos = pos
+                                    pendingTouchTapHitIndex = hit.documentIndex
                                     dragAnchorIndex = null
                                     dragInitialWordRange = null
                                     isDragging = false
@@ -662,6 +774,7 @@ public fun Modifier.editorPointerSelectionInput(
                                         delay(longPressTimeoutMs)
                                         longPressJob = null
                                         longPressStartPos = null
+                                        cancelPendingTouchTap()
                                         hapticFeedback.performHapticFeedback(
                                             HapticFeedbackType.LongPress,
                                         )
@@ -706,6 +819,15 @@ public fun Modifier.editorPointerSelectionInput(
                                         (change.position - startPos).getDistance() > touchSlop
                                 ) {
                                     cancelLongPress()
+                                }
+                            }
+                            val tapPos = pendingTouchTapPos
+                            if (tapPos != null) {
+                                if (
+                                    change.isConsumed ||
+                                        (change.position - tapPos).getDistance() > touchSlop
+                                ) {
+                                    cancelPendingTouchTap()
                                 }
                             }
 
@@ -777,6 +899,12 @@ public fun Modifier.editorPointerSelectionInput(
 
                         PointerEventType.Release -> {
                             cancelLongPress()
+                            val tapHitIndex = pendingTouchTapHitIndex
+                            cancelPendingTouchTap()
+                            if (tapHitIndex != null && !change.isConsumed) {
+                                onRequestFocus()
+                                controller.setCollapsedCaret(tapHitIndex)
+                            }
                             if (isDragging) {
                                 isDragging = false
                                 dragAnchorIndex = null

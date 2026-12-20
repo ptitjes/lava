@@ -732,9 +732,10 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             }
 
             onNode(androidx.compose.ui.test.hasContentDescription("Toggle Navigation Drawer")).assertExists()
-            onNode(androidx.compose.ui.test.hasText("Mobile Doc")).assertExists()
+            onNode(androidx.compose.ui.test.hasContentDescription("Quick Switcher")).assertExists()
             onNode(androidx.compose.ui.test.hasText("3")).assertExists()
             onNode(androidx.compose.ui.test.hasContentDescription("Settings")).assertExists()
+            onNode(androidx.compose.ui.test.hasContentDescription("Toggle Inspector")).assertExists()
 
             // Bottom navigation bar should not exist
             onNode(androidx.compose.ui.test.hasContentDescription("EDITOR")).assertDoesNotExist()

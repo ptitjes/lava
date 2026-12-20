@@ -2,6 +2,11 @@
 
 package io.github.ptitjes.lava.ui.workbench
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,18 +18,18 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,7 +37,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import com.slack.circuit.foundation.CircuitContent
@@ -51,9 +61,13 @@ import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen
 import io.github.ptitjes.lava.ui.contracts.WorkbenchOverlay
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.contracts.WorkbenchShellHost
+import io.github.ptitjes.lava.ui.kit.CompactChromeState
 import io.github.ptitjes.lava.ui.kit.LavaBackHandler
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LavaWidthClass
+import io.github.ptitjes.lava.ui.kit.LocalCompactChromeState
+import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.screens.workbench.DraggableSplitter
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.workbench.diagnostics.NetworkDiagnosticsScreen
@@ -93,99 +107,106 @@ public fun WorkbenchUi(
     BoxWithConstraints(
         modifier = modifier.fillMaxSize().background(colors.surface),
     ) {
-        val isCompact = maxWidth < 600.dp
+        val currentCapabilities = LocalLavaUiCapabilities.current
+        val widthClass = LavaWidthClass.fromWidth(maxWidth)
+        val capabilities =
+            remember(widthClass, currentCapabilities.isTouchPlatform) {
+                currentCapabilities.copy(widthClass = widthClass)
+            }
 
-        if (isCompact) {
-            CompactWorkbenchShell(
-                state = state,
-                shellHost = shellHost,
-                childContent = childContent,
-            )
-        } else {
-            ExpandedWorkbenchShell(
-                state = state,
-                shellHost = shellHost,
-                childContent = childContent,
-            )
-        }
+        CompositionLocalProvider(LocalLavaUiCapabilities provides capabilities) {
+            if (capabilities.isCompact) {
+                CompactWorkbenchShell(
+                    state = state,
+                    shellHost = shellHost,
+                    childContent = childContent,
+                )
+            } else {
+                ExpandedWorkbenchShell(
+                    state = state,
+                    shellHost = shellHost,
+                    childContent = childContent,
+                )
+            }
 
-        if (state.isUsageTourPromptVisible) {
-            UsageTourPromptCard(
-                onStartTour = { state.eventSink(WorkbenchScreen.Event.StartUsageTour) },
-                onSkip = { state.eventSink(WorkbenchScreen.Event.SkipUsageTour) },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(24.dp),
-            )
-        }
+            if (state.isUsageTourPromptVisible) {
+                UsageTourPromptCard(
+                    onStartTour = { state.eventSink(WorkbenchScreen.Event.StartUsageTour) },
+                    onSkip = { state.eventSink(WorkbenchScreen.Event.SkipUsageTour) },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(24.dp),
+                )
+            }
 
-        // Unified Overlay Host (Desktop native dialogs vs Web/Mobile in-window scrims & sheets)
-        shellHost.OverlayHost(
-            overlay = state.overlay,
-            onDismiss = { state.eventSink(WorkbenchScreen.Event.DismissOverlay) },
-        ) { overlay ->
-            when (overlay) {
-                is WorkbenchOverlay.QuickSwitcher -> {
-                    childContent(
-                        OmnisearchScreen(),
-                        null,
-                    ) { navEvent ->
-                        val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
-                        if (targetScreen is DocumentEditorScreen) {
-                            state.eventSink(
-                                WorkbenchScreen.Event.SelectDocument(
-                                    rootId = targetScreen.rootId.value,
-                                    docId = targetScreen.docId.value,
-                                    initialFragment = targetScreen.initialFragment,
-                                ),
-                            )
-                            state.eventSink(WorkbenchScreen.Event.DismissOverlay)
-                        } else if (navEvent is NavEvent.Pop) {
-                            state.eventSink(WorkbenchScreen.Event.DismissOverlay)
+            // Unified Overlay Host (Desktop native dialogs vs Web/Mobile in-window scrims & sheets)
+            shellHost.OverlayHost(
+                overlay = state.overlay,
+                onDismiss = { state.eventSink(WorkbenchScreen.Event.DismissOverlay) },
+            ) { overlay ->
+                when (overlay) {
+                    is WorkbenchOverlay.QuickSwitcher -> {
+                        childContent(
+                            OmnisearchScreen(),
+                            null,
+                        ) { navEvent ->
+                            val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
+                            if (targetScreen is DocumentEditorScreen) {
+                                state.eventSink(
+                                    WorkbenchScreen.Event.SelectDocument(
+                                        rootId = targetScreen.rootId.value,
+                                        docId = targetScreen.docId.value,
+                                        initialFragment = targetScreen.initialFragment,
+                                    ),
+                                )
+                                state.eventSink(WorkbenchScreen.Event.DismissOverlay)
+                            } else if (navEvent is NavEvent.Pop) {
+                                state.eventSink(WorkbenchScreen.Event.DismissOverlay)
+                            }
                         }
                     }
-                }
 
-                is WorkbenchOverlay.DiagnosticsDrawer -> {
-                    childContent(
-                        NetworkDiagnosticsScreen(),
-                        null,
-                    ) { navEvent ->
-                        if (navEvent is NavEvent.Pop) {
-                            state.eventSink(WorkbenchScreen.Event.DismissOverlay)
+                    is WorkbenchOverlay.DiagnosticsDrawer -> {
+                        childContent(
+                            NetworkDiagnosticsScreen(),
+                            null,
+                        ) { navEvent ->
+                            if (navEvent is NavEvent.Pop) {
+                                state.eventSink(WorkbenchScreen.Event.DismissOverlay)
+                            }
                         }
                     }
-                }
 
-                is WorkbenchOverlay.ShareRoot -> {
-                    childContent(
-                        RootAccessPolicyScreen(overlay.rootId),
-                        null,
-                    ) { navEvent ->
-                        if (navEvent is NavEvent.Pop) {
-                            state.eventSink(WorkbenchScreen.Event.DismissOverlay)
+                    is WorkbenchOverlay.ShareRoot -> {
+                        childContent(
+                            RootAccessPolicyScreen(overlay.rootId),
+                            null,
+                        ) { navEvent ->
+                            if (navEvent is NavEvent.Pop) {
+                                state.eventSink(WorkbenchScreen.Event.DismissOverlay)
+                            }
                         }
                     }
-                }
 
-                is WorkbenchOverlay.Settings -> {
-                    childContent(
-                        SettingsScreen(),
-                        null,
-                    ) { navEvent ->
-                        if (navEvent is NavEvent.Pop) {
-                            state.eventSink(WorkbenchScreen.Event.DismissOverlay)
+                    is WorkbenchOverlay.Settings -> {
+                        childContent(
+                            SettingsScreen(),
+                            null,
+                        ) { navEvent ->
+                            if (navEvent is NavEvent.Pop) {
+                                state.eventSink(WorkbenchScreen.Event.DismissOverlay)
+                            }
                         }
                     }
-                }
 
-                is WorkbenchOverlay.DeviceManagement -> {
-                    childContent(
-                        DevicePairingScreen(
-                            initialMode = DevicePairingScreen.Mode.DEVICE_MANAGEMENT,
-                        ),
-                        null,
-                    ) { navEvent ->
-                        if (navEvent is NavEvent.Pop) {
-                            state.eventSink(WorkbenchScreen.Event.DismissOverlay)
+                    is WorkbenchOverlay.DeviceManagement -> {
+                        childContent(
+                            DevicePairingScreen(
+                                initialMode = DevicePairingScreen.Mode.DEVICE_MANAGEMENT,
+                            ),
+                            null,
+                        ) { navEvent ->
+                            if (navEvent is NavEvent.Pop) {
+                                state.eventSink(WorkbenchScreen.Event.DismissOverlay)
+                            }
                         }
                     }
                 }
@@ -376,6 +397,8 @@ private fun CompactWorkbenchShell(
 ) {
     var isLeftDrawerOpen by remember { mutableStateOf(false) }
     var isOpenedDocumentsOverviewOpen by remember { mutableStateOf(false) }
+    var tabGroups by remember { mutableStateOf<List<DocumentTabGroup>>(emptyList()) }
+    val compactChromeState = remember { CompactChromeState() }
 
     LavaBackHandler(
         enabled = isOpenedDocumentsOverviewOpen || isLeftDrawerOpen || state.isInspectorVisible,
@@ -389,93 +412,167 @@ private fun CompactWorkbenchShell(
         }
     }
 
+    val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
 
-    Box(
-        modifier =
-            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding(),
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            if (shellHost.embedsTopBarInWindowContent) {
-                CompactWorkbenchTopBar(
-                    state = state,
-                    onToggleDrawer = { isLeftDrawerOpen = !isLeftDrawerOpen },
-                    onOpenOpenedDocumentsOverview = { isOpenedDocumentsOverviewOpen = true },
-                )
+    val nestedScrollConnection =
+        remember(compactChromeState) {
+            object : NestedScrollConnection {
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    compactChromeState.onScrollDelta(available.y)
+                    return Offset.Zero
+                }
+            }
+        }
+
+    CompositionLocalProvider(LocalCompactChromeState provides compactChromeState) {
+        Box(
+            modifier =
+                Modifier.fillMaxSize()
+                    .background(colors.surface)
+                    .nestedScroll(nestedScrollConnection),
+        ) {
+            // Full-bleed single-column Document editing (no BSP, no tab bar, no internal windows)
+            Box(
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                EditorGridContent(state = state, childContent = childContent)
             }
 
+            // Light gradient scrims fading scrolled content into the background under system bars
+            Box(
+                modifier =
+                    Modifier.align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                colors =
+                                    listOf(
+                                        colors.surface,
+                                        colors.surface.copy(alpha = 0.85f),
+                                        Color.Transparent,
+                                    ),
+                            ),
+                        )
+                        .statusBarsPadding()
+                        .height(24.dp),
+            )
+            Box(
+                modifier =
+                    Modifier.align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                colors =
+                                    listOf(
+                                        Color.Transparent,
+                                        colors.surface.copy(alpha = 0.85f),
+                                        colors.surface,
+                                    ),
+                            ),
+                        )
+                        .navigationBarsPadding()
+                        .height(24.dp),
+            )
+
+            // Security alert banner (if any) below status bar
             if (state.personaAnomalies.isNotEmpty()) {
                 PersonaSecurityAlertBanner(
                     state = state,
                     modifier =
-                        Modifier.padding(
-                            horizontal = spacing.sm,
-                            vertical = spacing.xs,
-                        ),
+                        Modifier.align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(top = 60.dp, start = spacing.sm, end = spacing.sm),
                 )
             }
 
-            // Single-column Document editing
-            Box(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            ) {
-                EditorGridContent(state = state, childContent = childContent)
-            }
-        }
-
-        if (isLeftDrawerOpen) {
-            CompactNavigationDrawer(
-                state = state,
-                childContent = childContent,
-                onDismiss = { isLeftDrawerOpen = false },
-            )
-        }
-
-        if (state.isInspectorVisible) {
-            CompactInspectorDrawer(
-                state = state,
-                onDismiss = { state.eventSink(WorkbenchScreen.Event.ToggleInspector) },
-            )
-        }
-
-        if (isOpenedDocumentsOverviewOpen) {
-            OpenedDocumentsOverviewSheet(
-                tabs = state.openTabs,
-                activeTabId = state.activeTabId,
-                activeDocId = state.activeDocId,
-                activeRootId = state.activeRootId,
-                onSelectTab = { tab ->
-                    state.eventSink(
-                        WorkbenchScreen.Event.SelectDocument(
-                            rootId = tab.rootId.value,
-                            docId = tab.docId.value,
-                        ),
+            // Floating top overlay islands (Obsidian-style)
+            if (shellHost.embedsTopBarInWindowContent) {
+                AnimatedVisibility(
+                    visible = compactChromeState.areToolbarsVisible,
+                    enter = fadeIn() + slideInVertically { -it },
+                    exit = fadeOut() + slideOutVertically { -it },
+                    modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding(),
+                ) {
+                    CompactTopOverlayIslands(
+                        state = state,
+                        onToggleDrawer = { isLeftDrawerOpen = !isLeftDrawerOpen },
                     )
-                    isOpenedDocumentsOverviewOpen = false
-                },
-                onCloseTab = { tab ->
-                    state.eventSink(WorkbenchScreen.Event.CloseTab(tab.id))
-                },
-                onTogglePinTab = { tab ->
-                    if (tab.isPinned) {
-                        state.eventSink(WorkbenchScreen.Event.UnpinTab(tab.id))
-                    } else {
-                        state.eventSink(WorkbenchScreen.Event.PinTab(tab.id))
-                    }
-                },
-                onCloseOtherTabs = { keepTabId ->
-                    state.eventSink(WorkbenchScreen.Event.CloseOtherTabs(keepTabId))
-                },
-                onCloseAllTabs = {
-                    state.eventSink(WorkbenchScreen.Event.CloseAllTabs)
-                    isOpenedDocumentsOverviewOpen = false
-                },
-                onNewDocument = {
-                    state.eventSink(WorkbenchScreen.Event.CreateNewDocument)
-                    isOpenedDocumentsOverviewOpen = false
-                },
-                onDismiss = { isOpenedDocumentsOverviewOpen = false },
-            )
+                }
+            }
+
+            // Floating bottom navigator island (disappears when editing or scrolling down)
+            AnimatedVisibility(
+                visible =
+                    compactChromeState.areToolbarsVisible && !compactChromeState.isEditingActive,
+                enter = fadeIn() + slideInVertically { it },
+                exit = fadeOut() + slideOutVertically { it },
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+            ) {
+                CompactBottomNavigatorIsland(
+                    state = state,
+                    onOpenOpenedDocumentsOverview = { isOpenedDocumentsOverviewOpen = true },
+                    onToggleDrawer = { isLeftDrawerOpen = !isLeftDrawerOpen },
+                )
+            }
+
+            if (isLeftDrawerOpen) {
+                CompactNavigationDrawer(
+                    state = state,
+                    childContent = childContent,
+                    onDismiss = { isLeftDrawerOpen = false },
+                )
+            }
+
+            if (state.isInspectorVisible) {
+                CompactInspectorDrawer(
+                    state = state,
+                    onDismiss = { state.eventSink(WorkbenchScreen.Event.ToggleInspector) },
+                )
+            }
+
+            if (isOpenedDocumentsOverviewOpen) {
+                OpenedDocumentsOverviewSheet(
+                    tabs = state.openTabs,
+                    activeTabId = state.activeTabId,
+                    activeDocId = state.activeDocId,
+                    activeRootId = state.activeRootId,
+                    tabGroups = tabGroups,
+                    onTabGroupsChange = { tabGroups = it },
+                    onSelectTab = { tab ->
+                        state.eventSink(
+                            WorkbenchScreen.Event.SelectDocument(
+                                rootId = tab.rootId.value,
+                                docId = tab.docId.value,
+                            ),
+                        )
+                        isOpenedDocumentsOverviewOpen = false
+                    },
+                    onCloseTab = { tab ->
+                        state.eventSink(WorkbenchScreen.Event.CloseTab(tab.id))
+                    },
+                    onTogglePinTab = { tab ->
+                        if (tab.isPinned) {
+                            state.eventSink(WorkbenchScreen.Event.UnpinTab(tab.id))
+                        } else {
+                            state.eventSink(WorkbenchScreen.Event.PinTab(tab.id))
+                        }
+                    },
+                    onCloseOtherTabs = { keepTabId ->
+                        state.eventSink(WorkbenchScreen.Event.CloseOtherTabs(keepTabId))
+                    },
+                    onCloseAllTabs = {
+                        state.eventSink(WorkbenchScreen.Event.CloseAllTabs)
+                        tabGroups = emptyList()
+                        isOpenedDocumentsOverviewOpen = false
+                    },
+                    onNewDocument = {
+                        state.eventSink(WorkbenchScreen.Event.CreateNewDocument)
+                        isOpenedDocumentsOverviewOpen = false
+                    },
+                    onDismiss = { isOpenedDocumentsOverviewOpen = false },
+                )
+            }
         }
     }
 }
