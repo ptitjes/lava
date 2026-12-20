@@ -32,7 +32,11 @@ public object DevicePairingSettingsModule {
             id = SettingsPanelId("devices.pairing"),
             nodeId = SettingsNodeId("devices"),
             order = 10,
-            screen = DevicePairingScreen(scrollable = false),
+            screen =
+                DevicePairingScreen(
+                    initialMode = DevicePairingScreen.Mode.DEVICE_MANAGEMENT,
+                    scrollable = false,
+                ),
         )
 
     @Provides

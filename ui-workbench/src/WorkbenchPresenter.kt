@@ -220,14 +220,12 @@ public class WorkbenchPresenter(
             )
 
         // Secondary Inspector data
-        val isBacklinksActive = isSidebarVisible && activeActivity == ActivityItem.BACKLINKS
         val inspectorState =
             secondaryInspectorPresenter(
                 currentDocId = navHistory.activeDocId,
                 currentDocTitle = activeDocState?.title,
                 currentDocText = activeDocState?.text,
                 isInspectorVisible = isInspectorVisible,
-                isBacklinksActive = isBacklinksActive,
             )
 
         val windowGeometry by

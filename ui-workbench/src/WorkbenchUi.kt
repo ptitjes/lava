@@ -752,9 +752,5 @@ private fun ActivitySidebarContent(
                 }
             }
         }
-
-        ActivityItem.BACKLINKS -> {
-            childContent(DevicePairingScreen(), null, {})
-        }
     }
 }

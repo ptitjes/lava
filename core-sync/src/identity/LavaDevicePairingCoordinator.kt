@@ -881,118 +881,130 @@ private constructor(
                             return@launch
                         }
 
-                        val hello = discoveredHelloDeferred.await()
-                        val effectiveDeviceName =
-                            if (chosenDeviceName.isNullOrBlank()) hello.deviceName
-                            else chosenDeviceName
+                        try {
+                            val hello = discoveredHelloDeferred.await()
+                            val effectiveDeviceName =
+                                if (chosenDeviceName.isNullOrBlank()) hello.deviceName
+                                else chosenDeviceName
 
-                        _sessionState.value = DevicePairingState.Delegating(token)
+                            _sessionState.value = DevicePairingState.Delegating(token)
 
-                        val personaStore = identityStore.getPersonaStore()
-                        val targetDidKey = DidKey.parse(hello.didKey)
-                        val targetSealingKey =
-                            PersonaSealingKey(hello.personaSealingKeyHex.hexToByteArray())
-                        val writeResult =
-                            personaStore.endorse(
-                                persona = persona.id,
-                                by = persona.key,
-                                key = targetDidKey,
-                                sealingKey = targetSealingKey,
-                                rank = DeviceRank.Trusted,
+                            val personaStore = identityStore.getPersonaStore()
+                            val targetDidKey = DidKey.parse(hello.didKey)
+                            val targetSealingKey =
+                                PersonaSealingKey(hello.personaSealingKeyHex.hexToByteArray())
+                            val writeResult =
+                                personaStore.endorse(
+                                    persona = persona.id,
+                                    by = persona.key,
+                                    key = targetDidKey,
+                                    sealingKey = targetSealingKey,
+                                    rank = DeviceRank.Trusted,
+                                )
+                            if (writeResult !is PersonaWrite.Written<*>) {
+                                val reason =
+                                    (writeResult as? PersonaWrite.Refused)?.reason
+                                        ?: "Persona endorsement refused"
+                                val rejectBytes =
+                                    json
+                                        .encodeToString(
+                                            PairingMessage.serializer(),
+                                            PairingMessage.PairingRejected(reason),
+                                        )
+                                        .encodeToByteArray()
+                                repeat(3) {
+                                    runSuspendCatching { pairingSeam.broadcast(rejectBytes) }
+                                    delay(50.milliseconds)
+                                }
+                                _sessionState.value = DevicePairingState.Failed(reason)
+                                incomingJob?.cancel()
+                                return@launch
+                            }
+
+                            val graph = checkNotNull(personaStore.graph(persona.id))
+                            identityStore.refreshPersonaGraph()
+                            val statementsWireHex = graph.statements.map { it.wire.toHexString() }
+                            val personalSecret = identityStore.getPersonalSyncSecret()
+
+                            identityStore
+                                .getPersonaCache()
+                                .merge(
+                                    persona = persona.id,
+                                    statements = graph.statements,
+                                    presenterAdmitted = true,
+                                    now = Clock.System.now().toEpochMilliseconds(),
+                                )
+                            check(
+                                identityStore.recordDeviceSealAnnouncement(
+                                    hello.deviceSealAnnouncement,
+                                ),
+                            ) {
+                                "Failed to verify enrolling DeviceSealAnnouncement against PersonaGraph"
+                            }
+                            deviceRegistryStore.loadDevices()
+                            deviceRegistryStore.enrollDevice(
+                                EnrolledDevice(
+                                    deviceId = hello.transportDeviceDidKey,
+                                    deviceName = effectiveDeviceName,
+                                    deviceDidKey = hello.didKey,
+                                    deviceSigningPublicKeyHex = hello.didKey,
+                                    deviceEncryptionPublicKeyHex = hello.sealPublicKeyHex,
+                                    enrolledAt = Clock.System.now().toEpochMilliseconds(),
+                                    isRevoked = false,
+                                    sealAnnouncement = hello.deviceSealAnnouncement,
+                                ),
                             )
-                        if (writeResult !is PersonaWrite.Written<*>) {
-                            val reason =
-                                (writeResult as? PersonaWrite.Refused)?.reason
-                                    ?: "Persona endorsement refused"
-                            val rejectBytes =
+
+                            val rootContentKeys =
+                                collectActiveRootContentKeys(hello.deviceSealAnnouncement)
+                            val allAnnouncements =
+                                identityStore.getDeviceSealAnnouncements().values.toList()
+                            val enrolledList = deviceRegistryStore.enrolledDevices.value
+
+                            val authBody =
+                                AuthorizeDelegationBody(
+                                    personaId = persona.id.value,
+                                    personaStatementsWireHex = statementsWireHex,
+                                    deviceName = effectiveDeviceName,
+                                    personalSyncSecretHex = personalSecret.toHexString(),
+                                    rootContentKeys = rootContentKeys,
+                                    deviceSealAnnouncements = allAnnouncements,
+                                    enrolledDevices = enrolledList,
+                                )
+                            val encryptedAuth =
+                                PairingProtocol.encryptPayload(
+                                    sharedSecret,
+                                    json
+                                        .encodeToString(
+                                            AuthorizeDelegationBody.serializer(),
+                                            authBody,
+                                        )
+                                        .encodeToByteArray(),
+                                )
+                            val authBytes =
                                 json
                                     .encodeToString(
                                         PairingMessage.serializer(),
-                                        PairingMessage.PairingRejected(reason),
+                                        PairingMessage.AuthorizeDelegation(
+                                            encryptedBodyHex = encryptedAuth.toHexString(),
+                                        ),
                                     )
                                     .encodeToByteArray()
-                            repeat(3) {
-                                runSuspendCatching { pairingSeam.broadcast(rejectBytes) }
-                                delay(50.milliseconds)
+
+                            while (
+                                isActive && _sessionState.value is DevicePairingState.Delegating
+                            ) {
+                                runSuspendCatching { pairingSeam.broadcast(authBytes) }
+                                delay(100.milliseconds)
                             }
-                            _sessionState.value = DevicePairingState.Failed(reason)
-                            incomingJob?.cancel()
-                            return@launch
-                        }
-
-                        val graph = checkNotNull(personaStore.graph(persona.id))
-                        identityStore.refreshPersonaGraph()
-                        val statementsWireHex = graph.statements.map { it.wire.toHexString() }
-                        val personalSecret = identityStore.getPersonalSyncSecret()
-
-                        identityStore
-                            .getPersonaCache()
-                            .merge(
-                                persona = persona.id,
-                                statements = graph.statements,
-                                presenterAdmitted = true,
-                                now = Clock.System.now().toEpochMilliseconds(),
-                            )
-                        check(
-                            identityStore.recordDeviceSealAnnouncement(
-                                hello.deviceSealAnnouncement,
-                            ),
-                        ) {
-                            "Failed to verify enrolling DeviceSealAnnouncement against PersonaGraph"
-                        }
-                        deviceRegistryStore.loadDevices()
-                        deviceRegistryStore.enrollDevice(
-                            EnrolledDevice(
-                                deviceId = hello.transportDeviceDidKey,
-                                deviceName = effectiveDeviceName,
-                                deviceDidKey = hello.didKey,
-                                deviceSigningPublicKeyHex = hello.didKey,
-                                deviceEncryptionPublicKeyHex = hello.sealPublicKeyHex,
-                                enrolledAt = Clock.System.now().toEpochMilliseconds(),
-                                isRevoked = false,
-                                sealAnnouncement = hello.deviceSealAnnouncement,
-                            ),
-                        )
-
-                        val rootContentKeys =
-                            collectActiveRootContentKeys(hello.deviceSealAnnouncement)
-                        val allAnnouncements =
-                            identityStore.getDeviceSealAnnouncements().values.toList()
-                        val enrolledList = deviceRegistryStore.enrolledDevices.value
-
-                        val authBody =
-                            AuthorizeDelegationBody(
-                                personaId = persona.id.value,
-                                personaStatementsWireHex = statementsWireHex,
-                                deviceName = effectiveDeviceName,
-                                personalSyncSecretHex = personalSecret.toHexString(),
-                                rootContentKeys = rootContentKeys,
-                                deviceSealAnnouncements = allAnnouncements,
-                                enrolledDevices = enrolledList,
-                            )
-                        val encryptedAuth =
-                            PairingProtocol.encryptPayload(
-                                sharedSecret,
-                                json
-                                    .encodeToString(
-                                        AuthorizeDelegationBody.serializer(),
-                                        authBody,
-                                    )
-                                    .encodeToByteArray(),
-                            )
-                        val authBytes =
-                            json
-                                .encodeToString(
-                                    PairingMessage.serializer(),
-                                    PairingMessage.AuthorizeDelegation(
-                                        encryptedBodyHex = encryptedAuth.toHexString(),
-                                    ),
+                        } catch (c: CancellationException) {
+                            throw c
+                        } catch (e: Exception) {
+                            _sessionState.value =
+                                DevicePairingState.Failed(
+                                    e.message ?: "Pairing delegation error",
                                 )
-                                .encodeToByteArray()
-
-                        while (isActive && _sessionState.value is DevicePairingState.Delegating) {
-                            runSuspendCatching { pairingSeam.broadcast(authBytes) }
-                            delay(100.milliseconds)
+                            incomingJob?.cancel()
                         }
                     }
 

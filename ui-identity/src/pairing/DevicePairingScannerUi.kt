@@ -233,17 +233,7 @@ private fun AuthorizationConfirmationSection(
                 style = typography.codeMono.copy(fontSize = 11.sp, color = colors.textSecondary),
             )
         }
-        if (state.sasCode.isNotBlank()) {
-            Spacer(modifier = Modifier.height(spacing.xs))
-            LavaText(
-                text = "Verification Code (SAS): ${state.sasCode}",
-                style =
-                    typography.codeMono.copy(
-                        color = colors.textPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-            )
-        }
+        AuthorizationSasStatus(state = state)
         Spacer(modifier = Modifier.height(spacing.xs))
         EnrollingDeviceBanner(advertisedName = advertisedName)
         Spacer(modifier = Modifier.height(spacing.md))
@@ -251,6 +241,38 @@ private fun AuthorizationConfirmationSection(
             advertisedName = advertisedName,
             isAuthorizing = state.isAuthorizing,
             eventSink = state.eventSink,
+        )
+    }
+}
+
+@Composable
+private fun AuthorizationSasStatus(
+    state: DevicePairingScreen.State.ScannerAuthorize,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    val spacing = LavaTheme.spacing
+
+    if (state.sasCode.isNotBlank()) {
+        Spacer(modifier = Modifier.height(spacing.xs))
+        LavaText(
+            text = "Verification Code (SAS): ${state.sasCode}",
+            style =
+                typography.codeMono.copy(
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+        )
+    } else if (!state.isPairingSuccessful && state.errorMessage == null) {
+        Spacer(modifier = Modifier.height(spacing.xs))
+        LavaText(
+            text =
+                if (state.isAuthorizing) {
+                    "Waiting for enrolling device to complete authorization..."
+                } else {
+                    "Waiting for enrolling device handshake..."
+                },
+            style = typography.bodySmall.copy(color = colors.textSecondary),
         )
     }
 }
