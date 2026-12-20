@@ -1,0 +1,39 @@
+// Prefer Google's public Maven Central GCS mirror ahead of Maven Central to avoid
+// HTTP 429 rate limits on shared CI runners, keeping Maven Central as fallback.
+def gcsMirrorName = "GoogleMavenCentralMirror"
+def gcsMirrorUrl = "https://maven-central.storage-download.googleapis.com/maven2/"
+
+def prependMirror = { RepositoryHandler repos ->
+    def alreadyAdded = repos.any { it.name == gcsMirrorName }
+    def hasCentral = repos.any {
+        it instanceof MavenArtifactRepository &&
+            it.url != null &&
+            (it.url.host == "repo.maven.apache.org" || it.url.host == "repo1.maven.org")
+    }
+    if (!alreadyAdded && hasCentral) {
+        def mirror = repos.maven {
+            name = gcsMirrorName
+            url = uri(gcsMirrorUrl)
+        }
+        repos.remove(mirror)
+        repos.addFirst(mirror)
+    }
+}
+
+gradle.settingsEvaluated { settings ->
+    prependMirror(settings.pluginManagement.repositories)
+    prependMirror(settings.dependencyResolutionManagement.repositories)
+}
+
+gradle.allprojects { project ->
+    project.buildscript.repositories.whenObjectAdded {
+        prependMirror(project.buildscript.repositories)
+    }
+    project.repositories.whenObjectAdded {
+        prependMirror(project.repositories)
+    }
+    project.afterEvaluate {
+        prependMirror(project.buildscript.repositories)
+        prependMirror(project.repositories)
+    }
+}
