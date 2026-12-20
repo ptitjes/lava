@@ -779,3 +779,16 @@ internal fun MaterialLavaSwitch(
         enabled = enabled,
     )
 }
+
+@Composable
+public fun LavaHorizontalDivider(
+    modifier: Modifier = Modifier,
+    color: Color = LavaTheme.colors.borderSubtle,
+    thickness: Dp = 1.dp,
+) {
+    HorizontalDivider(
+        modifier = modifier,
+        color = color,
+        thickness = thickness,
+    )
+}

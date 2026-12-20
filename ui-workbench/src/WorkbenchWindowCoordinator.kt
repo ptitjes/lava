@@ -22,6 +22,8 @@ import io.github.ptitjes.lava.ui.contracts.WorkbenchGeometryStorage
 import io.github.ptitjes.lava.ui.contracts.allDocIds
 import io.github.ptitjes.lava.ui.contracts.allLeaves
 import io.github.ptitjes.lava.ui.contracts.allTabs
+import io.github.ptitjes.lava.ui.contracts.closeAllTabs
+import io.github.ptitjes.lava.ui.contracts.closeOtherTabs
 import io.github.ptitjes.lava.ui.contracts.closeTab
 import io.github.ptitjes.lava.ui.contracts.dockTab
 import io.github.ptitjes.lava.ui.contracts.findLeaf
@@ -158,6 +160,24 @@ internal class WorkbenchWindowCoordinator(
                 } else {
                     nextPane.allLeaves().firstOrNull()?.id
                 }
+            nextPane to nextLeafId
+        }
+    }
+
+    override fun closeOtherTabs(keepTabId: String, windowId: String?) {
+        updatePaneTree(windowId) { pane, _ ->
+            val nextPane = pane.closeOtherTabs(keepTabId).pruneEmptyLeaves()
+            val nextLeafId =
+                nextPane.findLeafContainingTab(keepTabId)?.id
+                    ?: nextPane.allLeaves().firstOrNull()?.id
+            nextPane to nextLeafId
+        }
+    }
+
+    override fun closeAllTabs(windowId: String?) {
+        updatePaneTree(windowId) { pane, _ ->
+            val nextPane = pane.closeAllTabs().pruneEmptyLeaves()
+            val nextLeafId = nextPane.allLeaves().firstOrNull()?.id
             nextPane to nextLeafId
         }
     }
