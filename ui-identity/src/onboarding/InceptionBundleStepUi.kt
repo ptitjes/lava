@@ -55,7 +55,7 @@ internal fun WizardBottomBar(state: CreateLocalVaultScreen.State) {
                 LavaButton(
                     onClick = { state.eventSink(CreateLocalVaultScreen.Event.FinishOnboarding) },
                 ) {
-                    LavaText("Open Workspace")
+                    LavaText("Open Workbench")
                 }
             }
     }

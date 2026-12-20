@@ -397,7 +397,7 @@ val PlatformCompositeLoomTest by testSuite {
             val id1 = graph1.identityStore.getOrCreateIdentity()
             val id2 = graph2.identityStore.getOrCreateIdentity()
 
-            val root = graph1.treeStore.createRoot("Composite TLS Mesh Vault", rootId = RootId("root-comp-tls"))
+            val root = graph1.treeStore.createRoot("Composite TLS Mesh Root", rootId = RootId("root-comp-tls"))
             val docId1 = DocId("doc-comp-1")
             graph1.treeStore.createDocRef(
                 rootId = root.rootId,
