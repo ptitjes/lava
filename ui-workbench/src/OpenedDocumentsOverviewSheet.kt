@@ -1,3 +1,5 @@
+@file:Suppress("LongMethod")
+
 package io.github.ptitjes.lava.ui.workbench
 
 import androidx.compose.foundation.background
@@ -15,10 +17,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -35,7 +33,9 @@ import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.ui.contracts.EditorTab
 import io.github.ptitjes.lava.ui.kit.LavaButton
+import io.github.ptitjes.lava.ui.kit.LavaHorizontalDivider
 import io.github.ptitjes.lava.ui.kit.LavaIconButton
+import io.github.ptitjes.lava.ui.kit.LavaModalBottomSheet
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.tree.TreeDocumentIcon
@@ -47,7 +47,6 @@ import io.github.ptitjes.lava.ui.screens.workbench.PinIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /** Modal bottom sheet presenting a flat overview of all opened editor tabs across BSP leaves. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 public fun OpenedDocumentsOverviewSheet(
     tabs: List<EditorTab>,
@@ -97,12 +96,9 @@ public fun OpenedDocumentsOverviewSheet(
                 ?: effectiveTabs.firstOrNull()
         }
 
-    ModalBottomSheet(
+    LavaModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = modifier.semantics { contentDescription = "Opened Documents Overview" },
-        containerColor = colors.surfaceElevated,
-        contentColor = colors.textPrimary,
-        dragHandle = { BottomSheetDefaults.DragHandle() },
     ) {
         Column(
             modifier =
@@ -157,7 +153,7 @@ public fun OpenedDocumentsOverviewSheet(
                 }
             }
 
-            HorizontalDivider(
+            LavaHorizontalDivider(
                 color = colors.borderSubtle,
                 modifier = Modifier.padding(vertical = spacing.xs),
             )

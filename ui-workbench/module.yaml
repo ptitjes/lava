@@ -26,7 +26,6 @@ dependencies:
   - $compose.runtime
   - $compose.foundation
   - $compose.ui
-  - "org.jetbrains.compose.material3:material3:1.13.0"
   - $libs.androidx.sqlite
   - $libs.androidx.sqlite.async
   - $libs.circuit.foundation: exported
