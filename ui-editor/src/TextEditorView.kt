@@ -72,6 +72,7 @@ import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -167,18 +168,30 @@ public fun TextEditorView(
     val canRedo by controller.canRedo.collectAsState()
     val caretFollowTrigger by controller.caretFollowTrigger.collectAsState()
 
+    val density = LocalDensity.current
+    val caretVerticalMarginPx = with(density) { spacing.sm.toPx() }
+    var viewportHeightPx by remember { mutableIntStateOf(0) }
+    var compactToolbarHeightPx by remember { mutableIntStateOf(0) }
+    val showCompactEditingToolbar =
+        isCompact &&
+            showTopToolbar &&
+            (isEditorFocused || !selection.isCollapsed) &&
+            (compactChromeState?.areToolbarsVisible ?: true)
+
     layoutRegistry.activeRope = rope
     controller.visualNavigationDelegate = layoutRegistry
 
-    LaunchedEffect(caretFollowTrigger) {
-        if (caretFollowTrigger == 0L || mode != EditorMode.Edit) return@LaunchedEffect
-        val caretIndex = selection.focus.index
-        layoutRegistry.scrollViewportToFollowCaret(
-            listState = listState,
-            rope = rope,
-            caretIndex = caretIndex,
-        )
-    }
+    EditorCaretFollowEffect(
+        controller = controller,
+        listState = listState,
+        layoutRegistry = layoutRegistry,
+        mode = mode,
+        isEditorFocused = isEditorFocused,
+        caretFollowTrigger = caretFollowTrigger,
+        viewportHeightPx = viewportHeightPx,
+        bottomInsetPx = if (showCompactEditingToolbar) compactToolbarHeightPx.toFloat() else 0f,
+        verticalMarginPx = caretVerticalMarginPx,
+    )
 
     // Reveal / pulse highlight animation
     val pulseAlpha = remember { Animatable(0f) }
@@ -226,6 +239,7 @@ public fun TextEditorView(
             modifier =
                 Modifier.weight(1f)
                     .fillMaxWidth()
+                    .imePadding()
                     .editorTextInput(controller = controller, enabled = mode == EditorMode.Edit)
                     .focusRequester(focusRequester)
                     .onFocusChanged { focusState ->
@@ -247,6 +261,7 @@ public fun TextEditorView(
                     }
                     .onGloballyPositioned { coords ->
                         layoutRegistry.viewportCoordinates = coords
+                        viewportHeightPx = coords.size.height
                     }
                     .testTag("text_editor_viewport"),
         ) {
@@ -351,15 +366,14 @@ public fun TextEditorView(
             }
 
             if (isCompact && showTopToolbar) {
-                val showCompactEditingToolbar =
-                    (isEditorFocused || !selection.isCollapsed) &&
-                        (compactChromeState?.areToolbarsVisible ?: true)
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showCompactEditingToolbar,
                     enter = fadeIn() + slideInVertically { it / 2 },
                     exit = fadeOut() + slideOutVertically { it / 2 },
                     modifier =
-                        Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding(),
+                        Modifier.align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .onSizeChanged { compactToolbarHeightPx = it.height },
                 ) {
                     CompactEditorToolbarIsland(
                         mode = mode,
