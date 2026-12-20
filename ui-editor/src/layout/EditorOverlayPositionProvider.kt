@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.ptitjes.lava.core.editor.model.BlockImeOverlay
 import io.github.ptitjes.lava.core.editor.style.BlockStyledRuns
+import io.github.ptitjes.lava.ui.theme.LavaColors
 import kotlin.math.roundToInt
 
 /**
@@ -20,6 +21,7 @@ public data class BlockLayoutKey(
     public val styledRuns: BlockStyledRuns,
     public val imeComposition: BlockImeOverlay?,
     public val textStyle: TextStyle,
+    public val colors: LavaColors,
     public val maxWidthPx: Int,
     public val density: Density,
     public val layoutDirection: LayoutDirection,

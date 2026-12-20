@@ -1,5 +1,8 @@
 package io.github.ptitjes.lava.ui.editor
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
@@ -15,7 +18,9 @@ import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.text.md.MdBlockKind
 import io.github.ptitjes.lava.core.text.md.MdBlockWrapper
 import io.github.ptitjes.lava.core.text.md.MdSpanStyle
+import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry
 import io.github.ptitjes.lava.ui.testing.composeUiTest
+import io.github.ptitjes.lava.ui.theme.LavaColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -192,6 +197,48 @@ val MdEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             waitForIdle()
             onNodeWithTag("callout_header_tip").assertExists()
             onNodeWithTag("callout_header_note").assertExists()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("invalidates cached block text layouts and updates text and inline code colors when switching between dark and light themes.") {
+            val md = "The `tachyon-induction` grid"
+            val doc = MarkdownCodec.parse("peer-a", md)
+            val ctrl = MdEditorController(document = doc, inlineActionBarDebounceMs = 10L)
+            val layoutRegistry = VisibleBlockLayoutRegistry()
+            var isDark by mutableStateOf(true)
+
+            try {
+                setContent {
+                    LavaTheme(isDark = isDark) {
+                        MdEditorView(controller = ctrl, layoutRegistry = layoutRegistry)
+                    }
+                }
+
+                waitForIdle()
+                val blockId = ctrl.rope.value.blockByIndex(0).id
+                val darkLayout = layoutRegistry[blockId]!!.textLayoutResult
+                assertEquals(LavaColors.Dark.textPrimary, darkLayout.layoutInput.style.color)
+                assertTrue(
+                    darkLayout.layoutInput.text.spanStyles.any {
+                        it.item.background == LavaColors.Dark.surfaceContainer
+                    },
+                )
+
+                val missesBeforeSwitch = ctrl.layoutCache.missCount
+                isDark = false
+                waitForIdle()
+
+                assertTrue(ctrl.layoutCache.missCount > missesBeforeSwitch)
+                val lightLayout = layoutRegistry[blockId]!!.textLayoutResult
+                assertEquals(LavaColors.Light.textPrimary, lightLayout.layoutInput.style.color)
+                assertTrue(
+                    lightLayout.layoutInput.text.spanStyles.any {
+                        it.item.background == LavaColors.Light.surfaceContainer
+                    },
+                )
+            } finally {
+                ctrl.close()
+            }
         }
     }
 }

@@ -173,6 +173,7 @@ public fun BlockTextCanvas(
                 styledRuns,
                 imeOverlay,
                 textStyle,
+                colors,
                 maxWidthPx,
                 density,
                 layoutDirection,
@@ -182,6 +183,7 @@ public fun BlockTextCanvas(
                     styledRuns = styledRuns,
                     imeComposition = imeOverlay,
                     textStyle = textStyle,
+                    colors = colors,
                     maxWidthPx = maxWidthPx,
                     density = density,
                     layoutDirection = layoutDirection,
@@ -225,6 +227,7 @@ public fun BlockTextCanvas(
                 blockText.isEmpty(),
                 imeOverlay == null,
                 textStyle,
+                colors,
                 maxWidthPx,
             ) {
                 if (blockText.isEmpty() && imeOverlay == null && !placeholderText.isNullOrEmpty()) {
