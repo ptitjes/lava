@@ -147,6 +147,28 @@ val UiContractsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             assertNotNull(afterClose)
             assertEquals(listOf("tab-1"), afterClose.allTabs().map { it.id })
         }
+
+        test("closeOtherTabs and closeAllTabs prune leaves and retain active selection.") {
+            val tab1 = EditorTab(id = "tab-1", rootId = RootId("root-1"), docId = DocId("doc-1"), title = "Doc 1")
+            val tab2 = EditorTab(id = "tab-2", rootId = RootId("root-1"), docId = DocId("doc-2"), title = "Doc 2")
+            val tab3 = EditorTab(id = "tab-3", rootId = RootId("root-1"), docId = DocId("doc-3"), title = "Doc 3")
+            val leaf1 = PaneNode.Leaf(id = "leaf-1", tabs = listOf(tab1, tab2), activeTabId = "tab-1")
+            val leaf2 = PaneNode.Leaf(id = "leaf-2", tabs = listOf(tab3), activeTabId = "tab-3")
+            val split =
+                PaneNode.Split(
+                    orientation = SplitOrientation.HORIZONTAL,
+                    first = leaf1,
+                    second = leaf2,
+                )
+
+            val keptOnlyTab2 = split.closeOtherTabs("tab-2")
+            assertEquals(listOf("tab-2"), keptOnlyTab2.allTabs().map { it.id })
+            assertTrue(keptOnlyTab2 is PaneNode.Leaf)
+            assertEquals("tab-2", keptOnlyTab2.activeTabId)
+
+            val closedAll = split.closeAllTabs()
+            assertTrue(closedAll.allTabs().isEmpty())
+        }
     }
 
     testSuite("DefaultWorkbenchShellHost OverlayHost") {

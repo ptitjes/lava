@@ -250,6 +250,27 @@ public fun PaneNode.closeTab(tabId: String): PaneNode {
     return transformed.pruneEmptyLeaves()
 }
 
+/** Close all tabs across all leaves except [keepTabId]. */
+public fun PaneNode.closeOtherTabs(keepTabId: String): PaneNode {
+    val transformed = transformLeaves { leaf ->
+        if (leaf.tabs.any { it.id == keepTabId }) {
+            val remainingTabs = leaf.tabs.filter { it.id == keepTabId }
+            leaf.copy(tabs = remainingTabs, activeTabId = keepTabId)
+        } else {
+            leaf.copy(tabs = emptyList(), activeTabId = null)
+        }
+    }
+    return transformed.pruneEmptyLeaves()
+}
+
+/** Close all tabs across all leaves. */
+public fun PaneNode.closeAllTabs(): PaneNode {
+    val transformed = transformLeaves { leaf ->
+        leaf.copy(tabs = emptyList(), activeTabId = null)
+    }
+    return transformed.pruneEmptyLeaves()
+}
+
 /** Select / focus a tab within a leaf pane. */
 public fun PaneNode.selectTab(leafId: String, tabId: String): PaneNode {
     return transformLeaves { leaf ->
