@@ -126,6 +126,11 @@ public fun DocumentEditorView(
         }
     }
 
+    if (!state.isLoaded) {
+        Box(modifier = modifier.fillMaxSize().background(LavaTheme.colors.surface))
+        return
+    }
+
     state.stageAdapter?.RenderStage(
         stageController = state.stageController,
         layoutRegistry = layoutRegistry,

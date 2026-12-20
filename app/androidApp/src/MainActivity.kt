@@ -1,6 +1,8 @@
 package io.github.ptitjes.lava
 
 import android.os.Bundle
+import android.view.View
+import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -16,6 +18,18 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val lavaApplication = application as LavaApplication
+        val contentView = findViewById<View>(android.R.id.content)
+        contentView.viewTreeObserver.addOnPreDrawListener(
+            object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    if (lavaApplication.graphs.value != null) {
+                        contentView.viewTreeObserver.removeOnPreDrawListener(this)
+                        return true
+                    }
+                    return false
+                }
+            },
+        )
         setContent {
             val graphs by lavaApplication.graphs.collectAsState()
             val appGraph = graphs?.second

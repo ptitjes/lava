@@ -91,7 +91,7 @@ public fun WorkbenchUi(
     val colors = LavaTheme.colors
 
     BoxWithConstraints(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().background(colors.surface),
     ) {
         val isCompact = maxWidth < 600.dp
 
