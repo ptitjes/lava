@@ -37,5 +37,7 @@
         </array>
         <key>CADisableMinimumFrameDurationOnPhone</key>
         <true/>
+        <key>NSCameraUsageDescription</key>
+        <string>Lava uses the camera to scan QR codes for device pairing and contact exchange.</string>
     </dict>
 </plist>

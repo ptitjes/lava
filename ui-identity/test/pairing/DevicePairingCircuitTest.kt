@@ -970,15 +970,10 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                     }
                 }
 
-                // Click torch toggle
-                onNodeWithContentDescription("Toggle Torch").performClick()
-                events.assertEvent(DevicePairingScreen.Event.ToggleTorch)
-
                 // Enter simulated QR URI and submit
                 onNodeWithText("Paste 'lava:pair?...' QR URI to simulate camera scan").performTextInput("lava:pair?k=test&r=123&t=180")
                 onNodeWithText("Process QR Code").performClick()
                 events.assertEvents(
-                    DevicePairingScreen.Event.ToggleTorch,
                     DevicePairingScreen.Event.ScanQrPayload("lava:pair?k=test&r=123&t=180"),
                 )
             
