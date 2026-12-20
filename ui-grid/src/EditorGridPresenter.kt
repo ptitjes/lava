@@ -29,7 +29,9 @@ import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.contracts.EditorGridScreen
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.CloseAllTabs
 import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.CloseDetachedWindow
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.CloseOtherTabs
 import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.CloseTab
 import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.DockDetachedWindow
 import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.EndTabDrag
@@ -247,6 +249,42 @@ public class EditorGridPresenter(
                                 ),
                             )
                         }
+                    }
+                    is CloseOtherTabs -> {
+                        val currentActiveTab = activeTab
+                        coordinator.closeOtherTabs(event.keepTabId)
+                        val nextActiveTab =
+                            coordinator.geometry.value.activeLeafId?.let {
+                                coordinator.geometry.value.rootPane.findLeaf(it)?.activeTab
+                            }
+                                ?: coordinator.geometry.value.rootPane
+                                    .allLeaves()
+                                    .firstOrNull()
+                                    ?.activeTab
+                        if (nextActiveTab == null) {
+                            navigator?.goTo(
+                                DocumentEditorScreen(
+                                    rootId = RootId(""),
+                                    docId = DocId(""),
+                                ),
+                            )
+                        } else if (currentActiveTab?.id != nextActiveTab.id) {
+                            navigator?.goTo(
+                                DocumentEditorScreen(
+                                    rootId = nextActiveTab.rootId,
+                                    docId = nextActiveTab.docId,
+                                ),
+                            )
+                        }
+                    }
+                    is CloseAllTabs -> {
+                        coordinator.closeAllTabs()
+                        navigator?.goTo(
+                            DocumentEditorScreen(
+                                rootId = RootId(""),
+                                docId = DocId(""),
+                            ),
+                        )
                     }
                     is SelectTab -> {
                         coordinator.selectTab(event.tabId, event.leafId)

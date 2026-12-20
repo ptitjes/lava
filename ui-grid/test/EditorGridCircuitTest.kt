@@ -30,6 +30,8 @@ import io.github.ptitjes.lava.ui.contracts.DetachedWindow
 import io.github.ptitjes.lava.ui.contracts.DockQuadrant
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.contracts.EditorGridScreen
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.CloseAllTabs
+import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.CloseOtherTabs
 import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.CloseTab
 import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.DockDetachedWindow
 import io.github.ptitjes.lava.ui.contracts.EditorGridScreen.Event.EndTabDrag
@@ -910,6 +912,99 @@ val EditorGridCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
             onNodeWithText("Open Explorer").assertExists()
             onNodeWithText("New Document").assertExists()
             onNodeWithText("Search").assertExists()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("hides EditorTabBar and renders active leaf full screen in compact mode") {
+            val tab1 = EditorTab(id = "tab-1", rootId = RootId("root-1"), docId = DocId("doc-1"), title = "Doc 1")
+            val tab2 = EditorTab(id = "tab-2", rootId = RootId("root-1"), docId = DocId("doc-2"), title = "Doc 2")
+            val leaf1 = PaneNode.Leaf(id = "leaf-1", tabs = listOf(tab1), activeTabId = "tab-1")
+            val leaf2 = PaneNode.Leaf(id = "leaf-2", tabs = listOf(tab2), activeTabId = "tab-2")
+            val splitNode = PaneNode.Split(
+                orientation = SplitOrientation.HORIZONTAL,
+                first = leaf1,
+                second = leaf2,
+            )
+            val state = EditorGridScreen.State(
+                rootPane = splitNode,
+                activeLeafId = "leaf-2",
+                activeTab = tab2,
+                eventSink = {},
+            )
+
+            setContent {
+                CompositionLocalProvider(
+                    LocalLavaUiCapabilities provides LavaUiCapabilities(widthClass = LavaWidthClass.Compact),
+                ) {
+                    LavaTheme {
+                        MultiWindowEditorHost(
+                            state = state,
+                            editorContent = { tab ->
+                                LavaText("Active Content: ${tab.title}")
+                            },
+                        )
+                    }
+                }
+            }
+
+            // In compact mode, active leaf (leaf-2 with tab2) renders full-screen and EditorTabBar is hidden
+            onNodeWithText("Active Content: Doc 2").assertExists()
+            onNodeWithText("Doc 1").assertDoesNotExist()
+        }
+    }
+
+    testSuite("CloseOtherTabs and CloseAllTabs") {
+        test("closes other tabs and closes all tabs via presenter") {
+            val rootId = RootId("root-1")
+            val docId1 = DocId("doc-1")
+            val docId2 = DocId("doc-2")
+            val docId3 = DocId("doc-3")
+            val navigator = FakeNavigator(EditorGridScreen(rootId.value, docId1.value))
+            val presenter = EditorGridPresenter(
+                documentStore = mockDocumentStore(),
+                storage = InMemoryWorkbenchGeometryStorage(),
+                treeStore = mockTreeStore(),
+                screen = EditorGridScreen(rootId.value, docId1.value),
+                navigator = navigator,
+            )
+
+            presenter.test {
+                var state = awaitItem()
+                while (state.activeTab?.docId != docId1) {
+                    state = awaitItem()
+                }
+
+                // Open tab 2 and tab 3
+                state.eventSink(OpenTab(rootId = rootId.value, docId = docId2.value, title = "Doc 2"))
+                while (state.rootPane.allTabs().size < 2) {
+                    state = awaitItem()
+                }
+
+                state.eventSink(OpenTab(rootId = rootId.value, docId = docId3.value, title = "Doc 3"))
+                while (state.rootPane.allTabs().size < 3) {
+                    state = awaitItem()
+                }
+
+                val tab2 = state.rootPane.allTabs().first { it.docId == docId2 }
+
+                // Close other tabs keeping tab2
+                state.eventSink(CloseOtherTabs(keepTabId = tab2.id))
+                while (state.rootPane.allTabs().size != 1 || state.activeTab?.id != tab2.id) {
+                    state = awaitItem()
+                }
+                assertEquals(1, state.rootPane.allTabs().size)
+                assertEquals(docId2, state.activeTab?.docId)
+
+                // Close all tabs
+                state.eventSink(CloseAllTabs)
+                while (state.rootPane.allTabs().isNotEmpty() || state.activeTab != null) {
+                    state = awaitItem()
+                }
+                assertEquals(0, state.rootPane.allTabs().size)
+                assertNull(state.activeTab)
+
+                cancelAndIgnoreRemainingEvents()
+            }
         }
     }
 }
