@@ -433,4 +433,202 @@ val LavaUiKitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             onNodeWithTag("fallback_body").assertIsDisplayed()
         }
     }
+
+    testSuite("LavaWidthClass fromWidth breakpoint calculations") {
+        composeUiTest("resolves Compact for widths < 600.dp") {
+            assertEquals(LavaWidthClass.Compact, LavaWidthClass.fromWidth(0.dp))
+            assertEquals(LavaWidthClass.Compact, LavaWidthClass.fromWidth(360.dp))
+            assertEquals(LavaWidthClass.Compact, LavaWidthClass.fromWidth(599.dp))
+        }
+
+        composeUiTest("resolves Medium for widths between 600.dp and 839.dp") {
+            assertEquals(LavaWidthClass.Medium, LavaWidthClass.fromWidth(600.dp))
+            assertEquals(LavaWidthClass.Medium, LavaWidthClass.fromWidth(720.dp))
+            assertEquals(LavaWidthClass.Medium, LavaWidthClass.fromWidth(839.dp))
+        }
+
+        composeUiTest("resolves Expanded for widths >= 840.dp") {
+            assertEquals(LavaWidthClass.Expanded, LavaWidthClass.fromWidth(840.dp))
+            assertEquals(LavaWidthClass.Expanded, LavaWidthClass.fromWidth(1024.dp))
+            assertEquals(LavaWidthClass.Expanded, LavaWidthClass.fromWidth(1440.dp))
+        }
+    }
+
+    testSuite("LavaUiCapabilities properties and composition local resolution") {
+        composeUiTest("exposes isCompact, isMedium, isExpanded helpers") {
+            val compact = LavaUiCapabilities(widthClass = LavaWidthClass.Compact, isTouchPlatform = true)
+            assertTrue(compact.isCompact)
+            assertFalse(compact.isMedium)
+            assertFalse(compact.isExpanded)
+            assertTrue(compact.isTouchPlatform)
+
+            val medium = LavaUiCapabilities(widthClass = LavaWidthClass.Medium, isTouchPlatform = false)
+            assertFalse(medium.isCompact)
+            assertTrue(medium.isMedium)
+            assertFalse(medium.isExpanded)
+            assertFalse(medium.isTouchPlatform)
+
+            val expanded = LavaUiCapabilities(widthClass = LavaWidthClass.Expanded, isTouchPlatform = true)
+            assertFalse(expanded.isCompact)
+            assertFalse(expanded.isMedium)
+            assertTrue(expanded.isExpanded)
+        }
+
+        composeUiTest("allows overriding via CompositionLocalProvider and accessing via LavaTheme.capabilities") {
+            var resolvedCapabilities: LavaUiCapabilities? = null
+
+            setContent {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalLavaUiCapabilities provides
+                        LavaUiCapabilities(
+                            widthClass = LavaWidthClass.Compact,
+                            isTouchPlatform = true,
+                        ),
+                ) {
+                    LavaTheme(themeMode = ThemeMode.DARK) {
+                        resolvedCapabilities = LavaTheme.capabilities
+                        LavaText("Content", modifier = Modifier.testTag("capabilities_content"))
+                    }
+                }
+            }
+
+            onNodeWithTag("capabilities_content").assertIsDisplayed()
+            assertEquals(LavaWidthClass.Compact, resolvedCapabilities?.widthClass)
+            assertEquals(true, resolvedCapabilities?.isTouchPlatform)
+            assertEquals(true, resolvedCapabilities?.isCompact)
+        }
+    }
+
+    testSuite("LavaActionSheet") {
+        composeUiTest("renders as ModalBottomSheet on touch platform with items, headers, and destructive actions") {
+            var shareClicked = 0
+            var deleteClicked = 0
+            var selectOptionClicked = 0
+            var dismissed = 0
+
+            setContent {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalLavaUiCapabilities provides
+                        LavaUiCapabilities(
+                            widthClass = LavaWidthClass.Compact,
+                            isTouchPlatform = true,
+                        ),
+                ) {
+                    LavaTheme(themeMode = ThemeMode.DARK) {
+                        var expanded by remember { mutableStateOf(true) }
+
+                        LavaActionSheet(
+                            expanded = expanded,
+                            onDismissRequest = {
+                                dismissed++
+                                expanded = false
+                            },
+                            title = "Document Actions",
+                            subtitle = "Select an operation for this file",
+                        ) {
+                            item(
+                                modifier = Modifier.testTag("action_share"),
+                                onClick = { shareClicked++ },
+                            ) {
+                                LavaText("Share Document")
+                            }
+
+                            selectableItem(
+                                selected = true,
+                                modifier = Modifier.testTag("action_pin"),
+                                onClick = { selectOptionClicked++ },
+                            ) {
+                                LavaText("Pin to Top")
+                            }
+
+                            separator()
+
+                            item(
+                                modifier = Modifier.testTag("action_delete"),
+                                destructive = true,
+                                onClick = { deleteClicked++ },
+                            ) {
+                                LavaText("Delete Document")
+                            }
+                        }
+                    }
+                }
+            }
+
+            onNodeWithText("Document Actions").assertIsDisplayed()
+            onNodeWithText("Select an operation for this file").assertIsDisplayed()
+            onNodeWithText("Share Document").assertIsDisplayed()
+            onNodeWithText("Pin to Top").assertIsDisplayed()
+            onNodeWithText("Delete Document").assertIsDisplayed()
+
+            onNodeWithTag("action_share").performClick()
+            assertEquals(1, shareClicked)
+
+            onNodeWithTag("action_pin").performClick()
+            assertEquals(1, selectOptionClicked)
+
+            onNodeWithTag("action_delete").performClick()
+            assertEquals(1, deleteClicked)
+        }
+
+        composeUiTest("delegates to LavaDropdownMenu when isTouchPlatform is false") {
+            var itemClicked = 0
+            var dismissed = 0
+
+            setContent {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalLavaUiCapabilities provides
+                        LavaUiCapabilities(
+                            widthClass = LavaWidthClass.Expanded,
+                            isTouchPlatform = false,
+                        ),
+                ) {
+                    LavaTheme(themeMode = ThemeMode.DARK) {
+                        var expanded by remember { mutableStateOf(true) }
+
+                        LavaActionSheet(
+                            expanded = expanded,
+                            onDismissRequest = {
+                                dismissed++
+                                expanded = false
+                            },
+                            title = "Desktop Menu",
+                            modifier = Modifier.testTag("desktop_action_sheet"),
+                        ) {
+                            item(
+                                modifier = Modifier.testTag("desktop_item"),
+                                onClick = { itemClicked++ },
+                            ) {
+                                LavaText("Desktop Action")
+                            }
+                        }
+                    }
+                }
+            }
+
+            onNodeWithText("Desktop Action").assertIsDisplayed()
+            onNodeWithTag("desktop_item", useUnmergedTree = true).performClick()
+            assertEquals(1, itemClicked)
+        }
+    }
+
+    testSuite("LavaBackHandler") {
+        composeUiTest("renders and compiles cleanly on desktop / JVM without side effects") {
+            var backTriggered = 0
+
+            setContent {
+                LavaTheme(themeMode = ThemeMode.DARK) {
+                    Column {
+                        LavaBackHandler(enabled = true) {
+                            backTriggered++
+                        }
+                        LavaText("Back Handler Ready", modifier = Modifier.testTag("back_ready"))
+                    }
+                }
+            }
+
+            onNodeWithTag("back_ready").assertIsDisplayed()
+            assertEquals(0, backTriggered)
+        }
+    }
 }

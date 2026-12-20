@@ -103,6 +103,7 @@ public interface LavaMenuScope {
     public fun item(
         modifier: Modifier = Modifier,
         enabled: Boolean = true,
+        destructive: Boolean = false,
         onClick: () -> Unit,
         content: @Composable () -> Unit,
     )
@@ -116,6 +117,21 @@ public interface LavaMenuScope {
     )
 
     public fun separator()
+}
+
+public fun LavaMenuScope.destructiveItem(
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    item(
+        modifier = modifier,
+        enabled = enabled,
+        destructive = true,
+        onClick = onClick,
+        content = content,
+    )
 }
 
 @Composable
@@ -353,10 +369,11 @@ internal fun MaterialLavaTextField(
     )
 }
 
-private sealed interface MaterialMenuEntry {
+internal sealed interface MaterialMenuEntry {
     data class Item(
         val modifier: Modifier,
         val enabled: Boolean,
+        val destructive: Boolean,
         val onClick: () -> Unit,
         val content: @Composable () -> Unit,
     ) : MaterialMenuEntry
@@ -464,10 +481,11 @@ internal fun MaterialLavaDropdownMenu(
                 override fun item(
                     modifier: Modifier,
                     enabled: Boolean,
+                    destructive: Boolean,
                     onClick: () -> Unit,
                     content: @Composable () -> Unit,
                 ) {
-                    add(MaterialMenuEntry.Item(modifier, enabled, onClick, content))
+                    add(MaterialMenuEntry.Item(modifier, enabled, destructive, onClick, content))
                 }
 
                 override fun selectableItem(
@@ -509,7 +527,17 @@ internal fun MaterialLavaDropdownMenu(
             when (entry) {
                 is MaterialMenuEntry.Item ->
                     DropdownMenuItem(
-                        text = entry.content,
+                        text = {
+                            if (entry.destructive) {
+                                CompositionLocalProvider(
+                                    LocalContentColor provides LavaTheme.colors.error,
+                                ) {
+                                    entry.content()
+                                }
+                            } else {
+                                entry.content()
+                            }
+                        },
                         onClick = entry.onClick,
                         modifier = entry.modifier,
                         enabled = entry.enabled,

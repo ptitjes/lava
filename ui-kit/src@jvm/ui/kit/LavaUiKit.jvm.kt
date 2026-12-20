@@ -413,6 +413,7 @@ public actual fun LavaDropdownMenu(
                 override fun item(
                     modifier: Modifier,
                     enabled: Boolean,
+                    destructive: Boolean,
                     onClick: () -> Unit,
                     content: @Composable () -> Unit,
                 ) {
@@ -421,10 +422,19 @@ public actual fun LavaDropdownMenu(
                         enabled = enabled,
                         onClick = onClick,
                     ) {
+                        val wrappedContent: @Composable () -> Unit = {
+                            if (destructive) {
+                                ProvideLavaContentColor(LavaTheme.colors.error) {
+                                    content()
+                                }
+                            } else {
+                                content()
+                            }
+                        }
                         if (modifier != Modifier) {
-                            Box(modifier = modifier) { content() }
+                            Box(modifier = modifier) { wrappedContent() }
                         } else {
-                            content()
+                            wrappedContent()
                         }
                     }
                 }
