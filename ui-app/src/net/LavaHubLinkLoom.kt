@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.net
 
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.settings.HubEndpoint
 import io.github.ptitjes.lava.core.sync.HubConnectionStatus
 import io.ktor.client.HttpClient
@@ -75,7 +76,7 @@ public class LavaHubLinkLoom(
             val innerSeam = delegate.weave(adaptedRendezvous)
             if (closed.load()) {
                 withContext(NonCancellable) {
-                    val _ = runCatching { innerSeam.close(CloseReason.Normal) }
+                    val _ = runSuspendCatching { innerSeam.close(CloseReason.Normal) }
                 }
                 ensureOpen()
             }

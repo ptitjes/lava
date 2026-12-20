@@ -41,6 +41,7 @@ import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -48,6 +49,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -531,7 +533,7 @@ internal class MdnsWebSocketMeshSeam(
         if (isClosed.get()) return
         if (!inFlightConnects.add(ad.serverPeerId)) return
         val job =
-            scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            scope.launch(start = CoroutineStart.LAZY) {
                 try {
                     runConnectLoop(ad)
                 } catch (c: CancellationException) {
@@ -808,7 +810,7 @@ internal class MdnsWebSocketMeshSeam(
                         incomingChannel.send(
                             Swatch(sender = peerId, payload = payload, sequence = seq),
                         )
-                    } catch (_: kotlinx.coroutines.channels.ClosedSendChannelException) {
+                    } catch (_: ClosedSendChannelException) {
                         break
                     }
                 }

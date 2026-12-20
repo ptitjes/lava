@@ -293,7 +293,7 @@ val CreateLocalVaultTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         onNodeWithText("Copy QR").performClick()
         onNodeWithText("Save File").performClick()
         onNodeWithText("Copy Bundle").performClick()
-        onNodeWithText("Open Workspace").performClick()
+        onNodeWithText("Open Workbench").performClick()
 
         assertTrue(events.contains(CreateLocalVaultScreen.Event.CopyInceptionBundleQr))
         assertTrue(
