@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -115,243 +117,273 @@ public fun OmnisearchUi(
         }
     }
 
-    Box(
-        modifier =
-            modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.55f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = { state.eventSink(OmnisearchScreen.Event.Dismiss) },
-                )
-                .padding(top = 80.dp),
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
     ) {
-        Column(
+        val isCompact = maxWidth < 600.dp || LavaTheme.capabilities.isCompact
+        Box(
             modifier =
-                Modifier.width(600.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surfaceElevated)
-                    .border(1.dp, colors.borderDefault, RoundedCornerShape(12.dp))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { /* Intercept click to avoid dismissing modal */ },
-                    )
-                    .onPreviewKeyEvent { event ->
-                        if (event.type == KeyEventType.KeyDown) {
-                            when (event.key) {
-                                Key.DirectionDown -> {
-                                    state.eventSink(OmnisearchScreen.Event.MoveSelection(1))
-                                    true
+                Modifier.fillMaxSize()
+                    .then(
+                        if (isCompact) {
+                            Modifier.background(colors.surface).padding(spacing.sm)
+                        } else {
+                            Modifier.background(Color.Black.copy(alpha = 0.55f))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { state.eventSink(OmnisearchScreen.Event.Dismiss) },
+                                )
+                                .padding(top = 80.dp)
+                        },
+                    ),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                modifier =
+                    Modifier.widthIn(max = 600.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surfaceElevated)
+                        .then(
+                            if (isCompact) Modifier
+                            else
+                                Modifier.border(
+                                    1.dp,
+                                    colors.borderDefault,
+                                    RoundedCornerShape(12.dp),
+                                ),
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { /* Intercept click to avoid dismissing modal */ },
+                        )
+                        .onPreviewKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyDown) {
+                                when (event.key) {
+                                    Key.DirectionDown -> {
+                                        state.eventSink(OmnisearchScreen.Event.MoveSelection(1))
+                                        true
+                                    }
+                                    Key.DirectionUp -> {
+                                        state.eventSink(OmnisearchScreen.Event.MoveSelection(-1))
+                                        true
+                                    }
+                                    Key.Enter -> {
+                                        state.eventSink(OmnisearchScreen.Event.ExecuteSelected)
+                                        true
+                                    }
+                                    Key.Escape -> {
+                                        state.eventSink(OmnisearchScreen.Event.Dismiss)
+                                        true
+                                    }
+                                    else -> false
                                 }
-                                Key.DirectionUp -> {
-                                    state.eventSink(OmnisearchScreen.Event.MoveSelection(-1))
-                                    true
+                            } else {
+                                false
+                            }
+                        }
+                        .padding(spacing.md),
+            ) {
+                // Search Input Header
+                val queryState =
+                    rememberSyncedTextFieldState(state.query) { text ->
+                        state.eventSink(OmnisearchScreen.Event.UpdateQuery(text))
+                    }
+
+                LavaTextField(
+                    state = queryState,
+                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                    placeholder = {
+                        LavaText(
+                            text = "Search documents, actions, or type '>' for commands…",
+                            style = typography.bodyMedium.copy(color = colors.textMuted),
+                        )
+                    },
+                    leadingIcon = {
+                        if (state.mode is OmnisearchMode.CommandPalette) {
+                            LavaText(
+                                text = ">",
+                                style =
+                                    typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.accentPrimary,
+                                        fontFamily = FontFamily.Monospace,
+                                    ),
+                                modifier = Modifier.padding(end = spacing.xs),
+                            )
+                        } else {
+                            SearchIcon(
+                                tint = colors.textSecondary,
+                                size = 18.dp,
+                            )
+                        }
+                    },
+                    trailingIcon =
+                        if (state.query.isNotEmpty()) {
+                            {
+                                Box(
+                                    modifier =
+                                        Modifier.clip(RoundedCornerShape(4.dp))
+                                            .clickable {
+                                                state.eventSink(OmnisearchScreen.Event.ClearQuery)
+                                            }
+                                            .semantics { contentDescription = "Clear search query" }
+                                            .padding(4.dp),
+                                ) {
+                                    CloseIcon(tint = colors.textSecondary, size = 14.dp)
                                 }
-                                Key.Enter -> {
-                                    state.eventSink(OmnisearchScreen.Event.ExecuteSelected)
-                                    true
-                                }
-                                Key.Escape -> {
-                                    state.eventSink(OmnisearchScreen.Event.Dismiss)
-                                    true
-                                }
-                                else -> false
                             }
                         } else {
-                            false
-                        }
-                    }
-                    .padding(spacing.md),
-        ) {
-            // Search Input Header
-            val queryState =
-                rememberSyncedTextFieldState(state.query) { text ->
-                    state.eventSink(OmnisearchScreen.Event.UpdateQuery(text))
-                }
-
-            LavaTextField(
-                state = queryState,
-                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                placeholder = {
-                    LavaText(
-                        text = "Search documents, actions, or type '>' for commands…",
-                        style = typography.bodyMedium.copy(color = colors.textMuted),
-                    )
-                },
-                leadingIcon = {
-                    if (state.mode is OmnisearchMode.CommandPalette) {
-                        LavaText(
-                            text = ">",
-                            style =
-                                typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.accentPrimary,
-                                    fontFamily = FontFamily.Monospace,
-                                ),
-                            modifier = Modifier.padding(end = spacing.xs),
-                        )
-                    } else {
-                        SearchIcon(
-                            tint = colors.textSecondary,
-                            size = 18.dp,
-                        )
-                    }
-                },
-                trailingIcon =
-                    if (state.query.isNotEmpty()) {
-                        {
-                            Box(
-                                modifier =
-                                    Modifier.clip(RoundedCornerShape(4.dp))
-                                        .clickable {
-                                            state.eventSink(OmnisearchScreen.Event.ClearQuery)
-                                        }
-                                        .semantics { contentDescription = "Clear search query" }
-                                        .padding(4.dp),
-                            ) {
-                                CloseIcon(tint = colors.textSecondary, size = 14.dp)
-                            }
-                        }
-                    } else {
-                        null
-                    },
-                singleLine = true,
-            )
-
-            Spacer(modifier = Modifier.height(spacing.sm))
-
-            // Content List
-            when (val mode = state.mode) {
-                is OmnisearchMode.CommandPalette -> {
-                    if (mode.commands.isEmpty()) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = spacing.xl),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            LavaText(
-                                text = "No matching commands found",
-                                style = typography.bodySmall.copy(color = colors.textMuted),
-                            )
-                        }
-                    } else {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            itemsIndexed(mode.commands, key = { _, item -> item.id }) { index, item
-                                ->
-                                val isSelected = index == state.selectedIndex
-                                CommandItemRow(
-                                    item = item,
-                                    isSelected = isSelected,
-                                    onClick = {
-                                        state.eventSink(
-                                            OmnisearchScreen.Event.ExecuteCommand(item.id),
-                                        )
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-                is OmnisearchMode.DocumentSearch -> {
-                    if (mode.results.isEmpty() && state.query.isNotEmpty()) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = spacing.xl),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            LavaText(
-                                text = "No documents found",
-                                style = typography.bodySmall.copy(color = colors.textMuted),
-                            )
-                        }
-                    } else if (mode.results.isEmpty() && state.query.isEmpty()) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = spacing.xl),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            LavaText(
-                                text = "Type to search workspace documents…",
-                                style = typography.bodySmall.copy(color = colors.textMuted),
-                            )
-                        }
-                    } else {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            itemsIndexed(
-                                mode.results,
-                                key = { _, item -> "${item.rootId.value}/${item.docId.value}" },
-                            ) { index, item ->
-                                val isSelected = index == state.selectedIndex
-                                SearchResultItemRow(
-                                    item = item,
-                                    isSelected = isSelected,
-                                    onClick = {
-                                        state.eventSink(
-                                            OmnisearchScreen.Event.SelectResult(
-                                                item.docId.value,
-                                                item.rootId.value,
-                                            ),
-                                        )
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Footer Tips
-            Spacer(modifier = Modifier.height(spacing.sm))
-            Row(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .border(
-                            width = 1.dp,
-                            color = colors.borderDefault,
-                            shape = RoundedCornerShape(6.dp),
-                        )
-                        .background(colors.surfaceContainer)
-                        .padding(horizontal = spacing.md, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(spacing.md)) {
-                    LavaText(
-                        text = "↑↓ Navigate",
-                        style =
-                            typography.bodySmall.copy(fontSize = 11.sp, color = colors.textMuted),
-                    )
-                    LavaText(
-                        text = "↵ Open",
-                        style =
-                            typography.bodySmall.copy(fontSize = 11.sp, color = colors.textMuted),
-                    )
-                    LavaText(
-                        text = "esc Dismiss",
-                        style =
-                            typography.bodySmall.copy(fontSize = 11.sp, color = colors.textMuted),
-                    )
-                }
-
-                LavaText(
-                    text =
-                        if (state.mode is OmnisearchMode.CommandPalette) "Commands"
-                        else "Documents",
-                    style =
-                        typography.bodySmall.copy(
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.accentPrimary,
-                        ),
+                            null
+                        },
+                    singleLine = true,
                 )
+
+                Spacer(modifier = Modifier.height(spacing.sm))
+
+                // Content List
+                when (val mode = state.mode) {
+                    is OmnisearchMode.CommandPalette -> {
+                        if (mode.commands.isEmpty()) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = spacing.xl),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                LavaText(
+                                    text = "No matching commands found",
+                                    style = typography.bodySmall.copy(color = colors.textMuted),
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                itemsIndexed(mode.commands, key = { _, item -> item.id }) {
+                                    index,
+                                    item ->
+                                    val isSelected = index == state.selectedIndex
+                                    CommandItemRow(
+                                        item = item,
+                                        isSelected = isSelected,
+                                        onClick = {
+                                            state.eventSink(
+                                                OmnisearchScreen.Event.ExecuteCommand(item.id),
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    is OmnisearchMode.DocumentSearch -> {
+                        if (mode.results.isEmpty() && state.query.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = spacing.xl),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                LavaText(
+                                    text = "No documents found",
+                                    style = typography.bodySmall.copy(color = colors.textMuted),
+                                )
+                            }
+                        } else if (mode.results.isEmpty() && state.query.isEmpty()) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = spacing.xl),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                LavaText(
+                                    text = "Type to search workspace documents…",
+                                    style = typography.bodySmall.copy(color = colors.textMuted),
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                itemsIndexed(
+                                    mode.results,
+                                    key = { _, item -> "${item.rootId.value}/${item.docId.value}" },
+                                ) { index, item ->
+                                    val isSelected = index == state.selectedIndex
+                                    SearchResultItemRow(
+                                        item = item,
+                                        isSelected = isSelected,
+                                        onClick = {
+                                            state.eventSink(
+                                                OmnisearchScreen.Event.SelectResult(
+                                                    item.docId.value,
+                                                    item.rootId.value,
+                                                ),
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Footer Tips
+                Spacer(modifier = Modifier.height(spacing.sm))
+                Row(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .border(
+                                width = 1.dp,
+                                color = colors.borderDefault,
+                                shape = RoundedCornerShape(6.dp),
+                            )
+                            .background(colors.surfaceContainer)
+                            .padding(horizontal = spacing.md, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.md)) {
+                        LavaText(
+                            text = "↑↓ Navigate",
+                            style =
+                                typography.bodySmall.copy(
+                                    fontSize = 11.sp,
+                                    color = colors.textMuted,
+                                ),
+                        )
+                        LavaText(
+                            text = "↵ Open",
+                            style =
+                                typography.bodySmall.copy(
+                                    fontSize = 11.sp,
+                                    color = colors.textMuted,
+                                ),
+                        )
+                        LavaText(
+                            text = "esc Dismiss",
+                            style =
+                                typography.bodySmall.copy(
+                                    fontSize = 11.sp,
+                                    color = colors.textMuted,
+                                ),
+                        )
+                    }
+
+                    LavaText(
+                        text =
+                            if (state.mode is OmnisearchMode.CommandPalette) "Commands"
+                            else "Documents",
+                        style =
+                            typography.bodySmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.accentPrimary,
+                            ),
+                    )
+                }
             }
         }
     }

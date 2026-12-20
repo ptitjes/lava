@@ -1,9 +1,13 @@
 package io.github.ptitjes.lava.access
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.TestConfig
@@ -767,6 +771,25 @@ val RootAccessPolicyCircuitTest by testSuite(testConfig = TestConfig.composeUiTe
             onNodeWithText("Until revoked").performClick()
             onNodeWithText("30d").assertExists()
             events.assertEvent(UpdateIssueDelegationLifetime(DelegationLifetimePreset.UNTIL_REVOKED))
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders cleanly without overflow at compact phone width.") {
+            val state = RootAccessPolicyScreen.State(
+                rootId = "shared-vault",
+                eventSink = {},
+            )
+
+            setContent {
+                LavaTheme {
+                    Box(modifier = Modifier.size(360.dp, 640.dp)) {
+                        RootAccessPolicyUi(state = state)
+                    }
+                }
+            }
+
+            onNodeWithText("Share Root: shared-vault").assertExists()
+            onNodeWithText("Done").assertExists()
         }
     }
 }

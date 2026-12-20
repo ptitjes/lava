@@ -30,6 +30,7 @@ dependencies:
   - $libs.kotlinx.coroutines.core: exported
 
 test-dependencies:
+  - //ui-testing
   - $libs.circuit.test
   - $compose.uiTest
 
