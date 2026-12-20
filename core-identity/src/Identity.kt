@@ -525,7 +525,7 @@ public object PairingProtocol {
 private val contactCardJson = Json { ignoreUnknownKeys = true }
 
 @OptIn(ExperimentalEncodingApi::class)
-private val contactCardBase64Url = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+private val contactCardBase64Url = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT_OPTIONAL)
 
 /**
  * A self-contained, exportable cryptographic identity credential containing a Persona's
@@ -793,22 +793,12 @@ public fun parseContactCardUri(uri: String): ContactCard {
     )
 }
 
-/** Encode a [ContactCard] as a self-contained `lava:user?...` URI. */
+/** Encode a [ContactCard] as a self-contained compact `lava:user?...` URI. */
 @OptIn(ExperimentalEncodingApi::class)
 public fun ContactCard.toUri(): String {
     val encodedInception = contactCardBase64Url.encode(compactInception)
     val encodedName = encodeQueryComponent(displayName)
     val base = StringBuilder("lava:user?p=$personaId&i=$encodedInception&n=$encodedName")
-    if (activeDeviceSealAnnouncements.isNotEmpty()) {
-        val announcementsJson =
-            contactCardJson.encodeToString(
-                ListSerializer(DeviceSealAnnouncement.serializer()),
-                activeDeviceSealAnnouncements,
-            )
-        val encodedAnnouncements =
-            contactCardBase64Url.encode(announcementsJson.encodeToByteArray())
-        base.append("&a=$encodedAnnouncements")
-    }
     if (!rendezvousHint.isNullOrBlank()) {
         base.append("&r=${encodeQueryComponent(rendezvousHint)}")
     }
