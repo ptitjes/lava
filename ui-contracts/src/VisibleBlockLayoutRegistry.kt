@@ -161,12 +161,14 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
 
     /**
      * Compute the minimum pixel scroll delta needed to bring the caret visual line at [index] fully
-     * inside the visible viewport bounds.
+     * inside the unobstructed viewport bounds (excluding [topInsetPx] and [bottomInsetPx]).
      */
     public fun computeCaretScrollDelta(
         rope: TextRope<*>,
         index: Int,
         verticalMarginPx: Float = 0f,
+        topInsetPx: Float = 0f,
+        bottomInsetPx: Float = 0f,
     ): Float? {
         val rect = cursorRectInViewport(rope, index) ?: return null
         val vpHeight =
@@ -175,17 +177,21 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
 
         val top = rect.top
         val bottom = rect.bottom
-        val effectiveMargin = verticalMarginPx.coerceIn(0f, vpHeight / 4f)
+        val visibleTop = topInsetPx.coerceIn(0f, vpHeight)
+        val visibleBottom = (vpHeight - bottomInsetPx).coerceIn(visibleTop, vpHeight)
+        val visibleHeight = (visibleBottom - visibleTop).coerceAtLeast(0f)
+        if (visibleHeight <= 0f) return 0f
+        val effectiveMargin = verticalMarginPx.coerceIn(0f, visibleHeight / 4f)
 
         return when {
-            top < effectiveMargin -> {
-                top - effectiveMargin
+            top < visibleTop + effectiveMargin -> {
+                top - (visibleTop + effectiveMargin)
             }
-            bottom > vpHeight - effectiveMargin -> {
-                if (rect.height > vpHeight) {
-                    top - effectiveMargin
+            bottom > visibleBottom - effectiveMargin -> {
+                if (rect.height > visibleHeight) {
+                    top - (visibleTop + effectiveMargin)
                 } else {
-                    bottom - (vpHeight - effectiveMargin)
+                    bottom - (visibleBottom - effectiveMargin)
                 }
             }
             else -> 0f
@@ -199,9 +205,19 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
         listState: LazyListState,
         rope: TextRope<*>,
         caretIndex: Int,
+        topInsetPx: Float = 0f,
+        bottomInsetPx: Float = 0f,
+        verticalMarginPx: Float = 0f,
     ) {
         val targetBlock = rope.blockAt(caretIndex.coerceIn(0, rope.length))
-        val initialDelta = computeCaretScrollDelta(rope, caretIndex)
+        val initialDelta =
+            computeCaretScrollDelta(
+                rope = rope,
+                index = caretIndex,
+                verticalMarginPx = verticalMarginPx,
+                topInsetPx = topInsetPx,
+                bottomInsetPx = bottomInsetPx,
+            )
         if (initialDelta == null) {
             val visibleItems = listState.layoutInfo.visibleItemsInfo
             val firstVisibleIndex =
@@ -234,7 +250,14 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
             withTimeoutOrNull(500) {
                 snapshotFlow { get(targetBlock.id) }.filterNotNull().first()
             }
-            val fineDelta = computeCaretScrollDelta(rope, caretIndex)
+            val fineDelta =
+                computeCaretScrollDelta(
+                    rope = rope,
+                    index = caretIndex,
+                    verticalMarginPx = verticalMarginPx,
+                    topInsetPx = topInsetPx,
+                    bottomInsetPx = bottomInsetPx,
+                )
             if (fineDelta != null && fineDelta != 0f) {
                 listState.scrollBy(roundScrollDeltaAwayFromZero(fineDelta))
             }

@@ -23,7 +23,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.core.editor.controller.BaseEditorController
@@ -68,7 +67,6 @@ public fun EditorSelectionHandlesOverlay(
                 color = handleColor,
                 controller = controller,
                 layoutRegistry = layoutRegistry,
-                testTag = "editor_selection_handle_start",
             )
         }
         if (endRect != null) {
@@ -78,7 +76,6 @@ public fun EditorSelectionHandlesOverlay(
                 color = handleColor,
                 controller = controller,
                 layoutRegistry = layoutRegistry,
-                testTag = "editor_selection_handle_end",
             )
         }
     }
@@ -91,7 +88,6 @@ private fun SelectionHandle(
     color: Color,
     controller: BaseEditorController<*, *, *, *>,
     layoutRegistry: VisibleBlockLayoutRegistry,
-    testTag: String,
 ) {
     val density = LocalDensity.current
     val hapticFeedback = LocalHapticFeedback.current
@@ -108,14 +104,8 @@ private fun SelectionHandle(
     // Position the touch target so the teardrop tip touches (anchorRect.left, anchorRect.bottom)
     // for the start handle, or (anchorRect.right, anchorRect.bottom) for the end handle.
     val tipX = if (isStart) anchorRect.left else anchorRect.right
-    val tipY = anchorRect.bottom
-    val offsetX =
-        if (isStart) {
-            (tipX - touchTargetPx).roundToInt()
-        } else {
-            tipX.roundToInt()
-        }
-    val offsetY = tipY.roundToInt()
+    val offsetX = if (isStart) (tipX - touchTargetPx).roundToInt() else tipX.roundToInt()
+    val offsetY = anchorRect.bottom.roundToInt()
 
     Box(
         modifier =
@@ -150,41 +140,35 @@ private fun SelectionHandle(
                             }
                         },
                     )
-                }
-                .testTag(testTag),
+                },
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val radius = handlePx / 2f
-            val left = if (isStart) size.width - handlePx else 0f
-            val top = 0f
-            val roundRect =
-                if (isStart) {
-                    // Teardrop pointing to top-right
-                    RoundRect(
-                        left = left,
-                        top = top,
-                        right = left + handlePx,
-                        bottom = top + handlePx,
-                        topLeftCornerRadius = CornerRadius(radius, radius),
-                        topRightCornerRadius = CornerRadius.Zero,
-                        bottomRightCornerRadius = CornerRadius(radius, radius),
-                        bottomLeftCornerRadius = CornerRadius(radius, radius),
-                    )
-                } else {
-                    // Teardrop pointing to top-left
-                    RoundRect(
-                        left = left,
-                        top = top,
-                        right = left + handlePx,
-                        bottom = top + handlePx,
-                        topLeftCornerRadius = CornerRadius.Zero,
-                        topRightCornerRadius = CornerRadius(radius, radius),
-                        bottomRightCornerRadius = CornerRadius(radius, radius),
-                        bottomLeftCornerRadius = CornerRadius(radius, radius),
-                    )
-                }
-            val path = Path().apply { addRoundRect(roundRect) }
-            drawPath(path = path, color = color)
-        }
+        TeardropHandleCanvas(isStart = isStart, handlePx = handlePx, color = color)
+    }
+}
+
+@Composable
+private fun TeardropHandleCanvas(
+    isStart: Boolean,
+    handlePx: Float,
+    color: Color,
+) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val radius = handlePx / 2f
+        val left = if (isStart) size.width - handlePx else 0f
+        val roundRect =
+            RoundRect(
+                left = left,
+                top = 0f,
+                right = left + handlePx,
+                bottom = handlePx,
+                topLeftCornerRadius =
+                    if (isStart) CornerRadius(radius, radius) else CornerRadius.Zero,
+                topRightCornerRadius =
+                    if (isStart) CornerRadius.Zero else CornerRadius(radius, radius),
+                bottomRightCornerRadius = CornerRadius(radius, radius),
+                bottomLeftCornerRadius = CornerRadius(radius, radius),
+            )
+        val path = Path().apply { addRoundRect(roundRect) }
+        drawPath(path = path, color = color)
     }
 }

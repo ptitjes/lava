@@ -1,8 +1,14 @@
 package io.github.ptitjes.lava.ui.editor
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -19,6 +25,9 @@ import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.text.Text
 import io.github.ptitjes.lava.core.text.md.MdBlockKind
 import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry
+import io.github.ptitjes.lava.ui.kit.LavaUiCapabilities
+import io.github.ptitjes.lava.ui.kit.LavaWidthClass
+import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
@@ -410,6 +419,127 @@ val CaretFollowViewportTest by testSuite(testConfig = TestConfig.composeUiTest()
 
                 assertEquals(0, listState.firstVisibleItemIndex)
             
+            } finally {
+                controller.close()
+            }
+        }
+    }
+
+    testSuite("Viewport shrink and compact toolbar inset caret following") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("computeCaretScrollDelta accounts for bottomInsetPx covering the caret.") {
+            val doc = Text(replicaId = "peer-a")
+            val lines = (1..20).joinToString("\n") { "Block line $it" }
+            doc.edit(coalesce = false) {
+                insert(0, lines)
+            }
+            val controller = TextEditorController(document = doc)
+            val layoutRegistry = VisibleBlockLayoutRegistry()
+
+            try {
+                setContent {
+                    LavaTheme {
+                        Box(modifier = Modifier.size(400.dp, 300.dp)) {
+                            TextEditorView(
+                                controller = controller,
+                                layoutRegistry = layoutRegistry,
+                                showTopToolbar = false,
+                            )
+                        }
+                    }
+                }
+
+                waitForIdle()
+                val rope = controller.rope.value
+                val block = rope.blockByIndex(8)
+                val caretIndex = block.charRange.first
+                controller.setCollapsedCaret(caretIndex)
+                waitForIdle()
+
+                val caretRect = layoutRegistry.cursorRectInViewport(rope, caretIndex)
+                assertNotNull(caretRect)
+                val vpHeight = layoutRegistry.viewportBoundsInWindow?.height
+                assertNotNull(vpHeight)
+
+                // Without bottom inset, caret is inside the viewport
+                assertEquals(0f, layoutRegistry.computeCaretScrollDelta(rope, caretIndex))
+
+                // With a bottom inset that overlaps the caret by 20px, delta should be +20px
+                val bottomInsetPx = (vpHeight - caretRect.bottom) + 20f
+                val delta =
+                    layoutRegistry.computeCaretScrollDelta(
+                        rope = rope,
+                        index = caretIndex,
+                        bottomInsetPx = bottomInsetPx,
+                    )
+                assertNotNull(delta)
+                assertTrue(delta in 19f..21f, "Expected ~20px scroll delta, got $delta")
+            } finally {
+                controller.close()
+            }
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("shrinking viewport height in compact mode scrolls focused caret up above the compact toolbar.") {
+            val doc = Text(replicaId = "peer-a")
+            val lines = (1..40).joinToString("\n") { "Block line $it" }
+            doc.edit(coalesce = false) {
+                insert(0, lines)
+            }
+            val controller = TextEditorController(document = doc)
+            val listState = LazyListState()
+            val layoutRegistry = VisibleBlockLayoutRegistry()
+            var viewportHeight by mutableStateOf(600.dp)
+
+            try {
+                setContent {
+                    LavaTheme {
+                        CompositionLocalProvider(
+                            LocalLavaUiCapabilities provides
+                                LavaUiCapabilities(
+                                    widthClass = LavaWidthClass.Compact,
+                                    isTouchPlatform = false,
+                                ),
+                        ) {
+                            Box(modifier = Modifier.width(400.dp).height(viewportHeight)) {
+                                TextEditorView(
+                                    controller = controller,
+                                    listState = listState,
+                                    layoutRegistry = layoutRegistry,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                waitForIdle()
+                // Place caret on a line in the lower half of the 600.dp viewport
+                val targetIndex = controller.rope.value.blockByIndex(16).charRange.first
+                controller.setCollapsedCaret(targetIndex)
+                waitForIdle()
+
+                val initialFirstVisible = listState.firstVisibleItemIndex
+
+                // Simulate keyboard sliding up step-by-step from 600.dp down to 300.dp
+                for (stepHeight in listOf(520.dp, 440.dp, 360.dp, 300.dp)) {
+                    viewportHeight = stepHeight
+                    waitForIdle()
+
+                    val caretRect =
+                        layoutRegistry.cursorRectInViewport(controller.rope.value, targetIndex)
+                    val vpHeight = layoutRegistry.viewportBoundsInWindow?.height
+                    assertNotNull(caretRect, "Caret must stay visible at viewportHeight=$stepHeight")
+                    assertNotNull(vpHeight)
+                    assertTrue(
+                        caretRect.bottom < vpHeight,
+                        "Expected caret bottom (${caretRect.bottom}) above viewport bottom ($vpHeight) at $stepHeight",
+                    )
+                }
+
+                assertTrue(
+                    listState.firstVisibleItemIndex > initialFirstVisible,
+                    "Expected LazyColumn to scroll down as viewport shrunk (initial=$initialFirstVisible, final=${listState.firstVisibleItemIndex})",
+                )
             } finally {
                 controller.close()
             }

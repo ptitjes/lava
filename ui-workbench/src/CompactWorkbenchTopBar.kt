@@ -19,7 +19,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -165,11 +164,7 @@ public fun CompactTopOverlayIslands(
     val islandIconSize = 22.dp
 
     Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .padding(horizontal = spacing.sm, vertical = spacing.xs)
-                .testTag("compact_top_overlay_islands"),
+        modifier = modifier.fillMaxWidth().padding(horizontal = spacing.sm, vertical = spacing.xs),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -231,7 +226,6 @@ public fun CompactBottomNavigatorIsland(
 ) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
-    val typography = LavaTheme.typography
     val pillShape = RoundedCornerShape(28.dp)
     val islandButtonSize = 40.dp
     val islandIconSize = 22.dp
@@ -242,102 +236,123 @@ public fun CompactBottomNavigatorIsland(
                 .padding(horizontal = spacing.sm, vertical = spacing.xs)
                 .clip(pillShape)
                 .background(colors.surfaceElevated.copy(alpha = 0.95f))
-                .padding(horizontal = spacing.xs, vertical = 2.dp)
-                .testTag("compact_bottom_navigator_island"),
+                .padding(horizontal = spacing.xs, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        // Back
-        LavaIconButton(
-            onClick = { state.eventSink(WorkbenchScreen.Event.NavigateBack) },
+        NavigatorTextButton(
+            text = "‹",
+            contentDescription = "Navigate Back",
             enabled = state.canGoBack,
-            modifier =
-                Modifier.size(islandButtonSize).semantics {
-                    contentDescription = "Navigate Back"
-                },
-        ) {
-            LavaText(
-                text = "‹",
-                style = typography.titleLarge.copy(fontSize = 24.sp),
-                color = if (state.canGoBack) colors.textPrimary else colors.textMuted,
-            )
-        }
-
-        // Forward
-        LavaIconButton(
-            onClick = { state.eventSink(WorkbenchScreen.Event.NavigateForward) },
+            buttonSize = islandButtonSize,
+            onClick = { state.eventSink(WorkbenchScreen.Event.NavigateBack) },
+        )
+        NavigatorTextButton(
+            text = "›",
+            contentDescription = "Navigate Forward",
             enabled = state.canGoForward,
-            modifier =
-                Modifier.size(islandButtonSize).semantics {
-                    contentDescription = "Navigate Forward"
-                },
-        ) {
-            LavaText(
-                text = "›",
-                style = typography.titleLarge.copy(fontSize = 24.sp),
-                color = if (state.canGoForward) colors.textPrimary else colors.textMuted,
-            )
-        }
-
-        // Quick Switcher / Search
-        LavaIconButton(
+            buttonSize = islandButtonSize,
+            onClick = { state.eventSink(WorkbenchScreen.Event.NavigateForward) },
+        )
+        NavigatorIconButton(
+            contentDescription = "Quick Switcher",
+            buttonSize = islandButtonSize,
             onClick = { state.eventSink(WorkbenchScreen.Event.TriggerQuickSwitcher) },
-            modifier =
-                Modifier.size(islandButtonSize).semantics {
-                    contentDescription = "Quick Switcher"
-                },
         ) {
             SearchIcon(tint = colors.textPrimary, size = islandIconSize)
         }
-
-        // New Document
-        LavaIconButton(
+        NavigatorTextButton(
+            text = "+",
+            contentDescription = "New Document",
+            enabled = true,
+            buttonSize = islandButtonSize,
             onClick = { state.eventSink(WorkbenchScreen.Event.CreateNewDocument) },
-            modifier =
-                Modifier.size(islandButtonSize).semantics {
-                    contentDescription = "New Document"
-                },
-        ) {
-            LavaText(
-                text = "+",
-                style = typography.titleLarge.copy(fontSize = 24.sp),
-                color = colors.textPrimary,
-            )
-        }
-
-        // Opened Documents Count Pill
-        Box(
-            modifier =
-                Modifier.size(islandButtonSize)
-                    .clip(CircleShape)
-                    .clickable(onClick = onOpenOpenedDocumentsOverview)
-                    .semantics { contentDescription = "Opened documents count" },
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier =
-                    Modifier.clip(RoundedCornerShape(6.dp))
-                        .border(1.5.dp, colors.textPrimary, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                LavaText(
-                    text = "${state.openDocumentCount}",
-                    style = typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.textPrimary,
-                )
-            }
-        }
-
-        // Drawer / Menu
-        LavaIconButton(
+        )
+        NavigatorOpenedDocumentsButton(
+            count = state.openDocumentCount,
+            buttonSize = islandButtonSize,
+            onClick = onOpenOpenedDocumentsOverview,
+        )
+        NavigatorIconButton(
+            contentDescription = "Open Menu",
+            buttonSize = islandButtonSize,
             onClick = onToggleDrawer,
-            modifier =
-                Modifier.size(islandButtonSize).semantics {
-                    contentDescription = "Open Menu"
-                },
         ) {
             MenuIcon(tint = colors.textPrimary, size = islandIconSize)
+        }
+    }
+}
+
+@Composable
+private fun NavigatorIconButton(
+    contentDescription: String,
+    buttonSize: Dp,
+    onClick: () -> Unit,
+    icon: @Composable () -> Unit,
+) {
+    LavaIconButton(
+        onClick = onClick,
+        modifier =
+            Modifier.size(buttonSize).semantics {
+                this.contentDescription = contentDescription
+            },
+        content = icon,
+    )
+}
+
+@Composable
+private fun NavigatorTextButton(
+    text: String,
+    contentDescription: String,
+    enabled: Boolean,
+    buttonSize: Dp,
+    onClick: () -> Unit,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    LavaIconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier =
+            Modifier.size(buttonSize).semantics {
+                this.contentDescription = contentDescription
+            },
+    ) {
+        LavaText(
+            text = text,
+            style = typography.titleLarge.copy(fontSize = 24.sp),
+            color = if (enabled) colors.textPrimary else colors.textMuted,
+        )
+    }
+}
+
+@Composable
+private fun NavigatorOpenedDocumentsButton(
+    count: Int,
+    buttonSize: Dp,
+    onClick: () -> Unit,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    Box(
+        modifier =
+            Modifier.size(buttonSize).clip(CircleShape).clickable(onClick = onClick).semantics {
+                contentDescription = "Opened documents count"
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier =
+                Modifier.clip(RoundedCornerShape(6.dp))
+                    .border(1.5.dp, colors.textPrimary, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            LavaText(
+                text = "$count",
+                style = typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.textPrimary,
+            )
         }
     }
 }

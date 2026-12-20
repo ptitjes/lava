@@ -55,14 +55,6 @@ import io.github.ptitjes.lava.ui.screens.workbench.CloseIcon
 import io.github.ptitjes.lava.ui.screens.workbench.PinIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
-/** A named, color-coded group of opened documents (inspired by Firefox for Android tab groups). */
-public data class DocumentTabGroup(
-    val id: String,
-    val name: String,
-    val colorIndex: Int = 0,
-    val tabIds: List<String> = emptyList(),
-)
-
 private val GroupHeaderColors: List<Color> =
     listOf(
         Color(0xFFF06292), // Pink
@@ -102,18 +94,7 @@ public fun OpenedDocumentsOverviewSheet(
 
     val effectiveTabs =
         remember(tabs, activeDocId, activeRootId) {
-            if (tabs.isEmpty() && activeDocId != null && activeRootId != null) {
-                listOf(
-                    EditorTab(
-                        id = "tab-active",
-                        rootId = RootId(activeRootId),
-                        docId = DocId(activeDocId),
-                        title = activeDocId,
-                    ),
-                )
-            } else {
-                tabs
-            }
+            resolveEffectiveTabs(tabs, activeDocId, activeRootId)
         }
 
     val effectiveTabById = remember(effectiveTabs) { effectiveTabs.associateBy { it.id } }
@@ -137,76 +118,10 @@ public fun OpenedDocumentsOverviewSheet(
 
     val currentActiveTab =
         remember(effectiveTabs, activeTabId, activeDocId, activeRootId) {
-            effectiveTabs.firstOrNull { it.id == activeTabId }
-                ?: effectiveTabs.firstOrNull {
-                    it.docId.value == activeDocId && it.rootId.value == activeRootId
-                }
-                ?: effectiveTabs.firstOrNull()
+            resolveCurrentActiveTab(effectiveTabs, activeTabId, activeDocId, activeRootId)
         }
 
     val expandedGroup = activeGroups.firstOrNull { it.id == expandedGroupId }
-
-    fun addTabToGroup(tabId: String) {
-        val cleaned = tabGroups.map { it.copy(tabIds = it.tabIds.filterNot { id -> id == tabId }) }
-        val targetGroup = cleaned.firstOrNull()
-        if (targetGroup != null) {
-            onTabGroupsChange(
-                cleaned.map { g ->
-                    if (g.id == targetGroup.id) g.copy(tabIds = g.tabIds + tabId) else g
-                },
-            )
-        } else {
-            val newIndex = tabGroups.size + 1
-            onTabGroupsChange(
-                listOf(
-                    DocumentTabGroup(
-                        id = "group-$newIndex-${tabId}",
-                        name = "Group $newIndex",
-                        colorIndex = (newIndex - 1) % GroupHeaderColors.size,
-                        tabIds = listOf(tabId),
-                    ),
-                ),
-            )
-        }
-    }
-
-    fun removeTabFromGroup(groupId: String, tabId: String) {
-        val updated =
-            tabGroups
-                .map { g ->
-                    if (g.id == groupId) g.copy(tabIds = g.tabIds.filterNot { it == tabId }) else g
-                }
-                .filter { it.tabIds.isNotEmpty() }
-        onTabGroupsChange(updated)
-        if (updated.none { it.id == groupId }) {
-            expandedGroupId = null
-        }
-    }
-
-    fun ungroup(groupId: String) {
-        onTabGroupsChange(tabGroups.filterNot { it.id == groupId })
-        if (expandedGroupId == groupId) {
-            expandedGroupId = null
-        }
-    }
-
-    fun createNewGroupFromActiveTab() {
-        val seedTab = currentActiveTab ?: ungroupedTabs.firstOrNull() ?: return
-        val newIndex = tabGroups.size + 1
-        val cleaned =
-            tabGroups
-                .map { it.copy(tabIds = it.tabIds.filterNot { id -> id == seedTab.id }) }
-                .filter { it.tabIds.isNotEmpty() }
-        onTabGroupsChange(
-            cleaned +
-                DocumentTabGroup(
-                    id = "group-$newIndex-${seedTab.id}",
-                    name = "Group $newIndex",
-                    colorIndex = (newIndex - 1) % GroupHeaderColors.size,
-                    tabIds = listOf(seedTab.id),
-                ),
-        )
-    }
 
     LavaModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -220,74 +135,29 @@ public fun OpenedDocumentsOverviewSheet(
                     .navigationBarsPadding()
                     .padding(bottom = spacing.md),
         ) {
-            // Header with Title and Global Actions
-            Row(
-                modifier =
-                    Modifier.fillMaxWidth().padding(horizontal = spacing.md, vertical = spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                if (expandedGroup != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    ) {
-                        LavaOutlinedButton(onClick = { expandedGroupId = null }) {
-                            LavaText("‹ Back", style = typography.labelSmall)
-                        }
-                        LavaText(
-                            text = "${expandedGroup.name} (${expandedGroup.tabIds.size})",
-                            style = typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.textPrimary,
-                        )
-                    }
-                    LavaOutlinedButton(onClick = { ungroup(expandedGroup.id) }) {
-                        LavaText("Ungroup", style = typography.labelSmall)
-                    }
-                } else {
-                    LavaText(
-                        text = "Opened Documents (${effectiveTabs.size})",
-                        style = typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.textPrimary,
-                    )
+            OverviewSheetHeader(
+                expandedGroup = expandedGroup,
+                totalTabCount = effectiveTabs.size,
+                onBack = { expandedGroupId = null },
+                onUngroup = { groupId ->
+                    onTabGroupsChange(tabGroups.filterNot { it.id == groupId })
+                    if (expandedGroupId == groupId) expandedGroupId = null
+                },
+                onNewDocument = onNewDocument,
+            )
 
-                    LavaButton(
-                        onClick = onNewDocument,
-                    ) {
-                        LavaText("+ New Document", style = typography.labelMedium)
-                    }
-                }
-            }
-
-            // Secondary Action Row (New Group / Close Others / Close All)
             if (expandedGroup == null && effectiveTabs.isNotEmpty()) {
-                Row(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .padding(horizontal = spacing.md, vertical = spacing.xs),
-                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    LavaOutlinedButton(
-                        onClick = { createNewGroupFromActiveTab() },
-                    ) {
-                        LavaText("+ Group", style = typography.labelSmall)
-                    }
-
-                    if (currentActiveTab != null && effectiveTabs.size > 1) {
-                        LavaOutlinedButton(
-                            onClick = { onCloseOtherTabs(currentActiveTab.id) },
-                        ) {
-                            LavaText("Close Others", style = typography.labelSmall)
+                OverviewSheetActionsRow(
+                    canCloseOthers = currentActiveTab != null && effectiveTabs.size > 1,
+                    onCreateGroup = {
+                        val seedTab = currentActiveTab ?: ungroupedTabs.firstOrNull()
+                        if (seedTab != null) {
+                            onTabGroupsChange(createGroupForTab(tabGroups, seedTab.id))
                         }
-                    }
-
-                    LavaOutlinedButton(
-                        onClick = onCloseAllTabs,
-                    ) {
-                        LavaText("Close All", style = typography.labelSmall)
-                    }
-                }
+                    },
+                    onCloseOthers = { currentActiveTab?.let { onCloseOtherTabs(it.id) } },
+                    onCloseAll = onCloseAllTabs,
+                )
             }
 
             LavaHorizontalDivider(
@@ -295,70 +165,277 @@ public fun OpenedDocumentsOverviewSheet(
                 modifier = Modifier.padding(vertical = spacing.xs),
             )
 
-            // 2-column grid of documents and groups (Firefox for Android style)
-            if (effectiveTabs.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(spacing.xl),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    LavaText(
-                        text = "No open documents",
-                        style = typography.bodyMedium,
-                        color = colors.textMuted,
+            OverviewSheetContent(
+                effectiveTabs = effectiveTabs,
+                effectiveTabById = effectiveTabById,
+                activeGroups = activeGroups,
+                ungroupedTabs = ungroupedTabs,
+                expandedGroup = expandedGroup,
+                currentActiveTabId = currentActiveTab?.id,
+                onSelectTab = onSelectTab,
+                onCloseTab = onCloseTab,
+                onTogglePinTab = onTogglePinTab,
+                onOpenGroup = { expandedGroupId = it },
+                onAddTabToGroup = { tabId ->
+                    onTabGroupsChange(addTabToFirstGroup(tabGroups, tabId))
+                },
+                onRemoveTabFromGroup = { groupId, tabId ->
+                    val updated = removeTabFromGroupList(tabGroups, groupId, tabId)
+                    onTabGroupsChange(updated)
+                    if (updated.none { it.id == groupId }) expandedGroupId = null
+                },
+                onUngroup = { groupId ->
+                    onTabGroupsChange(tabGroups.filterNot { it.id == groupId })
+                    if (expandedGroupId == groupId) expandedGroupId = null
+                },
+            )
+        }
+    }
+}
+
+private fun resolveEffectiveTabs(
+    tabs: List<EditorTab>,
+    activeDocId: String?,
+    activeRootId: String?,
+): List<EditorTab> =
+    if (tabs.isEmpty() && activeDocId != null && activeRootId != null) {
+        listOf(
+            EditorTab(
+                id = "tab-active",
+                rootId = RootId(activeRootId),
+                docId = DocId(activeDocId),
+                title = activeDocId,
+            ),
+        )
+    } else {
+        tabs
+    }
+
+private fun resolveCurrentActiveTab(
+    effectiveTabs: List<EditorTab>,
+    activeTabId: String?,
+    activeDocId: String?,
+    activeRootId: String?,
+): EditorTab? =
+    effectiveTabs.firstOrNull { it.id == activeTabId }
+        ?: effectiveTabs.firstOrNull {
+            it.docId.value == activeDocId && it.rootId.value == activeRootId
+        }
+        ?: effectiveTabs.firstOrNull()
+
+private fun addTabToFirstGroup(
+    tabGroups: List<DocumentTabGroup>,
+    tabId: String,
+): List<DocumentTabGroup> {
+    val cleaned = tabGroups.map { it.copy(tabIds = it.tabIds.filterNot { id -> id == tabId }) }
+    val targetGroup = cleaned.firstOrNull()
+    return if (targetGroup != null) {
+        cleaned.map { g ->
+            if (g.id == targetGroup.id) g.copy(tabIds = g.tabIds + tabId) else g
+        }
+    } else {
+        val newIndex = tabGroups.size + 1
+        listOf(
+            DocumentTabGroup(
+                id = "group-$newIndex-$tabId",
+                name = "Group $newIndex",
+                colorIndex = (newIndex - 1) % GroupHeaderColors.size,
+                tabIds = listOf(tabId),
+            ),
+        )
+    }
+}
+
+private fun removeTabFromGroupList(
+    tabGroups: List<DocumentTabGroup>,
+    groupId: String,
+    tabId: String,
+): List<DocumentTabGroup> =
+    tabGroups
+        .map { g ->
+            if (g.id == groupId) g.copy(tabIds = g.tabIds.filterNot { it == tabId }) else g
+        }
+        .filter { it.tabIds.isNotEmpty() }
+
+private fun createGroupForTab(
+    tabGroups: List<DocumentTabGroup>,
+    seedTabId: String,
+): List<DocumentTabGroup> {
+    val newIndex = tabGroups.size + 1
+    val cleaned =
+        tabGroups
+            .map { it.copy(tabIds = it.tabIds.filterNot { id -> id == seedTabId }) }
+            .filter { it.tabIds.isNotEmpty() }
+    return cleaned +
+        DocumentTabGroup(
+            id = "group-$newIndex-$seedTabId",
+            name = "Group $newIndex",
+            colorIndex = (newIndex - 1) % GroupHeaderColors.size,
+            tabIds = listOf(seedTabId),
+        )
+}
+
+@Composable
+private fun OverviewSheetHeader(
+    expandedGroup: DocumentTabGroup?,
+    totalTabCount: Int,
+    onBack: () -> Unit,
+    onUngroup: (String) -> Unit,
+    onNewDocument: () -> Unit,
+) {
+    val colors = LavaTheme.colors
+    val spacing = LavaTheme.spacing
+    val typography = LavaTheme.typography
+
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.md, vertical = spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        if (expandedGroup != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            ) {
+                LavaOutlinedButton(onClick = onBack) {
+                    LavaText("‹ Back", style = typography.labelSmall)
+                }
+                LavaText(
+                    text = "${expandedGroup.name} (${expandedGroup.tabIds.size})",
+                    style = typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.textPrimary,
+                )
+            }
+            LavaOutlinedButton(onClick = { onUngroup(expandedGroup.id) }) {
+                LavaText("Ungroup", style = typography.labelSmall)
+            }
+        } else {
+            LavaText(
+                text = "Opened Documents ($totalTabCount)",
+                style = typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.textPrimary,
+            )
+            LavaButton(onClick = onNewDocument) {
+                LavaText("+ New Document", style = typography.labelMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverviewSheetActionsRow(
+    canCloseOthers: Boolean,
+    onCreateGroup: () -> Unit,
+    onCloseOthers: () -> Unit,
+    onCloseAll: () -> Unit,
+) {
+    val spacing = LavaTheme.spacing
+    val typography = LavaTheme.typography
+
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.md, vertical = spacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LavaOutlinedButton(onClick = onCreateGroup) {
+            LavaText("+ Group", style = typography.labelSmall)
+        }
+        if (canCloseOthers) {
+            LavaOutlinedButton(onClick = onCloseOthers) {
+                LavaText("Close Others", style = typography.labelSmall)
+            }
+        }
+        LavaOutlinedButton(onClick = onCloseAll) {
+            LavaText("Close All", style = typography.labelSmall)
+        }
+    }
+}
+
+@Composable
+private fun OverviewSheetContent(
+    effectiveTabs: List<EditorTab>,
+    effectiveTabById: Map<String, EditorTab>,
+    activeGroups: List<DocumentTabGroup>,
+    ungroupedTabs: List<EditorTab>,
+    expandedGroup: DocumentTabGroup?,
+    currentActiveTabId: String?,
+    onSelectTab: (EditorTab) -> Unit,
+    onCloseTab: (EditorTab) -> Unit,
+    onTogglePinTab: (EditorTab) -> Unit,
+    onOpenGroup: (String) -> Unit,
+    onAddTabToGroup: (String) -> Unit,
+    onRemoveTabFromGroup: (groupId: String, tabId: String) -> Unit,
+    onUngroup: (String) -> Unit,
+) {
+    val colors = LavaTheme.colors
+    val spacing = LavaTheme.spacing
+    val typography = LavaTheme.typography
+
+    when {
+        effectiveTabs.isEmpty() -> {
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(spacing.xl),
+                contentAlignment = Alignment.Center,
+            ) {
+                LavaText(
+                    text = "No open documents",
+                    style = typography.bodyMedium,
+                    color = colors.textMuted,
+                )
+            }
+        }
+        expandedGroup != null -> {
+            val groupTabs = expandedGroup.tabIds.mapNotNull { effectiveTabById[it] }
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                contentPadding = PaddingValues(spacing.md),
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
+            ) {
+                items(groupTabs, key = { it.id }) { tab ->
+                    OpenedDocumentCard(
+                        tab = tab,
+                        isActive = tab.id == currentActiveTabId,
+                        onSelect = { onSelectTab(tab) },
+                        onClose = { onCloseTab(tab) },
+                        onTogglePin = { onTogglePinTab(tab) },
+                        groupActionLabel = "Remove",
+                        onGroupAction = { onRemoveTabFromGroup(expandedGroup.id, tab.id) },
                     )
                 }
-            } else if (expandedGroup != null) {
-                val groupTabs = expandedGroup.tabIds.mapNotNull { effectiveTabById[it] }
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    contentPadding = PaddingValues(spacing.md),
-                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(spacing.sm),
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
-                ) {
-                    items(groupTabs, key = { it.id }) { tab ->
-                        OpenedDocumentCard(
-                            tab = tab,
-                            isActive = tab.id == currentActiveTab?.id,
-                            onSelect = { onSelectTab(tab) },
-                            onClose = { onCloseTab(tab) },
-                            onTogglePin = { onTogglePinTab(tab) },
-                            groupActionLabel = "Remove",
-                            onGroupAction = { removeTabFromGroup(expandedGroup.id, tab.id) },
-                        )
-                    }
+            }
+        }
+        else -> {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                contentPadding = PaddingValues(spacing.md),
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
+            ) {
+                items(activeGroups, key = { "group:${it.id}" }) { group ->
+                    val groupTabs = group.tabIds.mapNotNull { effectiveTabById[it] }
+                    val containsActive = group.tabIds.contains(currentActiveTabId)
+                    DocumentGroupCard(
+                        group = group,
+                        tabs = groupTabs,
+                        containsActive = containsActive,
+                        onOpenGroup = { onOpenGroup(group.id) },
+                        onUngroup = { onUngroup(group.id) },
+                    )
                 }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    contentPadding = PaddingValues(spacing.md),
-                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(spacing.sm),
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
-                ) {
-                    items(activeGroups, key = { "group:${it.id}" }) { group ->
-                        val groupTabs = group.tabIds.mapNotNull { effectiveTabById[it] }
-                        val containsActive = group.tabIds.contains(currentActiveTab?.id)
-                        DocumentGroupCard(
-                            group = group,
-                            tabs = groupTabs,
-                            containsActive = containsActive,
-                            onOpenGroup = { expandedGroupId = group.id },
-                            onUngroup = { ungroup(group.id) },
-                        )
-                    }
 
-                    items(ungroupedTabs, key = { it.id }) { tab ->
-                        OpenedDocumentCard(
-                            tab = tab,
-                            isActive = tab.id == currentActiveTab?.id,
-                            onSelect = { onSelectTab(tab) },
-                            onClose = { onCloseTab(tab) },
-                            onTogglePin = { onTogglePinTab(tab) },
-                            groupActionLabel = "Group",
-                            onGroupAction = { addTabToGroup(tab.id) },
-                        )
-                    }
+                items(ungroupedTabs, key = { it.id }) { tab ->
+                    OpenedDocumentCard(
+                        tab = tab,
+                        isActive = tab.id == currentActiveTabId,
+                        onSelect = { onSelectTab(tab) },
+                        onClose = { onCloseTab(tab) },
+                        onTogglePin = { onTogglePinTab(tab) },
+                        groupActionLabel = "Group",
+                        onGroupAction = { onAddTabToGroup(tab.id) },
+                    )
                 }
             }
         }

@@ -221,28 +221,36 @@ public fun CompactEditorToolbarIsland(
 
                 EditorToolbarDivider()
 
-                LavaSegmentedControl(
-                    segments =
-                        listOf(
-                            LavaSegment(
-                                value = EditorMode.Edit,
-                                tooltip = "Edit Mode",
-                                testTag = "toolbar_mode_edit",
-                                content = { EditModeIcon() },
-                            ),
-                            LavaSegment(
-                                value = EditorMode.View,
-                                tooltip = "View Mode (Read-Only)",
-                                testTag = "toolbar_mode_view",
-                                content = { ViewModeIcon() },
-                            ),
-                        ),
-                    selected = mode,
-                    onSelect = onModeChange,
-                )
+                EditorModeSegmentedControl(mode = mode, onModeChange = onModeChange)
             }
         }
     }
+}
+
+@Composable
+private fun EditorModeSegmentedControl(
+    mode: EditorMode,
+    onModeChange: (EditorMode) -> Unit,
+) {
+    LavaSegmentedControl(
+        segments =
+            listOf(
+                LavaSegment(
+                    value = EditorMode.Edit,
+                    tooltip = "Edit Mode",
+                    testTag = "toolbar_mode_edit",
+                    content = { EditModeIcon() },
+                ),
+                LavaSegment(
+                    value = EditorMode.View,
+                    tooltip = "View Mode (Read-Only)",
+                    testTag = "toolbar_mode_view",
+                    content = { ViewModeIcon() },
+                ),
+            ),
+        selected = mode,
+        onSelect = onModeChange,
+    )
 }
 
 /**
@@ -396,49 +404,20 @@ public fun EditorToolbarButton(
     val isCompactIsland = LocalCompactIslandToolbar.current
     val buttonContent =
         @Composable {
-            val tagMod = if (testTag != null) modifier.testTag(testTag) else modifier
-            val hPadding =
-                when {
-                    isCompactIsland && icon != null && label == null -> 2.dp
-                    isCompactIsland -> spacing.xs
-                    icon != null && label == null -> spacing.xs
-                    else -> spacing.sm
-                }
-            val buttonMinSize = if (isCompactIsland) 34.dp else 26.dp
-
-            LavaSelectableIconButton(
-                selected = isActive,
-                onClick = onClick,
+            EditorToolbarButtonInner(
+                modifier = if (testTag != null) modifier.testTag(testTag) else modifier,
+                isActive = isActive,
                 enabled = enabled,
-                modifier =
-                    tagMod.height(buttonMinSize).sizeIn(minWidth = buttonMinSize).focusProperties {
-                        canFocus = false
-                    },
-            ) {
-                ProvideLavaContentColor(contentColor) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = hPadding),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (icon != null) {
-                            icon()
-                        } else if (label != null) {
-                            LavaText(
-                                text = label,
-                                style =
-                                    typography.labelMedium.copy(
-                                        fontWeight = fontWeight ?: FontWeight.Medium,
-                                        fontStyle = fontStyle,
-                                        fontFamily = fontFamily,
-                                        textDecoration = textDecoration,
-                                        fontSize = if (isCompactIsland) 14.sp else 12.sp,
-                                    ),
-                                color = contentColor,
-                            )
-                        }
-                    }
-                }
-            }
+                isCompactIsland = isCompactIsland,
+                contentColor = contentColor,
+                icon = icon,
+                label = label,
+                fontWeight = fontWeight,
+                fontStyle = fontStyle,
+                fontFamily = fontFamily,
+                textDecoration = textDecoration,
+                onClick = onClick,
+            )
         }
 
     if (!tooltip.isNullOrBlank()) {
@@ -455,5 +434,66 @@ public fun EditorToolbarButton(
         }
     } else {
         buttonContent()
+    }
+}
+
+@Composable
+private fun EditorToolbarButtonInner(
+    modifier: Modifier,
+    isActive: Boolean,
+    enabled: Boolean,
+    isCompactIsland: Boolean,
+    contentColor: androidx.compose.ui.graphics.Color,
+    icon: (@Composable () -> Unit)?,
+    label: String?,
+    fontWeight: FontWeight?,
+    fontStyle: FontStyle?,
+    fontFamily: FontFamily?,
+    textDecoration: TextDecoration?,
+    onClick: () -> Unit,
+) {
+    val typography = LavaTheme.typography
+    val spacing = LavaTheme.spacing
+    val hPadding =
+        when {
+            isCompactIsland && icon != null && label == null -> 2.dp
+            isCompactIsland -> spacing.xs
+            icon != null && label == null -> spacing.xs
+            else -> spacing.sm
+        }
+    val buttonMinSize = if (isCompactIsland) 34.dp else 26.dp
+
+    LavaSelectableIconButton(
+        selected = isActive,
+        onClick = onClick,
+        enabled = enabled,
+        modifier =
+            modifier.height(buttonMinSize).sizeIn(minWidth = buttonMinSize).focusProperties {
+                canFocus = false
+            },
+    ) {
+        ProvideLavaContentColor(contentColor) {
+            Box(
+                modifier = Modifier.padding(horizontal = hPadding),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (icon != null) {
+                    icon()
+                } else if (label != null) {
+                    LavaText(
+                        text = label,
+                        style =
+                            typography.labelMedium.copy(
+                                fontWeight = fontWeight ?: FontWeight.Medium,
+                                fontStyle = fontStyle,
+                                fontFamily = fontFamily,
+                                textDecoration = textDecoration,
+                                fontSize = if (isCompactIsland) 14.sp else 12.sp,
+                            ),
+                        color = contentColor,
+                    )
+                }
+            }
+        }
     }
 }
