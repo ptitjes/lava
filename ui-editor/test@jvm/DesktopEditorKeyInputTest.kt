@@ -57,6 +57,115 @@ val DesktopEditorKeyInputTest by testSuite {
         }
 
         testFixture {
+            MdEditorController(document = MarkdownCodec.parse("peer-a", ""))
+        } closeWith {
+            close()
+        } asParameterForEach {
+            composeKeyInputTest(
+                "MdEditorView inserts shifted character without duplicating unshifted KeyDown codePoint.",
+                content = { ctrl ->
+                    LavaTheme {
+                        MdEditorView(controller = ctrl)
+                    }
+                },
+            ) { ctrl ->
+                // Shift+T where KeyDown carries unshifted 't' and KEY_TYPED carries 'T'
+                dispatchKey(
+                    key = Key.ShiftLeft,
+                    type = KeyEventType.KeyDown,
+                    codePoint = 0,
+                    isShiftPressed = true,
+                )
+                assertTrue(
+                    dispatchKey(
+                        key = Key.T,
+                        type = KeyEventType.KeyDown,
+                        codePoint = 't'.code,
+                        isShiftPressed = true,
+                    ),
+                )
+                assertTrue(dispatchTypedChar('T'))
+                dispatchKey(
+                    key = Key.T,
+                    type = KeyEventType.KeyUp,
+                    codePoint = 't'.code,
+                    isShiftPressed = true,
+                )
+                dispatchKey(
+                    key = Key.ShiftLeft,
+                    type = KeyEventType.KeyUp,
+                    codePoint = 0,
+                )
+                waitForIdle()
+                assertEquals("T", ctrl.rope.value.text())
+
+                // Releasing Shift before KEY_TYPED arrives still inserts only 'T'
+                dispatchKey(
+                    key = Key.ShiftLeft,
+                    type = KeyEventType.KeyDown,
+                    codePoint = 0,
+                    isShiftPressed = true,
+                )
+                assertTrue(
+                    dispatchKey(
+                        key = Key.T,
+                        type = KeyEventType.KeyDown,
+                        codePoint = 't'.code,
+                        isShiftPressed = true,
+                    ),
+                )
+                dispatchKey(
+                    key = Key.ShiftLeft,
+                    type = KeyEventType.KeyUp,
+                    codePoint = 0,
+                )
+                assertTrue(dispatchTypedChar('T'))
+                dispatchKey(
+                    key = Key.T,
+                    type = KeyEventType.KeyUp,
+                    codePoint = 't'.code,
+                )
+                waitForIdle()
+                assertEquals("TT", ctrl.rope.value.text())
+
+                // Shift+1 where KeyDown carries '1' and KEY_TYPED carries '!'
+                assertTrue(
+                    dispatchKey(
+                        key = Key.exclamOrOne(),
+                        type = KeyEventType.KeyDown,
+                        codePoint = '1'.code,
+                        isShiftPressed = true,
+                    ),
+                )
+                assertTrue(dispatchTypedChar('!'))
+                dispatchKey(
+                    key = Key.exclamOrOne(),
+                    type = KeyEventType.KeyUp,
+                    codePoint = '1'.code,
+                    isShiftPressed = true,
+                )
+                waitForIdle()
+                assertEquals("TT!", ctrl.rope.value.text())
+
+                // KeyDown + KeyUp without KEY_TYPED still commits the KeyDown codePoint
+                assertTrue(
+                    dispatchKey(
+                        key = Key.T,
+                        type = KeyEventType.KeyDown,
+                        codePoint = 't'.code,
+                    ),
+                )
+                dispatchKey(
+                    key = Key.T,
+                    type = KeyEventType.KeyUp,
+                    codePoint = 't'.code,
+                )
+                waitForIdle()
+                assertEquals("TT!t", ctrl.rope.value.text())
+            }
+        }
+
+        testFixture {
             MdEditorController(
                 document = MarkdownCodec.parse("peer-a", "Bold target"),
                 inlineActionBarDebounceMs = 10L,

@@ -933,16 +933,19 @@ private fun handleMdHardwareKeyEvent(
     if (controller.activeOverlay.value is ActiveEditorOverlay.SlashCommandMenu) {
         when (event.key) {
             Key.DirectionDown -> {
+                flushPendingKeyDownTypedCodePoint(controller)
                 controller.moveSlashSelection(1)
                 return true
             }
             Key.DirectionUp -> {
+                flushPendingKeyDownTypedCodePoint(controller)
                 controller.moveSlashSelection(-1)
                 return true
             }
             Key.Enter,
             Key.NumPadEnter,
             Key.Tab -> {
+                flushPendingKeyDownTypedCodePoint(controller)
                 return controller.executeSelectedSlashCommand()
             }
             else -> {}
@@ -951,6 +954,7 @@ private fun handleMdHardwareKeyEvent(
 
     // Enter variants: Mod+Enter vs Shift+Enter vs Enter
     if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
+        flushPendingKeyDownTypedCodePoint(controller)
         when {
             isCommand -> {
                 controller.insertContinuationBlock()
@@ -968,6 +972,7 @@ private fun handleMdHardwareKeyEvent(
     }
 
     if (event.key == Key.Tab) {
+        flushPendingKeyDownTypedCodePoint(controller)
         if (controller.handleTab(isShift)) return true
     }
 
@@ -975,40 +980,49 @@ private fun handleMdHardwareKeyEvent(
     if (isCommand && !isAlt) {
         when (event.shortcutKey()) {
             Key.B -> {
+                flushPendingKeyDownTypedCodePoint(controller)
                 controller.toggleStyle(MdSpanStyle.Bold)
                 return true
             }
             Key.I -> {
+                flushPendingKeyDownTypedCodePoint(controller)
                 controller.toggleStyle(MdSpanStyle.Italic)
                 return true
             }
             Key.U -> {
+                flushPendingKeyDownTypedCodePoint(controller)
                 controller.toggleStyle(MdSpanStyle.Underline)
                 return true
             }
             Key.X -> {
                 if (isShift) {
+                    flushPendingKeyDownTypedCodePoint(controller)
                     controller.toggleStyle(MdSpanStyle.Strikethrough)
                     return true
                 }
             }
             Key.E -> {
+                flushPendingKeyDownTypedCodePoint(controller)
                 controller.toggleStyle(MdSpanStyle.InlineCode)
                 return true
             }
             Key.K -> {
+                flushPendingKeyDownTypedCodePoint(controller)
                 controller.openLinkPopover()
                 return true
             }
             Key.Backslash -> {
+                flushPendingKeyDownTypedCodePoint(controller)
                 controller.clearFormatting()
                 return true
             }
             Key.C -> {
+                flushPendingKeyDownTypedCodePoint(controller)
                 controller.copySelectionMarkdown()?.let(onCopyToClipboard)
                 return true
             }
             Key.V -> {
+                flushPendingKeyDownTypedCodePoint(controller)
                 if (isShift) {
                     onReadFromClipboard()?.let { controller.pastePlainText(it) }
                 } else {

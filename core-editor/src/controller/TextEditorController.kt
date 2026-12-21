@@ -22,6 +22,7 @@ import io.github.ptitjes.lava.core.text.base.Position
 import io.github.ptitjes.lava.core.text.base.SpanId
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicLong
+import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -123,34 +124,47 @@ public open class BaseEditorController<
         null
 
     private var inlineBarSettleJob: Job? = null
+
+    private data class PendingKeyDownTyped(val keyCode: Long, val codePoint: Int)
+
     private val activeLocalEdits: AtomicInt = AtomicInt(0)
     private val localMutationEpoch: AtomicLong = AtomicLong(0L)
-    private val pendingKeyDownTypedCodePoint: AtomicInt = AtomicInt(-1)
+    private val pendingKeyDownTyped: AtomicReference<PendingKeyDownTyped?> = AtomicReference(null)
 
     protected val isPerformingLocalEdit: Boolean
         get() = activeLocalEdits.load() > 0
 
     /**
-     * Records a printable Unicode [codePoint] inserted during a `KeyEventType.KeyDown` event so a
-     * subsequent `KEY_TYPED` (`KeyEventType.Unknown`) event for the same key press does not insert
-     * a duplicate character.
+     * Buffers a printable Unicode [codePoint] and its originating [keyCode] received during a
+     * `KeyEventType.KeyDown` event until either a `KEY_TYPED` (`KeyEventType.Unknown`) event
+     * supersedes it with the committed layout-resolved character, or the matching key is released /
+     * superseded by another key action.
      */
-    public fun recordKeyDownTypedCodePoint(codePoint: Int) {
-        pendingKeyDownTypedCodePoint.store(codePoint)
+    public fun recordKeyDownTypedCodePoint(keyCode: Long, codePoint: Int) {
+        pendingKeyDownTyped.store(PendingKeyDownTyped(keyCode, codePoint))
     }
 
-    /**
-     * Clears any recorded `KeyDown` code point, returning `true` if [codePoint] matched the
-     * previously recorded `KeyDown` insertion and should be skipped on `KEY_TYPED`.
-     */
-    public fun consumePendingKeyDownTypedCodePoint(codePoint: Int): Boolean =
-        pendingKeyDownTypedCodePoint.exchange(-1) == codePoint
+    /** Clears and returns any buffered `KeyDown` code point, or `null` if none is pending. */
+    public fun takePendingKeyDownTypedCodePoint(): Int? =
+        pendingKeyDownTyped.exchange(null)?.codePoint
 
     /**
-     * Clears any recorded `KeyDown` code point when a key press ends or a non-typed key arrives.
+     * Clears and returns the buffered `KeyDown` code point only if it was recorded for [keyCode],
+     * or `null` otherwise.
      */
+    public fun takePendingKeyDownTypedCodePointForKey(keyCode: Long): Int? {
+        while (true) {
+            val current = pendingKeyDownTyped.load() ?: return null
+            if (current.keyCode != keyCode) return null
+            if (pendingKeyDownTyped.compareAndSet(current, null)) {
+                return current.codePoint
+            }
+        }
+    }
+
+    /** Clears any buffered `KeyDown` code point without committing it. */
     public fun clearPendingKeyDownTypedCodePoint() {
-        pendingKeyDownTypedCodePoint.store(-1)
+        pendingKeyDownTyped.store(null)
     }
 
     init {
