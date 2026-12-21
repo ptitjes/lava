@@ -33,12 +33,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ClosedSendChannelException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -78,6 +80,7 @@ public class AndroidMdnsWebSocketClientLoom(
     public val selfPeerId: PeerId = PeerId("mdns-android-${UUID.randomUUID()}"),
     private val nsdManager: NsdManager,
     private val deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
+    private val localNetworkAccess: StateFlow<Boolean> = MutableStateFlow(true),
 ) : Loom, AutoCloseable {
 
     private val activeSeams = CopyOnWriteArrayList<AndroidMdnsWebSocketClientSeam>()
@@ -93,10 +96,12 @@ public class AndroidMdnsWebSocketClientLoom(
         TransportCapability(
             roles = setOf(TransportRole.Discovery, TransportRole.Data, TransportRole.WifiLan),
             availability =
-                if (closed.get()) {
-                    FabricAvailability.Unavailable("AndroidMdnsWebSocketClientLoom closed")
-                } else {
-                    FabricAvailability.Available
+                when {
+                    closed.get() ->
+                        FabricAvailability.Unavailable("AndroidMdnsWebSocketClientLoom closed")
+                    !localNetworkAccess.value ->
+                        FabricAvailability.Unavailable("ACCESS_LOCAL_NETWORK permission not granted")
+                    else -> FabricAvailability.Available
                 },
         )
 
@@ -117,6 +122,7 @@ public class AndroidMdnsWebSocketClientLoom(
                 deviceKeyStore = deviceKeyStore,
                 getPinnedClient = ::getPinnedClient,
                 nsdManager = nsdManager,
+                localNetworkAccess = localNetworkAccess,
                 onClosed = { activeSeams.remove(it) },
             )
         activeSeams.add(seam)
@@ -151,6 +157,7 @@ internal class AndroidMdnsWebSocketClientSeam(
     private val deviceKeyStore: DeviceKeyStore,
     private val getPinnedClient: (String) -> HttpClient,
     nsdManager: NsdManager,
+    private val localNetworkAccess: StateFlow<Boolean>,
     private val onClosed: (AndroidMdnsWebSocketClientSeam) -> Unit,
 ) : Seam {
 
@@ -159,11 +166,12 @@ internal class AndroidMdnsWebSocketClientSeam(
     private val sequenceCounter = AtomicLong(0L)
     private val instanceId = UUID.randomUUID().toString().take(8)
 
-    private val discoverer =
+    private val discoverer by lazy {
         MDNSServiceDiscoverer(
             serviceType = MDNSServiceType(LavaRendezvous.SERVICE_TYPE),
             nsdManager = nsdManager,
         )
+    }
 
     private val _peers = MutableStateFlow(setOf(selfId))
     override val peers: StateFlow<Set<PeerId>> = _peers.asStateFlow()
@@ -266,77 +274,94 @@ internal class AndroidMdnsWebSocketClientSeam(
     }
 
     fun startDiscovery() {
-        Log.i(TAG, "weave start: selfId=$selfId session=$sessionName room=${roomKey.orEmpty()}")
         scope.launch {
-            runSuspendCatching {
-                discoverer.departures().collect { departedPeerIdValue ->
-                    if (isClosed.get()) return@collect
-                    handlePeerDeparted(PeerId(departedPeerIdValue))
-                }
-            }.onFailure { err ->
-                Log.w(TAG, "departure discovery failed for session=$sessionName", err)
-            }
-        }
-        scope.launch {
-            runSuspendCatching {
-                discoverer.discoveries().collect { ad ->
-                    if (isClosed.get()) return@collect
-                    val sessionMatches =
-                        ad.sessionName == sessionName ||
-                            ad.sessionName.startsWith("$sessionName (") ||
-                            ad.txtExtensions["session"] == sessionName
-                    val roomMatches =
-                        (roomKey.isNullOrEmpty() && ad.roomKey.isNullOrEmpty()) ||
-                            ad.roomKey == roomKey
+            localNetworkAccess.collectLatest { allowed ->
+                if (!allowed) {
                     Log.i(
                         TAG,
-                        "discovered peer=${ad.serverPeerId} host=${ad.host}:${ad.port}${ad.wsPath} " +
-                            "txtSession=${ad.txtExtensions["session"]} room=${ad.roomKey} " +
-                            "sessionMatches=$sessionMatches roomMatches=$roomMatches " +
-                            "hasPin=${!(ad.txtExtensions["tlsPin"] ?: ad.txtExtensions["pin"]).isNullOrBlank()}",
+                        "deferring mDNS discovery: ACCESS_LOCAL_NETWORK not granted session=$sessionName",
                     )
-                    if (ad.serverPeerId != selfId && sessionMatches && roomMatches) {
-                        if (retiredPeerIds.contains(ad.serverPeerId)) {
-                            return@collect
+                    outgoingConnectJobs.values.forEach { it.cancel() }
+                    outgoingConnectJobs.clear()
+                    inFlightConnects.clear()
+                    return@collectLatest
+                }
+                if (isClosed.get()) return@collectLatest
+                Log.i(TAG, "weave start: selfId=$selfId session=$sessionName room=${roomKey.orEmpty()}")
+                coroutineScope {
+                    launch {
+                        runSuspendCatching {
+                            discoverer.departures().collect { departedPeerIdValue ->
+                                if (isClosed.get()) return@collect
+                                handlePeerDeparted(PeerId(departedPeerIdValue))
+                            }
+                        }.onFailure { err ->
+                            Log.w(TAG, "departure discovery failed for session=$sessionName", err)
                         }
-                        if (!handleNodeEpoch(ad)) {
-                            return@collect
-                        }
-                        val adInstance = ad.txtExtensions[MDNS_TXT_INSTANCE]
-                        if (adInstance != null && retiredInstances.contains(adInstance)) {
-                            return@collect
-                        }
-                        val endpointKey =
-                            MdnsEndpointKey(
-                                serverPeerId = ad.serverPeerId.value,
-                                host = ad.host,
-                                port = ad.port,
-                                instanceId = adInstance,
-                            )
-                        if (isEndpointEvicted(endpointKey)) {
-                            return@collect
-                        }
-                        val prevAd = latestAds[ad.serverPeerId]
-                        val prevInstance = prevAd?.txtExtensions?.get(MDNS_TXT_INSTANCE)
-                        if (
-                            prevInstance != null && adInstance != null && prevInstance != adInstance
-                        ) {
-                            retiredInstances.add(prevInstance)
-                        }
-                        latestAds[ad.serverPeerId] = ad
-                        val existingLink = links[ad.serverPeerId]
-                        val isRestartedAd =
-                            existingLink != null &&
-                                adInstance != null &&
-                                existingLink.remoteInstanceId != null &&
-                                existingLink.remoteInstanceId != adInstance
-                        if (existingLink == null || isRestartedAd) {
-                            launchOutgoingConnectJob(ad)
+                    }
+                    launch {
+                        runSuspendCatching {
+                            discoverer.discoveries().collect { ad ->
+                                if (isClosed.get()) return@collect
+                                val sessionMatches =
+                                    ad.sessionName == sessionName ||
+                                        ad.sessionName.startsWith("$sessionName (") ||
+                                        ad.txtExtensions["session"] == sessionName
+                                val roomMatches =
+                                    (roomKey.isNullOrEmpty() && ad.roomKey.isNullOrEmpty()) ||
+                                        ad.roomKey == roomKey
+                                Log.i(
+                                    TAG,
+                                    "discovered peer=${ad.serverPeerId} host=${ad.host}:${ad.port}${ad.wsPath} " +
+                                        "txtSession=${ad.txtExtensions["session"]} room=${ad.roomKey} " +
+                                        "sessionMatches=$sessionMatches roomMatches=$roomMatches " +
+                                        "hasPin=${!(ad.txtExtensions["tlsPin"] ?: ad.txtExtensions["pin"]).isNullOrBlank()}",
+                                )
+                                if (ad.serverPeerId != selfId && sessionMatches && roomMatches) {
+                                    if (retiredPeerIds.contains(ad.serverPeerId)) {
+                                        return@collect
+                                    }
+                                    if (!handleNodeEpoch(ad)) {
+                                        return@collect
+                                    }
+                                    val adInstance = ad.txtExtensions[MDNS_TXT_INSTANCE]
+                                    if (adInstance != null && retiredInstances.contains(adInstance)) {
+                                        return@collect
+                                    }
+                                    val endpointKey =
+                                        MdnsEndpointKey(
+                                            serverPeerId = ad.serverPeerId.value,
+                                            host = ad.host,
+                                            port = ad.port,
+                                            instanceId = adInstance,
+                                        )
+                                    if (isEndpointEvicted(endpointKey)) {
+                                        return@collect
+                                    }
+                                    val prevAd = latestAds[ad.serverPeerId]
+                                    val prevInstance = prevAd?.txtExtensions?.get(MDNS_TXT_INSTANCE)
+                                    if (
+                                        prevInstance != null && adInstance != null && prevInstance != adInstance
+                                    ) {
+                                        retiredInstances.add(prevInstance)
+                                    }
+                                    latestAds[ad.serverPeerId] = ad
+                                    val existingLink = links[ad.serverPeerId]
+                                    val isRestartedAd =
+                                        existingLink != null &&
+                                            adInstance != null &&
+                                            existingLink.remoteInstanceId != null &&
+                                            existingLink.remoteInstanceId != adInstance
+                                    if (existingLink == null || isRestartedAd) {
+                                        launchOutgoingConnectJob(ad)
+                                    }
+                                }
+                            }
+                        }.onFailure { err ->
+                            Log.e(TAG, "discovery failed for session=$sessionName", err)
                         }
                     }
                 }
-            }.onFailure { err ->
-                Log.e(TAG, "discovery failed for session=$sessionName", err)
             }
         }
     }

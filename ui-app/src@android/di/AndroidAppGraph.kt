@@ -11,6 +11,7 @@ import io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
+import io.github.ptitjes.lava.core.net.LavaNetworkRoomManager
 import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.core.settings.HubSettings
 import io.github.ptitjes.lava.core.settings.LavaSettingsStore
@@ -19,7 +20,9 @@ import io.github.ptitjes.lava.net.AndroidMdnsWebSocketClientLoom
 import io.github.ptitjes.lava.net.DynamicCompositeLoom
 import io.github.ptitjes.lava.net.HubPlyController
 import io.github.ptitjes.lava.net.KtorHubInceptionLookup
+import io.github.ptitjes.lava.net.hasLocalNetworkPermission
 import io.ktor.client.*
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +63,36 @@ private class CloseableCompositeLoom(
     }
 }
 
+private class LocalNetworkAccessObserver(
+    private val localNetworkAccess: StateFlow<Boolean>,
+    private val initialAllowed: Boolean,
+    private val controller: HubPlyController,
+    private val buildBasePlies: (Boolean) -> List<Pair<PlyId, Loom>>,
+    private val onLocalNetworkGranted: (() -> Unit)?,
+    dispatcher: CoroutineDispatcher,
+) : AutoCloseable {
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+
+    init {
+        var lastApplied = initialAllowed
+        scope.launch {
+            localNetworkAccess.collect { allowed ->
+                if (allowed == lastApplied) return@collect
+                val wasDenied = !lastApplied
+                lastApplied = allowed
+                controller.updateBasePlies(buildBasePlies(allowed))
+                if (wasDenied && allowed) {
+                    onLocalNetworkGranted?.invoke()
+                }
+            }
+        }
+    }
+
+    override fun close() {
+        scope.cancel()
+    }
+}
+
 public object AndroidAppGraphs {
     public fun createDefaultLoom(
         peerId: String,
@@ -70,48 +103,92 @@ public object AndroidAppGraphs {
         httpClient: HttpClient = HttpClient(),
         deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
         enableHubPly: Boolean = settingsStore != null,
+        localNetworkAccess: StateFlow<Boolean>? = null,
+        onLocalNetworkGranted: (() -> Unit)? = null,
     ): Loom {
         val sessionSuffix = java.util.UUID.randomUUID().toString().take(8)
         val selfPeerId = PeerId("$peerId-$sessionSuffix")
-        val lanPlies = mutableListOf<Pair<PlyId, Loom>>()
+        val activeLocalNetworkAccess =
+            localNetworkAccess ?: MutableStateFlow(context?.let(::hasLocalNetworkPermission) ?: true)
+        val initialAllowed = activeLocalNetworkAccess.value
         val nsdManager = context?.getSystemService(NsdManager::class.java)
-        if (nsdManager != null) {
-            lanPlies.add(
-                PlyId("mdns") to
-                    AndroidMdnsWebSocketClientLoom(
-                        selfPeerId = selfPeerId,
-                        nsdManager = nsdManager,
-                        deviceKeyStore = deviceKeyStore,
-                    ),
-            )
-        }
-        if (nearbyLoom != null) {
-            lanPlies.add(PlyId("nearby") to nearbyLoom)
+        val mdnsLoom =
+            nsdManager?.let {
+                AndroidMdnsWebSocketClientLoom(
+                    selfPeerId = selfPeerId,
+                    nsdManager = it,
+                    deviceKeyStore = deviceKeyStore,
+                    localNetworkAccess = activeLocalNetworkAccess,
+                )
+            }
+        val inMemoryFallback =
+            if (mdnsLoom != null && nearbyLoom == null) InMemoryMeshLoom(selfPeerId) else null
+
+        fun buildBasePlies(allowLocalNetwork: Boolean): List<Pair<PlyId, Loom>> {
+            val plies = mutableListOf<Pair<PlyId, Loom>>()
+            if (mdnsLoom != null && allowLocalNetwork) {
+                plies.add(PlyId("mdns") to mdnsLoom)
+            }
+            if (nearbyLoom != null) {
+                plies.add(PlyId("nearby") to nearbyLoom)
+            }
+            if (plies.isEmpty()) {
+                plies.add(PlyId("inmemory") to (inMemoryFallback ?: InMemoryMeshLoom(selfPeerId)))
+            }
+            return plies
         }
 
         if (!enableHubPly) {
+            val lanPlies = buildList {
+                if (mdnsLoom != null && initialAllowed) {
+                    add(PlyId("mdns") to mdnsLoom)
+                }
+                if (nearbyLoom != null) {
+                    add(PlyId("nearby") to nearbyLoom)
+                }
+            }
+            if (mdnsLoom != null && !initialAllowed) {
+                val _ = runCatching { mdnsLoom.close() }
+            }
             return if (lanPlies.isNotEmpty()) {
                 CloseableCompositeLoom(lanPlies, httpClient)
             } else {
-                InMemoryMeshLoom(selfPeerId)
+                inMemoryFallback ?: InMemoryMeshLoom(selfPeerId)
             }
         }
 
-        val basePlies =
-            if (lanPlies.isNotEmpty()) lanPlies
-            else listOf(PlyId("inmemory") to InMemoryMeshLoom(selfPeerId))
+        val initialBasePlies = buildBasePlies(initialAllowed)
         val controller =
             HubPlyController(
-                basePlies = basePlies,
+                basePlies = initialBasePlies,
                 selfPeerId = selfPeerId,
                 settingsStore = settingsStore,
                 dispatcher = dispatcher,
             )
         controller.start()
 
+        val observer =
+            mdnsLoom?.let {
+                LocalNetworkAccessObserver(
+                    localNetworkAccess = activeLocalNetworkAccess,
+                    initialAllowed = initialAllowed,
+                    controller = controller,
+                    buildBasePlies = ::buildBasePlies,
+                    onLocalNetworkGranted = onLocalNetworkGranted,
+                    dispatcher = dispatcher,
+                )
+            }
+        val closeables = buildList<AutoCloseable> {
+            observer?.let(::add)
+            add(controller)
+            mdnsLoom?.let(::add)
+            inMemoryFallback?.let(::add)
+            add(httpClient)
+        }
+
         return DynamicCompositeLoom(
             pliesFlow = controller.pliesFlow,
-            closeableResources = listOf(controller, httpClient),
+            closeableResources = closeables,
             hubPlyController = controller,
         )
     }
@@ -120,11 +197,13 @@ public object AndroidAppGraphs {
         filesDir: String,
         context: Context? = null,
         deviceKeyStore: DeviceKeyStore? = null,
+        localNetworkAccess: StateFlow<Boolean>? = null,
     ): Pair<CoreGraph, AppGraph> =
         create(
             context = context,
             filesDir = filesDir,
             deviceKeyStore = deviceKeyStore,
+            localNetworkAccess = localNetworkAccess,
         )
 
     public suspend fun create(
@@ -134,6 +213,7 @@ public object AndroidAppGraphs {
         loom: Loom? = null,
         deviceKeyStore: DeviceKeyStore? = null,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
+        localNetworkAccess: StateFlow<Boolean>? = null,
     ): Pair<CoreGraph, AppGraph> {
         val dirPath = Path(filesDir)
         withContext(Dispatchers.IO) { SystemFileSystem.createDirectories(dirPath) }
@@ -154,6 +234,7 @@ public object AndroidAppGraphs {
             val peerId =
                 IdentityStore.getPersistedPeerId(store)
                     ?: "peer-${java.util.UUID.randomUUID().toString().take(8)}"
+            val roomManagerRef = AtomicReference<LavaNetworkRoomManager?>(null)
             val activeLoom =
                 loom
                     ?: createDefaultLoom(
@@ -162,6 +243,8 @@ public object AndroidAppGraphs {
                             dispatcher = dispatcher,
                             deviceKeyStore = activeDeviceKeyStore,
                             enableHubPly = true,
+                            localNetworkAccess = localNetworkAccess,
+                            onLocalNetworkGranted = { roomManagerRef.get()?.restartSoloHostRooms() },
                         )
                         .also { createdDefaultLoom = it }
 
@@ -188,6 +271,7 @@ public object AndroidAppGraphs {
                         config = CoreConfig(electionPriority = PlatformPriority.MOBILE),
                         hubInceptionLookup = KtorHubInceptionLookup(dispatcher = dispatcher),
                     )
+            roomManagerRef.set(coreGraph.networkRoomManager as? LavaNetworkRoomManager)
             val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
             (activeLoom as? DynamicCompositeLoom)?.hubPlyController?.let { controller ->
                 controller.attachStatusTracker(coreGraph.hubConnectionStatusTracker)
