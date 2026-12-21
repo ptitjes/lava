@@ -297,6 +297,7 @@ public class MdnsWebSocketMeshLoom(
         val gate = gateDeferred.await()
         val verdict = wsSession.call.deviceProof(gate)
         if (verdict !is DeviceProofVerdict.Proven) {
+            mdnsLogger.warning("incoming ws rejected: device proof failed ($verdict)")
             runSuspendCatching {
                 wsSession.close(
                     KtorCloseReason(
@@ -326,6 +327,11 @@ public class MdnsWebSocketMeshLoom(
             )
 
         if (seam == null) {
+            mdnsLogger.warning(
+                "incoming ws rejected: no matching seam for peer=$clientPeerId " +
+                    "target=$targetPeerId session=$querySession room=$queryRoom " +
+                    "(activeSeams=${activeSeams.size})",
+            )
             runSuspendCatching {
                 wsSession.close(
                     KtorCloseReason(
@@ -825,6 +831,9 @@ internal class MdnsWebSocketMeshSeam(
         }
 
         if (supersededSession != null) {
+            mdnsLogger.info(
+                "ws superseded for peer=$peerId (outgoing=$isOutgoing): $supersededReason",
+            )
             runSuspendCatching {
                 supersededSession.close(
                     KtorCloseReason(
@@ -836,6 +845,9 @@ internal class MdnsWebSocketMeshSeam(
         }
 
         if (shouldCloseSession) {
+            mdnsLogger.info(
+                "ws deduplicated/closed for peer=$peerId (outgoing=$isOutgoing) self=$selfId",
+            )
             runSuspendCatching {
                 wsSession.close(
                     KtorCloseReason(
@@ -846,6 +858,11 @@ internal class MdnsWebSocketMeshSeam(
             }
             return false
         }
+
+        mdnsLogger.info(
+            "ws accepted for peer=$peerId (outgoing=$isOutgoing instance=$remoteInstanceId) " +
+                "self=$selfId",
+        )
 
         if (replacedRestartedRemote) {
             delay(20)
@@ -932,6 +949,10 @@ internal class MdnsWebSocketMeshSeam(
                                 remoteReason.message ==
                                     "Deduplicated connection in favor of existing link"
                         shouldRetryAfterClose = shouldRedial
+                        mdnsLogger.info(
+                            "ws closed for peer=$peerId (outgoing=$isOutgoing) " +
+                                "remoteReason=$remoteReason shouldRedial=$shouldRedial",
+                        )
                         if (!isOutgoing && !cancelled && !isClosed.get() && shouldRedial) {
                             discoveryState.latestAds[peerId]?.let(outgoingConnector::launch)
                         }
