@@ -651,7 +651,10 @@ public fun MdLdEditorView(
                 viewportOverlayContent()
             }
 
-            if (isTouchPlatform && !selection.isCollapsed) {
+            if (
+                isTouchPlatform &&
+                    (!selection.isCollapsed || (mode == EditorMode.Edit && isEditorFocused))
+            ) {
                 EditorSelectionHandlesOverlay(
                     controller = controller,
                     rope = rope,
