@@ -15,6 +15,7 @@ import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.di.CoreConfig
 import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
+import io.github.ptitjes.lava.core.foundation.di.PlatformPriority
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
@@ -38,6 +39,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -449,11 +451,34 @@ public class LavaNetworkRoomManager(
                         }
                     }
 
+                    val soloHostRejoinJob =
+                        if (
+                            TransportRole.WifiLan in loom.capability().roles &&
+                                electionPriority < PlatformPriority.DESKTOP
+                        ) {
+                            launch {
+                                room.roster.collectLatest { roster ->
+                                    if (room.role.value == SessionRole.Host && roster.isEmpty()) {
+                                        delay(SOLO_HOST_REJOIN_INTERVAL)
+                                        if (
+                                            room.role.value == SessionRole.Host &&
+                                                room.roster.value.isEmpty()
+                                        ) {
+                                            sessionExit.complete(Unit)
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            null
+                        }
+
                     try {
                         sessionExit.await()
                     } finally {
                         eventsJob.cancel()
                         rosterAnnouncementJob.cancel()
+                        soloHostRejoinJob?.cancel()
                     }
                 } finally {
                     withContext(NonCancellable) {
@@ -767,5 +792,9 @@ public class LavaNetworkRoomManager(
         for (rt in runtimeList) {
             cleanupScope.launch { runSuspendCatching { rt.proxy.close(CloseReason.Normal) } }
         }
+    }
+
+    private companion object {
+        val SOLO_HOST_REJOIN_INTERVAL = 10.seconds
     }
 }
