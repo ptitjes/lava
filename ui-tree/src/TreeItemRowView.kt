@@ -38,6 +38,10 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontStyle
@@ -51,6 +55,8 @@ import io.github.ptitjes.lava.ui.components.StatusBadge
 import io.github.ptitjes.lava.ui.contracts.TreeDropPosition
 import io.github.ptitjes.lava.ui.contracts.TreeDropTarget
 import io.github.ptitjes.lava.ui.contracts.TreeItemRow
+import io.github.ptitjes.lava.ui.kit.LavaDropdownMenu
+import io.github.ptitjes.lava.ui.kit.LavaMenuScope
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.screens.tree.ChevronDownIcon
@@ -85,6 +91,9 @@ public fun TreeItemRowView(
     onRemoveAlias: () -> Unit = {},
     onShareRoot: () -> Unit = {},
     onOpenActionSheet: () -> Unit = {},
+    contextMenuOpen: Boolean = false,
+    onDismissContextMenu: () -> Unit = {},
+    contextMenuContent: (LavaMenuScope.() -> Unit)? = null,
     dropTarget: TreeDropTarget? = null,
     isDragged: Boolean = false,
 ) {
@@ -132,7 +141,21 @@ public fun TreeItemRowView(
                 onLongClick = onOpenActionSheet,
             )
         } else {
-            Modifier.clickable { onSelect() }
+            Modifier.pointerInput(row.id) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (
+                                event.type == PointerEventType.Press &&
+                                    event.buttons.isSecondaryPressed
+                            ) {
+                                event.changes.forEach { it.consume() }
+                                onOpenActionSheet()
+                            }
+                        }
+                    }
+                }
+                .clickable { onSelect() }
         }
 
     Box(
@@ -457,6 +480,15 @@ public fun TreeItemRowView(
                         .height(2.dp)
                         .align(Alignment.BottomCenter)
                         .background(colors.accentPrimary),
+            )
+        }
+
+        if (!isTouch && contextMenuOpen && contextMenuContent != null) {
+            LavaDropdownMenu(
+                expanded = true,
+                onDismissRequest = onDismissContextMenu,
+                modifier = Modifier.testTag("tree_context_menu"),
+                content = contextMenuContent,
             )
         }
     }

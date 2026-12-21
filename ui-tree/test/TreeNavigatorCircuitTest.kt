@@ -15,8 +15,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.unit.dp
 import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.test.FakeNavigator
@@ -1352,6 +1354,114 @@ val TreeNavigatorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
             // Clicking inline Share dispatches OpenShareRoot
             onNodeWithTag("btn_share_root_root-1").performClick()
             events.assertEvent(TreeNavigatorScreen.Event.OpenShareRoot("root-1"))
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("desktop right-click opens context menu anchored to row and triggers inline Rename") {
+            val events = TestEventSink<TreeNavigatorScreen.Event>()
+            val state =
+                TreeNavigatorScreen.State(
+                    roots = listOf(RootItemState(rootId = RootId("root-1"), name = "Workspace")),
+                    linearizedItems =
+                        listOf(
+                            TreeItemRow.DocRefRow(
+                                id = "doc-1",
+                                rootId = "root-1",
+                                parentId = null,
+                                name = "Notes.md",
+                                docId = "doc-1",
+                                docTypeId = DocTypeIds.MARKDOWN,
+                                depth = 1,
+                                isPinned = false,
+                                isInheritedPin = false,
+                                activeGuidelineDepths = emptySet(),
+                                isLastSibling = true,
+                            ),
+                        ),
+                    eventSink = events::invoke,
+                )
+
+            setContent {
+                CompositionLocalProvider(
+                    LocalLavaUiCapabilities provides
+                        LavaUiCapabilities(
+                            widthClass = LavaWidthClass.Expanded,
+                            isTouchPlatform = false,
+                        ),
+                ) {
+                    LavaTheme {
+                        TreeNavigatorUi(state = state)
+                    }
+                }
+            }
+
+            onNodeWithTag("tree_row_doc-1").performMouseInput { rightClick() }
+
+            onNodeWithTag("tree_context_menu", useUnmergedTree = true).assertExists()
+            onNodeWithTag("action_rename", useUnmergedTree = true).assertExists()
+            onNodeWithTag("action_move", useUnmergedTree = true).assertExists()
+            onNodeWithTag("action_pin", useUnmergedTree = true).assertExists()
+            onNodeWithTag("action_delete", useUnmergedTree = true).assertExists()
+
+            // Right-clicking should not select/navigate to the document
+            events.assertNoEvents()
+
+            // Clicking Rename on desktop dispatches inline StartRenaming
+            onNodeWithTag("action_rename", useUnmergedTree = true).performClick()
+            events.assertEvent(StartRenaming("doc-1"))
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("desktop right-click context menu Delete opens confirmation dialog and dispatches DeleteNode") {
+            val events = TestEventSink<TreeNavigatorScreen.Event>()
+            val state =
+                TreeNavigatorScreen.State(
+                    roots = listOf(RootItemState(rootId = RootId("root-1"), name = "Workspace")),
+                    linearizedItems =
+                        listOf(
+                            TreeItemRow.DocRefRow(
+                                id = "doc-1",
+                                rootId = "root-1",
+                                parentId = null,
+                                name = "Notes.md",
+                                docId = "doc-1",
+                                docTypeId = DocTypeIds.MARKDOWN,
+                                depth = 1,
+                                isPinned = false,
+                                isInheritedPin = false,
+                                activeGuidelineDepths = emptySet(),
+                                isLastSibling = true,
+                            ),
+                        ),
+                    eventSink = events::invoke,
+                )
+
+            setContent {
+                CompositionLocalProvider(
+                    LocalLavaUiCapabilities provides
+                        LavaUiCapabilities(
+                            widthClass = LavaWidthClass.Expanded,
+                            isTouchPlatform = false,
+                        ),
+                ) {
+                    LavaTheme {
+                        TreeNavigatorUi(state = state)
+                    }
+                }
+            }
+
+            onNodeWithTag("tree_row_doc-1").performMouseInput { rightClick() }
+            onNodeWithTag("action_delete", useUnmergedTree = true).performClick()
+
+            onNodeWithTag("tree_delete_dialog").assertIsDisplayed()
+            onNodeWithTag("tree_delete_confirm_btn").performClick()
+
+            events.assertEvent(
+                TreeNavigatorScreen.Event.DeleteNode(
+                    rootId = "root-1",
+                    nodeId = "doc-1",
+                ),
+            )
         }
     }
 }
