@@ -428,14 +428,9 @@ public fun ScrollbarAwarenessTrack(
     onMarkerClick: ((String) -> Unit)? = null,
 ) {
     val isDark = LavaTheme.colors.isDark
-    val colors = LavaTheme.colors
 
     BoxWithConstraints(
-        modifier =
-            modifier
-                .width(8.dp)
-                .fillMaxHeight()
-                .background(colors.surfaceContainer.copy(alpha = 0.3f)),
+        modifier = modifier.width(8.dp).fillMaxHeight(),
     ) {
         val totalHeight = maxHeight
 
