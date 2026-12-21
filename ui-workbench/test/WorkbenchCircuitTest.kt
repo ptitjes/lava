@@ -1,8 +1,14 @@
 package io.github.ptitjes.lava.ui.workbench
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -10,7 +16,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import com.slack.circuit.retained.collectAsRetainedState
 import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.test.test
@@ -807,6 +817,142 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
             // Drawer should now be closed
             onNode(androidx.compose.ui.test.hasContentDescription("mock-tree-item")).assertDoesNotExist()
+    }
+
+    composeUiTest("compact shell keeps island toolbars visible when editor content fits viewport") {
+        setContent {
+            LavaTheme {
+                Box(modifier = Modifier.size(width = 420.dp, height = 800.dp)) {
+                    WorkbenchUi(
+                        state =
+                            WorkbenchScreen.State(
+                                activeRootId = "vault-1",
+                                activeDocId = "doc-short",
+                                activeDocumentTitle = "Short Doc",
+                            ),
+                        childContent = { _, _, _ ->
+                            LazyColumn(
+                                modifier =
+                                    Modifier.fillMaxSize().semantics {
+                                        contentDescription = "editor-scroll-list"
+                                    },
+                            ) {
+                                items(2) { index ->
+                                    Box(modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                                        io.github.ptitjes.lava.ui.kit.LavaText("Line $index")
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        onNode(hasContentDescription("Toggle Navigation Drawer")).assertExists()
+        onNode(hasContentDescription("Quick Switcher")).assertExists()
+
+        onNode(hasContentDescription("editor-scroll-list")).performTouchInput { swipeUp() }
+        waitForIdle()
+
+        onNode(hasContentDescription("Toggle Navigation Drawer")).assertExists()
+        onNode(hasContentDescription("Quick Switcher")).assertExists()
+
+        onNode(hasContentDescription("editor-scroll-list")).performTouchInput { swipeDown() }
+        waitForIdle()
+
+        onNode(hasContentDescription("Toggle Navigation Drawer")).assertExists()
+        onNode(hasContentDescription("Quick Switcher")).assertExists()
+    }
+
+    composeUiTest("compact shell hides island toolbars on downward scroll and shows on upward scroll") {
+        setContent {
+            LavaTheme {
+                Box(modifier = Modifier.size(width = 420.dp, height = 800.dp)) {
+                    WorkbenchUi(
+                        state =
+                            WorkbenchScreen.State(
+                                activeRootId = "vault-1",
+                                activeDocId = "doc-long",
+                                activeDocumentTitle = "Long Doc",
+                            ),
+                        childContent = { _, _, _ ->
+                            LazyColumn(
+                                modifier =
+                                    Modifier.fillMaxSize().semantics {
+                                        contentDescription = "editor-scroll-list"
+                                    },
+                            ) {
+                                items(50) { index ->
+                                    Box(modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                                        io.github.ptitjes.lava.ui.kit.LavaText("Line $index")
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        onNode(hasContentDescription("Toggle Navigation Drawer")).assertExists()
+        onNode(hasContentDescription("Quick Switcher")).assertExists()
+
+        onNode(hasContentDescription("editor-scroll-list")).performTouchInput { swipeUp() }
+        waitForIdle()
+
+        onNode(hasContentDescription("Toggle Navigation Drawer")).assertDoesNotExist()
+        onNode(hasContentDescription("Quick Switcher")).assertDoesNotExist()
+
+        onNode(hasContentDescription("editor-scroll-list")).performTouchInput { swipeDown() }
+        waitForIdle()
+
+        onNode(hasContentDescription("Toggle Navigation Drawer")).assertExists()
+        onNode(hasContentDescription("Quick Switcher")).assertExists()
+    }
+
+    composeUiTest("compact shell restores island toolbars when active document changes") {
+        var activeDocId by mutableStateOf("doc-1")
+        setContent {
+            LavaTheme {
+                Box(modifier = Modifier.size(width = 420.dp, height = 800.dp)) {
+                    WorkbenchUi(
+                        state =
+                            WorkbenchScreen.State(
+                                activeRootId = "vault-1",
+                                activeDocId = activeDocId,
+                                activeDocumentTitle = activeDocId,
+                            ),
+                        childContent = { _, _, _ ->
+                            LazyColumn(
+                                modifier =
+                                    Modifier.fillMaxSize().semantics {
+                                        contentDescription = "editor-scroll-list"
+                                    },
+                            ) {
+                                items(50) { index ->
+                                    Box(modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                                        io.github.ptitjes.lava.ui.kit.LavaText("Line $index")
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        onNode(hasContentDescription("editor-scroll-list")).performTouchInput { swipeUp() }
+        waitForIdle()
+
+        onNode(hasContentDescription("Toggle Navigation Drawer")).assertDoesNotExist()
+        onNode(hasContentDescription("Quick Switcher")).assertDoesNotExist()
+
+        activeDocId = "doc-2"
+        waitForIdle()
+
+        onNode(hasContentDescription("Toggle Navigation Drawer")).assertExists()
+        onNode(hasContentDescription("Quick Switcher")).assertExists()
     }
 
     composeUiTest("compact shell renders inspector panel as right drawer when isInspectorVisible is true") {
