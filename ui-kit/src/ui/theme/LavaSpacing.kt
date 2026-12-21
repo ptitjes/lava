@@ -41,6 +41,7 @@ public data class LavaSpacing(
     val islandBodyTopPadding: Dp = 2.dp,
     val islandBodyBottomPadding: Dp = 5.dp,
     val railButtonSize: Dp = 32.dp,
+    val compactIslandHorizontalPadding: Dp = lg,
 )
 
 public val LocalLavaSpacing = staticCompositionLocalOf { LavaSpacing() }
