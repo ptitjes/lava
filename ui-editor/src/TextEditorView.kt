@@ -468,6 +468,28 @@ private fun printableCodePointToString(codePoint: Int): String? {
     return null
 }
 
+internal fun flushPendingKeyDownTypedCodePoint(controller: BaseEditorController<*, *, *, *>) {
+    controller.takePendingKeyDownTypedCodePoint()?.let { pendingCodePoint ->
+        printableCodePointToString(pendingCodePoint)?.let(controller::typeText)
+    }
+}
+
+private fun isModifierOnlyKey(key: Key): Boolean =
+    when (key) {
+        Key.ShiftLeft,
+        Key.ShiftRight,
+        Key.CtrlLeft,
+        Key.CtrlRight,
+        Key.AltLeft,
+        Key.AltRight,
+        Key.MetaLeft,
+        Key.MetaRight,
+        Key.CapsLock,
+        Key.ScrollLock,
+        Key.NumLock -> true
+        else -> false
+    }
+
 /** Shared hardware keyboard handler for Stage 1, Stage 2, and Stage 3 editor viewports. */
 public fun handleEditorHardwareKeyEvent(
     event: KeyEvent,
@@ -477,7 +499,9 @@ public fun handleEditorHardwareKeyEvent(
     onCustomShortcut: ((KeyEvent) -> Boolean)? = null,
 ): Boolean {
     if (event.type == KeyEventType.KeyUp) {
-        controller.clearPendingKeyDownTypedCodePoint()
+        controller.takePendingKeyDownTypedCodePointForKey(event.key.keyCode)?.let { pending ->
+            printableCodePointToString(pending)?.let(controller::typeText)
+        }
         return false
     }
 
@@ -488,24 +512,27 @@ public fun handleEditorHardwareKeyEvent(
     val isAlt = event.isAltPressed
 
     // Desktop backends (e.g., Nucleus Tao on Linux/macOS and AWT KEY_TYPED) deliver committed
-    // character input as KeyEventType.Unknown with a populated utf16CodePoint.
+    // character input as KeyEventType.Unknown with a populated utf16CodePoint. Supersede any
+    // buffered KeyDown codePoint so shifted/layout-mapped keys insert only the committed text.
     if (event.type == KeyEventType.Unknown) {
+        controller.clearPendingKeyDownTypedCodePoint()
         if (!isCommand) {
             val codePoint = event.utf16CodePoint
             val text = printableCodePointToString(codePoint)
             if (text != null) {
-                if (!controller.consumePendingKeyDownTypedCodePoint(codePoint)) {
-                    controller.typeText(text)
-                }
+                controller.typeText(text)
                 return true
             }
         }
-        controller.clearPendingKeyDownTypedCodePoint()
         return false
     }
 
     if (event.type != KeyEventType.KeyDown) return false
-    controller.clearPendingKeyDownTypedCodePoint()
+
+    // Ignore modifier-only key presses without flushing any buffered KeyDown codePoint.
+    if (isModifierOnlyKey(event.key)) return false
+
+    flushPendingKeyDownTypedCodePoint(controller)
 
     if (onCustomShortcut != null && onCustomShortcut(event)) {
         return true
@@ -618,28 +645,13 @@ public fun handleEditorHardwareKeyEvent(
         else -> {}
     }
 
-    // Ignore modifier-only key presses
-    when (event.key) {
-        Key.ShiftLeft,
-        Key.ShiftRight,
-        Key.CtrlLeft,
-        Key.CtrlRight,
-        Key.AltLeft,
-        Key.AltRight,
-        Key.MetaLeft,
-        Key.MetaRight,
-        Key.CapsLock,
-        Key.ScrollLock,
-        Key.NumLock -> return false
-    }
-
-    // Printable character typing when no Ctrl/Meta modifier is held
+    // Printable character typing when no Ctrl/Meta modifier is held.
+    // Buffer until KEY_TYPED (KeyEventType.Unknown) supersedes it with the committed
+    // layout/shift-resolved character, or the matching KeyUp commits it when KEY_TYPED is absent.
     if (!isCommand) {
         val codePoint = event.utf16CodePoint
-        val text = printableCodePointToString(codePoint)
-        if (text != null) {
-            controller.recordKeyDownTypedCodePoint(codePoint)
-            controller.typeText(text)
+        if (printableCodePointToString(codePoint) != null) {
+            controller.recordKeyDownTypedCodePoint(event.key.keyCode, codePoint)
             return true
         }
     }
