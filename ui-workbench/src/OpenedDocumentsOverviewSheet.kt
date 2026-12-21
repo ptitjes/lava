@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -40,19 +41,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.ui.contracts.DocumentStageAdapter
 import io.github.ptitjes.lava.ui.contracts.EditorTab
-import io.github.ptitjes.lava.ui.kit.LavaButton
+import io.github.ptitjes.lava.ui.kit.LavaActionSheet
 import io.github.ptitjes.lava.ui.kit.LavaHorizontalDivider
 import io.github.ptitjes.lava.ui.kit.LavaIconButton
 import io.github.ptitjes.lava.ui.kit.LavaModalBottomSheet
-import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.tree.TreeDocumentIcon
+import io.github.ptitjes.lava.ui.screens.tree.TreeFolderIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreeMarkdownDocumentIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreeMarkdownLdDocumentIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreeTextDocumentIcon
+import io.github.ptitjes.lava.ui.screens.workbench.ChevronRightIcon
 import io.github.ptitjes.lava.ui.screens.workbench.CloseIcon
 import io.github.ptitjes.lava.ui.screens.workbench.PinIcon
+import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowAddIcon
+import io.github.ptitjes.lava.ui.screens.workbench.TrashIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 private val GroupHeaderColors: List<Color> =
@@ -76,13 +81,15 @@ public fun OpenedDocumentsOverviewSheet(
     onSelectTab: (EditorTab) -> Unit,
     onCloseTab: (EditorTab) -> Unit,
     onTogglePinTab: (EditorTab) -> Unit,
-    onCloseOtherTabs: (keepTabId: String) -> Unit,
     onCloseAllTabs: () -> Unit,
     onNewDocument: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     activeDocId: String? = null,
     activeRootId: String? = null,
+    activeDocumentTitle: String? = null,
+    stageAdapters: List<DocumentStageAdapter> = emptyList(),
+    onCreateDocument: (title: String, docTypeId: String) -> Unit = { _, _ -> onNewDocument() },
     tabGroups: List<DocumentTabGroup> = emptyList(),
     onTabGroupsChange: (List<DocumentTabGroup>) -> Unit = {},
 ) {
@@ -91,10 +98,11 @@ public fun OpenedDocumentsOverviewSheet(
     val typography = LavaTheme.typography
 
     var expandedGroupId by remember { mutableStateOf<String?>(null) }
+    var isNewDocSheetOpen by remember { mutableStateOf(false) }
 
     val effectiveTabs =
-        remember(tabs, activeDocId, activeRootId) {
-            resolveEffectiveTabs(tabs, activeDocId, activeRootId)
+        remember(tabs, activeDocId, activeRootId, activeDocumentTitle) {
+            resolveEffectiveTabs(tabs, activeDocId, activeRootId, activeDocumentTitle)
         }
 
     val effectiveTabById = remember(effectiveTabs) { effectiveTabs.associateBy { it.id } }
@@ -138,27 +146,27 @@ public fun OpenedDocumentsOverviewSheet(
             OverviewSheetHeader(
                 expandedGroup = expandedGroup,
                 totalTabCount = effectiveTabs.size,
+                hasTabs = effectiveTabs.isNotEmpty(),
                 onBack = { expandedGroupId = null },
                 onUngroup = { groupId ->
                     onTabGroupsChange(tabGroups.filterNot { it.id == groupId })
                     if (expandedGroupId == groupId) expandedGroupId = null
                 },
-                onNewDocument = onNewDocument,
+                onCreateGroup = {
+                    val seedTab = currentActiveTab ?: ungroupedTabs.firstOrNull()
+                    if (seedTab != null) {
+                        onTabGroupsChange(createGroupForTab(tabGroups, seedTab.id))
+                    }
+                },
+                onCloseAll = onCloseAllTabs,
+                onNewDocument = {
+                    if (stageAdapters.isNotEmpty()) {
+                        isNewDocSheetOpen = true
+                    } else {
+                        onNewDocument()
+                    }
+                },
             )
-
-            if (expandedGroup == null && effectiveTabs.isNotEmpty()) {
-                OverviewSheetActionsRow(
-                    canCloseOthers = currentActiveTab != null && effectiveTabs.size > 1,
-                    onCreateGroup = {
-                        val seedTab = currentActiveTab ?: ungroupedTabs.firstOrNull()
-                        if (seedTab != null) {
-                            onTabGroupsChange(createGroupForTab(tabGroups, seedTab.id))
-                        }
-                    },
-                    onCloseOthers = { currentActiveTab?.let { onCloseOtherTabs(it.id) } },
-                    onCloseAll = onCloseAllTabs,
-                )
-            }
 
             LavaHorizontalDivider(
                 color = colors.borderSubtle,
@@ -191,12 +199,45 @@ public fun OpenedDocumentsOverviewSheet(
             )
         }
     }
+
+    if (isNewDocSheetOpen) {
+        LavaActionSheet(
+            expanded = true,
+            onDismissRequest = { isNewDocSheetOpen = false },
+            title = "New Document",
+        ) {
+            for (adapter in stageAdapters) {
+                item(
+                    onClick = {
+                        isNewDocSheetOpen = false
+                        onCreateDocument(adapter.defaultUntitledName, adapter.docTypeId)
+                    },
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                    ) {
+                        adapter.RenderIcon(
+                            tint = colors.accentPrimary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        LavaText(
+                            text = adapter.displayName,
+                            style = typography.bodyMedium,
+                            color = colors.textPrimary,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 private fun resolveEffectiveTabs(
     tabs: List<EditorTab>,
     activeDocId: String?,
     activeRootId: String?,
+    activeDocumentTitle: String?,
 ): List<EditorTab> =
     if (tabs.isEmpty() && activeDocId != null && activeRootId != null) {
         listOf(
@@ -204,7 +245,7 @@ private fun resolveEffectiveTabs(
                 id = "tab-active",
                 rootId = RootId(activeRootId),
                 docId = DocId(activeDocId),
-                title = activeDocId,
+                title = activeDocumentTitle?.ifBlank { activeDocId } ?: activeDocId,
             ),
         )
     } else {
@@ -279,8 +320,11 @@ private fun createGroupForTab(
 private fun OverviewSheetHeader(
     expandedGroup: DocumentTabGroup?,
     totalTabCount: Int,
+    hasTabs: Boolean,
     onBack: () -> Unit,
     onUngroup: (String) -> Unit,
+    onCreateGroup: () -> Unit,
+    onCloseAll: () -> Unit,
     onNewDocument: () -> Unit,
 ) {
     val colors = LavaTheme.colors
@@ -297,8 +341,15 @@ private fun OverviewSheetHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
-                LavaOutlinedButton(onClick = onBack) {
-                    LavaText("‹ Back", style = typography.labelSmall)
+                LavaIconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(36.dp).semantics { contentDescription = "Back" },
+                ) {
+                    ChevronRightIcon(
+                        tint = colors.textPrimary,
+                        size = 18.dp,
+                        modifier = Modifier.rotate(180f),
+                    )
                 }
                 LavaText(
                     text = "${expandedGroup.name} (${expandedGroup.tabIds.size})",
@@ -306,8 +357,14 @@ private fun OverviewSheetHeader(
                     color = colors.textPrimary,
                 )
             }
-            LavaOutlinedButton(onClick = { onUngroup(expandedGroup.id) }) {
-                LavaText("Ungroup", style = typography.labelSmall)
+            LavaIconButton(
+                onClick = { onUngroup(expandedGroup.id) },
+                modifier =
+                    Modifier.size(36.dp).semantics {
+                        contentDescription = "Ungroup ${expandedGroup.name}"
+                    },
+            ) {
+                CloseIcon(tint = colors.textSecondary, size = 18.dp)
             }
         } else {
             LavaText(
@@ -315,38 +372,41 @@ private fun OverviewSheetHeader(
                 style = typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.textPrimary,
             )
-            LavaButton(onClick = onNewDocument) {
-                LavaText("+ New Document", style = typography.labelMedium)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            ) {
+                LavaIconButton(
+                    onClick = onCreateGroup,
+                    enabled = hasTabs,
+                    modifier = Modifier.size(40.dp).semantics { contentDescription = "New Group" },
+                ) {
+                    TreeFolderIcon(
+                        tint = if (hasTabs) colors.textPrimary else colors.textMuted,
+                        size = 20.dp,
+                    )
+                }
+                LavaIconButton(
+                    onClick = onCloseAll,
+                    enabled = hasTabs,
+                    modifier = Modifier.size(40.dp).semantics { contentDescription = "Close All" },
+                ) {
+                    TrashIcon(
+                        tint = if (hasTabs) colors.textPrimary else colors.textMuted,
+                        size = 20.dp,
+                    )
+                }
+                LavaIconButton(
+                    onClick = onNewDocument,
+                    modifier =
+                        Modifier.size(40.dp).semantics { contentDescription = "New Document" },
+                ) {
+                    ToolWindowAddIcon(
+                        tint = colors.textPrimary,
+                        size = 22.dp,
+                    )
+                }
             }
-        }
-    }
-}
-
-@Composable
-private fun OverviewSheetActionsRow(
-    canCloseOthers: Boolean,
-    onCreateGroup: () -> Unit,
-    onCloseOthers: () -> Unit,
-    onCloseAll: () -> Unit,
-) {
-    val spacing = LavaTheme.spacing
-    val typography = LavaTheme.typography
-
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.md, vertical = spacing.xs),
-        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        LavaOutlinedButton(onClick = onCreateGroup) {
-            LavaText("+ Group", style = typography.labelSmall)
-        }
-        if (canCloseOthers) {
-            LavaOutlinedButton(onClick = onCloseOthers) {
-                LavaText("Close Others", style = typography.labelSmall)
-            }
-        }
-        LavaOutlinedButton(onClick = onCloseAll) {
-            LavaText("Close All", style = typography.labelSmall)
         }
     }
 }
@@ -484,7 +544,10 @@ private fun DocumentGroupCard(
             )
             LavaIconButton(
                 onClick = onUngroup,
-                modifier = Modifier.size(24.dp),
+                modifier =
+                    Modifier.size(28.dp).semantics {
+                        contentDescription = "Ungroup ${group.name}"
+                    },
             ) {
                 CloseIcon(tint = Color(0xFF1A1A1A), size = 14.dp)
             }
@@ -562,15 +625,7 @@ private fun OpenedDocumentCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val iconTint = if (isActive) colors.textPrimary else colors.textSecondary
-            when {
-                tab.title.endsWith(".mdld", ignoreCase = true) ->
-                    TreeMarkdownLdDocumentIcon(tint = iconTint, size = 16.dp)
-                tab.title.endsWith(".md", ignoreCase = true) ->
-                    TreeMarkdownDocumentIcon(tint = iconTint, size = 16.dp)
-                tab.title.endsWith(".txt", ignoreCase = true) ->
-                    TreeTextDocumentIcon(tint = iconTint, size = 16.dp)
-                else -> TreeDocumentIcon(tint = iconTint, size = 16.dp)
-            }
+            OpenedDocumentTypeIcon(title = tab.title, tint = iconTint)
             Spacer(modifier = Modifier.width(spacing.xs))
             LavaText(
                 text = tab.title,
@@ -586,7 +641,10 @@ private fun OpenedDocumentCard(
             )
             LavaIconButton(
                 onClick = onClose,
-                modifier = Modifier.size(24.dp),
+                modifier =
+                    Modifier.size(28.dp).semantics {
+                        contentDescription = "Close ${tab.title}"
+                    },
             ) {
                 CloseIcon(tint = colors.textSecondary, size = 14.dp)
             }
@@ -619,11 +677,21 @@ private fun OpenedDocumentCard(
         ) {
             LavaIconButton(
                 onClick = onTogglePin,
-                modifier = Modifier.size(28.dp),
+                modifier =
+                    Modifier.size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (tab.isPinned) colors.accentPrimary.copy(alpha = 0.14f)
+                            else Color.Transparent,
+                        )
+                        .semantics {
+                            contentDescription =
+                                if (tab.isPinned) "Unpin ${tab.title}" else "Pin ${tab.title}"
+                        },
             ) {
                 PinIcon(
                     tint = if (tab.isPinned) colors.accentPrimary else colors.textMuted,
-                    size = 15.dp,
+                    size = 16.dp,
                 )
             }
 
@@ -641,5 +709,20 @@ private fun OpenedDocumentCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun OpenedDocumentTypeIcon(
+    title: String,
+    tint: Color,
+) {
+    when {
+        title.endsWith(".mdld", ignoreCase = true) ->
+            TreeMarkdownLdDocumentIcon(tint = tint, size = 16.dp)
+        title.endsWith(".md", ignoreCase = true) ->
+            TreeMarkdownDocumentIcon(tint = tint, size = 16.dp)
+        title.endsWith(".txt", ignoreCase = true) -> TreeTextDocumentIcon(tint = tint, size = 16.dp)
+        else -> TreeDocumentIcon(tint = tint, size = 16.dp)
     }
 }

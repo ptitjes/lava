@@ -175,10 +175,23 @@ internal class WorkbenchWindowCoordinator(
     }
 
     override fun closeAllTabs(windowId: String?) {
-        updatePaneTree(windowId) { pane, _ ->
-            val nextPane = pane.closeAllTabs().pruneEmptyLeaves()
-            val nextLeafId = nextPane.allLeaves().firstOrNull()?.id
-            nextPane to nextLeafId
+        if (windowId == null) {
+            updateGeometry { current ->
+                val nextRoot = current.rootPane.closeAllTabs().pruneEmptyLeaves()
+                val nextLeafId = nextRoot.allLeaves().firstOrNull()?.id
+                current.copy(
+                    rootPane = nextRoot,
+                    activeLeafId = nextLeafId,
+                    activeTabId = null,
+                    detachedWindows = emptyList(),
+                )
+            }
+        } else {
+            updatePaneTree(windowId) { pane, _ ->
+                val nextPane = pane.closeAllTabs().pruneEmptyLeaves()
+                val nextLeafId = nextPane.allLeaves().firstOrNull()?.id
+                nextPane to nextLeafId
+            }
         }
     }
 

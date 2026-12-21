@@ -178,9 +178,10 @@ public class EditorGridPresenter(
             }
         }
         SyncLiveDocumentTitlesEffect(
-            stateHolder,
-            treeState.treeNodesByRoot,
-            treeState::resolveTitle,
+            stateHolder = stateHolder,
+            coordinator = coordinator,
+            treeNodesByRoot = treeState.treeNodesByRoot,
+            resolveTitle = treeState::resolveTitle,
         )
         ListenTreeEventsEffect(coordinator)
         DisposeSessionHandlesEffect(stateHolder)
@@ -421,11 +422,22 @@ public class EditorGridPresenter(
     @Composable
     private fun SyncLiveDocumentTitlesEffect(
         stateHolder: EditorGridStateHolder,
+        coordinator: WorkbenchWindowCoordinator,
         treeNodesByRoot: Map<String, List<TreeNodeItemState>>,
         resolveTitle: (rootId: String, docId: String, fallback: String) -> String,
     ) {
         LaunchedEffect(treeNodesByRoot) {
             stateHolder.updateTabTitles(resolveTitle)
+            val currentGeometry = coordinator.geometry.value
+            val allTabs =
+                currentGeometry.rootPane.allTabs() +
+                    currentGeometry.detachedWindows.flatMap { it.rootPane.allTabs() }
+            for (tab in allTabs) {
+                val resolved = resolveTitle(tab.rootId.value, tab.docId.value, tab.title)
+                if (resolved.isNotBlank() && resolved != tab.title) {
+                    coordinator.updateSingleDocTitle(tab.rootId, tab.docId, resolved)
+                }
+            }
         }
     }
 

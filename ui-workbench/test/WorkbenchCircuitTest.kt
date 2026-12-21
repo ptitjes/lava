@@ -1362,7 +1362,6 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         var selectedTab: EditorTab? = null
         var closedTab: EditorTab? = null
         var toggledPinTab: EditorTab? = null
-        var closedOthersKeepId: String? = null
         var closedAllCalled = false
         var newDocumentCalled = false
         var dismissedCalled = false
@@ -1375,7 +1374,6 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                     onSelectTab = { selectedTab = it },
                     onCloseTab = { closedTab = it },
                     onTogglePinTab = { toggledPinTab = it },
-                    onCloseOtherTabs = { closedOthersKeepId = it },
                     onCloseAllTabs = { closedAllCalled = true },
                     onNewDocument = { newDocumentCalled = true },
                     onDismiss = { dismissedCalled = true },
@@ -1392,21 +1390,97 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         onNode(androidx.compose.ui.test.hasText("Preview")).assertExists()
         onNode(androidx.compose.ui.test.hasText("Document 3.md")).assertExists()
 
-        // Test New Document action
-        onNode(androidx.compose.ui.test.hasText("+ New Document")).performClick()
+        // Test New Document header icon button
+        onNode(androidx.compose.ui.test.hasContentDescription("New Document")).performClick()
         assertTrue(newDocumentCalled)
 
-        // Test Close Others action
-        onNode(androidx.compose.ui.test.hasText("Close Others")).performClick()
-        assertEquals("tab-1", closedOthersKeepId)
+        // Test Pin/Unpin action buttons
+        onNode(androidx.compose.ui.test.hasContentDescription("Unpin Document 1.md")).performClick()
+        assertEquals("tab-1", toggledPinTab?.id)
+        onNode(androidx.compose.ui.test.hasContentDescription("Pin Document 2.md")).performClick()
+        assertEquals("tab-2", toggledPinTab?.id)
 
-        // Test Close All action
-        onNode(androidx.compose.ui.test.hasText("Close All")).performClick()
+        // Test Close All header icon button
+        onNode(androidx.compose.ui.test.hasContentDescription("Close All")).performClick()
         assertTrue(closedAllCalled)
+
+        // Test New Group header icon button exists
+        onNode(androidx.compose.ui.test.hasContentDescription("New Group")).assertExists()
 
         // Test row selection
         onNode(androidx.compose.ui.test.hasText("Document 2.md")).performClick()
         assertEquals("tab-2", selectedTab?.id)
+    }
+
+    composeUiTest("OpenedDocumentsOverviewSheet shows activeDocumentTitle fallback instead of raw docId and opens New Document picker sheet") {
+        val fakeAdapter = object : io.github.ptitjes.lava.ui.contracts.DocumentStageAdapter {
+            override val docTypeId: String = "lava.doc.markdown"
+            override val defaultFileExtension: String = "md"
+            override val displayName: String = "Markdown document"
+            override val defaultUntitledName: String = "Untitled.md"
+            override val menuItemTestTag: String = "menu_item_new_markdown"
+            override val fileExtensions: Set<String> = setOf("md")
+            override fun createStageController(
+                docId: String,
+                document: io.github.ptitjes.lava.core.text.Document<*, *, *>?,
+                fallbackText: String,
+            ): io.github.ptitjes.lava.ui.contracts.StageEditorController =
+                error("Not used in test")
+            @androidx.compose.runtime.Composable
+            override fun observeTocSnapshot(
+                stageController: io.github.ptitjes.lava.ui.contracts.StageEditorController,
+            ): io.github.ptitjes.lava.ui.contracts.TocSnapshot =
+                io.github.ptitjes.lava.ui.contracts.TocSnapshot()
+            @androidx.compose.runtime.Composable
+            override fun RenderStage(
+                stageController: io.github.ptitjes.lava.ui.contracts.StageEditorController,
+                layoutRegistry: io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry,
+                viewportOverlayContent: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
+                trailingToolbarActions: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+                modifier: androidx.compose.ui.Modifier,
+            ) {}
+            @androidx.compose.runtime.Composable
+            override fun RenderIcon(
+                tint: androidx.compose.ui.graphics.Color,
+                modifier: androidx.compose.ui.Modifier,
+            ) {}
+        }
+
+        var createdTitle: String? = null
+        var createdDocTypeId: String? = null
+
+        setContent {
+            LavaTheme {
+                OpenedDocumentsOverviewSheet(
+                    tabs = emptyList(),
+                    activeTabId = null,
+                    activeRootId = "root-1",
+                    activeDocId = "doc-raw-id",
+                    activeDocumentTitle = "My Readable Note.md",
+                    stageAdapters = listOf(fakeAdapter),
+                    onSelectTab = {},
+                    onCloseTab = {},
+                    onTogglePinTab = {},
+                    onCloseAllTabs = {},
+                    onNewDocument = {},
+                    onCreateDocument = { title, docTypeId ->
+                        createdTitle = title
+                        createdDocTypeId = docTypeId
+                    },
+                    onDismiss = {},
+                )
+            }
+        }
+
+        waitForIdle()
+        onNode(androidx.compose.ui.test.hasText("My Readable Note.md")).assertExists()
+        onNode(androidx.compose.ui.test.hasText("doc-raw-id")).assertDoesNotExist()
+
+        onNode(androidx.compose.ui.test.hasContentDescription("New Document")).performClick()
+        waitForIdle()
+        onNode(androidx.compose.ui.test.hasText("Markdown document")).performClick()
+        assertEquals("Untitled.md", createdTitle)
+        assertEquals("lava.doc.markdown", createdDocTypeId)
     }
 
     test("WorkbenchPresenter manages open tabs and dispatches CloseOtherTabs, CloseAllTabs, and CreateNewDocument") {
@@ -1464,6 +1538,91 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    test("WorkbenchPresenter resolves tab titles, supports pinning fallback tabs, and closes detached windows on CloseAllTabs") {
+        val coordinator = InMemoryWorkbenchWindowCoordinator()
+        val treeStore = mockTreeStore(
+            initialRoots = listOf(RootItemState(RootId("root-1"), "Personal")),
+            initialTrees = mapOf(
+                RootId("root-1") to listOf(
+                    TreeNodeItemState.DocRef(
+                        nodeId = "node-doc-1",
+                        rootId = RootId("root-1"),
+                        parentId = null,
+                        sortOrder = 0.0,
+                        docId = DocId("doc-1"),
+                        name = "Architecture Notes.md",
+                        docTypeId = DocTypeId("markdown"),
+                    ),
+                    TreeNodeItemState.DocRef(
+                        nodeId = "node-doc-2",
+                        rootId = RootId("root-1"),
+                        parentId = null,
+                        sortOrder = 1.0,
+                        docId = DocId("doc-2"),
+                        name = "Meeting Summary.md",
+                        docTypeId = DocTypeId("markdown"),
+                    ),
+                ),
+            ),
+        )
+
+        val presenter = WorkbenchPresenter(
+            treeStore = treeStore,
+            documentStore = mockDocumentStore(),
+            searchQueryService = mockSearchQueryService(),
+            networkDiagnosticsService = mockNetworkDiagnosticsService(),
+            coordinator = coordinator,
+            screen = WorkbenchScreen(initialRootId = "root-1", initialDocId = "doc-1"),
+        )
+
+        presenter.test {
+            var state = awaitItem()
+
+            // Pinning when openTabs is empty should open the active doc as a pinned tab with resolved title
+            state.eventSink(WorkbenchScreen.Event.PinTab("tab-active"))
+            while (state.openTabs.isEmpty()) {
+                state = awaitItem()
+            }
+            assertEquals("Architecture Notes.md", state.openTabs.first().title)
+            assertTrue(state.openTabs.first().isPinned)
+
+            // Selecting another document opens it with resolved name instead of docId
+            state.eventSink(WorkbenchScreen.Event.SelectDocument(rootId = "root-1", docId = "doc-2"))
+            while (state.openTabs.size < 2) {
+                state = awaitItem()
+            }
+            val doc2Tab = state.openTabs.first { it.docId.value == "doc-2" }
+            assertEquals("Meeting Summary.md", doc2Tab.title)
+
+            // Tear off doc-2 into a detached window, then CloseAllTabs must close EVERYTHING
+            coordinator.tearOffTab(doc2Tab.id)
+            while (coordinator.geometry.value.detachedWindows.isEmpty()) {
+                state = awaitItem()
+            }
+            state.eventSink(WorkbenchScreen.Event.CloseAllTabs)
+            while (state.openTabs.isNotEmpty() || state.activeDocId != null) {
+                state = awaitItem()
+            }
+            assertEquals(0, state.openTabs.size)
+            assertEquals(0, coordinator.geometry.value.detachedWindows.size)
+            assertEquals(0, state.openDocumentCount)
+
+            // CreateDocument creates with requested title and docTypeId
+            state.eventSink(
+                WorkbenchScreen.Event.CreateDocument(
+                    title = "Untitled.mdld",
+                    docTypeId = "lava.doc.markdown-ld",
+                ),
+            )
+            while (state.openTabs.isEmpty()) {
+                state = awaitItem()
+            }
+            assertEquals("Untitled.mdld", state.openTabs.first().title)
+
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }
 
 internal fun mockTreeStore(
@@ -1476,6 +1635,13 @@ internal fun mockTreeStore(
         every { roots } returns rootsFlow
         every { observeTree(any()) } calls { (rootId: RootId) ->
             treeFlows.getOrPut(rootId) { MutableStateFlow(emptyList()) }
+        }
+        every { peekDocumentTitle(any(), any()) } calls { (rootId: RootId, docId: DocId) ->
+            treeFlows[rootId]?.value
+                ?.filterIsInstance<TreeNodeItemState.DocRef>()
+                ?.firstOrNull { it.docId == docId }
+                ?.name
+                ?: docId.value
         }
         everySuspend { docIdsForRoot(any()) } calls { (rootId: RootId) ->
             treeFlows[rootId]?.value?.filterIsInstance<TreeNodeItemState.DocRef>()?.map { it.docId }?.toSet() ?: emptySet()

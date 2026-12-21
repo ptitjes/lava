@@ -199,6 +199,11 @@ public data class WorkbenchScreen(
         public data object CloseAllTabs : Event
 
         public data object CreateNewDocument : Event
+
+        public data class CreateDocument(
+            val title: String,
+            val docTypeId: String,
+        ) : Event
     }
 
     public data class State(
@@ -208,6 +213,7 @@ public data class WorkbenchScreen(
         val openDocumentCount: Int = 1,
         val openTabs: List<EditorTab> = emptyList(),
         val activeTabId: String? = null,
+        val stageAdapters: List<DocumentStageAdapter> = emptyList(),
         val activeHeading: String? = null,
         val breadcrumbSegments: List<BreadcrumbSegment> = emptyList(),
         val canGoBack: Boolean = false,
