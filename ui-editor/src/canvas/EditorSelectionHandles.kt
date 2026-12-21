@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,10 +20,13 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.core.editor.controller.BaseEditorController
@@ -31,10 +35,20 @@ import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+private val SQRT_2 = sqrt(2f)
+
+private enum class SelectionHandleKind {
+    Caret,
+    Start,
+    End,
+}
 
 /**
- * Touch-platform teardrop selection handles (Android-style) anchored to the start and end of a
- * non-collapsed [EditorSelection]. Dragging either handle adjusts the selection range smoothly.
+ * Touch-platform teardrop handles (Android-style) anchored to either a collapsed caret or the start
+ * and end of a non-collapsed [EditorSelection]. Dragging a handle repositions the caret or adjusts
+ * the selection range and displays the platform-native magnifier lens when supported.
  */
 @Composable
 public fun EditorSelectionHandlesOverlay(
@@ -44,131 +58,279 @@ public fun EditorSelectionHandlesOverlay(
     layoutRegistry: VisibleBlockLayoutRegistry,
     modifier: Modifier = Modifier,
 ) {
-    if (selection.isCollapsed) return
-
     val colors = LavaTheme.colors
     val handleColor = colors.accentPrimary
     val revision = layoutRegistry.layoutRevision
+    var magnifierSourceCenter by remember { mutableStateOf(Offset.Unspecified) }
 
-    val startRect =
-        remember(revision, rope, selection.minIndex) {
-            layoutRegistry.cursorRectInViewport(rope, selection.minIndex)
-        }
-    val endRect =
-        remember(revision, rope, selection.maxIndex) {
-            layoutRegistry.cursorRectInViewport(rope, selection.maxIndex)
-        }
+    LaunchedEffect(selection.isCollapsed) {
+        magnifierSourceCenter = Offset.Unspecified
+    }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        if (startRect != null) {
-            SelectionHandle(
-                isStart = true,
-                anchorRect = startRect,
+    Box(
+        modifier = modifier.fillMaxSize().editorMagnifier(sourceCenter = { magnifierSourceCenter }),
+    ) {
+        if (selection.isCollapsed) {
+            AnchoredSelectionHandle(
+                kind = SelectionHandleKind.Caret,
+                documentIndex = selection.focus.index,
+                revision = revision,
+                rope = rope,
                 color = handleColor,
                 controller = controller,
                 layoutRegistry = layoutRegistry,
+                onMagnifierSourceChange = { magnifierSourceCenter = it },
             )
-        }
-        if (endRect != null) {
-            SelectionHandle(
-                isStart = false,
-                anchorRect = endRect,
+        } else {
+            AnchoredSelectionHandle(
+                kind = SelectionHandleKind.Start,
+                documentIndex = selection.minIndex,
+                revision = revision,
+                rope = rope,
                 color = handleColor,
                 controller = controller,
                 layoutRegistry = layoutRegistry,
+                onMagnifierSourceChange = { magnifierSourceCenter = it },
+            )
+            AnchoredSelectionHandle(
+                kind = SelectionHandleKind.End,
+                documentIndex = selection.maxIndex,
+                revision = revision,
+                rope = rope,
+                color = handleColor,
+                controller = controller,
+                layoutRegistry = layoutRegistry,
+                onMagnifierSourceChange = { magnifierSourceCenter = it },
             )
         }
+    }
+}
+
+@Composable
+private fun AnchoredSelectionHandle(
+    kind: SelectionHandleKind,
+    documentIndex: Int,
+    revision: Int,
+    rope: TextRope<*>,
+    color: Color,
+    controller: BaseEditorController<*, *, *, *>,
+    layoutRegistry: VisibleBlockLayoutRegistry,
+    onMagnifierSourceChange: (Offset) -> Unit,
+) {
+    val anchorRect =
+        remember(revision, rope, documentIndex) {
+            layoutRegistry.cursorRectInViewport(rope, documentIndex)
+        }
+    if (anchorRect != null) {
+        SelectionHandle(
+            kind = kind,
+            anchorRect = anchorRect,
+            rope = rope,
+            color = color,
+            controller = controller,
+            layoutRegistry = layoutRegistry,
+            onMagnifierSourceChange = onMagnifierSourceChange,
+        )
+    }
+}
+
+private fun SelectionHandleKind.offsetX(anchorRect: Rect, touchTargetPx: Float): Int =
+    when (this) {
+        SelectionHandleKind.Caret -> (anchorRect.left - touchTargetPx / 2f).roundToInt()
+        SelectionHandleKind.Start -> (anchorRect.left - touchTargetPx).roundToInt()
+        SelectionHandleKind.End -> anchorRect.right.roundToInt()
+    }
+
+private fun SelectionHandleKind.accessibilityLabel(): String =
+    when (this) {
+        SelectionHandleKind.Caret -> "Caret handle"
+        SelectionHandleKind.Start -> "Selection start handle"
+        SelectionHandleKind.End -> "Selection end handle"
+    }
+
+private fun SelectionHandleKind.dragOrigin(anchorRect: Rect): Offset =
+    Offset(
+        x = if (this == SelectionHandleKind.End) anchorRect.right else anchorRect.left,
+        y = anchorRect.center.y,
+    )
+
+private fun SelectionHandleKind.fixedOppositeIndex(selection: EditorSelection): Int =
+    if (this == SelectionHandleKind.Start) selection.maxIndex else selection.minIndex
+
+private fun updateSelectionFromHandleDrag(
+    kind: SelectionHandleKind,
+    hitIndex: Int,
+    fixedOppositeIndex: Int,
+    controller: BaseEditorController<*, *, *, *>,
+) {
+    if (kind == SelectionHandleKind.Caret) {
+        controller.setSelection(
+            anchorIndex = hitIndex,
+            focusIndex = hitIndex,
+            triggerInlineBarSettle = false,
+        )
+    } else if (hitIndex != fixedOppositeIndex) {
+        controller.setSelection(
+            anchorIndex = fixedOppositeIndex,
+            focusIndex = hitIndex,
+            triggerInlineBarSettle = false,
+        )
+    }
+}
+
+private fun magnifierPositionForDrag(
+    targetPos: Offset,
+    hitIndex: Int?,
+    rope: TextRope<*>,
+    layoutRegistry: VisibleBlockLayoutRegistry,
+): Offset =
+    hitIndex?.let { index ->
+        layoutRegistry.cursorRectInViewport(rope, index)?.let { rect ->
+            Offset(targetPos.x, rect.center.y)
+        }
+    } ?: targetPos
+
+@Composable
+private fun rememberSelectionHandleDragModifier(
+    kind: SelectionHandleKind,
+    anchorRect: Rect,
+    rope: TextRope<*>,
+    controller: BaseEditorController<*, *, *, *>,
+    layoutRegistry: VisibleBlockLayoutRegistry,
+    onMagnifierSourceChange: (Offset) -> Unit,
+): Modifier {
+    val hapticFeedback = LocalHapticFeedback.current
+    val latestAnchorRect by rememberUpdatedState(anchorRect)
+    val latestRope by rememberUpdatedState(rope)
+    val latestOnMagnifierSourceChange by rememberUpdatedState(onMagnifierSourceChange)
+    var dragOriginViewport by remember { mutableStateOf(Offset.Zero) }
+    var dragAccumulated by remember { mutableStateOf(Offset.Zero) }
+    var fixedOppositeIndex by remember { mutableStateOf(0) }
+
+    return Modifier.pointerInput(controller, layoutRegistry, kind) {
+        detectDragGestures(
+            onDragStart = {
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                fixedOppositeIndex = kind.fixedOppositeIndex(controller.selection.value)
+                dragOriginViewport = kind.dragOrigin(latestAnchorRect)
+                dragAccumulated = Offset.Zero
+                latestOnMagnifierSourceChange(dragOriginViewport)
+            },
+            onDrag = { change, dragAmount ->
+                change.consume()
+                dragAccumulated += dragAmount
+                val targetPos = dragOriginViewport + dragAccumulated
+                val hit = layoutRegistry.hitTestInViewport(targetPos)
+                val magnifierPos =
+                    magnifierPositionForDrag(
+                        targetPos,
+                        hit?.documentIndex,
+                        latestRope,
+                        layoutRegistry,
+                    )
+                latestOnMagnifierSourceChange(magnifierPos)
+                if (hit != null) {
+                    updateSelectionFromHandleDrag(
+                        kind = kind,
+                        hitIndex = hit.documentIndex,
+                        fixedOppositeIndex = fixedOppositeIndex,
+                        controller = controller,
+                    )
+                }
+            },
+            onDragEnd = { latestOnMagnifierSourceChange(Offset.Unspecified) },
+            onDragCancel = { latestOnMagnifierSourceChange(Offset.Unspecified) },
+        )
     }
 }
 
 @Composable
 private fun SelectionHandle(
-    isStart: Boolean,
+    kind: SelectionHandleKind,
     anchorRect: Rect,
+    rope: TextRope<*>,
     color: Color,
     controller: BaseEditorController<*, *, *, *>,
     layoutRegistry: VisibleBlockLayoutRegistry,
+    onMagnifierSourceChange: (Offset) -> Unit,
 ) {
     val density = LocalDensity.current
-    val hapticFeedback = LocalHapticFeedback.current
     val touchTargetSize = 44.dp
     val handleSize = 22.dp
     val touchTargetPx = with(density) { touchTargetSize.toPx() }
     val handlePx = with(density) { handleSize.toPx() }
-
-    val latestAnchorRect by rememberUpdatedState(anchorRect)
-    var dragOriginViewport by remember { mutableStateOf(Offset.Zero) }
-    var dragAccumulated by remember { mutableStateOf(Offset.Zero) }
-    var fixedOppositeIndex by remember { mutableStateOf(0) }
-
-    // Position the touch target so the teardrop tip touches (anchorRect.left, anchorRect.bottom)
-    // for the start handle, or (anchorRect.right, anchorRect.bottom) for the end handle.
-    val tipX = if (isStart) anchorRect.left else anchorRect.right
-    val offsetX = if (isStart) (tipX - touchTargetPx).roundToInt() else tipX.roundToInt()
+    val offsetX = kind.offsetX(anchorRect, touchTargetPx)
     val offsetY = anchorRect.bottom.roundToInt()
+    val dragModifier =
+        rememberSelectionHandleDragModifier(
+            kind = kind,
+            anchorRect = anchorRect,
+            rope = rope,
+            controller = controller,
+            layoutRegistry = layoutRegistry,
+            onMagnifierSourceChange = onMagnifierSourceChange,
+        )
 
     Box(
         modifier =
             Modifier.offset { IntOffset(offsetX, offsetY) }
                 .size(touchTargetSize)
-                .pointerInput(controller, layoutRegistry, isStart) {
-                    detectDragGestures(
-                        onDragStart = {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            val sel = controller.selection.value
-                            fixedOppositeIndex = if (isStart) sel.maxIndex else sel.minIndex
-                            dragOriginViewport =
-                                Offset(
-                                    x =
-                                        if (isStart) latestAnchorRect.left
-                                        else latestAnchorRect.right,
-                                    y = latestAnchorRect.center.y,
-                                )
-                            dragAccumulated = Offset.Zero
-                        },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            dragAccumulated += dragAmount
-                            val targetPos = dragOriginViewport + dragAccumulated
-                            val hit = layoutRegistry.hitTestInViewport(targetPos)
-                            if (hit != null && hit.documentIndex != fixedOppositeIndex) {
-                                controller.setSelection(
-                                    anchorIndex = fixedOppositeIndex,
-                                    focusIndex = hit.documentIndex,
-                                    triggerInlineBarSettle = false,
-                                )
-                            }
-                        },
-                    )
-                },
+                .semantics { contentDescription = kind.accessibilityLabel() }
+                .then(dragModifier),
     ) {
-        TeardropHandleCanvas(isStart = isStart, handlePx = handlePx, color = color)
+        TeardropHandleCanvas(kind = kind, handlePx = handlePx, color = color)
     }
 }
 
 @Composable
 private fun TeardropHandleCanvas(
-    isStart: Boolean,
+    kind: SelectionHandleKind,
     handlePx: Float,
     color: Color,
 ) {
     Canvas(modifier = Modifier.fillMaxSize()) {
-        val radius = handlePx / 2f
-        val left = if (isStart) size.width - handlePx else 0f
-        val roundRect =
-            RoundRect(
-                left = left,
-                top = 0f,
-                right = left + handlePx,
-                bottom = handlePx,
-                topLeftCornerRadius =
-                    if (isStart) CornerRadius(radius, radius) else CornerRadius.Zero,
-                topRightCornerRadius =
-                    if (isStart) CornerRadius.Zero else CornerRadius(radius, radius),
-                bottomRightCornerRadius = CornerRadius(radius, radius),
-                bottomLeftCornerRadius = CornerRadius(radius, radius),
-            )
-        val path = Path().apply { addRoundRect(roundRect) }
-        drawPath(path = path, color = color)
+        when (kind) {
+            SelectionHandleKind.Caret -> {
+                val side = handlePx / SQRT_2
+                val radius = side / 2f
+                val centerX = size.width / 2f
+                val roundRect =
+                    RoundRect(
+                        left = centerX,
+                        top = 0f,
+                        right = centerX + side,
+                        bottom = side,
+                        topLeftCornerRadius = CornerRadius.Zero,
+                        topRightCornerRadius = CornerRadius(radius, radius),
+                        bottomRightCornerRadius = CornerRadius(radius, radius),
+                        bottomLeftCornerRadius = CornerRadius(radius, radius),
+                    )
+                val path = Path().apply { addRoundRect(roundRect) }
+                rotate(degrees = 45f, pivot = Offset(centerX, 0f)) {
+                    drawPath(path = path, color = color)
+                }
+            }
+            SelectionHandleKind.Start,
+            SelectionHandleKind.End -> {
+                val isStart = kind == SelectionHandleKind.Start
+                val radius = handlePx / 2f
+                val left = if (isStart) size.width - handlePx else 0f
+                val roundRect =
+                    RoundRect(
+                        left = left,
+                        top = 0f,
+                        right = left + handlePx,
+                        bottom = handlePx,
+                        topLeftCornerRadius =
+                            if (isStart) CornerRadius(radius, radius) else CornerRadius.Zero,
+                        topRightCornerRadius =
+                            if (isStart) CornerRadius.Zero else CornerRadius(radius, radius),
+                        bottomRightCornerRadius = CornerRadius(radius, radius),
+                        bottomLeftCornerRadius = CornerRadius(radius, radius),
+                    )
+                val path = Path().apply { addRoundRect(roundRect) }
+                drawPath(path = path, color = color)
+            }
+        }
     }
 }

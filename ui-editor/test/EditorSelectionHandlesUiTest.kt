@@ -1,0 +1,108 @@
+package io.github.ptitjes.lava.ui.editor
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
+import de.infix.testBalloon.framework.core.TestConfig
+import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.editor.controller.TextEditorController
+import io.github.ptitjes.lava.core.editor.model.EditorMode
+import io.github.ptitjes.lava.core.text.Text
+import io.github.ptitjes.lava.ui.kit.LavaUiCapabilities
+import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
+import io.github.ptitjes.lava.ui.testing.composeUiTest
+import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlin.test.assertTrue
+
+val EditorSelectionHandlesUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
+
+    testSuite("Touch editor caret and selection handles") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("shows caret handle on touch platform when focused in Edit mode and hides it in View mode") {
+            val doc = Text(replicaId = "peer-a")
+            doc.edit(coalesce = false) { insert(0, "Hello touch world") }
+            val controller = TextEditorController(document = doc)
+
+            try {
+                setContent {
+                    CompositionLocalProvider(
+                        LocalLavaUiCapabilities provides LavaUiCapabilities(isTouchPlatform = true),
+                    ) {
+                        LavaTheme {
+                            TextEditorView(controller = controller)
+                        }
+                    }
+                }
+
+                waitForIdle()
+                // Focus the editor by tapping the text
+                onNodeWithText("Hello touch world").performClick()
+                waitForIdle()
+
+                onNodeWithContentDescription("Caret handle").assertExists()
+                onNodeWithContentDescription("Selection start handle").assertDoesNotExist()
+                onNodeWithContentDescription("Selection end handle").assertDoesNotExist()
+
+                // Dragging the caret handle moves the caret right
+                controller.setCollapsedCaret(0)
+                waitForIdle()
+                val initialIndex = controller.selection.value.focus.index
+                onNodeWithContentDescription("Caret handle").performTouchInput {
+                    swipeRight(startX = centerX, endX = centerX + 120f, durationMillis = 200)
+                }
+                waitForIdle()
+                assertTrue(controller.selection.value.isCollapsed)
+                assertTrue(controller.selection.value.focus.index > initialIndex)
+
+                // Non-collapsed selection swaps to start/end handles
+                controller.setSelection(anchorIndex = 0, focusIndex = 5, triggerInlineBarSettle = false)
+                waitForIdle()
+                onNodeWithContentDescription("Caret handle").assertDoesNotExist()
+                onNodeWithContentDescription("Selection start handle").assertExists()
+                onNodeWithContentDescription("Selection end handle").assertExists()
+
+                // Collapsed caret in View mode hides the caret handle
+                controller.setCollapsedCaret(0)
+                controller.setMode(EditorMode.View)
+                waitForIdle()
+                onNodeWithContentDescription("Caret handle").assertDoesNotExist()
+            } finally {
+                controller.close()
+            }
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("hides caret handle on non-touch platforms") {
+            val doc = Text(replicaId = "peer-a")
+            doc.edit(coalesce = false) { insert(0, "Desktop editor text") }
+            val controller = TextEditorController(document = doc)
+
+            try {
+                setContent {
+                    CompositionLocalProvider(
+                        LocalLavaUiCapabilities provides LavaUiCapabilities(isTouchPlatform = false),
+                    ) {
+                        LavaTheme {
+                            TextEditorView(controller = controller)
+                        }
+                    }
+                }
+
+                waitForIdle()
+                controller.setCollapsedCaret(3)
+                waitForIdle()
+
+                onNodeWithContentDescription("Caret handle").assertDoesNotExist()
+                onNodeWithContentDescription("Selection start handle").assertDoesNotExist()
+                onNodeWithContentDescription("Selection end handle").assertDoesNotExist()
+            } finally {
+                controller.close()
+            }
+        }
+    }
+}
