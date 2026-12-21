@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.ui.identity.pairing
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasSetTextAction
@@ -37,6 +38,7 @@ import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
 import io.github.ptitjes.lava.ui.contracts.PersonaAnomalyBannerItem
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.identity.createTestCoreGraph
+import io.github.ptitjes.lava.ui.kit.qr.LocalCameraQrScanningSupported
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.util.defaultDeviceName
@@ -1120,8 +1122,10 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
 
             
                 setContent {
-                    LavaTheme {
-                        DevicePairingUi(state = state)
+                    CompositionLocalProvider(LocalCameraQrScanningSupported provides false) {
+                        LavaTheme {
+                            DevicePairingUi(state = state)
+                        }
                     }
                 }
 
@@ -1474,8 +1478,10 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
             )
 
             setContent {
-                LavaTheme {
-                    DevicePairingUi(state = state)
+                CompositionLocalProvider(LocalCameraQrScanningSupported provides false) {
+                    LavaTheme {
+                        DevicePairingUi(state = state)
+                    }
                 }
             }
 

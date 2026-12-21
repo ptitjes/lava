@@ -34,7 +34,7 @@ import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.qr.LavaQrScanner
-import io.github.ptitjes.lava.ui.kit.qr.isCameraQrScanningSupported
+import io.github.ptitjes.lava.ui.kit.qr.LocalCameraQrScanningSupported
 import io.github.ptitjes.lava.ui.screens.workbench.DeviceLaptopIcon
 import io.github.ptitjes.lava.ui.screens.workbench.ShieldCheckIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -54,7 +54,7 @@ internal fun ScannerAuthorizationPanel(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (state.scannedPayload == null) {
-            if (isCameraQrScanningSupported) {
+            if (LocalCameraQrScanningSupported.current) {
                 LavaQrScanner(
                     filter = { it.trim().startsWith("lava:pair?") },
                     onScanSuccess = { uri ->

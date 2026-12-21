@@ -26,7 +26,7 @@ import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextArea
 import io.github.ptitjes.lava.ui.kit.qr.LavaQrScanner
-import io.github.ptitjes.lava.ui.kit.qr.isCameraQrScanningSupported
+import io.github.ptitjes.lava.ui.kit.qr.LocalCameraQrScanningSupported
 import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
@@ -39,13 +39,15 @@ internal fun ImportContactCardDialog(
     onDismiss: () -> Unit,
 ) {
     val spacing = LavaTheme.spacing
+    val isCameraQrScanningSupported = LocalCameraQrScanningSupported.current
 
-    var selectedTab by remember {
-        mutableStateOf(
-            if (isCameraQrScanningSupported) ImportContactCardTab.SCAN_QR
-            else ImportContactCardTab.PASTE_LINK,
-        )
-    }
+    var selectedTab by
+        remember(isCameraQrScanningSupported) {
+            mutableStateOf(
+                if (isCameraQrScanningSupported) ImportContactCardTab.SCAN_QR
+                else ImportContactCardTab.PASTE_LINK,
+            )
+        }
 
     LavaDialog(
         onDismissRequest = onDismiss,

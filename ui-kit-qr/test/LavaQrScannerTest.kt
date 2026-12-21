@@ -12,10 +12,6 @@ import kotlin.test.assertTrue
 
 val LavaQrScannerTest by testSuite(testConfig = TestConfig.composeUiTest()) {
     testSuite("LavaQrScanner") {
-        test("isCameraQrScanningSupported is false on JVM") {
-            assertFalse(isCameraQrScanningSupported)
-        }
-
         test("pairing payload prefix filter helper filters lava:pair? URIs correctly") {
             val filter: (String) -> Boolean = { it.trim().startsWith("lava:pair?") }
 
@@ -27,11 +23,10 @@ val LavaQrScannerTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         }
 
         @OptIn(ExperimentalTestApi::class)
-        composeUiTest("renders unsupported card on JVM") {
+        composeUiTest("renders unsupported card with paste link fallback") {
             setContent {
                 LavaTheme {
-                    LavaQrScanner(
-                        onScanSuccess = {},
+                    QrScannerUnsupportedCard(
                         onFallbackToManual = {},
                     )
                 }
