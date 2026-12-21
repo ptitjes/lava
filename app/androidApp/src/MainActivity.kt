@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
         contentView.viewTreeObserver.addOnPreDrawListener(
             object : ViewTreeObserver.OnPreDrawListener {
                 override fun onPreDraw(): Boolean {
-                    if (lavaApplication.graphs.value != null) {
+                    if (lavaApplication.launchState.value != null) {
                         contentView.viewTreeObserver.removeOnPreDrawListener(this)
                         return true
                     }
@@ -40,10 +40,10 @@ class MainActivity : ComponentActivity() {
             },
         )
         setContent {
-            val graphs by lavaApplication.graphs.collectAsState()
-            val appGraph = graphs?.second
-            if (appGraph != null) {
-                App(circuit = appGraph.circuit)
+            val launchState by lavaApplication.launchState.collectAsState()
+            val ready = launchState
+            if (ready != null) {
+                App(circuit = ready.appGraph.circuit, initialScreen = ready.initialScreen)
             }
         }
     }

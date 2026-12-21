@@ -10,6 +10,7 @@ import com.slack.circuit.foundation.CircuitCompositionLocals
 import com.slack.circuit.foundation.NavigableCircuitContent
 import com.slack.circuit.foundation.rememberCircuitNavigator
 import com.slack.circuit.overlay.ContentWithOverlays
+import com.slack.circuit.runtime.screen.Screen
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.foundation.storage.PrefixedDurableStore
@@ -17,8 +18,9 @@ import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.core.settings.ThemeMode
 import io.github.ptitjes.lava.net.KtorHubInceptionLookup
+import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.di.AppGraph
-import io.github.ptitjes.lava.ui.identity.onboarding.SplashScreen
+import io.github.ptitjes.lava.ui.identity.onboarding.OnboardingHubScreen
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,16 +32,28 @@ import us.tractat.kuilt.identity.PersonaCache
 import us.tractat.kuilt.identity.PersonaStore
 import us.tractat.kuilt.store.InMemoryDurableStore
 
+public suspend fun resolveInitialScreen(
+    coreGraph: CoreGraph,
+    appGraph: AppGraph,
+): Screen =
+    if (appGraph.bootstrap.isFirstLaunch()) {
+        OnboardingHubScreen
+    } else {
+        coreGraph.start()
+        WorkbenchScreen()
+    }
+
 @Composable
 public fun App(
     circuit: Circuit,
+    initialScreen: Screen,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     modifier: Modifier = Modifier,
 ) {
     LavaTheme(themeMode = themeMode) {
         CircuitCompositionLocals(circuit = circuit) {
             ContentWithOverlays(modifier = modifier) {
-                val backStack = rememberSaveableBackStack(root = SplashScreen)
+                val backStack = rememberSaveableBackStack(root = initialScreen)
                 val navigator = rememberCircuitNavigator(backStack) {}
                 NavigableCircuitContent(
                     navigator = navigator,
@@ -56,8 +70,8 @@ public fun App(
 public fun AppPreview(
     modifier: Modifier = Modifier,
 ) {
-    val graphsState =
-        produceState<Pair<CoreGraph, AppGraph>?>(initialValue = null) {
+    val launchState =
+        produceState<Triple<CoreGraph, AppGraph, Screen>?>(initialValue = null) {
             val peerId = "peer-preview-1"
             val database = LavaDatabase.open(LavaDatabase.IN_MEMORY_PATH)
             val store = InMemoryDurableStore()
@@ -78,15 +92,19 @@ public fun AppPreview(
                         hubInceptionLookup = KtorHubInceptionLookup(),
                     )
             val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
-            coreGraph.start()
-            value = coreGraph to appGraph
+            val initialScreen = resolveInitialScreen(coreGraph = coreGraph, appGraph = appGraph)
+            value = Triple(coreGraph, appGraph, initialScreen)
             awaitDispose {
                 appGraph.close()
                 CoroutineScope(Dispatchers.Default).launch { coreGraph.close() }
             }
         }
-    val graphs = graphsState.value
-    if (graphs != null) {
-        App(circuit = graphs.second.circuit, modifier = modifier)
+    val ready = launchState.value
+    if (ready != null) {
+        App(
+            circuit = ready.second.circuit,
+            initialScreen = ready.third,
+            modifier = modifier,
+        )
     }
 }

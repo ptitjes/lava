@@ -6,6 +6,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeViewport
 import io.github.ptitjes.lava.ui.App
 import io.github.ptitjes.lava.ui.di.WasmJsAppGraphs
+import io.github.ptitjes.lava.ui.resolveInitialScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -14,7 +15,8 @@ import kotlinx.coroutines.launch
 fun main() {
     CoroutineScope(Dispatchers.Main).launch {
         val (coreGraph, appGraph) = WasmJsAppGraphs.createDefault()
-        coreGraph.start()
+        val initialScreen =
+            resolveInitialScreen(coreGraph = coreGraph, appGraph = appGraph)
         ComposeViewport {
             val scope = rememberCoroutineScope()
             DisposableEffect(coreGraph, appGraph) {
@@ -25,7 +27,7 @@ fun main() {
                     }
                 }
             }
-            App(circuit = appGraph.circuit)
+            App(circuit = appGraph.circuit, initialScreen = initialScreen)
         }
     }
 }
