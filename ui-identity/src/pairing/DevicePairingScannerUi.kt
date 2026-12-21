@@ -102,7 +102,7 @@ private fun ScannerTabSelector(
             ),
         selected = selectedTab,
         onSelect = onSelectTab,
-        modifier = Modifier.padding(vertical = spacing.xs),
+        modifier = Modifier.padding(vertical = spacing.xs).fillMaxWidth(),
     )
 }
 

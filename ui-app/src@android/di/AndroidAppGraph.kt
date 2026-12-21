@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.ui.di
 
 import android.content.Context
+import android.net.nsd.NsdManager
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.foundation.di.CoreConfig
 import io.github.ptitjes.lava.core.foundation.di.PlatformPriority
@@ -14,6 +15,7 @@ import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.core.settings.HubSettings
 import io.github.ptitjes.lava.core.settings.LavaSettingsStore
 import io.github.ptitjes.lava.core.settings.SettingsStore
+import io.github.ptitjes.lava.net.AndroidMdnsWebSocketClientLoom
 import io.github.ptitjes.lava.net.DynamicCompositeLoom
 import io.github.ptitjes.lava.net.HubPlyController
 import io.github.ptitjes.lava.net.KtorHubInceptionLookup
@@ -61,14 +63,28 @@ private class CloseableCompositeLoom(
 public object AndroidAppGraphs {
     public fun createDefaultLoom(
         peerId: String,
+        context: Context? = null,
         nearbyLoom: NearbyLoom? = null,
         settingsStore: SettingsStore? = null,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
         httpClient: HttpClient = HttpClient(),
+        deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
         enableHubPly: Boolean = settingsStore != null,
     ): Loom {
-        val selfPeerId = PeerId(peerId)
+        val sessionSuffix = java.util.UUID.randomUUID().toString().take(8)
+        val selfPeerId = PeerId("$peerId-$sessionSuffix")
         val lanPlies = mutableListOf<Pair<PlyId, Loom>>()
+        val nsdManager = context?.getSystemService(NsdManager::class.java)
+        if (nsdManager != null) {
+            lanPlies.add(
+                PlyId("mdns") to
+                    AndroidMdnsWebSocketClientLoom(
+                        selfPeerId = selfPeerId,
+                        nsdManager = nsdManager,
+                        deviceKeyStore = deviceKeyStore,
+                    ),
+            )
+        }
         if (nearbyLoom != null) {
             lanPlies.add(PlyId("nearby") to nearbyLoom)
         }
@@ -142,7 +158,9 @@ public object AndroidAppGraphs {
                 loom
                     ?: createDefaultLoom(
                             peerId = peerId,
+                            context = context,
                             dispatcher = dispatcher,
+                            deviceKeyStore = activeDeviceKeyStore,
                             enableHubPly = true,
                         )
                         .also { createdDefaultLoom = it }

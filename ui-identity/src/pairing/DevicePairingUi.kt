@@ -30,6 +30,8 @@ import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.ui.components.SectionCard
 import io.github.ptitjes.lava.ui.components.SettingBox
 import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
+import io.github.ptitjes.lava.ui.identity.onboarding.OnboardingWizardShell
+import io.github.ptitjes.lava.ui.identity.onboarding.WizardNavigationRow
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaDialog
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
@@ -75,33 +77,41 @@ public fun DevicePairingUi(
             state.showModeHeader &&
             !state.enrollOnly
 
-    Column(
-        modifier =
-            modifier
-                .devicePairingContainer(state)
-                .background(colors.surface)
-                .padding(if (state.showModeHeader || state.enrollOnly) spacing.xl else 0.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        if (showDeviceNameCard) {
-            CurrentDeviceNameHeaderCard(
-                deviceName = state.currentDeviceName,
-                onUpdateDeviceName = {
-                    state.eventSink(DevicePairingScreen.Event.UpdateCurrentDeviceName(it))
-                },
-            )
-            Spacer(modifier = Modifier.height(spacing.md))
-        }
-
-        if (showModeHeader) {
-            PairingModeHeader(state = state)
-            Spacer(modifier = Modifier.height(spacing.md))
-        }
-
-        DevicePairingModeContent(
+    if (state.enrollOnly) {
+        EnrollOnlyPairingWizard(
             state = state,
+            modifier = modifier,
             onOpenDialog = { activeDialogMode = it },
         )
+    } else {
+        Column(
+            modifier =
+                modifier
+                    .devicePairingContainer(state)
+                    .background(colors.surface)
+                    .padding(if (state.showModeHeader) spacing.xl else 0.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (showDeviceNameCard) {
+                CurrentDeviceNameHeaderCard(
+                    deviceName = state.currentDeviceName,
+                    onUpdateDeviceName = {
+                        state.eventSink(DevicePairingScreen.Event.UpdateCurrentDeviceName(it))
+                    },
+                )
+                Spacer(modifier = Modifier.height(spacing.md))
+            }
+
+            if (showModeHeader) {
+                PairingModeHeader(state = state)
+                Spacer(modifier = Modifier.height(spacing.md))
+            }
+
+            DevicePairingModeContent(
+                state = state,
+                onOpenDialog = { activeDialogMode = it },
+            )
+        }
     }
 
     activeDialogMode?.let { mode ->
@@ -111,6 +121,93 @@ public fun DevicePairingUi(
                 DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.DEVICE_MANAGEMENT),
             )
         }
+    }
+}
+
+@Composable
+private fun EnrollOnlyPairingWizard(
+    state: DevicePairingScreen.State,
+    modifier: Modifier = Modifier,
+    onOpenDialog: (DevicePairingScreen.Mode) -> Unit,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    val isScanner = state is DevicePairingScreen.State.ScannerAuthorize
+    val title = if (isScanner) "Scan pairing QR code" else "Pair this device"
+    val canConfirmScanner =
+        state is DevicePairingScreen.State.ScannerAuthorize &&
+            state.scannedPayload != null &&
+            (state.selectedTab != DevicePairingScreen.Tab.MANUAL_ENTRY || state.isSasValid) &&
+            !state.isPairingSuccessful
+
+    OnboardingWizardShell(
+        onBack = { state.eventSink(DevicePairingScreen.Event.Back) },
+        modifier = modifier,
+        bottomBar = {
+            if (state is DevicePairingScreen.State.ScannerAuthorize) {
+                val advertisedName =
+                    state.targetDeviceName ?: state.deviceNameInput.ifBlank { "Secondary Device" }
+                WizardNavigationRow(
+                    backLabel = "Back",
+                    onBack = { state.eventSink(DevicePairingScreen.Event.Back) },
+                    nextLabel =
+                        when {
+                            state.isAuthorizing -> "Authorizing..."
+                            canConfirmScanner -> "Authorize"
+                            else -> "Continue"
+                        },
+                    nextEnabled = canConfirmScanner && !state.isAuthorizing,
+                    onNext = {
+                        state.eventSink(
+                            DevicePairingScreen.Event.ConfirmAuthorization(advertisedName),
+                        )
+                    },
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Start,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LavaOutlinedButton(
+                        onClick = { state.eventSink(DevicePairingScreen.Event.Back) },
+                    ) {
+                        LavaText("Back")
+                    }
+                }
+            }
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            LavaText(
+                text = "Pair existing device",
+                style =
+                    typography.labelSmall.copy(
+                        color = colors.accentPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+            )
+            LavaText(
+                text = title,
+                style =
+                    typography.titleLarge.copy(
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+            )
+        }
+
+        CurrentDeviceNameHeaderCard(
+            deviceName = state.currentDeviceName,
+            onUpdateDeviceName = {
+                state.eventSink(DevicePairingScreen.Event.UpdateCurrentDeviceName(it))
+            },
+        )
+
+        DevicePairingModeContent(
+            state = state,
+            onOpenDialog = onOpenDialog,
+        )
     }
 }
 

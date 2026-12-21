@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -109,11 +111,11 @@ private fun PairingQrWithCountdown(
         }
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(240.dp)) {
-            CircularCountdownRing(state.countdownProgress, state.remainingSeconds, size = 230.dp)
+        Box(contentAlignment = Alignment.Center) {
+            CircularCountdownRing(state.countdownProgress, state.remainingSeconds)
             LavaQrCode(
                 data = state.pairingPayload?.pairingUri ?: "lava:pair?k=ephemeral",
-                modifier = Modifier.size(170.dp),
+                modifier = Modifier.sizeIn(maxWidth = 256.dp, maxHeight = 256.dp).fillMaxSize(.85f),
                 contentDescription = "Device pairing QR code",
             )
         }
@@ -204,7 +206,6 @@ private fun QrCopySection(
 private fun CircularCountdownRing(
     progress: Float,
     remainingSeconds: Int,
-    size: Dp = 230.dp,
     modifier: Modifier = Modifier,
 ) {
     val ringColor =
@@ -214,7 +215,7 @@ private fun CircularCountdownRing(
             else -> Color(0xFFD32F2F)
         }
 
-    Canvas(modifier = modifier.size(size)) {
+    Canvas(modifier = modifier) {
         val strokeWidth = 5.dp.toPx()
         val radius = (this.size.minDimension - strokeWidth) / 2
         val center = Offset(this.size.width / 2, this.size.height / 2)

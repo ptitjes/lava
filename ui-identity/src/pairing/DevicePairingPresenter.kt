@@ -372,6 +372,7 @@ public class DevicePairingPresenter(
                 setRemainingSeconds(event.remainingSeconds.coerceAtLeast(0))
             is DevicePairingScreen.Event.RefreshPairingPayload,
             is DevicePairingScreen.Event.CancelPairing -> incrementRefreshTrigger()
+            is DevicePairingScreen.Event.Back -> if (screen.enrollOnly) navigator?.pop()
             is DevicePairingScreen.Event.RevokeDevice -> onRevokeDevice(event.deviceId)
             else -> {}
         }
@@ -576,6 +577,7 @@ public class DevicePairingPresenter(
                 state.pendingConfirmDeviceName = null
                 onSetMode(DevicePairingScreen.Mode.HOST_ENROLL)
             }
+            is DevicePairingScreen.Event.Back -> if (screen.enrollOnly) navigator?.pop()
             is DevicePairingScreen.Event.RevokeDevice -> onRevokeDevice(event.deviceId)
             else -> {}
         }

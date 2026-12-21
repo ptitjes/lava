@@ -69,6 +69,7 @@ public object JvmAppGraphs {
                 selfPeerId = selfPeerId,
                 httpClient = httpClient,
                 deviceKeyStore = deviceKeyStore,
+                nodeId = peerId,
             )
         lanPlies.add(PlyId("mdns") to mdnsLoom)
         if (NwPlatformLoom.isAvailable()) {

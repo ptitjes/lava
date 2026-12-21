@@ -8,19 +8,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -70,43 +62,26 @@ internal fun CreateLocalVaultContent(
     modifier: Modifier = Modifier,
     onSaveFile: (suggestedFileName: String, content: String) -> String? = ::savePublicPersonaFile,
 ) {
-    Box(
-        modifier =
-            modifier
-                .fillMaxSize()
-                .background(LavaTheme.colors.surface)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .imePadding()
-                .padding(24.dp),
-        contentAlignment = Alignment.Center,
+    OnboardingWizardShell(
+        onBack = { state.eventSink(CreateLocalVaultScreen.Event.Back) },
+        modifier = modifier,
+        bottomBar = { WizardBottomBar(state = state) },
     ) {
-        Column(
-            modifier = Modifier.widthIn(max = 560.dp).fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Column(
-                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                StepHeader(step = state.step)
+        StepHeader(step = state.step)
 
-                when (state.step) {
-                    CreateLocalVaultScreen.Step.RECOVERY_PHRASE -> RecoveryPhraseStep(state)
-                    CreateLocalVaultScreen.Step.NAMES -> NamesStep(state)
-                    CreateLocalVaultScreen.Step.BIOMETRIC_PREFERENCE -> BiometricStep(state)
-                    CreateLocalVaultScreen.Step.INCEPTION_BUNDLE ->
-                        InceptionBundleStep(state = state, onSaveFile = onSaveFile)
-                }
+        when (state.step) {
+            CreateLocalVaultScreen.Step.RECOVERY_PHRASE -> RecoveryPhraseStep(state)
+            CreateLocalVaultScreen.Step.NAMES -> NamesStep(state)
+            CreateLocalVaultScreen.Step.BIOMETRIC_PREFERENCE -> BiometricStep(state)
+            CreateLocalVaultScreen.Step.INCEPTION_BUNDLE ->
+                InceptionBundleStep(state = state, onSaveFile = onSaveFile)
+        }
 
-                if (state.errorMessage != null) {
-                    BasicText(
-                        text = state.errorMessage,
-                        style = TextStyle(color = LavaTheme.colors.error, fontSize = 13.sp),
-                    )
-                }
-            }
-
-            WizardBottomBar(state = state)
+        if (state.errorMessage != null) {
+            BasicText(
+                text = state.errorMessage,
+                style = TextStyle(color = LavaTheme.colors.error, fontSize = 13.sp),
+            )
         }
     }
 }

@@ -1,24 +1,12 @@
 package io.github.ptitjes.lava.ui.identity.onboarding
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -39,36 +27,62 @@ public fun RestoreRecoveryPhraseUi(
     state: RestoreRecoveryPhraseScreen.State,
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier =
-            modifier
-                .fillMaxSize()
-                .background(LavaTheme.colors.surface)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-        contentAlignment = Alignment.Center,
+    OnboardingWizardShell(
+        onBack = { state.eventSink(RestoreRecoveryPhraseScreen.Event.Back) },
+        modifier = modifier,
+        bottomBar = { RestoreWizardBottomBar(state = state) },
     ) {
-        Column(
-            modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            RestoreStepHeader(state.step)
+        RestoreStepHeader(state.step)
 
-            if (state.errorMessage != null) {
-                BasicText(
-                    text = state.errorMessage,
-                    style = TextStyle(color = LavaTheme.colors.error, fontSize = 13.sp),
-                )
-            }
-
-            when (state.step) {
-                RestoreRecoveryPhraseScreen.Step.RECOVERY_PHRASE -> RestorePhraseStep(state)
-                RestoreRecoveryPhraseScreen.Step.NAMES -> RestoreNamesStep(state)
-                RestoreRecoveryPhraseScreen.Step.BIOMETRIC_PREFERENCE -> RestoreBiometricStep(state)
-            }
+        if (state.errorMessage != null) {
+            BasicText(
+                text = state.errorMessage,
+                style = TextStyle(color = LavaTheme.colors.error, fontSize = 13.sp),
+            )
         }
+
+        when (state.step) {
+            RestoreRecoveryPhraseScreen.Step.RECOVERY_PHRASE -> RestorePhraseStep(state)
+            RestoreRecoveryPhraseScreen.Step.NAMES -> RestoreNamesStep(state)
+            RestoreRecoveryPhraseScreen.Step.BIOMETRIC_PREFERENCE -> RestoreBiometricStep(state)
+        }
+    }
+}
+
+@Composable
+private fun RestoreWizardBottomBar(state: RestoreRecoveryPhraseScreen.State) {
+    when (state.step) {
+        RestoreRecoveryPhraseScreen.Step.RECOVERY_PHRASE -> {
+            val nextLabel =
+                when {
+                    state.isLookingUpHub -> "Looking up Hub..."
+                    state.isValidatingPhrase -> "Validating..."
+                    else -> "Continue"
+                }
+            WizardNavigationRow(
+                backLabel = "Back",
+                onBack = { state.eventSink(RestoreRecoveryPhraseScreen.Event.Back) },
+                nextLabel = nextLabel,
+                nextEnabled = state.canAdvanceFromPhrase,
+                onNext = { state.eventSink(RestoreRecoveryPhraseScreen.Event.NextFromPhrase) },
+            )
+        }
+        RestoreRecoveryPhraseScreen.Step.NAMES ->
+            WizardNavigationRow(
+                backLabel = "Back",
+                onBack = { state.eventSink(RestoreRecoveryPhraseScreen.Event.Back) },
+                nextLabel = "Continue",
+                nextEnabled = state.canAdvanceFromNames,
+                onNext = { state.eventSink(RestoreRecoveryPhraseScreen.Event.NextFromNames) },
+            )
+        RestoreRecoveryPhraseScreen.Step.BIOMETRIC_PREFERENCE ->
+            WizardNavigationRow(
+                backLabel = "Back",
+                onBack = { state.eventSink(RestoreRecoveryPhraseScreen.Event.Back) },
+                nextLabel = if (state.isSubmitting) "Restoring..." else "Restore Vault",
+                nextEnabled = !state.isSubmitting,
+                onNext = { state.eventSink(RestoreRecoveryPhraseScreen.Event.Complete) },
+            )
     }
 }
 
@@ -130,21 +144,6 @@ private fun RestorePhraseStep(state: RestoreRecoveryPhraseScreen.State) {
     if (state.inceptionBundleInput.isBlank()) {
         HubRecoveryLookupSection(state)
     }
-
-    val nextLabel =
-        when {
-            state.isLookingUpHub -> "Looking up Hub..."
-            state.isValidatingPhrase -> "Validating..."
-            else -> "Continue"
-        }
-
-    WizardNavigationRow(
-        backLabel = "Back",
-        onBack = { state.eventSink(RestoreRecoveryPhraseScreen.Event.Back) },
-        nextLabel = nextLabel,
-        nextEnabled = state.canAdvanceFromPhrase,
-        onNext = { state.eventSink(RestoreRecoveryPhraseScreen.Event.NextFromPhrase) },
-    )
 }
 
 @Composable
@@ -256,14 +255,6 @@ private fun RestoreNamesStep(state: RestoreRecoveryPhraseScreen.State) {
             state.eventSink(RestoreRecoveryPhraseScreen.Event.UpdateDeviceName(it))
         },
     )
-
-    WizardNavigationRow(
-        backLabel = "Back",
-        onBack = { state.eventSink(RestoreRecoveryPhraseScreen.Event.Back) },
-        nextLabel = "Continue",
-        nextEnabled = state.canAdvanceFromNames,
-        onNext = { state.eventSink(RestoreRecoveryPhraseScreen.Event.NextFromNames) },
-    )
 }
 
 @Composable
@@ -286,12 +277,4 @@ private fun RestoreBiometricStep(state: RestoreRecoveryPhraseScreen.State) {
     )
 
     Spacer(modifier = Modifier.height(4.dp))
-
-    WizardNavigationRow(
-        backLabel = "Back",
-        onBack = { state.eventSink(RestoreRecoveryPhraseScreen.Event.Back) },
-        nextLabel = if (state.isSubmitting) "Restoring..." else "Restore Vault",
-        nextEnabled = !state.isSubmitting,
-        onNext = { state.eventSink(RestoreRecoveryPhraseScreen.Event.Complete) },
-    )
 }

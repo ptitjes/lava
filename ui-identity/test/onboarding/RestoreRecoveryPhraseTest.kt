@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.test
@@ -625,12 +626,12 @@ val RestoreRecoveryPhraseTest by testSuite(testConfig = TestConfig.composeUiTest
         }
 
         onNodeWithText("Hub Recovery Lookup (optional)").assertIsDisplayed()
-        onNodeWithText("Look up on Hub").assertIsDisplayed().performClick()
-        onNodeWithText("Hub TLS certificate pin mismatch").assertIsDisplayed()
+        onNodeWithText("Look up on Hub").performScrollTo().assertIsDisplayed().performClick()
+        onNodeWithText("Hub TLS certificate pin mismatch").performScrollTo().assertIsDisplayed()
         onNodeWithText(
             "Custom CA certificate pinning is not supported on this platform. " +
                 "Only system-trusted CAs can be used for Hub lookup.",
-        ).assertIsDisplayed()
+        ).performScrollTo().assertIsDisplayed()
         assertTrue(events.contains(RestoreRecoveryPhraseScreen.Event.LookupHubInception))
     }
 }
