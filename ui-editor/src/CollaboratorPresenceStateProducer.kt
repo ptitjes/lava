@@ -22,6 +22,7 @@ import io.github.ptitjes.lava.core.presence.ScrollbarMarkerCalculator
 import io.github.ptitjes.lava.core.sync.PresenceState
 import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.text.base.BlockId
+import io.github.ptitjes.lava.core.text.base.CaretAnchor
 import io.github.ptitjes.lava.ui.contracts.CollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.contracts.CollaboratorPresenceStateProducer.State
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
@@ -174,12 +175,23 @@ public class RealCollaboratorPresenceStateProducer(
             if (!isIncognitoMode) {
                 val sel = getCurrentSelection?.invoke()
                 if (sel != null) {
+                    val startAnchor =
+                        if (sel.isCollapsed) null
+                        else if (sel.anchor.index <= sel.focus.index) sel.anchor.anchor
+                        else sel.focus.anchor
+                    val endAnchor =
+                        if (sel.isCollapsed) null
+                        else if (sel.anchor.index <= sel.focus.index) sel.focus.anchor
+                        else sel.anchor.anchor
                     scope.launch {
                         presenceService.updateLocalCaret(
                             docId = docId,
                             offset = sel.focus.index,
+                            anchor = sel.focus.anchor,
                             selectionStart = if (sel.isCollapsed) null else sel.minIndex,
                             selectionEnd = if (sel.isCollapsed) null else sel.maxIndex,
+                            selectionStartAnchor = startAnchor,
+                            selectionEndAnchor = endAnchor,
                         )
                     }
                 }
@@ -193,31 +205,47 @@ public class RealCollaboratorPresenceStateProducer(
         var lastBroadcastOffset by retain { mutableStateOf(-1) }
         var lastBroadcastStart by retain { mutableStateOf<Int?>(null) }
         var lastBroadcastEnd by retain { mutableStateOf<Int?>(null) }
+        var lastBroadcastAnchor by retain { mutableStateOf<CaretAnchor?>(null) }
+        var lastBroadcastStartAnchor by retain { mutableStateOf<CaretAnchor?>(null) }
+        var lastBroadcastEndAnchor by retain { mutableStateOf<CaretAnchor?>(null) }
 
-        val broadcastCaret: (Int, Int?, Int?) -> Unit = { offset, start, end ->
-            if (
-                offset != lastBroadcastOffset ||
-                    start != lastBroadcastStart ||
-                    end != lastBroadcastEnd
-            ) {
-                lastBroadcastOffset = offset
-                lastBroadcastStart = start
-                lastBroadcastEnd = end
-                if (currentFollowingPeerId != null && FollowModeCoordinator.shouldDisengage(true)) {
-                    currentFollowingPeerId = null
-                }
-                if (!isIncognitoMode) {
-                    scope.launch {
-                        presenceService.updateLocalCaret(
-                            docId = docId,
-                            offset = offset,
-                            selectionStart = start,
-                            selectionEnd = end,
-                        )
+        val broadcastCaret: (Int, Int?, Int?, CaretAnchor?, CaretAnchor?, CaretAnchor?) -> Unit =
+            { offset, start, end, anchor, startAnchor, endAnchor ->
+                if (
+                    offset != lastBroadcastOffset ||
+                        start != lastBroadcastStart ||
+                        end != lastBroadcastEnd ||
+                        anchor != lastBroadcastAnchor ||
+                        startAnchor != lastBroadcastStartAnchor ||
+                        endAnchor != lastBroadcastEndAnchor
+                ) {
+                    lastBroadcastOffset = offset
+                    lastBroadcastStart = start
+                    lastBroadcastEnd = end
+                    lastBroadcastAnchor = anchor
+                    lastBroadcastStartAnchor = startAnchor
+                    lastBroadcastEndAnchor = endAnchor
+                    if (
+                        currentFollowingPeerId != null &&
+                            FollowModeCoordinator.shouldDisengage(true)
+                    ) {
+                        currentFollowingPeerId = null
+                    }
+                    if (!isIncognitoMode) {
+                        scope.launch {
+                            presenceService.updateLocalCaret(
+                                docId = docId,
+                                offset = offset,
+                                anchor = anchor,
+                                selectionStart = start,
+                                selectionEnd = end,
+                                selectionStartAnchor = startAnchor,
+                                selectionEndAnchor = endAnchor,
+                            )
+                        }
                     }
                 }
             }
-        }
 
         val disengageFollow: () -> Unit = {
             if (currentFollowingPeerId != null && FollowModeCoordinator.shouldDisengage(true)) {

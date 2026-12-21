@@ -18,6 +18,7 @@ import dev.mokkery.matcher.any
 import dev.mokkery.mock
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
+import io.github.ptitjes.lava.core.editor.controller.TextEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.format.markdown.insertMarkdown
 import io.github.ptitjes.lava.core.format.mdld.insertMdLd
@@ -41,6 +42,7 @@ import io.github.ptitjes.lava.core.text.Text
 import io.github.ptitjes.lava.core.text.TextEditor
 import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.text.base.BlockId
+import io.github.ptitjes.lava.core.text.base.CaretAnchor
 import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.ui.contracts.CollaboratorPresenceStateProducer
@@ -917,6 +919,101 @@ val DocumentEditorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest
 
                 state.stageController.baseController.close()
                 cancelAndIgnoreRemainingEvents()
+            }
+        }
+    }
+
+    testSuite("Remote cursor anchoring across local insertions") {
+        test("broadcasts CaretAnchors so remote carets after an insertion shift forward instead of moving before.") {
+            val peerId = ReplicaId("peer-local")
+            val docId = DocId("doc-caret-anchor")
+            val presenceFlow = MutableStateFlow(PresenceState(docId, peerId, emptyList()))
+
+            data class CapturedUpdate(
+                val offset: Int,
+                val anchor: CaretAnchor?,
+                val selStart: Int?,
+                val selEnd: Int?,
+                val selStartAnchor: CaretAnchor?,
+                val selEndAnchor: CaretAnchor?,
+            )
+            val captured = mutableListOf<CapturedUpdate>()
+            val presenceService = mock<PresenceService> {
+                every { localPeerId } returns peerId
+                every { observePresenceState(docId) } returns presenceFlow
+                everySuspend { updateLocalCaret(any(), any(), any(), any(), any(), any(), any()) } calls { args ->
+                    captured.add(
+                        CapturedUpdate(
+                            offset = args.arg<Int>(1),
+                            anchor = args.arg<CaretAnchor?>(2),
+                            selStart = args.arg<Int?>(3),
+                            selEnd = args.arg<Int?>(4),
+                            selStartAnchor = args.arg<CaretAnchor?>(5),
+                            selEndAnchor = args.arg<CaretAnchor?>(6),
+                        )
+                    )
+                }
+                everySuspend { removePeerPresence(any(), any()) } returns Unit
+            }
+
+            val producer = RealCollaboratorPresenceStateProducer(presenceService)
+            val textDoc = Text("peer-local").apply {
+                edit(coalesce = false) { insert(0, "Hello world") }
+            }
+            val controller = TextEditorController(document = textDoc)
+
+            val testPresenter = object : Presenter<CollaboratorPresenceStateProducer.State> {
+                @Composable
+                override fun present(): CollaboratorPresenceStateProducer.State {
+                    return producer.produce(
+                        docId = docId,
+                        rope = controller.rope.value,
+                        getCurrentSelection = { controller.selection.value },
+                    )
+                }
+            }
+
+            try {
+                testPresenter.test {
+                    val state = awaitItem()
+                    controller.onSelectionBroadcast =
+                        { offset, start, end, anchor, startAnchor, endAnchor ->
+                            state.broadcastCaret(offset, start, end, anchor, startAnchor, endAnchor)
+                        }
+
+                    // Place remote caret at index 8 (after "Hello wo")
+                    controller.setCollapsedCaret(8)
+                    val collapsedUpdate = captured.lastOrNull()
+                    assertNotNull(collapsedUpdate)
+                    assertEquals(8, collapsedUpdate.offset)
+                    assertNotNull(collapsedUpdate.anchor)
+
+                    val remoteCaret = PresenceCaret(
+                        peerId = ReplicaId("peer-other"),
+                        displayName = "Other",
+                        offset = collapsedUpdate.offset,
+                        caretAnchor = collapsedUpdate.anchor,
+                    )
+
+                    // Type a letter before the remote caret
+                    controller.setCollapsedCaret(0)
+                    controller.typeText("X")
+                    assertEquals("XHello world", controller.rope.value.text())
+                    assertEquals(9, remoteCaret.resolveOffset(controller.rope.value))
+
+                    // Reverse selection preserves start/end anchor ordering
+                    controller.setSelection(anchorIndex = 9, focusIndex = 3)
+                    val reverseUpdate = captured.lastOrNull()
+                    assertNotNull(reverseUpdate)
+                    assertEquals(3, reverseUpdate.selStart)
+                    assertEquals(9, reverseUpdate.selEnd)
+                    assertEquals(controller.selection.value.focus.anchor, reverseUpdate.selStartAnchor)
+                    assertEquals(controller.selection.value.anchor.anchor, reverseUpdate.selEndAnchor)
+
+                    cancelAndIgnoreRemainingEvents()
+                }
+            } finally {
+                controller.close()
             }
         }
     }

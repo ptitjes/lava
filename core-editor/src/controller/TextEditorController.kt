@@ -17,6 +17,7 @@ import io.github.ptitjes.lava.core.text.TextEditor
 import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.text.base.BlockId
 import io.github.ptitjes.lava.core.text.base.BlockRange
+import io.github.ptitjes.lava.core.text.base.CaretAnchor
 import io.github.ptitjes.lava.core.text.base.CaretBias
 import io.github.ptitjes.lava.core.text.base.Position
 import io.github.ptitjes.lava.core.text.base.SpanId
@@ -120,7 +121,14 @@ public open class BaseEditorController<
 
     public var visualNavigationDelegate: VisualNavigationDelegate? = null
     public var onSelectionBroadcast:
-        ((offset: Int, selectionStart: Int?, selectionEnd: Int?) -> Unit)? =
+        ((
+            offset: Int,
+            selectionStart: Int?,
+            selectionEnd: Int?,
+            anchor: CaretAnchor?,
+            selectionStartAnchor: CaretAnchor?,
+            selectionEndAnchor: CaretAnchor?,
+        ) -> Unit)? =
         null
 
     private var inlineBarSettleJob: Job? = null
@@ -368,7 +376,20 @@ public open class BaseEditorController<
     private fun notifySelectionBroadcast(sel: EditorSelection) {
         val start = if (sel.isCollapsed) null else sel.minIndex
         val end = if (sel.isCollapsed) null else sel.maxIndex
-        onSelectionBroadcast?.invoke(sel.focus.index, start, end)
+        val startAnchor =
+            if (sel.isCollapsed) null
+            else if (sel.anchor.index <= sel.focus.index) sel.anchor.anchor else sel.focus.anchor
+        val endAnchor =
+            if (sel.isCollapsed) null
+            else if (sel.anchor.index <= sel.focus.index) sel.focus.anchor else sel.anchor.anchor
+        onSelectionBroadcast?.invoke(
+            sel.focus.index,
+            start,
+            end,
+            sel.focus.anchor,
+            startAnchor,
+            endAnchor,
+        )
     }
 
     public fun selectAll() {
