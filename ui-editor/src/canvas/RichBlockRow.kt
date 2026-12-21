@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.ui.editor.canvas
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -25,6 +27,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -434,15 +440,26 @@ private fun ListMarkerGutter(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (isChecked) {
-                        LavaText(
-                            text = "✓",
-                            style =
-                                typography.labelSmall.copy(
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                ),
-                            color = colors.surface,
-                        )
+                        val checkColor = colors.surface
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val strokeWidth = size.minDimension * 0.14f
+                            val path =
+                                Path().apply {
+                                    moveTo(size.width * 0.24f, size.height * 0.51f)
+                                    lineTo(size.width * 0.42f, size.height * 0.69f)
+                                    lineTo(size.width * 0.76f, size.height * 0.31f)
+                                }
+                            drawPath(
+                                path = path,
+                                color = checkColor,
+                                style =
+                                    Stroke(
+                                        width = strokeWidth,
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Round,
+                                    ),
+                            )
+                        }
                     }
                 }
             }
