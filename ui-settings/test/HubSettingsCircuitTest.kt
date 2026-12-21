@@ -1,5 +1,9 @@
 package io.github.ptitjes.lava.ui.settings
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -157,6 +161,28 @@ val HubSettingsCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
             ).assertExists()
             onNodeWithText("-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----")
                 .assertDoesNotExist()
+        }
+
+        composeUiTest("renders inside a vertically scrollable container") {
+            val state =
+                HubSettingsScreen.State(
+                    hubUrl = null,
+                    pinnedCaCertificate = null,
+                    isConfigured = false,
+                    supportsCustomCaPinning = true,
+                    eventSink = {},
+                )
+
+            setContent {
+                LavaTheme {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        HubSettingsUi(state)
+                    }
+                }
+            }
+
+            onNodeWithText("WebSocket Hub Relay").assertExists()
+            onNodeWithText("Pinned CA Certificate").assertExists()
         }
     }
 }
