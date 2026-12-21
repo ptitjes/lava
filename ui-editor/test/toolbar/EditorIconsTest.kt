@@ -87,6 +87,10 @@ val EditorIconsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                             HeadingIcon(level = 4, modifier = Modifier.testTag("icon_h4"))
                             HeadingIcon(level = 5, modifier = Modifier.testTag("icon_h5"))
                             HeadingIcon(level = 6, modifier = Modifier.testTag("icon_h6"))
+                            ParagraphIcon(modifier = Modifier.testTag("icon_paragraph"))
+                            IndentIncreaseIcon(modifier = Modifier.testTag("icon_indent_increase"))
+                            IndentDecreaseIcon(modifier = Modifier.testTag("icon_indent_decrease"))
+                            HorizontalRuleIcon(modifier = Modifier.testTag("icon_horizontal_rule"))
                         }
                     }
                 }
@@ -128,6 +132,10 @@ val EditorIconsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 onNodeWithTag("icon_h4").assertIsDisplayed()
                 onNodeWithTag("icon_h5").assertIsDisplayed()
                 onNodeWithTag("icon_h6").assertIsDisplayed()
+                onNodeWithTag("icon_paragraph").assertIsDisplayed()
+                onNodeWithTag("icon_indent_increase").assertIsDisplayed()
+                onNodeWithTag("icon_indent_decrease").assertIsDisplayed()
+                onNodeWithTag("icon_horizontal_rule").assertIsDisplayed()
             
         }
     }

@@ -69,8 +69,6 @@ import io.github.ptitjes.lava.core.text.base.BlockRange
 import io.github.ptitjes.lava.core.text.md.MdBlock
 import io.github.ptitjes.lava.core.text.md.MdBlockKind
 import io.github.ptitjes.lava.core.text.md.MdBlockWrapper
-import io.github.ptitjes.lava.core.text.md.MdCalloutKind
-import io.github.ptitjes.lava.core.text.md.MdListKind
 import io.github.ptitjes.lava.core.text.md.MdSpanStyle
 import io.github.ptitjes.lava.ui.contracts.BlockBadgeKind
 import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry
@@ -82,23 +80,18 @@ import io.github.ptitjes.lava.ui.editor.popover.CodeLanguagePickerPopover
 import io.github.ptitjes.lava.ui.editor.popover.LinkEditorPopover
 import io.github.ptitjes.lava.ui.editor.popover.SlashCommandPopup
 import io.github.ptitjes.lava.ui.editor.toolbar.BoldIcon
-import io.github.ptitjes.lava.ui.editor.toolbar.BulletListIcon
-import io.github.ptitjes.lava.ui.editor.toolbar.CalloutIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.ClearFormattingIcon
-import io.github.ptitjes.lava.ui.editor.toolbar.CodeBlockIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.CompactEditorToolbarIsland
 import io.github.ptitjes.lava.ui.editor.toolbar.EditorActionToolbar
 import io.github.ptitjes.lava.ui.editor.toolbar.EditorInlineActionBar
+import io.github.ptitjes.lava.ui.editor.toolbar.EditorToolbarBlockActions
 import io.github.ptitjes.lava.ui.editor.toolbar.EditorToolbarButton
 import io.github.ptitjes.lava.ui.editor.toolbar.EditorToolbarDivider
-import io.github.ptitjes.lava.ui.editor.toolbar.HeadingIcon
+import io.github.ptitjes.lava.ui.editor.toolbar.EditorToolbarInlineActions
 import io.github.ptitjes.lava.ui.editor.toolbar.InlineCodeIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.ItalicIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.LinkIcon
-import io.github.ptitjes.lava.ui.editor.toolbar.OrderedListIcon
-import io.github.ptitjes.lava.ui.editor.toolbar.QuoteIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.StrikethroughIcon
-import io.github.ptitjes.lava.ui.editor.toolbar.TaskListIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.UnderlineIcon
 import io.github.ptitjes.lava.ui.kit.LocalCompactChromeState
 import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
@@ -225,6 +218,20 @@ public fun MdEditorView(
         remember(rope, selection.focus.index) {
             rope.blockAt(selection.focus.index.coerceIn(0, rope.length))
         }
+    val canIndentActiveBlock =
+        remember(rope, activeBlock) {
+            val wrappers = activeBlock.attributes.wrappers
+            val isListItem = wrappers.lastOrNull() is MdBlockWrapper.ListItem
+            val depth = wrappers.lastIndex
+            isListItem &&
+                activeBlock.blockIndex > 0 &&
+                rope
+                    .blockByIndex(activeBlock.blockIndex - 1)
+                    .attributes
+                    .wrappers
+                    .getOrNull(depth) is MdBlockWrapper.ListItem
+        }
+    val canOutdentActiveBlock = activeBlock.attributes.wrappers.isNotEmpty()
 
     Column(
         modifier = modifier.fillMaxSize().background(colors.surface).testTag("md_editor_view"),
@@ -249,169 +256,67 @@ public fun MdEditorView(
                 formattingActions = {
                     if (!selection.isCollapsed) {
                         EditorToolbarDivider()
-                        EditorToolbarButton(
-                            icon = { BoldIcon() },
-                            tooltip = "Bold (Ctrl+B / Cmd+B)",
-                            isActive = MdSpanStyle.Bold in activeStyles,
-                            testTag = "toolbar_bold",
-                            onClick = {
-                                controller.toggleStyle(MdSpanStyle.Bold)
+                        EditorToolbarInlineActions(
+                            activeStyles = activeStyles,
+                            onToggleStyle = {
+                                controller.toggleStyle(it)
                                 onRequestFocus()
                             },
-                        )
-                        EditorToolbarButton(
-                            icon = { ItalicIcon() },
-                            tooltip = "Italic (Ctrl+I / Cmd+I)",
-                            isActive = MdSpanStyle.Italic in activeStyles,
-                            testTag = "toolbar_italic",
-                            onClick = {
-                                controller.toggleStyle(MdSpanStyle.Italic)
-                                onRequestFocus()
-                            },
-                        )
-                        EditorToolbarButton(
-                            icon = { UnderlineIcon() },
-                            tooltip = "Underline (Ctrl+U / Cmd+U)",
-                            isActive = MdSpanStyle.Underline in activeStyles,
-                            testTag = "toolbar_underline",
-                            onClick = {
-                                controller.toggleStyle(MdSpanStyle.Underline)
-                                onRequestFocus()
-                            },
-                        )
-                        EditorToolbarButton(
-                            icon = { StrikethroughIcon() },
-                            tooltip = "Strikethrough (Ctrl+Shift+X / Cmd+Shift+X)",
-                            isActive = MdSpanStyle.Strikethrough in activeStyles,
-                            testTag = "toolbar_strikethrough",
-                            onClick = {
-                                controller.toggleStyle(MdSpanStyle.Strikethrough)
-                                onRequestFocus()
-                            },
-                        )
-                        EditorToolbarButton(
-                            icon = { InlineCodeIcon() },
-                            tooltip = "Inline Code (Ctrl+` / Cmd+`)",
-                            isActive = MdSpanStyle.InlineCode in activeStyles,
-                            testTag = "toolbar_inline_code",
-                            onClick = {
-                                controller.toggleStyle(MdSpanStyle.InlineCode)
-                                onRequestFocus()
-                            },
-                        )
-                        EditorToolbarButton(
-                            icon = { LinkIcon() },
-                            tooltip = "Add or Edit Link (Ctrl+K / Cmd+K)",
-                            isActive = activeStyles.any { it is MdSpanStyle.Link },
-                            testTag = "toolbar_link",
-                            onClick = { controller.openLinkPopover() },
-                        )
-                        EditorToolbarButton(
-                            icon = { ClearFormattingIcon() },
-                            tooltip = "Clear Formatting",
-                            testTag = "toolbar_clear",
-                            onClick = {
+                            onOpenLink = { controller.openLinkPopover() },
+                            onClearFormatting = {
                                 controller.clearFormatting()
                                 onRequestFocus()
                             },
                         )
                     }
 
-                    val isCodeBlock = activeBlock.attributes.kind is MdBlockKind.CodeBlock
-                    if (!isCodeBlock) {
-                        EditorToolbarDivider()
-                        for (lvl in 1..3) {
-                            EditorToolbarButton(
-                                icon = { HeadingIcon(level = lvl) },
-                                tooltip = "Heading $lvl (Ctrl+Alt+$lvl / Cmd+Alt+$lvl)",
-                                isActive = activeBlock.attributes.kind == MdBlockKind.Heading(lvl),
-                                testTag = "toolbar_h$lvl",
-                                onClick = {
-                                    controller.toggleHeading(lvl)
-                                    onRequestFocus()
-                                },
-                            )
-                        }
-                        EditorToolbarButton(
-                            icon = { BulletListIcon() },
-                            tooltip = "Bulleted List",
-                            isActive =
-                                activeBlock.attributes.wrappers.any {
-                                    it is MdBlockWrapper.ListItem && it.kind == MdListKind.Bullet
-                                },
-                            testTag = "toolbar_bullet_list",
-                            onClick = {
-                                controller.toggleListItem(MdListKind.Bullet)
-                                onRequestFocus()
-                            },
-                        )
-                        EditorToolbarButton(
-                            icon = { OrderedListIcon() },
-                            tooltip = "Numbered List",
-                            isActive =
-                                activeBlock.attributes.wrappers.any {
-                                    it is MdBlockWrapper.ListItem && it.kind == MdListKind.Ordered
-                                },
-                            testTag = "toolbar_ordered_list",
-                            onClick = {
-                                controller.toggleListItem(MdListKind.Ordered)
-                                onRequestFocus()
-                            },
-                        )
-                        EditorToolbarButton(
-                            icon = { TaskListIcon() },
-                            tooltip = "Task List",
-                            isActive =
-                                activeBlock.attributes.wrappers.any {
-                                    it is MdBlockWrapper.ListItem && it.kind == MdListKind.Task
-                                },
-                            testTag = "toolbar_task_list",
-                            onClick = {
-                                controller.toggleListItem(MdListKind.Task)
-                                onRequestFocus()
-                            },
-                        )
-                        EditorToolbarButton(
-                            icon = { QuoteIcon() },
-                            tooltip = "Blockquote",
-                            isActive =
-                                activeBlock.attributes.wrappers.any {
-                                    it is MdBlockWrapper.Blockquote
-                                },
-                            testTag = "toolbar_quote",
-                            onClick = {
-                                controller.toggleQuoteWrapper()
-                                onRequestFocus()
-                            },
-                        )
-                        EditorToolbarButton(
-                            icon = { CalloutIcon() },
-                            tooltip = "Callout Note",
-                            isActive =
-                                activeBlock.attributes.wrappers.any {
-                                    it is MdBlockWrapper.Callout
-                                },
-                            testTag = "toolbar_callout",
-                            onClick = {
-                                controller.wrapInCallout(MdCalloutKind.Note, toggleIfSame = true)
-                                onRequestFocus()
-                            },
-                        )
-                    }
-
-                    if (isCodeBlock) {
-                        EditorToolbarDivider()
-                    }
-                    EditorToolbarButton(
-                        icon = { CodeBlockIcon() },
-                        tooltip = "Code Block",
-                        isActive = isCodeBlock,
-                        testTag = "toolbar_code_block",
-                        onClick = {
-                            if (isCodeBlock) {
+                    EditorToolbarBlockActions(
+                        blockKind = activeBlock.attributes.kind,
+                        wrappers = activeBlock.attributes.wrappers,
+                        canIndent = canIndentActiveBlock,
+                        canOutdent = canOutdentActiveBlock,
+                        showQuickHeadings = true,
+                        onSetParagraph = {
+                            controller.setBlockKind(MdBlockKind.Paragraph)
+                            onRequestFocus()
+                        },
+                        onToggleHeading = { lvl ->
+                            controller.toggleHeading(lvl)
+                            onRequestFocus()
+                        },
+                        onToggleList = { kind ->
+                            controller.toggleListItem(kind)
+                            onRequestFocus()
+                        },
+                        onIndent = {
+                            controller.indentBlock()
+                            onRequestFocus()
+                        },
+                        onOutdent = {
+                            controller.outdentBlock()
+                            onRequestFocus()
+                        },
+                        onToggleQuote = {
+                            controller.toggleQuoteWrapper()
+                            onRequestFocus()
+                        },
+                        onSelectCallout = { kind ->
+                            controller.wrapInCallout(kind, toggleIfSame = true)
+                            onRequestFocus()
+                        },
+                        onToggleCodeBlock = {
+                            if (activeBlock.attributes.kind is MdBlockKind.CodeBlock) {
                                 controller.setBlockKind(MdBlockKind.Paragraph)
                             } else {
                                 controller.setBlockKind(MdBlockKind.CodeBlock(""))
+                            }
+                            onRequestFocus()
+                        },
+                        onToggleHorizontalRule = {
+                            if (activeBlock.attributes.kind is MdBlockKind.HorizontalRule) {
+                                controller.setBlockKind(MdBlockKind.Paragraph)
+                            } else {
+                                controller.setBlockKind(MdBlockKind.HorizontalRule)
                             }
                             onRequestFocus()
                         },
@@ -592,116 +497,66 @@ public fun MdEditorView(
                         },
                         formattingActions = {
                             EditorToolbarDivider()
-                            EditorToolbarButton(
-                                icon = { BoldIcon() },
-                                tooltip = "Bold",
-                                isActive = MdSpanStyle.Bold in activeStyles,
-                                testTag = "toolbar_bold",
-                                onClick = {
-                                    controller.toggleStyle(MdSpanStyle.Bold)
+                            EditorToolbarInlineActions(
+                                activeStyles = activeStyles,
+                                onToggleStyle = {
+                                    controller.toggleStyle(it)
                                     onRequestFocus()
                                 },
-                            )
-                            EditorToolbarButton(
-                                icon = { ItalicIcon() },
-                                tooltip = "Italic",
-                                isActive = MdSpanStyle.Italic in activeStyles,
-                                testTag = "toolbar_italic",
-                                onClick = {
-                                    controller.toggleStyle(MdSpanStyle.Italic)
+                                onOpenLink = { controller.openLinkPopover() },
+                                onClearFormatting = {
+                                    controller.clearFormatting()
                                     onRequestFocus()
                                 },
+                                showShortcuts = false,
                             )
-                            EditorToolbarButton(
-                                icon = { UnderlineIcon() },
-                                tooltip = "Underline",
-                                isActive = MdSpanStyle.Underline in activeStyles,
-                                testTag = "toolbar_underline",
-                                onClick = {
-                                    controller.toggleStyle(MdSpanStyle.Underline)
+                            EditorToolbarBlockActions(
+                                blockKind = activeBlock.attributes.kind,
+                                wrappers = activeBlock.attributes.wrappers,
+                                canIndent = canIndentActiveBlock,
+                                canOutdent = canOutdentActiveBlock,
+                                showQuickHeadings = false,
+                                onSetParagraph = {
+                                    controller.setBlockKind(MdBlockKind.Paragraph)
                                     onRequestFocus()
                                 },
-                            )
-                            EditorToolbarButton(
-                                icon = { StrikethroughIcon() },
-                                tooltip = "Strikethrough",
-                                isActive = MdSpanStyle.Strikethrough in activeStyles,
-                                testTag = "toolbar_strikethrough",
-                                onClick = {
-                                    controller.toggleStyle(MdSpanStyle.Strikethrough)
+                                onToggleHeading = { lvl ->
+                                    controller.toggleHeading(lvl)
                                     onRequestFocus()
                                 },
-                            )
-                            EditorToolbarButton(
-                                icon = { InlineCodeIcon() },
-                                tooltip = "Inline Code",
-                                isActive = MdSpanStyle.InlineCode in activeStyles,
-                                testTag = "toolbar_inline_code",
-                                onClick = {
-                                    controller.toggleStyle(MdSpanStyle.InlineCode)
+                                onToggleList = { kind ->
+                                    controller.toggleListItem(kind)
                                     onRequestFocus()
                                 },
-                            )
-                            EditorToolbarButton(
-                                icon = { HeadingIcon(level = 1) },
-                                tooltip = "Heading 1",
-                                isActive = activeBlock.attributes.kind == MdBlockKind.Heading(1),
-                                testTag = "toolbar_h1",
-                                onClick = {
-                                    controller.toggleHeading(1)
+                                onIndent = {
+                                    controller.indentBlock()
                                     onRequestFocus()
                                 },
-                            )
-                            EditorToolbarButton(
-                                icon = { BulletListIcon() },
-                                tooltip = "Bulleted List",
-                                isActive =
-                                    activeBlock.attributes.wrappers.any {
-                                        it is MdBlockWrapper.ListItem &&
-                                            it.kind == MdListKind.Bullet
-                                    },
-                                testTag = "toolbar_bullet_list",
-                                onClick = {
-                                    controller.toggleListItem(MdListKind.Bullet)
+                                onOutdent = {
+                                    controller.outdentBlock()
                                     onRequestFocus()
                                 },
-                            )
-                            EditorToolbarButton(
-                                icon = { TaskListIcon() },
-                                tooltip = "Task List",
-                                isActive =
-                                    activeBlock.attributes.wrappers.any {
-                                        it is MdBlockWrapper.ListItem && it.kind == MdListKind.Task
-                                    },
-                                testTag = "toolbar_task_list",
-                                onClick = {
-                                    controller.toggleListItem(MdListKind.Task)
-                                    onRequestFocus()
-                                },
-                            )
-                            EditorToolbarButton(
-                                icon = { QuoteIcon() },
-                                tooltip = "Blockquote",
-                                isActive =
-                                    activeBlock.attributes.wrappers.any {
-                                        it is MdBlockWrapper.Blockquote
-                                    },
-                                testTag = "toolbar_quote",
-                                onClick = {
+                                onToggleQuote = {
                                     controller.toggleQuoteWrapper()
                                     onRequestFocus()
                                 },
-                            )
-                            EditorToolbarButton(
-                                icon = { CodeBlockIcon() },
-                                tooltip = "Code Block",
-                                isActive = activeBlock.attributes.kind is MdBlockKind.CodeBlock,
-                                testTag = "toolbar_code_block",
-                                onClick = {
+                                onSelectCallout = { kind ->
+                                    controller.wrapInCallout(kind, toggleIfSame = true)
+                                    onRequestFocus()
+                                },
+                                onToggleCodeBlock = {
                                     if (activeBlock.attributes.kind is MdBlockKind.CodeBlock) {
                                         controller.setBlockKind(MdBlockKind.Paragraph)
                                     } else {
                                         controller.setBlockKind(MdBlockKind.CodeBlock(""))
+                                    }
+                                    onRequestFocus()
+                                },
+                                onToggleHorizontalRule = {
+                                    if (activeBlock.attributes.kind is MdBlockKind.HorizontalRule) {
+                                        controller.setBlockKind(MdBlockKind.Paragraph)
+                                    } else {
+                                        controller.setBlockKind(MdBlockKind.HorizontalRule)
                                     }
                                     onRequestFocus()
                                 },
