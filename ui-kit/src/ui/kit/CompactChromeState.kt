@@ -3,13 +3,15 @@ package io.github.ptitjes.lava.ui.kit
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /**
  * Shared UI chrome state for compact (phone) viewports, coordinating:
- * - Editor focus / selection state (swapping the bottom navigator for the editing toolbar)
+ * - Editor focus / selection / open editor overlay state (swapping the bottom navigator for the
+ *   editing toolbar)
  * - Scroll-direction visibility (hiding all overlay toolbars on scroll down, showing on scroll up)
  */
 @Stable
@@ -17,9 +19,23 @@ public class CompactChromeState {
     public var isEditorFocused: Boolean by mutableStateOf(false)
     public var hasSelection: Boolean by mutableStateOf(false)
     public var areToolbarsVisible: Boolean by mutableStateOf(true)
+    private var activeEditorOverlayCount: Int by mutableIntStateOf(0)
+
+    public val isEditorOverlayActive: Boolean
+        get() = activeEditorOverlayCount > 0
 
     public val isEditingActive: Boolean
-        get() = isEditorFocused || hasSelection
+        get() = isEditorFocused || hasSelection || isEditorOverlayActive
+
+    public fun beginEditorOverlay() {
+        activeEditorOverlayCount++
+    }
+
+    public fun endEditorOverlay() {
+        if (activeEditorOverlayCount > 0) {
+            activeEditorOverlayCount--
+        }
+    }
 
     private var accumulatedDelta: Float = 0f
 

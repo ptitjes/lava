@@ -22,7 +22,7 @@ internal fun EditorImeDismissFocusEffect(
     compactChromeState: CompactChromeState?,
     imeInsets: WindowInsets = WindowInsets.ime,
 ) {
-    if (!enabled || !isEditorFocused) return
+    if (!enabled || !isEditorFocused || compactChromeState?.isEditorOverlayActive == true) return
 
     val density = LocalDensity.current
     val focusManager = LocalFocusManager.current
