@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
@@ -95,6 +96,7 @@ import io.github.ptitjes.lava.ui.editor.toolbar.StrikethroughIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.UnderlineIcon
 import io.github.ptitjes.lava.ui.kit.LocalCompactChromeState
 import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
+import io.github.ptitjes.lava.ui.kit.compactChromeScrollTransform
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.util.shortcutKey
 import kotlinx.coroutines.delay
@@ -161,14 +163,16 @@ public fun MdEditorView(
     val caretFollowTrigger by controller.caretFollowTrigger.collectAsState()
 
     val density = LocalDensity.current
+    val navBarInsets = WindowInsets.navigationBars
     val caretVerticalMarginPx = with(density) { spacing.sm.toPx() }
     var viewportHeightPx by remember { mutableIntStateOf(0) }
     var compactToolbarHeightPx by remember { mutableIntStateOf(0) }
+    val areCompactToolbarsVisible = compactChromeState?.areToolbarsVisible ?: true
     val showCompactEditingToolbar =
         isCompact &&
             showTopToolbar &&
             (isEditorFocused || !selection.isCollapsed) &&
-            (compactChromeState?.areToolbarsVisible ?: true)
+            areCompactToolbarsVisible
 
     layoutRegistry.activeRope = rope
     controller.visualNavigationDelegate = layoutRegistry
@@ -475,15 +479,21 @@ public fun MdEditorView(
                 )
             }
 
-            if (isCompact && showTopToolbar) {
+            if (isCompact && showTopToolbar && areCompactToolbarsVisible) {
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = showCompactEditingToolbar,
+                    visible = isEditorFocused || !selection.isCollapsed,
                     enter = fadeIn() + slideInVertically { it / 2 },
                     exit = fadeOut() + slideOutVertically { it / 2 },
                     modifier =
                         Modifier.align(Alignment.BottomCenter)
                             .navigationBarsPadding()
-                            .onSizeChanged { compactToolbarHeightPx = it.height },
+                            .onSizeChanged { compactToolbarHeightPx = it.height }
+                            .compactChromeScrollTransform(
+                                chromeState = compactChromeState,
+                                direction = 1f,
+                                barHeightPx = { compactToolbarHeightPx },
+                                edgeInsetPx = { navBarInsets.getBottom(density).toFloat() },
+                            ),
                 ) {
                     CompactEditorToolbarIsland(
                         mode = mode,

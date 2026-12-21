@@ -101,8 +101,10 @@ val EditorImeDismissEffectTest by testSuite(testConfig = TestConfig.composeUiTes
             assertTrue(isFocused)
             assertTrue(compactChromeState.isEditingActive)
 
-            // Scroll hides toolbars while editing.
-            compactChromeState.onScrollDelta(-40f)
+            // Brisk scroll hides toolbars while editing.
+            repeat(16) { frame ->
+                compactChromeState.onScrollDelta(deltaY = -12f, density = 1f, timestampMs = frame * 16L)
+            }
             assertFalse(compactChromeState.areToolbarsVisible)
 
             // User hides the keyboard.
