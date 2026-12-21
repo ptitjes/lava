@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -415,11 +416,19 @@ private fun CompactWorkbenchShell(
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
 
+    LaunchedEffect(state.activeTabId, state.activeDocId) {
+        compactChromeState.showToolbars()
+    }
+
     val nestedScrollConnection =
         remember(compactChromeState) {
             object : NestedScrollConnection {
-                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                    compactChromeState.onScrollDelta(available.y)
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource,
+                ): Offset {
+                    compactChromeState.onScrollDelta(consumed.y)
                     return Offset.Zero
                 }
             }
