@@ -162,9 +162,10 @@ public fun CompactTopOverlayIslands(
     val pillShape = RoundedCornerShape(24.dp)
     val islandButtonSize = 40.dp
     val islandIconSize = 26.dp
+    val hPad = spacing.compactIslandHorizontalPadding
 
     Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = spacing.lg, vertical = spacing.xs),
+        modifier = modifier.fillMaxWidth().padding(horizontal = hPad, vertical = spacing.xs),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -238,7 +239,7 @@ public fun CompactBottomNavigatorIsland(
     Row(
         modifier =
             modifier
-                .padding(horizontal = spacing.lg, vertical = spacing.xs)
+                .padding(horizontal = spacing.compactIslandHorizontalPadding, vertical = spacing.xs)
                 .clip(pillShape)
                 .background(colors.surfaceElevated.copy(alpha = 0.95f))
                 .padding(horizontal = spacing.xs, vertical = 2.dp),

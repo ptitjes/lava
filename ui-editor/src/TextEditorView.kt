@@ -281,9 +281,11 @@ public fun TextEditorView(
                 WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             val editorContentPadding =
                 if (isCompact) {
+                    val compactHorizontalPadding =
+                        spacing.compactIslandHorizontalPadding + spacing.md
                     PaddingValues(
-                        start = spacing.md,
-                        end = spacing.md,
+                        start = compactHorizontalPadding,
+                        end = compactHorizontalPadding,
                         top = statusBarTopPadding + 72.dp,
                         bottom = 96.dp,
                     )

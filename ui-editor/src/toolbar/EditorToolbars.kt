@@ -181,7 +181,7 @@ public fun CompactEditorToolbarIsland(
     Box(
         modifier =
             modifier
-                .padding(horizontal = spacing.lg, vertical = spacing.xs)
+                .padding(horizontal = spacing.compactIslandHorizontalPadding, vertical = spacing.xs)
                 .clip(pillShape)
                 .background(colors.surfaceElevated)
                 .pointerInput(Unit) {}
