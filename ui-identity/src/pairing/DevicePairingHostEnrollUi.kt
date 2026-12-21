@@ -36,14 +36,12 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
 import io.github.ptitjes.lava.ui.kit.LavaButton
-import io.github.ptitjes.lava.ui.kit.LavaSegment
-import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
+import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.kit.qr.LavaQrCode
@@ -56,40 +54,29 @@ import kotlinx.coroutines.launch
 internal fun HostEnrollmentPanel(
     state: DevicePairingScreen.State.HostEnroll,
 ) {
+    val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Sub-tabs: QR Code vs SAS Code
-        LavaSegmentedControl(
-            segments =
-                listOf(
-                    LavaSegment(
-                        value = DevicePairingScreen.Tab.QR_CODE,
-                        label = "Pairing QR",
-                    ),
-                    LavaSegment(
-                        value = DevicePairingScreen.Tab.SAS_CODE,
-                        label = "Short Auth Code (SAS)",
-                    ),
-                ),
-            selected = state.selectedTab,
-            onSelect = { tab ->
-                state.eventSink(DevicePairingScreen.Event.SelectTab(tab))
-            },
-            modifier = Modifier.padding(vertical = spacing.xs),
-        )
-
-        Spacer(modifier = Modifier.height(spacing.md))
-
-        if (state.selectedTab == DevicePairingScreen.Tab.QR_CODE) {
-            // QR Code + Animated Circular Countdown Ring
-            PairingQrWithCountdown(state = state)
+        if (state.isAwaitingConfirmation) {
+            HostSasVerificationView(state = state)
         } else {
-            // Monospace 8-character SAS Code Display
-            SasCodeFallbackView(state = state)
+            PairingQrWithCountdown(state = state)
+        }
+
+        state.errorMessage?.let { err ->
+            Spacer(modifier = Modifier.height(spacing.sm))
+            LavaText(
+                text = err,
+                style =
+                    typography.bodySmall.copy(
+                        color = Color(0xFFD32F2F),
+                        textAlign = TextAlign.Center,
+                    ),
+            )
         }
     }
 }
@@ -243,20 +230,19 @@ private fun CircularCountdownRing(
 }
 
 @Composable
-private fun SasCodeFallbackView(
+private fun HostSasVerificationView(
     state: DevicePairingScreen.State.HostEnroll,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
-    val sasCode = state.sasCode
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(spacing.md),
+        modifier = Modifier.fillMaxWidth().padding(spacing.md),
     ) {
         LavaText(
-            text = "Short Authentication String (SAS)",
+            text = "Verify Pairing Code",
             style =
                 typography.titleMedium.copy(
                     fontWeight = FontWeight.SemiBold,
@@ -265,7 +251,7 @@ private fun SasCodeFallbackView(
         )
         Spacer(modifier = Modifier.height(spacing.xs))
         LavaText(
-            text = "Compare or enter this 8-character verification code on the authorizing device.",
+            text = "Compare this 8-character code with the authorizing device before approving.",
             style =
                 typography.bodySmall.copy(
                     color = colors.textSecondary,
@@ -273,28 +259,7 @@ private fun SasCodeFallbackView(
                 ),
         )
         Spacer(modifier = Modifier.height(spacing.lg))
-
-        Box(
-            modifier =
-                Modifier.clip(RoundedCornerShape(12.dp))
-                    .background(colors.surfaceContainer)
-                    .border(2.dp, colors.accentPrimary, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 28.dp, vertical = 16.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            LavaText(
-                text = sasCode.ifBlank { "---- ----" },
-                style =
-                    typography.titleLarge.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 28.sp,
-                        color = colors.textPrimary,
-                        letterSpacing = 2.sp,
-                    ),
-            )
-        }
-
+        HostSasCodeBadge(sasCode = state.sasCode)
         Spacer(modifier = Modifier.height(spacing.md))
         state.targetDeviceFingerprint?.let { fingerprint ->
             LavaText(
@@ -302,43 +267,64 @@ private fun SasCodeFallbackView(
                 style = typography.codeMono.copy(fontSize = 11.sp, color = colors.textSecondary),
             )
         }
+        Spacer(modifier = Modifier.height(spacing.xs))
+        LavaText(
+            text =
+                if (state.isPairingSuccessful) {
+                    "Device paired successfully."
+                } else {
+                    "Waiting for approval on the authorizing device..."
+                },
+            style =
+                typography.bodySmall.copy(
+                    color = colors.textSecondary,
+                    textAlign = TextAlign.Center,
+                ),
+        )
 
-        if (sasCode.isNotEmpty() && !state.isExpired) {
-            SasCopySection(sasCode = sasCode)
+        if (!state.isPairingSuccessful) {
+            Spacer(modifier = Modifier.height(spacing.lg))
+            HostCancelPairingButton(
+                onCancel = { state.eventSink(DevicePairingScreen.Event.CancelPairing) },
+            )
         }
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun SasCopySection(sasCode: String) {
+private fun HostCancelPairingButton(onCancel: () -> Unit) {
+    val colors = LavaTheme.colors
     val typography = LavaTheme.typography
-    val spacing = LavaTheme.spacing
-    val clipboard = LocalClipboard.current
-    val coroutineScope = rememberCoroutineScope()
-    var copied by remember { mutableStateOf(false) }
+    LavaOutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
+        LavaText(
+            text = "Cancel / Start Over",
+            style = typography.bodySmall.copy(color = colors.textPrimary),
+        )
+    }
+}
 
-    Spacer(modifier = Modifier.height(spacing.md))
-    val sasCodeState = rememberSyncedTextFieldState(value = sasCode, onValueChange = {})
-    LavaTextField(
-        state = sasCodeState,
-        readOnly = true,
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
-    )
-    Spacer(modifier = Modifier.height(spacing.xs))
-    LavaButton(
-        onClick = {
-            coroutineScope.launch {
-                val _ = runSuspendCatching { clipboard.setClipEntry(createClipEntry(sasCode)) }
-            }
-            copied = true
-        },
-        modifier = Modifier.fillMaxWidth(),
+@Composable
+private fun HostSasCodeBadge(sasCode: String) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    Box(
+        modifier =
+            Modifier.clip(RoundedCornerShape(12.dp))
+                .background(colors.surfaceContainer)
+                .border(2.dp, colors.accentPrimary, RoundedCornerShape(12.dp))
+                .padding(horizontal = 28.dp, vertical = 16.dp),
+        contentAlignment = Alignment.Center,
     ) {
         LavaText(
-            text = if (copied) "Copied SAS Code!" else "Copy SAS Code",
-            style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+            text = sasCode.ifBlank { "---- ----" },
+            style =
+                typography.titleLarge.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 28.sp,
+                    color = colors.textPrimary,
+                    letterSpacing = 2.sp,
+                ),
         )
     }
 }

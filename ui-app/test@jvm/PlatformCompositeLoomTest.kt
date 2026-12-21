@@ -566,7 +566,7 @@ val PlatformCompositeLoomTest by testSuite {
                     stateAuthorizing.eventSink(DevicePairingScreen.Event.ScanQrPayload(payload.pairingUri))
 
                     var authScanned = awaitItem()
-                    while (authScanned.scannedPayload == null || !authScanned.isSasValid) {
+                    while (authScanned.scannedPayload == null) {
                         authScanned = awaitItem()
                     }
                     assertEquals(payload.deviceFingerprint, authScanned.targetDeviceFingerprint)
@@ -694,7 +694,7 @@ val PlatformCompositeLoomTest by testSuite {
                     stateAuthorizing.eventSink(DevicePairingScreen.Event.ScanQrPayload(payload.pairingUri))
 
                     var authScanned = awaitItem()
-                    while (authScanned.scannedPayload == null || !authScanned.isSasValid) {
+                    while (authScanned.scannedPayload == null) {
                         authScanned = awaitItem()
                     }
                     assertEquals(payload.deviceFingerprint, authScanned.targetDeviceFingerprint)

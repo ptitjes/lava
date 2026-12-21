@@ -133,49 +133,25 @@ private fun EnrollOnlyPairingWizard(
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val isScanner = state is DevicePairingScreen.State.ScannerAuthorize
-    val title = if (isScanner) "Scan pairing QR code" else "Pair this device"
+    val title =
+        when {
+            state.isAwaitingConfirmation -> "Verify pairing code"
+            isScanner -> "Scan pairing QR code"
+            else -> "Pair this device"
+        }
     val canConfirmScanner =
         state is DevicePairingScreen.State.ScannerAuthorize &&
-            state.scannedPayload != null &&
-            (state.selectedTab != DevicePairingScreen.Tab.MANUAL_ENTRY || state.isSasValid) &&
+            state.isAwaitingConfirmation &&
             !state.isPairingSuccessful
 
     OnboardingWizardShell(
         onBack = { state.eventSink(DevicePairingScreen.Event.Back) },
         modifier = modifier,
         bottomBar = {
-            if (state is DevicePairingScreen.State.ScannerAuthorize) {
-                val advertisedName =
-                    state.targetDeviceName ?: state.deviceNameInput.ifBlank { "Secondary Device" }
-                WizardNavigationRow(
-                    backLabel = "Back",
-                    onBack = { state.eventSink(DevicePairingScreen.Event.Back) },
-                    nextLabel =
-                        when {
-                            state.isAuthorizing -> "Authorizing..."
-                            canConfirmScanner -> "Authorize"
-                            else -> "Continue"
-                        },
-                    nextEnabled = canConfirmScanner && !state.isAuthorizing,
-                    onNext = {
-                        state.eventSink(
-                            DevicePairingScreen.Event.ConfirmAuthorization(advertisedName),
-                        )
-                    },
-                )
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Start,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    LavaOutlinedButton(
-                        onClick = { state.eventSink(DevicePairingScreen.Event.Back) },
-                    ) {
-                        LavaText("Back")
-                    }
-                }
-            }
+            EnrollOnlyPairingBottomBar(
+                state = state,
+                canConfirmScanner = canConfirmScanner,
+            )
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -208,6 +184,43 @@ private fun EnrollOnlyPairingWizard(
             state = state,
             onOpenDialog = onOpenDialog,
         )
+    }
+}
+
+@Composable
+private fun EnrollOnlyPairingBottomBar(
+    state: DevicePairingScreen.State,
+    canConfirmScanner: Boolean,
+) {
+    if (state is DevicePairingScreen.State.ScannerAuthorize) {
+        val advertisedName =
+            state.targetDeviceName ?: state.deviceNameInput.ifBlank { "Secondary Device" }
+        WizardNavigationRow(
+            backLabel = "Back",
+            onBack = { state.eventSink(DevicePairingScreen.Event.Back) },
+            nextLabel =
+                when {
+                    state.isAuthorizing -> "Authorizing..."
+                    canConfirmScanner -> "Authorize"
+                    else -> "Continue"
+                },
+            nextEnabled = canConfirmScanner && !state.isAuthorizing,
+            onNext = {
+                state.eventSink(DevicePairingScreen.Event.ConfirmAuthorization(advertisedName))
+            },
+        )
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Start,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LavaOutlinedButton(
+                onClick = { state.eventSink(DevicePairingScreen.Event.Back) },
+            ) {
+                LavaText("Back")
+            }
+        }
     }
 }
 
@@ -251,9 +264,9 @@ private fun DevicePairingWorkflowDialog(
         title = if (isHostEnroll) "Pair New Device" else "Authorize Device",
         subtitle =
             if (isHostEnroll) {
-                "Scan the QR code or use the Short Auth Code (SAS) from an existing device."
+                "Scan the QR code or copy the pairing link from an existing device, then verify the code."
             } else {
-                "Scan a pairing QR code or enter its SAS code to authorize another device."
+                "Scan a pairing QR code or paste a pairing link, then verify the code before authorizing."
             },
         width = 520.dp,
     ) {

@@ -17,7 +17,6 @@ val DevicePairingScreenContractTest by testSuite {
             val payload =
                 PairingPayloadState(
                     rendezvousToken = "rendezvous-123456",
-                    sasCode = "9A2F-4B8C",
                     expiresAt = 180000L,
                     pairingUri = "lava:pair?k=ephemeralKey&r=rendezvous-123456&t=180000",
                     ephemeralPublicKeyHex = "ephemeralKey",
@@ -28,29 +27,29 @@ val DevicePairingScreenContractTest by testSuite {
                 DevicePairingScreen.State(
                     localUser = UserIdentityState(userId = "user-1"),
                     mode = DevicePairingScreen.Mode.HOST_ENROLL,
-                    selectedTab = DevicePairingScreen.Tab.QR_CODE,
                     pairingPayload = payload,
                     targetDeviceFingerprint = payload.deviceFingerprint,
                     remainingSeconds = 180,
                     totalTtlSeconds = 180,
                     countdownProgress = 1.0f,
-                    sasCode = payload.sasCode,
+                    sasCode = "9A2F-4B8C",
+                    isAwaitingConfirmation = true,
                     eventSink = { events.add(it) },
                 )
 
             assertTrue(state is DevicePairingScreen.State.HostEnroll)
             assertEquals(DevicePairingScreen.Mode.HOST_ENROLL, state.mode)
-            assertEquals(DevicePairingScreen.Tab.QR_CODE, state.selectedTab)
             assertEquals(180, state.remainingSeconds)
             assertEquals(1.0f, state.countdownProgress)
             assertFalse(state.isExpired)
+            assertTrue(state.isAwaitingConfirmation)
             assertEquals("9A2F-4B8C", state.sasCode)
             assertEquals("9A2F-4B8C-1234-5678", state.targetDeviceFingerprint)
 
-            // Test selecting SAS fallback tab
-            state.eventSink(DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.SAS_CODE))
+            // Test canceling / starting over from verification step
+            state.eventSink(DevicePairingScreen.Event.CancelPairing)
             assertEquals(1, events.size)
-            assertEquals(DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.SAS_CODE), events[0])
+            assertEquals(DevicePairingScreen.Event.CancelPairing, events[0])
 
             // Test refreshing QR code
             state.eventSink(DevicePairingScreen.Event.RefreshPairingPayload)
@@ -58,22 +57,22 @@ val DevicePairingScreenContractTest by testSuite {
             assertEquals(DevicePairingScreen.Event.RefreshPairingPayload, events[1])
         }
 
-        test("constructs scanner authorization state with camera viewfinder and manual SAS entry.") {
+        test("constructs scanner authorization state with QR scan and confirmation events.") {
             val events = mutableListOf<DevicePairingScreen.Event>()
 
             val state =
                 DevicePairingScreen.State(
                     mode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE,
-                    selectedTab = DevicePairingScreen.Tab.CAMERA_SCANNER,
                     isTorchEnabled = false,
                     deviceNameInput = "Work Laptop",
+                    isAwaitingConfirmation = false,
                     eventSink = { events.add(it) },
                 )
 
             assertTrue(state is DevicePairingScreen.State.ScannerAuthorize)
             assertEquals(DevicePairingScreen.Mode.SCANNER_AUTHORIZE, state.mode)
-            assertEquals(DevicePairingScreen.Tab.CAMERA_SCANNER, state.selectedTab)
             assertFalse(state.isTorchEnabled)
+            assertFalse(state.isAwaitingConfirmation)
 
             // Test toggling torch
             state.eventSink(DevicePairingScreen.Event.ToggleTorch)
@@ -86,15 +85,10 @@ val DevicePairingScreenContractTest by testSuite {
             assertEquals(2, events.size)
             assertEquals(DevicePairingScreen.Event.ScanQrPayload(sampleUri), events[1])
 
-            // Test updating SAS input
-            state.eventSink(DevicePairingScreen.Event.UpdateSasInput("9A2F-4B8C"))
-            assertEquals(3, events.size)
-            assertEquals(DevicePairingScreen.Event.UpdateSasInput("9A2F-4B8C"), events[2])
-
             // Test confirming authorization
             state.eventSink(DevicePairingScreen.Event.ConfirmAuthorization("Work Laptop"))
-            assertEquals(4, events.size)
-            assertEquals(DevicePairingScreen.Event.ConfirmAuthorization("Work Laptop"), events[3])
+            assertEquals(3, events.size)
+            assertEquals(DevicePairingScreen.Event.ConfirmAuthorization("Work Laptop"), events[2])
         }
 
         test("constructs device management state with enrolled devices and one-click revocation.") {

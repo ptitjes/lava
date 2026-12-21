@@ -21,7 +21,6 @@ public data class PairingPayload(
     val rendezvousToken: String,
     val ephemeralPublicKeyHex: String,
     val expiresAt: Long = 0L,
-    val sasCode: String = "",
     val deviceFingerprint: String = "",
 )
 
@@ -90,7 +89,7 @@ public class LavaInviteService : InviteService {
 
     override fun formatPairingPayload(payload: PairingPayload): String {
         return "lava:pair?token=${payload.rendezvousToken}&key=${payload.ephemeralPublicKeyHex}" +
-            "&exp=${payload.expiresAt}&sas=${payload.sasCode}&fp=${payload.deviceFingerprint}"
+            "&exp=${payload.expiresAt}&fp=${payload.deviceFingerprint}"
     }
 
     override fun parsePairingPayload(uriOrText: String): PairingPayload? {
@@ -105,13 +104,11 @@ public class LavaInviteService : InviteService {
         val token = params["token"] ?: return null
         val key = params["key"] ?: return null
         val exp = params["exp"]?.toLongOrNull() ?: 0L
-        val sas = params["sas"] ?: ""
         val fp = params["fp"] ?: ""
         return PairingPayload(
             rendezvousToken = token,
             ephemeralPublicKeyHex = key,
             expiresAt = exp,
-            sasCode = sas,
             deviceFingerprint = fp,
         )
     }

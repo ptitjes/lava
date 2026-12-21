@@ -373,11 +373,11 @@ A compact header toolbar cluster of circular participant avatars displaying acti
 _Avoid_: User bar, peer list, who's here widget
 
 **Short Authentication Code**:
-An 8-character, grouped alphanumeric confirmation code derived from ephemeral public keys via BLAKE3, used as a human-verifiable fallback during device pairing when optical scanning is unavailable.
+An 8-character, grouped alphanumeric confirmation code derived from the ECDH shared secret after the ephemeral pairing handshake, visually compared out-of-band on both devices during the verification step before endorsing a new device.
 _Avoid_: Verification pin, auth digits, pairing code
 
 **Device Pairing Screen**:
-The dedicated two-device interaction screen managing an `Ephemeral Room` pairing session, low-density Pairing QR display with real-time countdown timers, camera scanner reticles, SAS confirmation, and one-click `PersonaGraph` device endorsement.
+The dedicated two-device, two-step interaction screen managing an `Ephemeral Room` pairing session: Step 1 transfers the Pairing QR or copyable `lava:pair?...` URI (via camera scan or clipboard paste) to establish the encrypted session; Step 2 displays the ECDH-derived Short Authentication Code for out-of-band visual comparison alongside one-click `PersonaGraph` device endorsement or mismatch cancellation.
 _Avoid_: Enrollment wizard, pair view, device linker
 
 **Contact Card**:

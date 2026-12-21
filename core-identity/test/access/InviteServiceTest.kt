@@ -57,18 +57,16 @@ val InviteServiceTest by testSuite {
                 rendezvousToken = "token-xyz",
                 ephemeralPublicKeyHex = "aabbccdd",
                 expiresAt = 1234567890L,
-                sasCode = "123-456",
                 deviceFingerprint = "FP-789",
             )
             val uri = inviteService.formatPairingPayload(payload)
-            assertEquals("lava:pair?token=token-xyz&key=aabbccdd&exp=1234567890&sas=123-456&fp=FP-789", uri)
+            assertEquals("lava:pair?token=token-xyz&key=aabbccdd&exp=1234567890&fp=FP-789", uri)
 
             val parsed = inviteService.parsePairingPayload(uri)
             assertNotNull(parsed)
             assertEquals("token-xyz", parsed.rendezvousToken)
             assertEquals("aabbccdd", parsed.ephemeralPublicKeyHex)
             assertEquals(1234567890L, parsed.expiresAt)
-            assertEquals("123-456", parsed.sasCode)
             assertEquals("FP-789", parsed.deviceFingerprint)
         }
 

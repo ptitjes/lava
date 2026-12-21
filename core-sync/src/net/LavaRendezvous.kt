@@ -137,16 +137,14 @@ public object LavaRendezvous {
         publicKeyHex: String,
         expiresAt: Long,
         deviceFingerprint: String = "",
-        sasCode: String = "",
         wsEndpoint: String? = null,
         tlsPin: String? = null,
     ): String {
         val base = "lava:pair?r=$rendezvousToken&k=$publicKeyHex&exp=$expiresAt"
         val withFp = if (deviceFingerprint.isNotBlank()) "$base&fp=$deviceFingerprint" else base
-        val withSas = if (sasCode.isNotBlank()) "$withFp&sas=$sasCode" else withFp
         val withAddr =
-            if (!wsEndpoint.isNullOrBlank()) "$withSas&addr=${wsEndpoint.replace(" ", "%20")}"
-            else withSas
+            if (!wsEndpoint.isNullOrBlank()) "$withFp&addr=${wsEndpoint.replace(" ", "%20")}"
+            else withFp
         return if (!tlsPin.isNullOrBlank()) "$withAddr&pin=${percentEncodeQueryValue(tlsPin)}"
         else withAddr
     }
@@ -169,15 +167,10 @@ public object LavaRendezvous {
             params["fp"]
                 ?: (if (key.length >= 16) key.take(16).chunked(4).joinToString("-").uppercase()
                 else "")
-        val sas =
-            params["sas"]
-                ?: (if (key.length >= 8) key.take(8).chunked(4).joinToString("-").uppercase()
-                else "")
         val pin = (params["pin"] ?: params["tlsPin"])?.let(::percentDecodeQueryValue) ?: ""
         return PairingPayloadState(
             rendezvousToken = token,
             expiresAt = exp,
-            sasCode = sas,
             deviceFingerprint = fp,
             pairingUri = trimmed,
             ephemeralPublicKeyHex = key,
