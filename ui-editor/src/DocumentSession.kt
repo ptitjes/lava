@@ -7,6 +7,7 @@ import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.text.base.BlockId
+import io.github.ptitjes.lava.core.text.base.CaretAnchor
 import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.tree.navigation.DocumentUrlHelper
@@ -53,7 +54,14 @@ public interface DocumentSession {
 
     public fun setSelection(start: Int, end: Int)
 
-    public fun broadcastCaret(offset: Int, selectionStart: Int? = null, selectionEnd: Int? = null)
+    public fun broadcastCaret(
+        offset: Int,
+        selectionStart: Int? = null,
+        selectionEnd: Int? = null,
+        anchor: CaretAnchor? = null,
+        selectionStartAnchor: CaretAnchor? = null,
+        selectionEndAnchor: CaretAnchor? = null,
+    )
 
     public fun revealHeading(blockId: BlockId)
 
@@ -118,13 +126,23 @@ public class DefaultDocumentSession(
         baseController.setSelection(start, end)
     }
 
-    override fun broadcastCaret(offset: Int, selectionStart: Int?, selectionEnd: Int?) {
+    override fun broadcastCaret(
+        offset: Int,
+        selectionStart: Int?,
+        selectionEnd: Int?,
+        anchor: CaretAnchor?,
+        selectionStartAnchor: CaretAnchor?,
+        selectionEndAnchor: CaretAnchor?,
+    ) {
         coroutineScope.launch {
             presenceService.updateLocalCaret(
                 docId = docId,
                 offset = offset,
+                anchor = anchor,
                 selectionStart = selectionStart,
                 selectionEnd = selectionEnd,
+                selectionStartAnchor = selectionStartAnchor,
+                selectionEndAnchor = selectionEndAnchor,
             )
         }
     }
@@ -241,7 +259,21 @@ public fun handleCaretUpdate(
         session.setCollapsedCaret(event.offset)
     }
     if (!isIncognito) {
-        session.broadcastCaret(event.offset, event.selectionStart, event.selectionEnd)
+        val sel = session.baseController.selection.value
+        val startAnchor =
+            if (sel.isCollapsed) null
+            else if (sel.anchor.index <= sel.focus.index) sel.anchor.anchor else sel.focus.anchor
+        val endAnchor =
+            if (sel.isCollapsed) null
+            else if (sel.anchor.index <= sel.focus.index) sel.focus.anchor else sel.anchor.anchor
+        session.broadcastCaret(
+            offset = event.offset,
+            selectionStart = event.selectionStart,
+            selectionEnd = event.selectionEnd,
+            anchor = sel.focus.anchor,
+            selectionStartAnchor = startAnchor,
+            selectionEndAnchor = endAnchor,
+        )
     }
 }
 

@@ -10,6 +10,7 @@ import io.github.ptitjes.lava.core.presence.ScrollbarMarker
 import io.github.ptitjes.lava.core.sync.PresenceCaret
 import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.text.base.BlockId
+import io.github.ptitjes.lava.core.text.base.CaretAnchor
 import us.tractat.kuilt.crdt.ReplicaId
 
 public interface CollaboratorPresenceStateProducer {
@@ -31,8 +32,16 @@ public interface CollaboratorPresenceStateProducer {
         val onToggleRosterPopover: () -> Unit = {},
         val onClearJumpHighlight: () -> Unit = {},
         val onDisengageFollow: () -> Unit = {},
-        val broadcastCaret: (offset: Int, selectionStart: Int?, selectionEnd: Int?) -> Unit =
-            { _, _, _ ->
+        val broadcastCaret:
+            (
+                offset: Int,
+                selectionStart: Int?,
+                selectionEnd: Int?,
+                anchor: CaretAnchor?,
+                selectionStartAnchor: CaretAnchor?,
+                selectionEndAnchor: CaretAnchor?,
+            ) -> Unit =
+            { _, _, _, _, _, _ ->
             },
     ) : CircuitUiState
 

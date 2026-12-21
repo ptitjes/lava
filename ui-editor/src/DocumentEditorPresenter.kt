@@ -202,9 +202,10 @@ public class DocumentEditorPresenter(
             )
 
         DisposableEffect(baseController, presence.isIncognito) {
-            baseController.onSelectionBroadcast = { offset, start, end ->
-                presence.broadcastCaret(offset, start, end)
-            }
+            baseController.onSelectionBroadcast =
+                { offset, start, end, anchor, startAnchor, endAnchor ->
+                    presence.broadcastCaret(offset, start, end, anchor, startAnchor, endAnchor)
+                }
             onDispose {
                 baseController.onSelectionBroadcast = null
             }
