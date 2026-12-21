@@ -112,7 +112,7 @@ def write_android_icons(cutout_path: str) -> None:
     tx = (108.0 - target_w) / 2.0 + GROUP_TX * scale
     ty = (108.0 - target_h) / 2.0 + GROUP_TY * scale
 
-    # Background: clean white
+    # Background: solid black
     bg_path = res_dir / "drawable" / "ic_launcher_background.xml"
     bg_path.write_text(
         '''<?xml version="1.0" encoding="utf-8"?>
@@ -122,7 +122,7 @@ def write_android_icons(cutout_path: str) -> None:
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="#FFFFFF"
+        android:fillColor="#000000"
         android:pathData="M0,0h108v108h-108z" />
 </vector>
 ''',
@@ -273,7 +273,7 @@ def write_ios_icons(cutout_path: str) -> None:
 </svg>
 '''
 
-    render_svg_to_png(color_svg("#FFFFFF"), iconset_dir / "app-icon-1024.png")
+    render_svg_to_png(color_svg("#000000"), iconset_dir / "app-icon-1024.png")
     render_svg_to_png(color_svg("#1C1C1E"), iconset_dir / "app-icon-dark-1024.png")
     render_svg_to_png(tinted_svg, iconset_dir / "app-icon-tinted-1024.png")
 
