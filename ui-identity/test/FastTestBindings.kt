@@ -36,6 +36,7 @@ internal class FastTestBindings(
     private val userId: String = "local-user",
     private val documentEvictionTimeoutMs: Long = 0L,
     private val documentDebounceTimeoutMs: Long = 0L,
+    private val joinAttemptTimeoutMs: Long = 100L,
 ) {
     @SingleIn(CoreScope::class)
     @Provides
@@ -44,6 +45,7 @@ internal class FastTestBindings(
             documentEvictionTimeoutMs = documentEvictionTimeoutMs,
             documentDebounceTimeoutMs = documentDebounceTimeoutMs,
             userId = userId,
+            joinAttemptTimeoutMs = joinAttemptTimeoutMs,
         )
 }
 
@@ -88,6 +90,7 @@ internal suspend fun createTestCoreGraph(
                         documentEvictionTimeoutMs = documentEvictionTimeoutMs,
                         documentDebounceTimeoutMs = documentDebounceTimeoutMs,
                         userId = userId,
+                        joinAttemptTimeoutMs = 100L,
                     ),
             )
     if (autoStart) {
