@@ -181,6 +181,12 @@ public fun TextEditorView(
     layoutRegistry.activeRope = rope
     controller.visualNavigationDelegate = layoutRegistry
 
+    EditorImeDismissFocusEffect(
+        enabled = isCompact && isTouchPlatform,
+        isEditorFocused = isEditorFocused,
+        compactChromeState = compactChromeState,
+    )
+
     EditorCaretFollowEffect(
         controller = controller,
         listState = listState,
