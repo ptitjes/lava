@@ -43,6 +43,7 @@ import javax.jmdns.JmDNS
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -268,28 +269,45 @@ public class MdnsWebSocketMeshLoom(
             }
 
         val effectiveSelfId = rendezvous.selfId ?: selfPeerId
-        val seam =
-            MdnsWebSocketMeshSeam(
-                selfId = effectiveSelfId,
-                sessionName = sessionName,
-                roomKey = roomKey,
-                host = host,
-                boundPort = bp,
-                wsPath = wsPath,
-                tlsIdentity = tlsIdentity,
-                deviceKeyStore = deviceKeyStore,
-                nodeId = nodeId,
-                startedAtMillis = startedAtMillis,
-                getPinnedClient = ::getPinnedClient,
-                jmdns = jmdnsLazy.value,
-                useLoopbackRegistry = useLoopbackRegistry,
-                onClosed = { activeSeams.remove(it) },
-                onOutgoingDialAttempt = { outgoingDialAttemptCount.incrementAndGet() },
-                onReconnectDelay = { reconnectDelayCount.incrementAndGet() },
-                onLinkPumpCancelled = { linkPumpCancellationCount.incrementAndGet() },
-            )
-        activeSeams.add(seam)
-        seam.startDiscovery()
+        val (seam, reused) =
+            synchronized(activeSeams) {
+                val existing = activeSeams.firstOrNull { candidate ->
+                    !candidate.isClosed.get() &&
+                        candidate.selfId == effectiveSelfId &&
+                        candidate.sessionName == sessionName &&
+                        ((candidate.roomKey.isNullOrEmpty() && roomKey.isNullOrEmpty()) ||
+                            candidate.roomKey == roomKey)
+                }
+                if (existing != null) {
+                    existing to true
+                } else {
+                    val created =
+                        MdnsWebSocketMeshSeam(
+                            selfId = effectiveSelfId,
+                            sessionName = sessionName,
+                            roomKey = roomKey,
+                            host = host,
+                            boundPort = bp,
+                            wsPath = wsPath,
+                            tlsIdentity = tlsIdentity,
+                            deviceKeyStore = deviceKeyStore,
+                            nodeId = nodeId,
+                            startedAtMillis = startedAtMillis,
+                            getPinnedClient = ::getPinnedClient,
+                            jmdns = jmdnsLazy.value,
+                            useLoopbackRegistry = useLoopbackRegistry,
+                            onClosed = { activeSeams.remove(it) },
+                            onOutgoingDialAttempt = { outgoingDialAttemptCount.incrementAndGet() },
+                            onReconnectDelay = { reconnectDelayCount.incrementAndGet() },
+                            onLinkPumpCancelled = { linkPumpCancellationCount.incrementAndGet() },
+                        )
+                    activeSeams.add(created)
+                    created to false
+                }
+            }
+        if (!reused) {
+            seam.startDiscovery()
+        }
         return seam
     }
 
@@ -399,6 +417,21 @@ public class MdnsWebSocketMeshLoom(
 private const val MDNS_SHUTDOWN_TIMEOUT_MS = 500L
 
 private val mdnsLogger: Logger = Logger.getLogger("LavaMdnsMesh")
+
+private suspend fun awaitBoundedSuspend(timeoutMs: Long, block: suspend () -> Unit) {
+    val done = CompletableDeferred<Unit>()
+    val job =
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                runSuspendCatching { block() }
+            } finally {
+                done.complete(Unit)
+            }
+        }
+    if (withTimeoutOrNull(timeoutMs) { done.await() } == null) {
+        job.cancel()
+    }
+}
 
 private fun awaitBounded(timeoutMs: Long, block: suspend () -> Unit) {
     val done = CountDownLatch(1)
@@ -657,6 +690,9 @@ internal class MdnsWebSocketMeshSeam(
                 scope.launch(Dispatchers.IO) {
                     runSuspendCatching {
                         advertiser.register()
+                        if (isClosed.get()) {
+                            advertiser.unregister()
+                        }
                     }
                 }
         }
@@ -770,62 +806,85 @@ internal class MdnsWebSocketMeshSeam(
         }
 
         var shouldCloseSession = false
+        var closeReasonMessage = "Deduplicated connection in favor of existing link"
+        var drainedByClose = false
         var replacedRestartedRemote = false
         var supersededSession: WebSocketSession? = null
         var supersededReason: String? = null
         linkMutex.withLock {
-            val existing = links[peerId]
-            if (existing != null) {
-                val isRestartedRemote =
-                    remoteInstanceId != null &&
-                        existing.remoteInstanceId != null &&
-                        existing.remoteInstanceId != remoteInstanceId
-                if (isRestartedRemote) {
-                    replacedRestartedRemote = true
-                    existing.remoteInstanceId?.let { discoveryState.retiredInstances.add(it) }
-                    links[peerId] =
-                        PeerLink(
-                            wsSession,
-                            isOutgoing = isOutgoing,
-                            remoteInstanceId = remoteInstanceId,
-                        )
-                    _peers.update { (setOf(selfId) + links.keys) - peerId }
-                    if (!isClosed.get()) {
-                        _state.value = if (links.isEmpty()) SeamState.Weaving else SeamState.Woven
-                    }
-                    supersededSession = existing.wsSession
-                    supersededReason = "Superseded by new instance session"
-                } else if (existing.isOutgoing == isOutgoing) {
-                    shouldCloseSession = true
-                } else {
-                    val preferOutgoing = selfId.value > peerId.value
-                    if (isOutgoing == preferOutgoing) {
-                        links[peerId] =
+            if (isClosed.get()) {
+                shouldCloseSession = true
+                closeReasonMessage = "Seam closed"
+            } else {
+                val existing = links[peerId]
+                var insertedLink: PeerLink? = null
+                if (existing != null) {
+                    val isRestartedRemote =
+                        remoteInstanceId != null &&
+                            existing.remoteInstanceId != null &&
+                            existing.remoteInstanceId != remoteInstanceId
+                    if (isRestartedRemote) {
+                        replacedRestartedRemote = true
+                        existing.remoteInstanceId?.let { discoveryState.retiredInstances.add(it) }
+                        val newLink =
                             PeerLink(
                                 wsSession,
                                 isOutgoing = isOutgoing,
                                 remoteInstanceId = remoteInstanceId,
                             )
-                        _peers.update { setOf(selfId) + links.keys }
+                        links[peerId] = newLink
+                        insertedLink = newLink
+                        _peers.update { (setOf(selfId) + links.keys) - peerId }
                         if (!isClosed.get()) {
-                            _state.value = SeamState.Woven
+                            _state.value =
+                                if (links.isEmpty()) SeamState.Weaving else SeamState.Woven
                         }
                         supersededSession = existing.wsSession
-                        supersededReason = "Superseded by tie-break preferred connection"
-                    } else {
+                        supersededReason = "Superseded by new instance session"
+                    } else if (existing.isOutgoing == isOutgoing) {
                         shouldCloseSession = true
+                    } else {
+                        val preferOutgoing = selfId.value > peerId.value
+                        if (isOutgoing == preferOutgoing) {
+                            val newLink =
+                                PeerLink(
+                                    wsSession,
+                                    isOutgoing = isOutgoing,
+                                    remoteInstanceId = remoteInstanceId,
+                                )
+                            links[peerId] = newLink
+                            insertedLink = newLink
+                            _peers.update { setOf(selfId) + links.keys }
+                            if (!isClosed.get()) {
+                                _state.value = SeamState.Woven
+                            }
+                            supersededSession = existing.wsSession
+                            supersededReason = "Superseded by tie-break preferred connection"
+                        } else {
+                            shouldCloseSession = true
+                        }
+                    }
+                } else {
+                    val newLink =
+                        PeerLink(
+                            wsSession,
+                            isOutgoing = isOutgoing,
+                            remoteInstanceId = remoteInstanceId,
+                        )
+                    links[peerId] = newLink
+                    insertedLink = newLink
+                    _peers.update { setOf(selfId) + links.keys }
+                    if (!isClosed.get()) {
+                        _state.value = SeamState.Woven
                     }
                 }
-            } else {
-                links[peerId] =
-                    PeerLink(
-                        wsSession,
-                        isOutgoing = isOutgoing,
-                        remoteInstanceId = remoteInstanceId,
-                    )
-                _peers.update { setOf(selfId) + links.keys }
-                if (!isClosed.get()) {
-                    _state.value = SeamState.Woven
+                if (insertedLink != null && isClosed.get()) {
+                    if (links.remove(peerId, insertedLink)) {
+                        shouldCloseSession = true
+                        closeReasonMessage = "Seam closed"
+                    } else {
+                        drainedByClose = true
+                    }
                 }
             }
         }
@@ -844,6 +903,10 @@ internal class MdnsWebSocketMeshSeam(
             }
         }
 
+        if (drainedByClose) {
+            return false
+        }
+
         if (shouldCloseSession) {
             mdnsLogger.info(
                 "ws deduplicated/closed for peer=$peerId (outgoing=$isOutgoing) self=$selfId",
@@ -852,7 +915,7 @@ internal class MdnsWebSocketMeshSeam(
                 wsSession.close(
                     KtorCloseReason(
                         KtorCloseReason.Codes.NORMAL,
-                        "Deduplicated connection in favor of existing link",
+                        closeReasonMessage,
                     ),
                 )
             }
@@ -987,6 +1050,11 @@ internal class MdnsWebSocketMeshSeam(
             _state.value = SeamState.Torn(reason)
             LoopbackDiscoveryRegistry.unregister(advertisement)
             registerJob?.cancel()
+            val toClose = buildList {
+                for (key in links.keys.toList()) {
+                    links.remove(key)?.let(::add)
+                }
+            }
             outgoingConnector.cancelAll()
             incomingChannel.close()
             if (advertiser != null) {
@@ -994,8 +1062,6 @@ internal class MdnsWebSocketMeshSeam(
                     advertiser.unregister()
                 }
             }
-            val toClose = links.values.toList()
-            links.clear()
             val closeJob =
                 scope.launch(Dispatchers.IO) {
                     for (link in toClose) {
@@ -1022,15 +1088,6 @@ internal class MdnsWebSocketMeshSeam(
             _state.value = SeamState.Torn(reason)
             LoopbackDiscoveryRegistry.unregister(advertisement)
             registerJob?.cancel()
-            outgoingConnector.cancelAll()
-            incomingChannel.close()
-            if (advertiser != null) {
-                withTimeoutOrNull(MDNS_SHUTDOWN_TIMEOUT_MS) {
-                    withContext(Dispatchers.IO) {
-                        runSuspendCatching { advertiser.unregister() }
-                    }
-                }
-            }
             val toClose =
                 withContext(NonCancellable) {
                     linkMutex.withLock {
@@ -1039,6 +1096,7 @@ internal class MdnsWebSocketMeshSeam(
                         snapshot
                     }
                 }
+            incomingChannel.close()
             withContext(NonCancellable) {
                 for (link in toClose) {
                     runSuspendCatching {
@@ -1048,6 +1106,12 @@ internal class MdnsWebSocketMeshSeam(
                             )
                         }
                     }
+                }
+            }
+            outgoingConnector.cancelAll()
+            if (advertiser != null) {
+                awaitBoundedSuspend(MDNS_SHUTDOWN_TIMEOUT_MS) {
+                    advertiser.unregister()
                 }
             }
             scope.cancel()
