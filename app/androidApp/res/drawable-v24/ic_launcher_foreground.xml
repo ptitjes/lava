@@ -6,10 +6,10 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <group
-        android:translateX="1.52065"
-        android:translateY="-45.73824"
-        android:scaleX="0.670713"
-        android:scaleY="0.670713">
+        android:translateX="8.51790"
+        android:translateY="-32.43981"
+        android:scaleX="0.581284"
+        android:scaleY="0.581284">
         <path android:pathData="M38.45198,138.91133 c8.034175,-14.81492 24.172178,-26.00752 45.276088,-31.89458 c25.870821,-7.216835 40.617291,14.67976 39.143711,38.15152 c-1.47357,23.47176 -27.930221,47.35075 -61.275175,39.99631 c-33.036109,-7.28632 -31.178799,-31.43833 -23.144624,-46.25325 z">
             <aapt:attr name="android:fillColor">
                 <gradient
