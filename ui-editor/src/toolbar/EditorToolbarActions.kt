@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,6 +19,7 @@ import io.github.ptitjes.lava.core.text.md.MdListKind
 import io.github.ptitjes.lava.core.text.md.MdSpanStyle
 import io.github.ptitjes.lava.ui.kit.LavaActionSheet
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LocalCompactChromeState
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
@@ -49,6 +51,8 @@ public fun EditorHeadingPickerButton(
             testTag = testTag,
             onClick = { expanded = true },
         )
+
+        KeepEditorOverlayActive(expanded)
 
         LavaActionSheet(
             expanded = expanded,
@@ -145,6 +149,8 @@ public fun EditorCalloutPickerButton(
             onClick = { expanded = true },
         )
 
+        KeepEditorOverlayActive(expanded)
+
         LavaActionSheet(
             expanded = expanded,
             onDismissRequest = { expanded = false },
@@ -175,6 +181,16 @@ public fun EditorCalloutPickerButton(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun KeepEditorOverlayActive(active: Boolean) {
+    if (!active) return
+    val compactChromeState = LocalCompactChromeState.current ?: return
+    DisposableEffect(compactChromeState) {
+        compactChromeState.beginEditorOverlay()
+        onDispose { compactChromeState.endEditorOverlay() }
     }
 }
 
