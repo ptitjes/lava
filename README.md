@@ -32,6 +32,17 @@ Run each module from the command line:
 
 Run the project's tests with `./kotlin test`, or `./kotlin test -m <module>` for a single module.
 
+### License
+
+Copyright (C) 2026 Didier Villevalois
+
+Lava is licensed under the [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-or-later`).
+
+Third-party files retain their respective licenses:
+
+- `build-logic/` files adapted from JetBrains remain under the Apache License 2.0.
+- `sqlite3.mjs` bundles Emscripten (MIT / NCSA) and SQLite (public domain).
+
 ---
 
 Learn more
