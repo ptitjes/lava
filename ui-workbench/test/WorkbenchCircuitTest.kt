@@ -19,6 +19,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import com.slack.circuit.retained.collectAsRetainedState
@@ -859,6 +860,66 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         onNode(hasContentDescription("Quick Switcher")).assertExists()
 
         onNode(hasContentDescription("editor-scroll-list")).performTouchInput { swipeDown() }
+        waitForIdle()
+
+        onNode(hasContentDescription("Toggle Navigation Drawer")).assertExists()
+        onNode(hasContentDescription("Quick Switcher")).assertExists()
+    }
+
+    composeUiTest("compact shell keeps island toolbars visible on small or slow drags") {
+        setContent {
+            LavaTheme {
+                Box(modifier = Modifier.size(width = 420.dp, height = 800.dp)) {
+                    WorkbenchUi(
+                        state =
+                            WorkbenchScreen.State(
+                                activeRootId = "vault-1",
+                                activeDocId = "doc-long",
+                                activeDocumentTitle = "Long Doc",
+                            ),
+                        childContent = { _, _, _ ->
+                            LazyColumn(
+                                modifier =
+                                    Modifier.fillMaxSize().semantics {
+                                        contentDescription = "editor-scroll-list"
+                                    },
+                            ) {
+                                items(50) { index ->
+                                    Box(modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                                        io.github.ptitjes.lava.ui.kit.LavaText("Line $index")
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        onNode(hasContentDescription("Toggle Navigation Drawer")).assertExists()
+        onNode(hasContentDescription("Quick Switcher")).assertExists()
+
+        // Small drag upward (20dp total).
+        onNode(hasContentDescription("editor-scroll-list")).performTouchInput {
+            swipe(
+                start = androidx.compose.ui.geometry.Offset(centerX, centerY),
+                end = androidx.compose.ui.geometry.Offset(centerX, centerY - 20f),
+                durationMillis = 100L,
+            )
+        }
+        waitForIdle()
+
+        onNode(hasContentDescription("Toggle Navigation Drawer")).assertExists()
+        onNode(hasContentDescription("Quick Switcher")).assertExists()
+
+        // Long slow drag upward (160dp over 1600ms = 100 dp/s).
+        onNode(hasContentDescription("editor-scroll-list")).performTouchInput {
+            swipe(
+                start = androidx.compose.ui.geometry.Offset(centerX, centerY),
+                end = androidx.compose.ui.geometry.Offset(centerX, centerY - 160f),
+                durationMillis = 1_600L,
+            )
+        }
         waitForIdle()
 
         onNode(hasContentDescription("Toggle Navigation Drawer")).assertExists()

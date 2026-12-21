@@ -3,6 +3,9 @@
 package io.github.ptitjes.lava.ui.workbench
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -24,10 +27,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -37,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,6 +55,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import com.slack.circuit.foundation.CircuitContent
@@ -74,10 +86,17 @@ import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaWidthClass
 import io.github.ptitjes.lava.ui.kit.LocalCompactChromeState
 import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
+import io.github.ptitjes.lava.ui.kit.compactChromeScrollTransform
 import io.github.ptitjes.lava.ui.screens.workbench.DraggableSplitter
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.workbench.diagnostics.NetworkDiagnosticsScreen
 import io.github.ptitjes.lava.ui.workbench.search.OmnisearchScreen
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private const val COMPACT_TOOLBAR_SETTLE_BASE_MS = 220f
+private const val COMPACT_TOOLBAR_SETTLE_MIN_MS = 100
+private const val COMPACT_TOOLBAR_SETTLE_MAX_MS = 220
 
 @CircuitInject(WorkbenchScreen::class, AppScope::class)
 @Composable
@@ -420,21 +439,100 @@ private fun CompactWorkbenchShell(
 
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
+    val density = LocalDensity.current
+    val densityValue = density.density
+    val statusBarInsets = WindowInsets.statusBars
+    val navBarInsets = WindowInsets.navigationBars
+    var topIslandsHeightPx by remember { mutableIntStateOf(0) }
+    var bottomNavigatorHeightPx by remember { mutableIntStateOf(0) }
+    val pointerTimestampHolder = remember { longArrayOf(-1L) }
 
     LaunchedEffect(state.activeTabId, state.activeDocId) {
         compactChromeState.showToolbars()
     }
 
+    LaunchedEffect(compactChromeState, compactChromeState.settleTarget) {
+        val target = compactChromeState.settleTarget ?: return@LaunchedEffect
+        val start = compactChromeState.toolbarVisibility
+        val distance = abs(target - start)
+        if (distance > 0f) {
+            val durationMs =
+                (COMPACT_TOOLBAR_SETTLE_BASE_MS * distance)
+                    .roundToInt()
+                    .coerceIn(COMPACT_TOOLBAR_SETTLE_MIN_MS, COMPACT_TOOLBAR_SETTLE_MAX_MS)
+            animate(
+                initialValue = start,
+                targetValue = target,
+                animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing),
+            ) { value, _ ->
+                compactChromeState.applySettleFrame(value)
+            }
+        }
+        compactChromeState.completeSettle(target)
+    }
+
     val nestedScrollConnection =
-        remember(compactChromeState) {
+        remember(compactChromeState, densityValue) {
             object : NestedScrollConnection {
+                private var lastReleaseVelocityY = 0f
+
                 override fun onPostScroll(
                     consumed: Offset,
                     available: Offset,
                     source: NestedScrollSource,
                 ): Offset {
-                    compactChromeState.onScrollDelta(consumed.y)
+                    val deltaY =
+                        when {
+                            consumed.y != 0f -> consumed.y
+                            available.y > 0f && !compactChromeState.areToolbarsVisible ->
+                                available.y
+                            else -> 0f
+                        }
+                    if (deltaY != 0f) {
+                        val handledAsFling =
+                            source == NestedScrollSource.SideEffect &&
+                                compactChromeState.onFlingScrollDelta(
+                                    deltaY = deltaY,
+                                    density = densityValue,
+                                )
+                        if (!handledAsFling) {
+                            val eventTimestampMs = pointerTimestampHolder[0]
+                            if (eventTimestampMs >= 0L) {
+                                compactChromeState.onScrollDelta(
+                                    deltaY = deltaY,
+                                    density = densityValue,
+                                    timestampMs = eventTimestampMs,
+                                )
+                            } else {
+                                compactChromeState.onScrollDelta(
+                                    deltaY = deltaY,
+                                    density = densityValue,
+                                )
+                            }
+                        }
+                    }
                     return Offset.Zero
+                }
+
+                override suspend fun onPreFling(available: Velocity): Velocity {
+                    lastReleaseVelocityY = available.y
+                    compactChromeState.onFlingStart(
+                        velocityY = available.y,
+                        density = densityValue,
+                    )
+                    return Velocity.Zero
+                }
+
+                override suspend fun onPostFling(
+                    consumed: Velocity,
+                    available: Velocity,
+                ): Velocity {
+                    compactChromeState.onScrollFlingEnd(
+                        velocityY = lastReleaseVelocityY,
+                        density = densityValue,
+                    )
+                    lastReleaseVelocityY = 0f
+                    return Velocity.Zero
                 }
             }
         }
@@ -444,6 +542,22 @@ private fun CompactWorkbenchShell(
             modifier =
                 Modifier.fillMaxSize()
                     .background(colors.surface)
+                    .pointerInput(pointerTimestampHolder) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (
+                                    event.type == PointerEventType.Press ||
+                                        event.type == PointerEventType.Move ||
+                                        event.type == PointerEventType.Scroll
+                                ) {
+                                    event.changes.firstOrNull()?.uptimeMillis?.let {
+                                        pointerTimestampHolder[0] = it
+                                    }
+                                }
+                            }
+                        }
+                    }
                     .nestedScroll(nestedScrollConnection),
         ) {
             // Full-bleed single-column Document editing (no BSP, no tab bar, no internal windows)
@@ -501,33 +615,46 @@ private fun CompactWorkbenchShell(
             }
 
             // Floating top overlay islands (Obsidian-style)
-            if (shellHost.embedsTopBarInWindowContent) {
+            if (shellHost.embedsTopBarInWindowContent && compactChromeState.areToolbarsVisible) {
+                CompactTopOverlayIslands(
+                    state = state,
+                    onToggleDrawer = { isLeftDrawerOpen = !isLeftDrawerOpen },
+                    modifier =
+                        Modifier.align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .onSizeChanged { topIslandsHeightPx = it.height }
+                            .compactChromeScrollTransform(
+                                chromeState = compactChromeState,
+                                direction = -1f,
+                                barHeightPx = { topIslandsHeightPx },
+                                edgeInsetPx = { statusBarInsets.getTop(density).toFloat() },
+                            ),
+                )
+            }
+
+            // Floating bottom navigator island (disappears when editing or scrolled away)
+            if (compactChromeState.areToolbarsVisible) {
                 AnimatedVisibility(
-                    visible = compactChromeState.areToolbarsVisible,
-                    enter = fadeIn() + slideInVertically { -it },
-                    exit = fadeOut() + slideOutVertically { -it },
-                    modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding(),
+                    visible = !compactChromeState.isEditingActive,
+                    enter = fadeIn() + slideInVertically { it },
+                    exit = fadeOut() + slideOutVertically { it },
+                    modifier =
+                        Modifier.align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .onSizeChanged { bottomNavigatorHeightPx = it.height }
+                            .compactChromeScrollTransform(
+                                chromeState = compactChromeState,
+                                direction = 1f,
+                                barHeightPx = { bottomNavigatorHeightPx },
+                                edgeInsetPx = { navBarInsets.getBottom(density).toFloat() },
+                            ),
                 ) {
-                    CompactTopOverlayIslands(
+                    CompactBottomNavigatorIsland(
                         state = state,
+                        onOpenOpenedDocumentsOverview = { isOpenedDocumentsOverviewOpen = true },
                         onToggleDrawer = { isLeftDrawerOpen = !isLeftDrawerOpen },
                     )
                 }
-            }
-
-            // Floating bottom navigator island (disappears when editing or scrolling down)
-            AnimatedVisibility(
-                visible =
-                    compactChromeState.areToolbarsVisible && !compactChromeState.isEditingActive,
-                enter = fadeIn() + slideInVertically { it },
-                exit = fadeOut() + slideOutVertically { it },
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
-            ) {
-                CompactBottomNavigatorIsland(
-                    state = state,
-                    onOpenOpenedDocumentsOverview = { isOpenedDocumentsOverviewOpen = true },
-                    onToggleDrawer = { isLeftDrawerOpen = !isLeftDrawerOpen },
-                )
             }
 
             if (isLeftDrawerOpen) {
