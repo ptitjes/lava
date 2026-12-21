@@ -105,8 +105,8 @@ def compute_cutout_path() -> str:
 def write_android_icons(cutout_path: str) -> None:
     res_dir = ROOT / "app" / "androidApp" / "res"
 
-    # 108dp canvas, 66dp safe zone -> scale logo to 60dp wide (~57.8dp tall)
-    target_w = 60.0
+    # 108dp canvas, 66dp safe zone -> scale logo to 52dp wide (~50.1dp tall)
+    target_w = 52.0
     scale = target_w / LOGO_W
     target_h = LOGO_H * scale
     tx = (108.0 - target_w) / 2.0 + GROUP_TX * scale
