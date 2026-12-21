@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +37,15 @@ import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 public expect val isCameraQrScanningSupported: Boolean
+
+/**
+ * Provides whether live camera QR scanning is available in the current composition subtree.
+ * Defaults to [isCameraQrScanningSupported] and may be overridden in UI tests.
+ */
+public val LocalCameraQrScanningSupported: ProvidableCompositionLocal<Boolean> =
+    staticCompositionLocalOf {
+        isCameraQrScanningSupported
+    }
 
 @Composable
 public expect fun LavaQrScanner(

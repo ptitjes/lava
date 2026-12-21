@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.keyring
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -50,6 +51,7 @@ import io.github.ptitjes.lava.ui.identity.keyring.ContactsStateProducer
 import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringPresenter
 import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringUi
 import io.github.ptitjes.lava.ui.identity.keyring.isContactCardPayload
+import io.github.ptitjes.lava.ui.kit.qr.LocalCameraQrScanningSupported
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
@@ -505,8 +507,10 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
             )
 
             setContent {
-                LavaTheme {
-                    PeerKeyringUi(state = state)
+                CompositionLocalProvider(LocalCameraQrScanningSupported provides false) {
+                    LavaTheme {
+                        PeerKeyringUi(state = state)
+                    }
                 }
             }
 
@@ -528,8 +532,10 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
             )
 
             setContent {
-                LavaTheme {
-                    PeerKeyringUi(state = state)
+                CompositionLocalProvider(LocalCameraQrScanningSupported provides false) {
+                    LavaTheme {
+                        PeerKeyringUi(state = state)
+                    }
                 }
             }
 
