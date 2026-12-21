@@ -7,11 +7,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -137,9 +141,15 @@ private fun TouchActionSheetModal(
     subtitle: String?,
     entries: List<MaterialMenuEntry>,
 ) {
+    val sheetState =
+        rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        )
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
+        sheetState = sheetState,
         containerColor = LavaTheme.colors.surfaceElevated,
         contentColor = LavaTheme.colors.textPrimary,
         dragHandle = { BottomSheetDefaults.DragHandle() },
@@ -149,6 +159,7 @@ private fun TouchActionSheetModal(
                 Modifier.fillMaxWidth()
                     .widthIn(max = 480.dp)
                     .align(Alignment.CenterHorizontally)
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(bottom = LavaTheme.spacing.md),
         ) {
