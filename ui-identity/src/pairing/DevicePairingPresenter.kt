@@ -191,10 +191,10 @@ public class DevicePairingPresenter(
     }
 
     internal class HostEnrollHolder {
-        var selectedTab by mutableStateOf(DevicePairingScreen.Tab.QR_CODE)
         var totalTtlSeconds by mutableStateOf(180)
         var remainingSeconds by mutableStateOf(180)
         var isPairingSuccessful by mutableStateOf(false)
+        var isAwaitingConfirmation by mutableStateOf(false)
         var errorMessage by mutableStateOf<String?>(null)
         var pairingPayload by mutableStateOf<PairingPayloadState?>(null)
         var hostSasOverride by mutableStateOf<String?>(null)
@@ -224,8 +224,10 @@ public class DevicePairingPresenter(
             setPairingPayload = {
                 state.pairingPayload = it
                 state.hostSasOverride = null
+                state.isAwaitingConfirmation = false
             },
             setHostSasOverride = { state.hostSasOverride = it },
+            setAwaitingConfirmation = { state.isAwaitingConfirmation = it },
             setPairingSuccessful = {
                 state.isPairingSuccessful = it
                 if (it) onEnrollCompleted()
@@ -247,13 +249,13 @@ public class DevicePairingPresenter(
             scrollable = screen.scrollable,
             enrollOnly = screen.enrollOnly,
             showModeHeader = screen.showModeHeader,
-            selectedTab = state.selectedTab,
             pairingPayload = state.pairingPayload,
             remainingSeconds = state.remainingSeconds,
             totalTtlSeconds = state.totalTtlSeconds,
             countdownProgress = countdownProgress,
             isExpired = state.remainingSeconds <= 0,
-            sasCode = state.hostSasOverride ?: state.pairingPayload?.sasCode.orEmpty(),
+            sasCode = state.hostSasOverride.orEmpty(),
+            isAwaitingConfirmation = state.isAwaitingConfirmation,
             targetDeviceFingerprint = state.pairingPayload?.deviceFingerprint,
             isPairingSuccessful = state.isPairingSuccessful,
             errorMessage = state.errorMessage,
@@ -263,7 +265,6 @@ public class DevicePairingPresenter(
                     onSetMode = onSetMode,
                     onUpdateCurrentDeviceName = onUpdateCurrentDeviceName,
                     onRevokeDevice = onRevokeDevice,
-                    setSelectedTab = { state.selectedTab = it },
                     setTotalTtlSeconds = { state.totalTtlSeconds = it },
                     setRemainingSeconds = { state.remainingSeconds = it },
                     incrementRefreshTrigger = { state.refreshTrigger++ },
@@ -283,6 +284,7 @@ public class DevicePairingPresenter(
         setRemainingSeconds: (Int) -> Unit,
         setPairingPayload: (PairingPayloadState?) -> Unit,
         setHostSasOverride: (String?) -> Unit,
+        setAwaitingConfirmation: (Boolean) -> Unit,
         setPairingSuccessful: (Boolean) -> Unit,
         setErrorMessage: (String?) -> Unit,
         onSessionChanged: (DevicePairingSession?) -> Unit,
@@ -314,16 +316,25 @@ public class DevicePairingPresenter(
             try {
                 session.state.collect { sessionState ->
                     when (sessionState) {
-                        is DevicePairingState.WaitingForConfirmation ->
+                        is DevicePairingState.WaitingForConfirmation -> {
                             setHostSasOverride(sessionState.sasCode)
+                            setAwaitingConfirmation(true)
+                        }
                         is DevicePairingState.Completed -> {
+                            setAwaitingConfirmation(false)
                             setPairingSuccessful(true)
                             setErrorMessage(null)
                             if (screen.enrollOnly) {
                                 completeEnrollOnly(latestDeviceName)
                             }
                         }
-                        is DevicePairingState.Failed -> setErrorMessage(sessionState.message)
+                        is DevicePairingState.Failed -> {
+                            setAwaitingConfirmation(false)
+                            setErrorMessage(sessionState.message)
+                        }
+                        is DevicePairingState.Cancelled -> {
+                            setAwaitingConfirmation(false)
+                        }
                         else -> {}
                     }
                 }
@@ -348,7 +359,6 @@ public class DevicePairingPresenter(
         onSetMode: (DevicePairingScreen.Mode) -> Unit,
         onUpdateCurrentDeviceName: (String) -> Unit,
         onRevokeDevice: (String) -> Unit,
-        setSelectedTab: (DevicePairingScreen.Tab) -> Unit,
         setTotalTtlSeconds: (Int) -> Unit,
         setRemainingSeconds: (Int) -> Unit,
         incrementRefreshTrigger: () -> Unit,
@@ -356,13 +366,7 @@ public class DevicePairingPresenter(
         when (event) {
             is DevicePairingScreen.Event.UpdateCurrentDeviceName ->
                 onUpdateCurrentDeviceName(event.name)
-            is DevicePairingScreen.Event.SetMode -> {
-                if (event.mode == DevicePairingScreen.Mode.HOST_ENROLL) {
-                    setSelectedTab(DevicePairingScreen.Tab.QR_CODE)
-                }
-                onSetMode(event.mode)
-            }
-            is DevicePairingScreen.Event.SelectTab -> setSelectedTab(event.tab)
+            is DevicePairingScreen.Event.SetMode -> onSetMode(event.mode)
             is DevicePairingScreen.Event.StartHostEnrollment -> {
                 setTotalTtlSeconds(event.ttlSeconds.toInt())
                 setRemainingSeconds(event.ttlSeconds.toInt())
@@ -379,14 +383,12 @@ public class DevicePairingPresenter(
     }
 
     internal class ScannerAuthorizeHolder {
-        var selectedTab by mutableStateOf(DevicePairingScreen.Tab.CAMERA_SCANNER)
         var scannedPayload by mutableStateOf<PairingPayloadState?>(null)
         var targetDeviceFingerprint by mutableStateOf<String?>(null)
         var targetDeviceName by mutableStateOf<String?>(null)
         var deviceNameInput by mutableStateOf("New Secondary Device")
         var sasCode by mutableStateOf("")
-        var sasInput by mutableStateOf("")
-        var isSasValid by mutableStateOf(false)
+        var isAwaitingConfirmation by mutableStateOf(false)
         var isTorchEnabled by mutableStateOf(false)
         var isAuthorizing by mutableStateOf(false)
         var isPairingSuccessful by mutableStateOf(false)
@@ -407,7 +409,7 @@ public class DevicePairingPresenter(
     ): DevicePairingScreen.State.ScannerAuthorize {
         val state = retain { ScannerAuthorizeHolder() }
 
-        ScannerAuthorizeEffects(state, onAuthorizationCompleted)
+        ScannerAuthorizeEffects(state, currentDeviceName, onAuthorizationCompleted)
 
         return DevicePairingScreen.State.ScannerAuthorize(
             currentDeviceName = currentDeviceName,
@@ -415,15 +417,13 @@ public class DevicePairingPresenter(
             scrollable = screen.scrollable,
             enrollOnly = screen.enrollOnly,
             showModeHeader = screen.showModeHeader,
-            selectedTab = state.selectedTab,
             scannedPayload = state.scannedPayload,
             targetDeviceFingerprint =
                 state.targetDeviceFingerprint ?: state.scannedPayload?.deviceFingerprint,
             targetDeviceName = state.targetDeviceName,
             deviceNameInput = state.deviceNameInput,
             sasCode = state.sasCode,
-            sasInput = state.sasInput,
-            isSasValid = state.isSasValid,
+            isAwaitingConfirmation = state.isAwaitingConfirmation,
             isTorchEnabled = state.isTorchEnabled,
             isAuthorizing = state.isAuthorizing,
             isPairingSuccessful = state.isPairingSuccessful,
@@ -444,8 +444,11 @@ public class DevicePairingPresenter(
     @Composable
     private fun ScannerAuthorizeEffects(
         state: ScannerAuthorizeHolder,
+        currentDeviceName: String,
         onAuthorizationCompleted: () -> Unit,
     ) {
+        val latestDeviceName by rememberUpdatedState(currentDeviceName)
+
         LaunchedEffect(state.scannedPayload) {
             val payload = state.scannedPayload ?: return@LaunchedEffect
             state.sasCode = ""
@@ -459,6 +462,9 @@ public class DevicePairingPresenter(
                     handleJoinerSessionState(sessionState, state)
                     if (sessionState is DevicePairingState.Completed) {
                         onAuthorizationCompleted()
+                        if (screen.enrollOnly) {
+                            completeEnrollOnly(latestDeviceName)
+                        }
                     }
                 }
             } finally {
@@ -517,12 +523,9 @@ public class DevicePairingPresenter(
         when (sessionState) {
             is DevicePairingState.WaitingForConfirmation -> {
                 state.sasCode = sessionState.sasCode
+                state.isAwaitingConfirmation = true
                 state.targetDeviceFingerprint = sessionState.deviceFingerprint
                 state.targetDeviceName = sessionState.deviceName
-                if (state.sasInput.isNotBlank()) {
-                    state.isSasValid =
-                        state.sasInput.trim().equals(sessionState.sasCode.trim(), ignoreCase = true)
-                }
                 val isDefaultInput =
                     state.deviceNameInput.isBlank() ||
                         state.deviceNameInput == "New Secondary Device"
@@ -532,15 +535,18 @@ public class DevicePairingPresenter(
             }
             is DevicePairingState.Delegating -> state.isAuthorizing = true
             is DevicePairingState.Completed -> {
+                state.isAwaitingConfirmation = false
                 state.isAuthorizing = false
                 state.isPairingSuccessful = true
                 state.errorMessage = null
             }
             is DevicePairingState.Failed -> {
+                state.isAwaitingConfirmation = false
                 state.isAuthorizing = false
                 state.errorMessage = sessionState.message
             }
             is DevicePairingState.Cancelled -> {
+                state.isAwaitingConfirmation = false
                 state.isAuthorizing = false
             }
             else -> {}
@@ -558,15 +564,8 @@ public class DevicePairingPresenter(
         when (event) {
             is DevicePairingScreen.Event.UpdateCurrentDeviceName ->
                 onUpdateCurrentDeviceName(event.name)
-            is DevicePairingScreen.Event.SetMode -> {
-                if (event.mode == DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
-                    state.selectedTab = DevicePairingScreen.Tab.CAMERA_SCANNER
-                }
-                onSetMode(event.mode)
-            }
-            is DevicePairingScreen.Event.SelectTab -> state.selectedTab = event.tab
+            is DevicePairingScreen.Event.SetMode -> onSetMode(event.mode)
             is DevicePairingScreen.Event.ScanQrPayload -> handleScanQrPayload(event.uri, state)
-            is DevicePairingScreen.Event.UpdateSasInput -> handleUpdateSasInput(event.code, state)
             is DevicePairingScreen.Event.SetDeviceNameInput -> state.deviceNameInput = event.name
             is DevicePairingScreen.Event.ConfirmAuthorization ->
                 handleConfirmAuthorization(event.deviceName, scope, state)
@@ -574,6 +573,9 @@ public class DevicePairingPresenter(
             is DevicePairingScreen.Event.ToggleTorch -> state.isTorchEnabled = !state.isTorchEnabled
             is DevicePairingScreen.Event.CancelPairing -> {
                 state.scannedPayload = null
+                state.sasCode = ""
+                state.isAwaitingConfirmation = false
+                state.isAuthorizing = false
                 state.pendingConfirmDeviceName = null
                 onSetMode(DevicePairingScreen.Mode.HOST_ENROLL)
             }
@@ -660,7 +662,10 @@ private fun presentActiveMode(
                 onSetMode,
                 onUpdateName,
                 onRevoke,
-                { state.deviceManagementRefresh++ },
+                {
+                    state.isEnrollCompleted = true
+                    state.deviceManagementRefresh++
+                },
             )
         DevicePairingScreen.Mode.DEVICE_MANAGEMENT ->
             presenter.presentDeviceManagement(
@@ -686,25 +691,14 @@ private fun handleScanQrPayload(
         state.pendingConfirmDeviceName = null
         state.targetDeviceName = null
         state.sasCode = ""
+        state.isAwaitingConfirmation = false
         state.isAuthorizing = false
         state.isPairingSuccessful = false
         state.scannedPayload = payload
-        state.isSasValid = true
         state.targetDeviceFingerprint = payload.deviceFingerprint
         state.errorMessage = null
     } else {
         state.errorMessage = "Invalid pairing QR code format"
-    }
-}
-
-private fun handleUpdateSasInput(
-    code: String,
-    state: DevicePairingPresenter.ScannerAuthorizeHolder,
-) {
-    state.sasInput = code
-    state.scannedPayload?.let { currentPayload ->
-        val expectedSas = state.sasCode.ifBlank { currentPayload.sasCode }
-        state.isSasValid = code.trim().equals(expectedSas.trim(), ignoreCase = true)
     }
 }
 
@@ -715,6 +709,7 @@ private fun handleRejectSasMismatch(
     scope.launch(start = CoroutineStart.UNDISPATCHED) { state.session?.rejectSasMismatch() }
     state.scannedPayload = null
     state.sasCode = ""
+    state.isAwaitingConfirmation = false
     state.pendingConfirmDeviceName = null
     state.isAuthorizing = false
     state.errorMessage = "SAS verification rejected by user"

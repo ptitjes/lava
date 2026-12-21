@@ -15,28 +15,31 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
-import io.github.ptitjes.lava.ui.kit.LavaSegment
-import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
 import io.github.ptitjes.lava.ui.kit.LavaText
-import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.kit.qr.LavaQrScanner
 import io.github.ptitjes.lava.ui.kit.qr.isCameraQrScanningSupported
-import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
 import io.github.ptitjes.lava.ui.screens.workbench.DeviceLaptopIcon
 import io.github.ptitjes.lava.ui.screens.workbench.ShieldCheckIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.ui.util.readClipEntryText
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun ScannerAuthorizationPanel(
@@ -44,153 +47,86 @@ internal fun ScannerAuthorizationPanel(
 ) {
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
+    var pasteError by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (isCameraQrScanningSupported) {
-            ScannerTabSelector(
-                selectedTab = state.selectedTab,
-                onSelectTab = { tab -> state.eventSink(DevicePairingScreen.Event.SelectTab(tab)) },
+        if (state.scannedPayload == null) {
+            if (isCameraQrScanningSupported) {
+                LavaQrScanner(
+                    filter = { it.trim().startsWith("lava:pair?") },
+                    onScanSuccess = { uri ->
+                        pasteError = null
+                        state.eventSink(DevicePairingScreen.Event.ScanQrPayload(uri))
+                    },
+                    onFallbackToManual = {},
+                    modifier = Modifier.padding(vertical = spacing.sm),
+                )
+                Spacer(modifier = Modifier.height(spacing.md))
+            }
+
+            PasteQrUriButton(
+                onPasteValidUri = { uri ->
+                    pasteError = null
+                    state.eventSink(DevicePairingScreen.Event.ScanQrPayload(uri))
+                },
+                onPasteError = { pasteError = it },
             )
-            Spacer(modifier = Modifier.height(spacing.md))
-        }
-
-        ScannerInputContent(state = state)
-
-        Spacer(modifier = Modifier.height(spacing.md))
-        QrUriSimulationInput(
-            onProcessQr = { uri -> state.eventSink(DevicePairingScreen.Event.ScanQrPayload(uri)) },
-        )
-        Spacer(modifier = Modifier.height(spacing.xl))
-
-        if (
-            state.scannedPayload != null &&
-                (state.selectedTab != DevicePairingScreen.Tab.MANUAL_ENTRY || state.isSasValid)
-        ) {
+        } else {
             AuthorizationConfirmationSection(state = state)
         }
+
         if (state.isPairingSuccessful) {
             Spacer(modifier = Modifier.height(spacing.md))
             SuccessDelegationBanner()
         }
-        state.errorMessage?.let { err ->
+        val displayedError = state.errorMessage ?: pasteError
+        displayedError?.let { err ->
             Spacer(modifier = Modifier.height(spacing.xs))
-            LavaText(text = err, style = typography.bodySmall.copy(color = Color(0xFFD32F2F)))
+            LavaText(
+                text = err,
+                style =
+                    typography.bodySmall.copy(
+                        color = Color(0xFFD32F2F),
+                        textAlign = TextAlign.Center,
+                    ),
+            )
         }
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun ScannerTabSelector(
-    selectedTab: DevicePairingScreen.Tab,
-    onSelectTab: (DevicePairingScreen.Tab) -> Unit,
-) {
-    val spacing = LavaTheme.spacing
-    LavaSegmentedControl(
-        segments =
-            listOf(
-                LavaSegment(
-                    value = DevicePairingScreen.Tab.CAMERA_SCANNER,
-                    label = "Camera Scanner",
-                ),
-                LavaSegment(
-                    value = DevicePairingScreen.Tab.MANUAL_ENTRY,
-                    label = "Manual SAS Code",
-                ),
-            ),
-        selected = selectedTab,
-        onSelect = onSelectTab,
-        modifier = Modifier.padding(vertical = spacing.xs).fillMaxWidth(),
-    )
-}
-
-@Composable
-private fun ScannerInputContent(
-    state: DevicePairingScreen.State.ScannerAuthorize,
-) {
-    val spacing = LavaTheme.spacing
-    if (
-        isCameraQrScanningSupported && state.selectedTab == DevicePairingScreen.Tab.CAMERA_SCANNER
-    ) {
-        LavaQrScanner(
-            filter = { it.trim().startsWith("lava:pair?") },
-            onScanSuccess = { uri ->
-                state.eventSink(DevicePairingScreen.Event.ScanQrPayload(uri))
-            },
-            onFallbackToManual = {
-                state.eventSink(
-                    DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.MANUAL_ENTRY),
-                )
-            },
-            modifier = Modifier.padding(vertical = spacing.sm),
-        )
-    } else {
-        ManualSasEntryView(state = state)
-    }
-}
-
-@Composable
-private fun QrUriSimulationInput(
-    onProcessQr: (String) -> Unit,
+private fun PasteQrUriButton(
+    onPasteValidUri: (String) -> Unit,
+    onPasteError: (String) -> Unit,
 ) {
     val typography = LavaTheme.typography
-    val spacing = LavaTheme.spacing
-    var qrUriInput by remember { mutableStateOf("") }
-    val qrUriState =
-        rememberSyncedTextFieldState(value = qrUriInput, onValueChange = { qrUriInput = it })
+    val clipboard = LocalClipboard.current
+    val coroutineScope = rememberCoroutineScope()
 
-    LavaTextField(
-        state = qrUriState,
-        placeholder = {
-            LavaText(
-                "Paste 'lava:pair?...' QR URI to simulate camera scan",
-                style = typography.bodySmall,
-            )
-        },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
-    )
-    Spacer(modifier = Modifier.height(spacing.xs))
     LavaButton(
-        onClick = { if (qrUriInput.isNotBlank()) onProcessQr(qrUriInput) },
+        onClick = {
+            coroutineScope.launch {
+                val clipText = runSuspendCatching {
+                    clipboard.getClipEntry()?.let { readClipEntryText(it) }
+                }
+                    .getOrNull()
+                    ?.trim()
+                if (!clipText.isNullOrBlank() && clipText.startsWith("lava:pair?")) {
+                    onPasteValidUri(clipText)
+                } else {
+                    onPasteError("Clipboard does not contain a pairing QR URI")
+                }
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        LavaText("Process QR Code", style = typography.bodySmall.copy(color = Color.White))
-    }
-}
-
-@Composable
-private fun ManualSasEntryView(
-    state: DevicePairingScreen.State.ScannerAuthorize,
-) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-    val spacing = LavaTheme.spacing
-
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         LavaText(
-            text = "Enter the 8-character SAS code displayed on the new device:",
-            style =
-                typography.bodySmall.copy(
-                    color = colors.textSecondary,
-                    textAlign = TextAlign.Center,
-                ),
-        )
-        Spacer(modifier = Modifier.height(spacing.md))
-
-        val sasInputState =
-            rememberSyncedTextFieldState(
-                value = state.sasInput,
-                onValueChange = {
-                    state.eventSink(DevicePairingScreen.Event.UpdateSasInput(it))
-                },
-            )
-        LavaTextField(
-            state = sasInputState,
-            placeholder = { LavaText("e.g. 8A3F-2C9B", style = typography.codeMono) },
-            singleLine = true,
-            modifier = Modifier.width(220.dp),
+            text = "Paste QR URI",
+            style = typography.bodySmall.copy(color = Color.White, fontWeight = FontWeight.Medium),
         )
     }
 }
@@ -212,13 +148,16 @@ private fun AuthorizationConfirmationSection(
                 .background(colors.surfaceContainer)
                 .border(1.dp, colors.borderDefault, RoundedCornerShape(10.dp))
                 .padding(spacing.md),
-        horizontalAlignment = Alignment.Start,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             ShieldCheckIcon(tint = Color(0xFF388E3C), size = 20.dp)
             Spacer(modifier = Modifier.width(8.dp))
             LavaText(
-                text = "Authorize Device Delegation",
+                text = "Verify Pairing Code",
                 style =
                     typography.titleMedium.copy(
                         fontWeight = FontWeight.SemiBold,
@@ -227,18 +166,20 @@ private fun AuthorizationConfirmationSection(
             )
         }
         Spacer(modifier = Modifier.height(spacing.xs))
+        AuthorizationSasStatus(state = state)
+        Spacer(modifier = Modifier.height(spacing.sm))
         state.targetDeviceFingerprint?.let { fingerprint ->
             LavaText(
                 text = "Target Fingerprint: $fingerprint",
                 style = typography.codeMono.copy(fontSize = 11.sp, color = colors.textSecondary),
             )
+            Spacer(modifier = Modifier.height(spacing.xs))
         }
-        AuthorizationSasStatus(state = state)
-        Spacer(modifier = Modifier.height(spacing.xs))
         EnrollingDeviceBanner(advertisedName = advertisedName)
         Spacer(modifier = Modifier.height(spacing.md))
         AuthorizationActionButtons(
             advertisedName = advertisedName,
+            canAuthorize = state.isAwaitingConfirmation && !state.isAuthorizing,
             isAuthorizing = state.isAuthorizing,
             eventSink = state.eventSink,
         )
@@ -253,16 +194,36 @@ private fun AuthorizationSasStatus(
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
-    if (state.sasCode.isNotBlank()) {
-        Spacer(modifier = Modifier.height(spacing.xs))
+    if (state.isAwaitingConfirmation && state.sasCode.isNotBlank()) {
         LavaText(
-            text = "Verification Code (SAS): ${state.sasCode}",
+            text = "Confirm that this code matches the enrolling device before authorizing.",
             style =
-                typography.codeMono.copy(
-                    color = colors.textPrimary,
-                    fontWeight = FontWeight.SemiBold,
+                typography.bodySmall.copy(
+                    color = colors.textSecondary,
+                    textAlign = TextAlign.Center,
                 ),
         )
+        Spacer(modifier = Modifier.height(spacing.md))
+        androidx.compose.foundation.layout.Box(
+            modifier =
+                Modifier.clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceElevated)
+                    .border(2.dp, colors.accentPrimary, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 28.dp, vertical = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            LavaText(
+                text = state.sasCode,
+                style =
+                    typography.titleLarge.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 28.sp,
+                        color = colors.textPrimary,
+                        letterSpacing = 2.sp,
+                    ),
+            )
+        }
     } else if (!state.isPairingSuccessful && state.errorMessage == null) {
         Spacer(modifier = Modifier.height(spacing.xs))
         LavaText(
@@ -270,7 +231,7 @@ private fun AuthorizationSasStatus(
                 if (state.isAuthorizing) {
                     "Waiting for enrolling device to complete authorization..."
                 } else {
-                    "Waiting for enrolling device handshake..."
+                    "Connecting to enrolling device..."
                 },
             style = typography.bodySmall.copy(color = colors.textSecondary),
         )
@@ -280,6 +241,7 @@ private fun AuthorizationSasStatus(
 @Composable
 private fun AuthorizationActionButtons(
     advertisedName: String,
+    canAuthorize: Boolean,
     isAuthorizing: Boolean,
     eventSink: (DevicePairingScreen.Event) -> Unit,
 ) {
@@ -289,7 +251,7 @@ private fun AuthorizationActionButtons(
 
     LavaButton(
         onClick = { eventSink(DevicePairingScreen.Event.ConfirmAuthorization(advertisedName)) },
-        enabled = !isAuthorizing,
+        enabled = canAuthorize,
         modifier = Modifier.fillMaxWidth(),
     ) {
         LavaText(

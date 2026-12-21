@@ -94,12 +94,11 @@ val LavaRendezvousTest by testSuite {
                 publicKeyHex = "0102030405060708090a0b0c0d0e0f10",
                 expiresAt = 1234567890L,
                 deviceFingerprint = "0102-0304-0506-0708",
-                sasCode = "0102-0304",
                 wsEndpoint = "wss://127.0.0.1:443/ws",
                 tlsPin = "11:22:33:44:55:66",
             )
             assertEquals(
-                "lava:pair?r=token-pair-123&k=0102030405060708090a0b0c0d0e0f10&exp=1234567890&fp=0102-0304-0506-0708&sas=0102-0304&addr=wss://127.0.0.1:443/ws&pin=11:22:33:44:55:66",
+                "lava:pair?r=token-pair-123&k=0102030405060708090a0b0c0d0e0f10&exp=1234567890&fp=0102-0304-0506-0708&addr=wss://127.0.0.1:443/ws&pin=11:22:33:44:55:66",
                 pairingUri,
             )
 
@@ -109,7 +108,6 @@ val LavaRendezvousTest by testSuite {
             assertEquals("0102030405060708090a0b0c0d0e0f10", parsedPairing.ephemeralPublicKeyHex)
             assertEquals(1234567890L, parsedPairing.expiresAt)
             assertEquals("0102-0304-0506-0708", parsedPairing.deviceFingerprint)
-            assertEquals("0102-0304", parsedPairing.sasCode)
             assertEquals("11:22:33:44:55:66", parsedPairing.tlsPin)
         }
 

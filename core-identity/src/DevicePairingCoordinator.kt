@@ -32,7 +32,4 @@ public interface DevicePairingCoordinator : AutoCloseable {
         pairingUri: String,
         deviceName: String = "Remote Device",
     ): Boolean
-
-    public fun verifySasCode(sasCode: String, payload: PairingPayloadState): Boolean =
-        sasCode.trim() == payload.sasCode.trim()
 }

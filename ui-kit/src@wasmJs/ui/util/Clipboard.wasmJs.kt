@@ -14,3 +14,7 @@ public actual fun createClipEntry(text: String): ClipEntry {
     array[0] = createClipboardItem(text)
     return ClipEntry(array)
 }
+
+@OptIn(ExperimentalComposeUiApi::class)
+public actual suspend fun readClipEntryText(clipEntry: ClipEntry): String? =
+    null

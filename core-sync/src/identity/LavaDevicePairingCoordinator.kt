@@ -153,7 +153,6 @@ private constructor(
             val ephemeralPubHex = rawEphemeralPubKey.toHexString()
 
             val digest = CryptographyProvider.Default.get(SHA256).hasher().hash(rawEphemeralPubKey)
-            val sas = ShortAuthenticationCode.from(digest).display
             val fingerprint =
                 digest.copyOfRange(0, 8).toHexString().chunked(4).joinToString("-").uppercase()
             val expiresAt = Clock.System.now().toEpochMilliseconds() + ttlSeconds * 1000L
@@ -164,14 +163,12 @@ private constructor(
                     publicKeyHex = ephemeralPubHex,
                     expiresAt = expiresAt,
                     deviceFingerprint = fingerprint,
-                    sasCode = sas,
                 )
 
             pendingEphemeralKeyPairs.update { it + (token to ephemeralKeyPair) }
 
             PairingPayloadState(
                 rendezvousToken = token,
-                sasCode = sas,
                 expiresAt = expiresAt,
                 pairingUri = uri,
                 ephemeralPublicKeyHex = ephemeralPubHex,

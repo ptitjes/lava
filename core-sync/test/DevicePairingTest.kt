@@ -379,31 +379,6 @@ val DevicePairingTest by testSuite {
         }
     }
 
-    test("Pairing payload verification succeeds with matching SAS code and fails with mismatched SAS code") {
-        val store = InMemoryDurableStore()
-        val identityStore = LavaIdentityStore(store)
-        val registryStore = LavaDeviceRegistryStore(store, identityStore)
-        val roomMgr = testRoomManager(InMemoryMeshLoom(PeerId("peer-sas-test")), identityStore)
-        val coordinator = LavaDevicePairingCoordinator(roomMgr, identityStore, registryStore)
-
-        try {
-            identityStore.getOrCreateIdentity()
-            val payload = coordinator.generatePairingPayload(ttlSeconds = 180)
-
-            // Correct SAS verification
-            val isValid = coordinator.verifySasCode(payload.sasCode, payload)
-            assertTrue(isValid, "Correct SAS code should verify as true")
-
-            // Incorrect SAS verification
-            val isInvalid = coordinator.verifySasCode("0000-0000", payload)
-            assertFalse(isInvalid, "Mismatched SAS code should verify as false")
-        } finally {
-            coordinator.close()
-            roomMgr.close()
-            identityStore.close()
-        }
-    }
-
     test("DevicePairingSession awaitCompletion times out when rendezvous is unacknowledged") {
         val store = InMemoryDurableStore()
         val identityStore = LavaIdentityStore(store)

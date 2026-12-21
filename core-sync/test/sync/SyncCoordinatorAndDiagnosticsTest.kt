@@ -164,7 +164,7 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                 // Host generates payload
                 val payload = wsHost.devicePairingCoordinator.generatePairingPayload()
                 assertTrue(payload.rendezvousToken.isNotBlank())
-                assertTrue(payload.sasCode.isNotBlank())
+                assertTrue(payload.pairingUri.startsWith("lava:pair?"))
 
                 // Host starts session
                 val hostSession = wsHost.devicePairingCoordinator.startPairingHostSession(payload)

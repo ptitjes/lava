@@ -85,7 +85,6 @@ public data class PersonaAnomalyRecord(
 @Serializable
 public data class PairingPayloadState(
     public val rendezvousToken: String,
-    public val sasCode: String,
     public val expiresAt: Long,
     public val pairingUri: String = "",
     public val ephemeralPublicKeyHex: String = "",

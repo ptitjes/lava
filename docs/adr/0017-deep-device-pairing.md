@@ -95,8 +95,9 @@ public interface DevicePairingSession : AutoCloseable {
 - The manual device name text field is removed from the primary device's pairing authorization dialog, replaced by a read-only badge.
 
 ### 5. Explicit SAS Confirmation Barrier on Primary Device
-- Upon receiving `EnrollingHello`, the joiner transitions to `State.WaitingForConfirmation` capturing SAS code, fingerprint, and advertised device name.
-- The joiner suspends delegation until the primary user verifies the SAS code and calls `confirmDelegation()`.
+- Upon receiving `EnrollingHello`, both host and joiner derive the ECDH shared secret and transition to `State.WaitingForConfirmation` carrying the ECDH-derived SAS code, fingerprint, and advertised device name.
+- Pre-handshake SAS generation and `&sas=` URI parameters were removed so there is only a single SAS code per pairing session, displayed strictly during Step 2 (verification) rather than behind a separate camera-less fallback tab.
+- Both UIs automatically advance from Step 1 (QR display / camera scan or **Paste QR URI**) to Step 2 (visual comparison of the ECDH SAS code). The host exposes **Cancel / Start Over** (without a Copy SAS action); the joiner suspends delegation until the primary user visually compares the codes and calls `confirmDelegation()` (or aborts via **Codes Don't Match**).
 
 ### 6. Graceful Seam Drain Handshake
 - After receiving `AuthorizeDelegation` and importing the identity, the hoster broadcasts 3 `DelegationAck` frames spaced by 100ms and waits for a **300ms graceful drain delay** before closing the Kuilt `Seam`.

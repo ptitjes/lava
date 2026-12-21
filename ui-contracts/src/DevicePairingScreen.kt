@@ -25,26 +25,14 @@ public data class DevicePairingScreen(
         DEVICE_MANAGEMENT,
     }
 
-    @Serializable
-    public enum class Tab {
-        QR_CODE,
-        SAS_CODE,
-        CAMERA_SCANNER,
-        MANUAL_ENTRY,
-    }
-
     public sealed interface Event : CircuitUiEvent {
         public data class UpdateCurrentDeviceName(val name: String) : Event
 
         public data class SetMode(val mode: Mode) : Event
 
-        public data class SelectTab(val tab: Tab) : Event
-
         public data class StartHostEnrollment(val ttlSeconds: Long = 180) : Event
 
         public data class ScanQrPayload(val uri: String) : Event
-
-        public data class UpdateSasInput(val code: String) : Event
 
         public data class SetDeviceNameInput(val name: String) : Event
 
@@ -106,6 +94,9 @@ public data class DevicePairingScreen(
         public val sasCode: String
             get() = ""
 
+        public val isAwaitingConfirmation: Boolean
+            get() = false
+
         public val scannedPayload: PairingPayloadState?
             get() = null
 
@@ -117,12 +108,6 @@ public data class DevicePairingScreen(
 
         public val deviceNameInput: String
             get() = ""
-
-        public val sasInput: String
-            get() = ""
-
-        public val isSasValid: Boolean
-            get() = false
 
         public val isTorchEnabled: Boolean
             get() = false
@@ -139,22 +124,19 @@ public data class DevicePairingScreen(
         public val personaAnomalies: List<PersonaAnomalyBannerItem>
             get() = emptyList()
 
-        public val selectedTab: Tab
-            get() = Tab.QR_CODE
-
         public data class HostEnroll(
             override val currentDeviceName: String = "Lava Device",
             override val localUser: UserIdentityState? = null,
             override val scrollable: Boolean = true,
             override val enrollOnly: Boolean = false,
             override val showModeHeader: Boolean = true,
-            override val selectedTab: Tab = Tab.QR_CODE,
             override val pairingPayload: PairingPayloadState? = null,
             override val remainingSeconds: Int = 180,
             override val totalTtlSeconds: Int = 180,
             override val countdownProgress: Float = 1.0f,
             override val isExpired: Boolean = false,
             override val sasCode: String = "",
+            override val isAwaitingConfirmation: Boolean = false,
             override val targetDeviceFingerprint: String? = null,
             override val isPairingSuccessful: Boolean = false,
             override val errorMessage: String? = null,
@@ -170,14 +152,12 @@ public data class DevicePairingScreen(
             override val scrollable: Boolean = true,
             override val enrollOnly: Boolean = false,
             override val showModeHeader: Boolean = true,
-            override val selectedTab: Tab = Tab.CAMERA_SCANNER,
             override val scannedPayload: PairingPayloadState? = null,
             override val targetDeviceFingerprint: String? = null,
             override val targetDeviceName: String? = null,
             override val deviceNameInput: String = "New Secondary Device",
             override val sasCode: String = "",
-            override val sasInput: String = "",
-            override val isSasValid: Boolean = false,
+            override val isAwaitingConfirmation: Boolean = false,
             override val isTorchEnabled: Boolean = false,
             override val isAuthorizing: Boolean = false,
             override val isPairingSuccessful: Boolean = false,
@@ -208,16 +188,13 @@ public data class DevicePairingScreen(
                 currentDeviceName: String = "Lava Device",
                 localUser: UserIdentityState? = null,
                 mode: Mode = Mode.HOST_ENROLL,
-                selectedTab: Tab =
-                    if (mode == Mode.SCANNER_AUTHORIZE) Tab.CAMERA_SCANNER else Tab.QR_CODE,
                 pairingPayload: PairingPayloadState? = null,
                 remainingSeconds: Int = 180,
                 totalTtlSeconds: Int = 180,
                 countdownProgress: Float = 1.0f,
                 isExpired: Boolean = false,
                 sasCode: String = "",
-                sasInput: String = "",
-                isSasValid: Boolean = false,
+                isAwaitingConfirmation: Boolean = false,
                 scannedPayload: PairingPayloadState? = null,
                 targetDeviceFingerprint: String? = null,
                 targetDeviceName: String? = null,
@@ -236,13 +213,13 @@ public data class DevicePairingScreen(
                         HostEnroll(
                             currentDeviceName = currentDeviceName,
                             localUser = localUser,
-                            selectedTab = selectedTab,
                             pairingPayload = pairingPayload,
                             remainingSeconds = remainingSeconds,
                             totalTtlSeconds = totalTtlSeconds,
                             countdownProgress = countdownProgress,
                             isExpired = isExpired,
                             sasCode = sasCode,
+                            isAwaitingConfirmation = isAwaitingConfirmation,
                             targetDeviceFingerprint = targetDeviceFingerprint,
                             isPairingSuccessful = isPairingSuccessful,
                             errorMessage = errorMessage,
@@ -252,14 +229,12 @@ public data class DevicePairingScreen(
                         ScannerAuthorize(
                             currentDeviceName = currentDeviceName,
                             localUser = localUser,
-                            selectedTab = selectedTab,
                             scannedPayload = scannedPayload,
                             targetDeviceFingerprint = targetDeviceFingerprint,
                             targetDeviceName = targetDeviceName,
                             deviceNameInput = deviceNameInput,
                             sasCode = sasCode,
-                            sasInput = sasInput,
-                            isSasValid = isSasValid,
+                            isAwaitingConfirmation = isAwaitingConfirmation,
                             isTorchEnabled = isTorchEnabled,
                             isAuthorizing = isAuthorizing,
                             isPairingSuccessful = isPairingSuccessful,
