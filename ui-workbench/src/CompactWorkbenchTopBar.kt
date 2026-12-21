@@ -161,10 +161,10 @@ public fun CompactTopOverlayIslands(
     val spacing = LavaTheme.spacing
     val pillShape = RoundedCornerShape(24.dp)
     val islandButtonSize = 40.dp
-    val islandIconSize = 22.dp
+    val islandIconSize = 26.dp
 
     Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = spacing.sm, vertical = spacing.xs),
+        modifier = modifier.fillMaxWidth().padding(horizontal = spacing.lg, vertical = spacing.xs),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -199,7 +199,12 @@ public fun CompactTopOverlayIslands(
             ) {
                 LavaText(
                     text = "⋮",
-                    style = LavaTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    style =
+                        LavaTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 24.sp,
+                            lineHeight = 26.sp,
+                        ),
                     color = colors.textPrimary,
                 )
             }
@@ -228,12 +233,12 @@ public fun CompactBottomNavigatorIsland(
     val spacing = LavaTheme.spacing
     val pillShape = RoundedCornerShape(28.dp)
     val islandButtonSize = 40.dp
-    val islandIconSize = 22.dp
+    val islandIconSize = 26.dp
 
     Row(
         modifier =
             modifier
-                .padding(horizontal = spacing.sm, vertical = spacing.xs)
+                .padding(horizontal = spacing.lg, vertical = spacing.xs)
                 .clip(pillShape)
                 .background(colors.surfaceElevated.copy(alpha = 0.95f))
                 .padding(horizontal = spacing.xs, vertical = 2.dp),
@@ -320,7 +325,7 @@ private fun NavigatorTextButton(
     ) {
         LavaText(
             text = text,
-            style = typography.titleLarge.copy(fontSize = 24.sp),
+            style = typography.titleLarge.copy(fontSize = 28.sp, lineHeight = 28.sp),
             color = if (enabled) colors.textPrimary else colors.textMuted,
         )
     }
@@ -350,7 +355,12 @@ private fun NavigatorOpenedDocumentsButton(
         ) {
             LavaText(
                 text = "$count",
-                style = typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                style =
+                    typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        lineHeight = 16.sp,
+                    ),
                 color = colors.textPrimary,
             )
         }

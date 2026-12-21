@@ -181,14 +181,14 @@ public fun CompactEditorToolbarIsland(
     Box(
         modifier =
             modifier
-                .padding(horizontal = spacing.sm, vertical = spacing.xs)
+                .padding(horizontal = spacing.lg, vertical = spacing.xs)
                 .clip(pillShape)
                 .background(colors.surfaceElevated)
                 .pointerInput(Unit) {}
                 .testTag("compact_editor_toolbar_island"),
     ) {
         CompositionLocalProvider(
-            LocalEditorIconSize provides 20.dp,
+            LocalEditorIconSize provides 24.dp,
             LocalCompactIslandToolbar provides true,
         ) {
             Row(
@@ -456,7 +456,7 @@ private fun EditorToolbarButtonInner(
     val spacing = LavaTheme.spacing
     val hPadding =
         when {
-            isCompactIsland && icon != null && label == null -> 2.dp
+            isCompactIsland && icon != null && label == null -> 0.dp
             isCompactIsland -> spacing.xs
             icon != null && label == null -> spacing.xs
             else -> spacing.sm
