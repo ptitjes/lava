@@ -49,6 +49,7 @@ dependencies@jvm:
 
 dependencies@android:
   - $compose.uiTooling
+  - $libs.kuilt.mdns
   - $libs.kuilt.nearby
 
 dependencies@ios: 

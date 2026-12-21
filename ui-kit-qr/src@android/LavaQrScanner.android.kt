@@ -12,6 +12,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -96,14 +98,14 @@ public actual fun LavaQrScanner(
     var hasScanned by remember { mutableStateOf(false) }
 
     Column(
-        modifier = modifier,
+        modifier = modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val shape = RoundedCornerShape(16.dp)
         Box(
             modifier =
                 Modifier
-                    .size(220.dp)
+                    .size(260.dp)
                     .clip(shape)
                     .background(Color(0xFF1E1E1E))
                     .border(2.dp, colors.accentPrimary.copy(alpha = 0.8f), shape),

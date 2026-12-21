@@ -63,6 +63,8 @@ public data class DevicePairingScreen(
         public data object CancelPairing : Event
 
         public data object RefreshPairingPayload : Event
+
+        public data object Back : Event
     }
 
     public sealed interface State : CircuitUiState {

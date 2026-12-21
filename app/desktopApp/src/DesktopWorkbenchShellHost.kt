@@ -220,8 +220,8 @@ public class DesktopWorkbenchShellHost(
             is WorkbenchOverlay.DeviceManagement -> {
                 val dialogState =
                     rememberCenteredDialogState(
-                        width = 640.dp,
-                        height = 560.dp,
+                        width = 800.dp,
+                        height = 640.dp,
                         parentBounds = mainWindowBounds(),
                     )
                 with(applicationScope) {

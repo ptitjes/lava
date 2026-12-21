@@ -605,6 +605,35 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 cancelAndIgnoreRemainingEvents()
             }
         }
+
+        test("pops navigator on Back when enrollOnly is true.") {
+            val identityStore = mockIdentityStore("peer-back-enroll")
+            val deviceRegistryStore = mockDeviceRegistryStore()
+            val coordinator = mockCoordinator()
+            val navigator = FakeNavigator(
+                DevicePairingScreen(
+                    initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE,
+                    enrollOnly = true,
+                ),
+            )
+            val presenter = DevicePairingPresenter(
+                identityStore = identityStore,
+                deviceRegistryStore = deviceRegistryStore,
+                devicePairingCoordinator = coordinator,
+                screen = DevicePairingScreen(
+                    initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE,
+                    enrollOnly = true,
+                ),
+                navigator = navigator,
+            )
+
+            presenter.test {
+                val state = awaitItem()
+                state.eventSink(DevicePairingScreen.Event.Back)
+                navigator.awaitPop()
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
     }
 
     testSuite("Live multi-instance device pairing handshake over Loom") {
@@ -1382,7 +1411,34 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 onNodeWithText("This Device Name").assertExists()
                 onNodeWithText("My Laptop").assertExists()
                 onNodeWithText("Authorize another device").assertDoesNotExist()
+                onNodeWithText("Pair existing device").assertExists()
+                onNodeWithText("Back").performClick()
+                events.assertEvent(DevicePairingScreen.Event.Back)
             
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("renders enroll-only scanner pairing in wizard shell with Back and Continue buttons.") {
+            val events = TestEventSink<DevicePairingScreen.Event>()
+            val state = DevicePairingScreen.State.ScannerAuthorize(
+                currentDeviceName = "My Phone",
+                enrollOnly = true,
+                eventSink = events::invoke,
+            )
+
+            setContent {
+                LavaTheme {
+                    DevicePairingUi(state = state)
+                }
+            }
+
+            onNodeWithText("Pair existing device").assertExists()
+            onNodeWithText("Scan pairing QR code").assertExists()
+            onNodeWithText("This Device Name").assertExists()
+            onNodeWithText("My Phone").assertExists()
+            onNodeWithText("Continue").performClick()
+            onNodeWithText("Back").performClick()
+            events.assertEvent(DevicePairingScreen.Event.Back)
         }
 
         @OptIn(ExperimentalTestApi::class)

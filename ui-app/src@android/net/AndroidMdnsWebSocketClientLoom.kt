@@ -1,0 +1,697 @@
+@file:OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+
+package io.github.ptitjes.lava.net
+
+import android.net.nsd.NsdManager
+import android.util.Log
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
+import io.github.ptitjes.lava.core.net.LavaRendezvous
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.websocket.webSocketSession
+import io.ktor.client.request.get
+import io.ktor.client.request.url
+import io.ktor.client.statement.bodyAsText
+import io.ktor.websocket.CloseReason as KtorCloseReason
+import io.ktor.websocket.DefaultWebSocketSession
+import io.ktor.websocket.Frame
+import io.ktor.websocket.WebSocketSession
+import io.ktor.websocket.close
+import io.ktor.websocket.readBytes
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.io.encoding.Base64
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ClosedSendChannelException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import us.tractat.kuilt.core.CloseReason
+import us.tractat.kuilt.core.FabricAvailability
+import us.tractat.kuilt.core.Loom
+import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.core.PeerNotConnected
+import us.tractat.kuilt.core.Rendezvous
+import us.tractat.kuilt.core.Seam
+import us.tractat.kuilt.core.SeamState
+import us.tractat.kuilt.core.Swatch
+import us.tractat.kuilt.core.TransportCapability
+import us.tractat.kuilt.core.TransportRole
+import us.tractat.kuilt.identity.DeviceKeyStore
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.mdns.MDNSAdvertisement
+import us.tractat.kuilt.mdns.MDNSServiceDiscoverer
+import us.tractat.kuilt.mdns.MDNSServiceType
+import us.tractat.kuilt.websocket.DeviceProofDialer
+import us.tractat.kuilt.websocket.KtorDeviceProof
+import us.tractat.kuilt.websocket.tls.pinnedTlsHttpClient
+
+/**
+ * Android mDNS (NSD) + pinned-TLS WebSocket client [Loom] ply.
+ *
+ * Discovers LAN peers advertising `_lava._tcp` via Android's [NsdManager] (using Kuilt's
+ * [MDNSServiceDiscoverer]) and connects to matching peers over pinned TLS WebSockets authenticated
+ * with [DeviceProofDialer].
+ */
+public class AndroidMdnsWebSocketClientLoom(
+    public val selfPeerId: PeerId = PeerId("mdns-android-${UUID.randomUUID()}"),
+    private val nsdManager: NsdManager,
+    private val deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
+) : Loom, AutoCloseable {
+
+    private val activeSeams = CopyOnWriteArrayList<AndroidMdnsWebSocketClientSeam>()
+    private val closed = AtomicBoolean(false)
+    private val pinnedClients = ConcurrentHashMap<String, HttpClient>()
+
+    private fun getPinnedClient(fingerprint: String): HttpClient =
+        pinnedClients.computeIfAbsent(fingerprint) { pin ->
+            pinnedTlsHttpClient(pin)
+        }
+
+    override fun capability(): TransportCapability =
+        TransportCapability(
+            roles = setOf(TransportRole.Discovery, TransportRole.Data, TransportRole.WifiLan),
+            availability =
+                if (closed.get()) {
+                    FabricAvailability.Unavailable("AndroidMdnsWebSocketClientLoom closed")
+                } else {
+                    FabricAvailability.Available
+                },
+        )
+
+    override suspend fun weave(rendezvous: Rendezvous): Seam {
+        check(!closed.get()) { "AndroidMdnsWebSocketClientLoom is closed" }
+        val (sessionName, roomKey) =
+            when (rendezvous) {
+                is Rendezvous.New -> rendezvous.pattern.sessionName to rendezvous.pattern.roomKey
+                is Rendezvous.Existing -> rendezvous.tag.sessionName to rendezvous.tag.roomKey
+            }
+
+        val effectiveSelfId = rendezvous.selfId ?: selfPeerId
+        val seam =
+            AndroidMdnsWebSocketClientSeam(
+                selfId = effectiveSelfId,
+                sessionName = sessionName,
+                roomKey = roomKey,
+                deviceKeyStore = deviceKeyStore,
+                getPinnedClient = ::getPinnedClient,
+                nsdManager = nsdManager,
+                onClosed = { activeSeams.remove(it) },
+            )
+        activeSeams.add(seam)
+        seam.startDiscovery()
+        return seam
+    }
+
+    override fun close() {
+        if (closed.compareAndSet(false, true)) {
+            val toClose = activeSeams.toList()
+            activeSeams.clear()
+            for (seam in toClose) {
+                seam.closeSync(CloseReason.Normal)
+            }
+            pinnedClients.values.forEach {
+                val _ = runCatching { it.close() }
+            }
+            pinnedClients.clear()
+        }
+    }
+}
+
+private const val TAG = "LavaMdnsClient"
+
+private fun formatUrlHost(rawHost: String): String =
+    if (':' in rawHost && !rawHost.startsWith("[")) "[$rawHost]" else rawHost
+
+internal class AndroidMdnsWebSocketClientSeam(
+    override val selfId: PeerId,
+    val sessionName: String,
+    val roomKey: String?,
+    private val deviceKeyStore: DeviceKeyStore,
+    private val getPinnedClient: (String) -> HttpClient,
+    nsdManager: NsdManager,
+    private val onClosed: (AndroidMdnsWebSocketClientSeam) -> Unit,
+) : Seam {
+
+    private val isClosed = AtomicBoolean(false)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val sequenceCounter = AtomicLong(0L)
+    private val instanceId = UUID.randomUUID().toString().take(8)
+
+    private val discoverer =
+        MDNSServiceDiscoverer(
+            serviceType = MDNSServiceType(LavaRendezvous.SERVICE_TYPE),
+            nsdManager = nsdManager,
+        )
+
+    private val _peers = MutableStateFlow(setOf(selfId))
+    override val peers: StateFlow<Set<PeerId>> = _peers.asStateFlow()
+
+    private val _state = MutableStateFlow<SeamState>(SeamState.Weaving)
+    override val state: StateFlow<SeamState> = _state.asStateFlow()
+
+    private val incomingChannel = Channel<Swatch>(Channel.UNLIMITED)
+    override val incoming: Flow<Swatch> = incomingChannel.receiveAsFlow()
+
+    private val links = ConcurrentHashMap<PeerId, WebSocketLink>()
+    private val latestAds = ConcurrentHashMap<PeerId, MDNSAdvertisement>()
+    private val latestNodeEpochs = ConcurrentHashMap<String, MdnsNodeEpoch>()
+    private val retiredPeerIds = ConcurrentHashMap.newKeySet<PeerId>()
+    private val retiredInstances = ConcurrentHashMap.newKeySet<String>()
+    private val evictedEndpoints = LinkedHashSet<MdnsEndpointKey>()
+    private val inFlightConnects = ConcurrentHashMap.newKeySet<PeerId>()
+    private val outgoingConnectJobs = ConcurrentHashMap<PeerId, Job>()
+    private val linkMutex = Mutex()
+
+    private fun isEndpointEvicted(key: MdnsEndpointKey): Boolean =
+        synchronized(evictedEndpoints) { key in evictedEndpoints }
+
+    private fun evictEndpoint(key: MdnsEndpointKey) {
+        synchronized(evictedEndpoints) {
+            evictedEndpoints.remove(key)
+            evictedEndpoints.add(key)
+            while (evictedEndpoints.size > MDNS_EVICTED_ENDPOINT_LIMIT) {
+                val it = evictedEndpoints.iterator()
+                val _ = it.next()
+                it.remove()
+            }
+        }
+    }
+
+    private fun removeEvictedForPeer(serverPeerId: String) {
+        synchronized(evictedEndpoints) {
+            evictedEndpoints.removeAll { it.serverPeerId == serverPeerId }
+        }
+    }
+
+    private fun handlePeerDeparted(peerId: PeerId) {
+        if (peerId == selfId) return
+        val removed = latestAds.remove(peerId)
+        if (removed != null && links[peerId] == null) {
+            Log.i(TAG, "peer departed via mDNS: peer=$peerId host=${removed.host}:${removed.port}")
+            outgoingConnectJobs.remove(peerId)?.cancel()
+            inFlightConnects.remove(peerId)
+        }
+    }
+
+    private fun handleNodeEpoch(ad: MDNSAdvertisement): Boolean {
+        val incomingEpoch = parseNodeEpoch(ad.serverPeerId.value, ad.txtExtensions) ?: return true
+        val existingEpoch = latestNodeEpochs[incomingEpoch.node]
+        return when (evaluateNodeSupersede(existingEpoch, incomingEpoch)) {
+            NodeSupersedeDecision.KeepBoth -> {
+                if (existingEpoch == null || existingEpoch.serverPeerId == incomingEpoch.serverPeerId) {
+                    latestNodeEpochs[incomingEpoch.node] = incomingEpoch
+                }
+                true
+            }
+            NodeSupersedeDecision.IgnoreIncomingStale -> {
+                retiredPeerIds.add(ad.serverPeerId)
+                false
+            }
+            NodeSupersedeDecision.SupersedeExisting -> {
+                val oldPeerId = PeerId(checkNotNull(existingEpoch).serverPeerId)
+                Log.i(
+                    TAG,
+                    "node=${incomingEpoch.node} restarted: superseding $oldPeerId with ${ad.serverPeerId}",
+                )
+                retiredPeerIds.add(oldPeerId)
+                latestAds.remove(oldPeerId)
+                removeEvictedForPeer(oldPeerId.value)
+                outgoingConnectJobs.remove(oldPeerId)?.cancel()
+                inFlightConnects.remove(oldPeerId)
+                latestNodeEpochs[incomingEpoch.node] = incomingEpoch
+                val oldLink = links.remove(oldPeerId)
+                if (oldLink != null) {
+                    _peers.update { setOf(selfId) + links.keys }
+                    if (!isClosed.get() && links.isEmpty()) {
+                        _state.value = SeamState.Weaving
+                    }
+                    scope.launch {
+                        runSuspendCatching {
+                            withTimeoutOrNull(200) {
+                                oldLink.wsSession.close(
+                                    KtorCloseReason(
+                                        KtorCloseReason.Codes.NORMAL,
+                                        "Superseded by restarted node",
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+                true
+            }
+        }
+    }
+
+    fun startDiscovery() {
+        Log.i(TAG, "weave start: selfId=$selfId session=$sessionName room=${roomKey.orEmpty()}")
+        scope.launch {
+            runSuspendCatching {
+                discoverer.departures().collect { departedPeerIdValue ->
+                    if (isClosed.get()) return@collect
+                    handlePeerDeparted(PeerId(departedPeerIdValue))
+                }
+            }.onFailure { err ->
+                Log.w(TAG, "departure discovery failed for session=$sessionName", err)
+            }
+        }
+        scope.launch {
+            runSuspendCatching {
+                discoverer.discoveries().collect { ad ->
+                    if (isClosed.get()) return@collect
+                    val sessionMatches =
+                        ad.sessionName == sessionName ||
+                            ad.sessionName.startsWith("$sessionName (") ||
+                            ad.txtExtensions["session"] == sessionName
+                    val roomMatches =
+                        (roomKey.isNullOrEmpty() && ad.roomKey.isNullOrEmpty()) ||
+                            ad.roomKey == roomKey
+                    Log.i(
+                        TAG,
+                        "discovered peer=${ad.serverPeerId} host=${ad.host}:${ad.port}${ad.wsPath} " +
+                            "txtSession=${ad.txtExtensions["session"]} room=${ad.roomKey} " +
+                            "sessionMatches=$sessionMatches roomMatches=$roomMatches " +
+                            "hasPin=${!(ad.txtExtensions["tlsPin"] ?: ad.txtExtensions["pin"]).isNullOrBlank()}",
+                    )
+                    if (ad.serverPeerId != selfId && sessionMatches && roomMatches) {
+                        if (retiredPeerIds.contains(ad.serverPeerId)) {
+                            return@collect
+                        }
+                        if (!handleNodeEpoch(ad)) {
+                            return@collect
+                        }
+                        val adInstance = ad.txtExtensions[MDNS_TXT_INSTANCE]
+                        if (adInstance != null && retiredInstances.contains(adInstance)) {
+                            return@collect
+                        }
+                        val endpointKey =
+                            MdnsEndpointKey(
+                                serverPeerId = ad.serverPeerId.value,
+                                host = ad.host,
+                                port = ad.port,
+                                instanceId = adInstance,
+                            )
+                        if (isEndpointEvicted(endpointKey)) {
+                            return@collect
+                        }
+                        val prevAd = latestAds[ad.serverPeerId]
+                        val prevInstance = prevAd?.txtExtensions?.get(MDNS_TXT_INSTANCE)
+                        if (
+                            prevInstance != null && adInstance != null && prevInstance != adInstance
+                        ) {
+                            retiredInstances.add(prevInstance)
+                        }
+                        latestAds[ad.serverPeerId] = ad
+                        val existingLink = links[ad.serverPeerId]
+                        val isRestartedAd =
+                            existingLink != null &&
+                                adInstance != null &&
+                                existingLink.remoteInstanceId != null &&
+                                existingLink.remoteInstanceId != adInstance
+                        if (existingLink == null || isRestartedAd) {
+                            launchOutgoingConnectJob(ad)
+                        }
+                    }
+                }
+            }.onFailure { err ->
+                Log.e(TAG, "discovery failed for session=$sessionName", err)
+            }
+        }
+    }
+
+    private fun launchOutgoingConnectJob(ad: MDNSAdvertisement) {
+        if (isClosed.get()) return
+        if (!inFlightConnects.add(ad.serverPeerId)) return
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    runConnectLoop(ad)
+                } finally {
+                    inFlightConnects.remove(ad.serverPeerId)
+                    val selfJob = currentCoroutineContext()[Job]
+                    if (selfJob != null) {
+                        outgoingConnectJobs.remove(ad.serverPeerId, selfJob)
+                    } else {
+                        outgoingConnectJobs.remove(ad.serverPeerId)
+                    }
+                }
+            }
+        outgoingConnectJobs[ad.serverPeerId] = job
+        job.start()
+    }
+
+    private suspend fun runConnectLoop(ad: MDNSAdvertisement) {
+        while (!isClosed.get()) {
+            val latestAd = latestAds[ad.serverPeerId] ?: break
+            val latestInstance = latestAd.txtExtensions["instance"]
+            val currentLink = links[latestAd.serverPeerId]
+            val stillRestarted =
+                currentLink != null &&
+                    latestInstance != null &&
+                    currentLink.remoteInstanceId != null &&
+                    currentLink.remoteInstanceId != latestInstance
+            if (currentLink == null || stillRestarted) {
+                connectToPeer(latestAd)
+                val newest = latestAds[ad.serverPeerId]
+                val newestInstance = newest?.txtExtensions?.get("instance")
+                if (
+                    newest != null &&
+                        (newest.host != latestAd.host ||
+                            newest.port != latestAd.port ||
+                            newestInstance != latestInstance)
+                ) {
+                    continue
+                }
+            }
+            break
+        }
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "TooGenericExceptionCaught")
+    private suspend fun connectToPeer(ad: MDNSAdvertisement) {
+        if (isClosed.get()) return
+        val adInstance = ad.txtExtensions["instance"]
+        val existingLink = links[ad.serverPeerId]
+        if (
+            existingLink != null &&
+                (adInstance == null ||
+                    existingLink.remoteInstanceId == null ||
+                    existingLink.remoteInstanceId == adInstance)
+        ) {
+            return
+        }
+        val peerTlsPin = ad.txtExtensions["tlsPin"] ?: ad.txtExtensions["pin"]
+        if (peerTlsPin.isNullOrBlank()) {
+            Log.w(TAG, "skipping peer=${ad.serverPeerId}: missing tlsPin")
+            return
+        }
+        val targetHost = ad.host.trim()
+        if (targetHost.isBlank() || targetHost == "0.0.0.0") {
+            Log.w(TAG, "skipping peer=${ad.serverPeerId}: invalid host='$targetHost'")
+            return
+        }
+        val urlHost = formatUrlHost(targetHost)
+        val client = getPinnedClient(peerTlsPin)
+        val selfKey = deviceKeyStore.deviceKey()
+        val dialer =
+            DeviceProofDialer(
+                keyStore = deviceKeyStore,
+                issuer = selfKey.id,
+                roomId = roomKey ?: sessionName,
+                fetchNonce = { _ ->
+                    val nonceUrl = "https://$urlHost:${ad.port}${KtorDeviceProof.NONCE_PATH}"
+                    Log.i(TAG, "fetching nonce: $nonceUrl")
+                    val nonceText = client.get(nonceUrl).bodyAsText().trim()
+                    Log.i(TAG, "fetched nonce len=${nonceText.length}")
+                    Base64.UrlSafe.decode(nonceText)
+                },
+            )
+
+        val endpointKey =
+            MdnsEndpointKey(
+                serverPeerId = ad.serverPeerId.value,
+                host = ad.host,
+                port = ad.port,
+                instanceId = adInstance,
+            )
+        val targetUrl = "wss://$urlHost:${ad.port}${ad.wsPath}"
+        var attempts = 0
+        var refusedAttempts = 0
+        var loggedFailureStack = false
+        var backoffMs = 100L
+        while (currentCoroutineContext().isActive && !isClosed.get() && attempts < 100) {
+            if (isSupersededAd(ad) || isEndpointEvicted(endpointKey)) break
+            val activeLink = links[ad.serverPeerId]
+            if (
+                activeLink != null &&
+                    (adInstance == null ||
+                        activeLink.remoteInstanceId == null ||
+                        activeLink.remoteInstanceId == adInstance)
+            ) {
+                break
+            }
+            attempts++
+            try {
+                val dialContext = dialer.dialContext(targetUrl)
+                val queryParams =
+                    mutableListOf(
+                        "peer=${selfId.value}",
+                        "target=${ad.serverPeerId.value}",
+                        "session=$sessionName",
+                        "room=${roomKey.orEmpty()}",
+                        "instance=$instanceId",
+                    )
+                dialContext.queryParams.forEach { (k, v) ->
+                    queryParams.add("$k=$v")
+                }
+                val fullUrl = "$targetUrl?${queryParams.joinToString("&")}"
+
+                Log.i(TAG, "dialing ws (attempt=$attempts): $targetUrl peer=$selfId target=${ad.serverPeerId}")
+                val session = client.webSocketSession {
+                    url(fullUrl)
+                }
+                Log.i(TAG, "ws opened: isActive=${session.isActive} closedForReceive=${session.incoming.isClosedForReceive}")
+                if (!session.isActive || session.incoming.isClosedForReceive) {
+                    if (isSupersededAd(ad)) break
+                    delay(backoffMs)
+                    backoffMs = (backoffMs * 2).coerceAtMost(1000L)
+                    continue
+                }
+                refusedAttempts = 0
+                val shouldRetry =
+                    pumpSessionFrames(
+                        peerId = ad.serverPeerId,
+                        wsSession = session,
+                        remoteInstanceId = adInstance,
+                    )
+                if (!shouldRetry || isClosed.get() || links[ad.serverPeerId] != null || isSupersededAd(ad)) {
+                    break
+                }
+                delay(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(1000L)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                if (isConnectionRefusedException(e)) {
+                    refusedAttempts++
+                    if (refusedAttempts == 1) {
+                        Log.w(TAG, "connectToPeer refused (refused=$refusedAttempts/$MDNS_MAX_REFUSED_ATTEMPTS) target=$targetUrl", e)
+                    } else {
+                        Log.w(TAG, "connectToPeer refused (refused=$refusedAttempts/$MDNS_MAX_REFUSED_ATTEMPTS) target=$targetUrl: ${e.message}")
+                    }
+                    if (isSupersededAd(ad)) break
+                    if (refusedAttempts >= MDNS_MAX_REFUSED_ATTEMPTS) {
+                        evictEndpoint(endpointKey)
+                        latestAds.computeIfPresent(ad.serverPeerId) { _, current ->
+                            val currentInstance = current.txtExtensions[MDNS_TXT_INSTANCE]
+                            if (
+                                current.host == ad.host &&
+                                    current.port == ad.port &&
+                                    currentInstance == adInstance
+                            ) {
+                                null
+                            } else {
+                                current
+                            }
+                        }
+                        Log.w(TAG, "evicted dead endpoint after $refusedAttempts refused attempts: $targetUrl peer=${ad.serverPeerId}")
+                        break
+                    }
+                    delay(mdnsRefusedBackoffMs(refusedAttempts))
+                } else {
+                    refusedAttempts = 0
+                    if (!loggedFailureStack) {
+                        loggedFailureStack = true
+                        Log.e(TAG, "connectToPeer failed (attempt=$attempts) target=$targetUrl", e)
+                    } else {
+                        Log.w(TAG, "connectToPeer failed (attempt=$attempts) target=$targetUrl: ${e.message}")
+                    }
+                    if (isSupersededAd(ad)) break
+                    delay(backoffMs)
+                    backoffMs = (backoffMs * 2).coerceAtMost(1000L)
+                }
+            }
+        }
+    }
+
+    private fun isSupersededAd(ad: MDNSAdvertisement): Boolean {
+        val adInstance = ad.txtExtensions["instance"]
+        val newest = latestAds[ad.serverPeerId] ?: return false
+        val newestInstance = newest.txtExtensions["instance"]
+        return newest.host != ad.host || newest.port != ad.port || newestInstance != adInstance
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun pumpSessionFrames(
+        peerId: PeerId,
+        wsSession: WebSocketSession,
+        remoteInstanceId: String?,
+    ): Boolean {
+        var supersededSession: WebSocketSession? = null
+        linkMutex.withLock {
+            val existing = links[peerId]
+            if (existing != null) {
+                supersededSession = existing.wsSession
+            }
+            links[peerId] = WebSocketLink(wsSession = wsSession, remoteInstanceId = remoteInstanceId)
+            _peers.update { setOf(selfId) + links.keys }
+            if (!isClosed.get()) {
+                _state.value = SeamState.Woven
+            }
+        }
+
+        supersededSession?.let { old ->
+            runSuspendCatching {
+                old.close(
+                    KtorCloseReason(
+                        KtorCloseReason.Codes.NORMAL,
+                        "Superseded by new instance session",
+                    ),
+                )
+            }
+        }
+
+        var shouldRetryAfterClose = true
+        try {
+            for (frame in wsSession.incoming) {
+                if (frame is Frame.Binary) {
+                    val payload = frame.readBytes()
+                    val seq = sequenceCounter.incrementAndGet()
+                    try {
+                        incomingChannel.send(
+                            Swatch(sender = peerId, payload = payload, sequence = seq),
+                        )
+                    } catch (_: ClosedSendChannelException) {
+                        break
+                    }
+                }
+            }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            Log.w(TAG, "link dropped for peer=$peerId", e)
+        } finally {
+            var removedCurrent = false
+            withContext(NonCancellable) {
+                linkMutex.withLock {
+                    val current = links[peerId]
+                    if (current?.wsSession === wsSession) {
+                        links.remove(peerId)
+                        _peers.update { setOf(selfId) + links.keys }
+                        if (!isClosed.get() && links.isEmpty()) {
+                            _state.value = SeamState.Weaving
+                        }
+                        removedCurrent = true
+                    }
+                }
+                if (removedCurrent) {
+                    if (isClosed.get()) {
+                        shouldRetryAfterClose = false
+                    } else {
+                        val remoteReason =
+                            (wsSession as? DefaultWebSocketSession)?.let { defaultSession ->
+                                runSuspendCatching {
+                                    withTimeoutOrNull(50) { defaultSession.closeReason.await() }
+                                }
+                                    .getOrNull()
+                            }
+                        Log.i(TAG, "ws closed for peer=$peerId remoteReason=$remoteReason")
+                        runSuspendCatching {
+                            withTimeoutOrNull(200) {
+                                wsSession.close(
+                                    KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Link pump stopped"),
+                                )
+                            }
+                        }
+                        shouldRetryAfterClose =
+                            remoteReason == null ||
+                                (remoteReason.code != KtorCloseReason.Codes.NORMAL.code &&
+                                    remoteReason.code != KtorCloseReason.Codes.TRY_AGAIN_LATER.code) ||
+                                remoteReason.message == "Superseded by tie-break preferred connection" ||
+                                remoteReason.message == "Superseded by new instance session" ||
+                                remoteReason.message == "Deduplicated connection in favor of existing link"
+                    }
+                }
+            }
+        }
+        return shouldRetryAfterClose
+    }
+
+    override suspend fun broadcast(payload: ByteArray) {
+        if (isClosed.get()) return
+        for ((_, link) in links) {
+            runSuspendCatching {
+                link.sendMutex.withLock {
+                    link.wsSession.send(Frame.Binary(fin = true, data = payload))
+                }
+            }
+        }
+    }
+
+    override suspend fun sendTo(peer: PeerId, payload: ByteArray) {
+        if (isClosed.get()) return
+        val link = links[peer] ?: throw PeerNotConnected(peer)
+        link.sendMutex.withLock {
+            link.wsSession.send(Frame.Binary(fin = true, data = payload))
+        }
+    }
+
+    override suspend fun close(reason: CloseReason) {
+        closeSync(reason)
+    }
+
+    internal fun closeSync(reason: CloseReason) {
+        if (isClosed.compareAndSet(false, true)) {
+            onClosed(this)
+            _state.value = SeamState.Torn(reason)
+            _peers.value = setOf(selfId)
+            incomingChannel.close()
+            outgoingConnectJobs.values.forEach { it.cancel() }
+            outgoingConnectJobs.clear()
+            inFlightConnects.clear()
+            val toClose = links.values.toList()
+            links.clear()
+            val closeJob =
+                scope.launch(Dispatchers.IO) {
+                    for (link in toClose) {
+                        runSuspendCatching {
+                            withTimeoutOrNull(200) {
+                                link.wsSession.close(
+                                    KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Seam closed"),
+                                )
+                            }
+                        }
+                    }
+                }
+            closeJob.invokeOnCompletion { scope.cancel() }
+        }
+    }
+
+    private class WebSocketLink(
+        val wsSession: WebSocketSession,
+        val remoteInstanceId: String?,
+        val sendMutex: Mutex = Mutex(),
+    )
+}
