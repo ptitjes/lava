@@ -18,6 +18,7 @@ import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeIds
 import io.github.ptitjes.lava.core.foundation.toDocId
+import io.github.ptitjes.lava.core.foundation.toDocTypeId
 import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
@@ -33,6 +34,8 @@ import io.github.ptitjes.lava.ui.contracts.ActivityItem
 import io.github.ptitjes.lava.ui.contracts.CollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.contracts.CursorPosition
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
+import io.github.ptitjes.lava.ui.contracts.DocumentStageRegistry
+import io.github.ptitjes.lava.ui.contracts.InMemoryWorkbenchWindowCoordinator
 import io.github.ptitjes.lava.ui.contracts.PersonaAnomalyBannerItem
 import io.github.ptitjes.lava.ui.contracts.SecondaryInspectorEvent
 import io.github.ptitjes.lava.ui.contracts.SyncStatus
@@ -57,7 +60,8 @@ public class WorkbenchPresenter(
     private val breadcrumbProducer: BreadcrumbStateProducer,
     private val defaultBootstrapper: DefaultWorkbenchBootstrapper,
     private val identityStore: IdentityStore? = null,
-    private val coordinator: WorkbenchWindowCoordinator? = null,
+    private val coordinator: WorkbenchWindowCoordinator,
+    private val stageRegistry: DocumentStageRegistry = DocumentStageRegistry(),
     @Assisted private val screen: WorkbenchScreen,
 ) : Presenter<WorkbenchScreen.State> {
 
@@ -81,6 +85,7 @@ public class WorkbenchPresenter(
         identityStore: IdentityStore? = null,
         syncCoordinator: SyncCoordinator? = null,
         coordinator: WorkbenchWindowCoordinator? = null,
+        stageRegistry: DocumentStageRegistry = DocumentStageRegistry(),
     ) : this(
         treeStore = treeStore,
         documentStore = documentStore,
@@ -94,7 +99,8 @@ public class WorkbenchPresenter(
         breadcrumbProducer = BreadcrumbStateProducer(treeStore),
         defaultBootstrapper = DefaultWorkbenchBootstrapper(treeStore),
         identityStore = identityStore,
-        coordinator = coordinator,
+        coordinator = coordinator ?: InMemoryWorkbenchWindowCoordinator(),
+        stageRegistry = stageRegistry,
         screen = screen,
     )
 
@@ -203,11 +209,18 @@ public class WorkbenchPresenter(
                     .filterIsInstance<TreeNodeItemState.DocRef>()
                     .firstOrNull { it.docId.value == navHistory.activeDocId }
                     ?.name
+                    ?: activeTreeNodes
+                        .filterIsInstance<TreeNodeItemState.DocAlias>()
+                        .firstOrNull { it.docId.value == navHistory.activeDocId }
+                        ?.name
             }
 
         val activeDocumentTitle =
-            activeDocState?.title?.ifBlank { activeTreeDocName ?: navHistory.activeDocId ?: "" }
+            activeDocState?.title?.takeIf {
+                it.isNotBlank() && it != navHistory.activeDocId
+            }
                 ?: activeTreeDocName
+                ?: activeDocState?.title?.ifBlank { null }
                 ?: (navHistory.activeDocId ?: "")
 
         // Breadcrumbs calculation
@@ -228,15 +241,32 @@ public class WorkbenchPresenter(
                 isInspectorVisible = isInspectorVisible,
             )
 
-        val windowGeometry by
-            (coordinator?.geometry ?: flowOf(null)).collectAsRetainedState(initial = null)
+        val windowGeometry by coordinator.geometry.collectAsRetainedState()
         val openTabs =
-            windowGeometry?.let { geom ->
-                geom.rootPane.allTabs() + geom.detachedWindows.flatMap { it.rootPane.allTabs() }
-            } ?: emptyList()
+            (windowGeometry.rootPane.allTabs() +
+                    windowGeometry.detachedWindows.flatMap { it.rootPane.allTabs() })
+                .map { tab ->
+                    if (tab.title.isBlank() || tab.title == tab.docId.value) {
+                        val resolved =
+                            treeStore.peekDocumentTitle(tab.rootId, tab.docId).takeIf {
+                                it.isNotBlank() && it != tab.docId.value
+                            }
+                                ?: if (
+                                    tab.rootId.value == navHistory.activeRootId &&
+                                        tab.docId.value == navHistory.activeDocId
+                                ) {
+                                    activeTreeDocName
+                                } else {
+                                    null
+                                }
+                        if (resolved != null) tab.copy(title = resolved) else tab
+                    } else {
+                        tab
+                    }
+                }
         val activeTabId =
-            windowGeometry?.activeLeafId?.let {
-                windowGeometry?.rootPane?.findLeaf(it)?.activeTabId
+            windowGeometry.activeLeafId?.let {
+                windowGeometry.rootPane.findLeaf(it)?.activeTabId
             }
         val openDocumentCount =
             if (openTabs.isNotEmpty()) openTabs.size
@@ -249,6 +279,7 @@ public class WorkbenchPresenter(
             openDocumentCount = openDocumentCount,
             openTabs = openTabs,
             activeTabId = activeTabId,
+            stageAdapters = stageRegistry.all,
             activeHeading = navHistory.activeHeading,
             breadcrumbSegments = breadcrumbSegments,
             canGoBack = navHistory.canGoBack,
@@ -303,18 +334,19 @@ public class WorkbenchPresenter(
                             }
                             if (targetTab != null) {
                                 val targetLeafId =
-                                    windowGeometry
-                                        ?.rootPane
-                                        ?.findLeafContainingTab(targetTab.id)
-                                        ?.id
+                                    windowGeometry.rootPane.findLeafContainingTab(targetTab.id)?.id
                                 if (targetLeafId != null) {
-                                    coordinator?.selectTab(targetTab.id, targetLeafId)
+                                    coordinator.selectTab(targetTab.id, targetLeafId)
                                 }
                             } else {
-                                coordinator?.openTab(
+                                val resolvedTitle =
+                                    treeStore
+                                        .peekDocumentTitle(rootId.toRootId(), docId.toDocId())
+                                        .ifBlank { docId }
+                                coordinator.openTab(
                                     rootId = rootId.toRootId(),
                                     docId = docId.toDocId(),
-                                    title = docId,
+                                    title = resolvedTitle,
                                 )
                             }
                         } else if (docId == null) {
@@ -468,9 +500,9 @@ public class WorkbenchPresenter(
                         isUsageTourActive = false
                     }
                     is WorkbenchScreen.Event.CloseTab -> {
-                        coordinator?.closeTab(event.tabId)
+                        coordinator.closeTab(event.tabId)
                         val nextActive =
-                            coordinator?.geometry?.value?.activeLeafId?.let {
+                            coordinator.geometry.value.activeLeafId?.let {
                                 coordinator.geometry.value.rootPane.findLeaf(it)?.activeTab
                             }
                         if (nextActive != null) {
@@ -483,16 +515,57 @@ public class WorkbenchPresenter(
                         }
                     }
                     is WorkbenchScreen.Event.PinTab -> {
-                        coordinator?.pinTab(event.tabId)
+                        val geom = coordinator.geometry.value
+                        val inMain = geom.rootPane.allTabs().any { it.id == event.tabId }
+                        val detachedWindow =
+                            if (!inMain) {
+                                geom.detachedWindows.firstOrNull { win ->
+                                    win.rootPane.allTabs().any { it.id == event.tabId }
+                                }
+                            } else null
+                        when {
+                            inMain -> coordinator.pinTab(event.tabId)
+                            detachedWindow != null ->
+                                coordinator.pinTab(event.tabId, windowId = detachedWindow.id)
+                            else -> {
+                                val activeRoot = navHistory.activeRootId
+                                val activeDoc = navHistory.activeDocId
+                                if (activeRoot != null && activeDoc != null) {
+                                    val resolvedTitle =
+                                        treeStore
+                                            .peekDocumentTitle(
+                                                activeRoot.toRootId(),
+                                                activeDoc.toDocId(),
+                                            )
+                                            .takeIf { it.isNotBlank() && it != activeDoc }
+                                            ?: activeDocumentTitle.ifBlank { activeDoc }
+                                    coordinator.openTab(
+                                        rootId = activeRoot.toRootId(),
+                                        docId = activeDoc.toDocId(),
+                                        title = resolvedTitle,
+                                        isPinned = true,
+                                    )
+                                }
+                            }
+                        }
                     }
                     is WorkbenchScreen.Event.UnpinTab -> {
-                        coordinator?.unpinTab(event.tabId)
+                        val geom = coordinator.geometry.value
+                        val detachedWindow =
+                            geom.detachedWindows.firstOrNull { win ->
+                                win.rootPane.allTabs().any { it.id == event.tabId }
+                            }
+                        if (detachedWindow != null) {
+                            coordinator.unpinTab(event.tabId, windowId = detachedWindow.id)
+                        } else {
+                            coordinator.unpinTab(event.tabId)
+                        }
                     }
                     is WorkbenchScreen.Event.CloseOtherTabs -> {
-                        coordinator?.closeOtherTabs(event.keepTabId)
+                        coordinator.closeOtherTabs(event.keepTabId)
                     }
                     is WorkbenchScreen.Event.CloseAllTabs -> {
-                        coordinator?.closeAllTabs()
+                        coordinator.closeAllTabs()
                         navHistory.clearActiveDocument()
                     }
                     is WorkbenchScreen.Event.CreateNewDocument -> {
@@ -511,10 +584,41 @@ public class WorkbenchPresenter(
                                     name = title,
                                     docTypeId = DocTypeIds.Text,
                                 )
-                            coordinator?.openTab(
+                            coordinator.openTab(
                                 rootId = rootId,
                                 docId = newDoc.docId,
                                 title = title,
+                            )
+                            navHistory.recordNavigation(
+                                rootId = rootId.value,
+                                docId = newDoc.docId.value,
+                            )
+                        }
+                    }
+                    is WorkbenchScreen.Event.CreateDocument -> {
+                        scope.launch {
+                            val rootId =
+                                navHistory.activeRootId?.toRootId()
+                                    ?: treeStore.roots.value.firstOrNull()?.rootId
+                                    ?: treeStore.createRoot("Personal").rootId
+                            val randomSuffix = Random.nextInt(1000, 9999)
+                            val docId = "doc-$randomSuffix".toDocId()
+                            val effectiveAdapter = stageRegistry.adapterForOrNull(event.docTypeId)
+                            val effectiveTitle =
+                                event.title.ifBlank {
+                                    effectiveAdapter?.defaultUntitledName ?: "Untitled"
+                                }
+                            val newDoc =
+                                treeStore.createDocRef(
+                                    rootId = rootId,
+                                    docId = docId,
+                                    name = effectiveTitle,
+                                    docTypeId = event.docTypeId.toDocTypeId(),
+                                )
+                            coordinator.openTab(
+                                rootId = rootId,
+                                docId = newDoc.docId,
+                                title = effectiveTitle,
                             )
                             navHistory.recordNavigation(
                                 rootId = rootId.value,

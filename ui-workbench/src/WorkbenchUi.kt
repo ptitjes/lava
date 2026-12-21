@@ -551,6 +551,8 @@ private fun CompactWorkbenchShell(
                     activeTabId = state.activeTabId,
                     activeDocId = state.activeDocId,
                     activeRootId = state.activeRootId,
+                    activeDocumentTitle = state.activeDocumentTitle,
+                    stageAdapters = state.stageAdapters,
                     tabGroups = tabGroups,
                     onTabGroupsChange = { tabGroups = it },
                     onSelectTab = { tab ->
@@ -572,9 +574,6 @@ private fun CompactWorkbenchShell(
                             state.eventSink(WorkbenchScreen.Event.PinTab(tab.id))
                         }
                     },
-                    onCloseOtherTabs = { keepTabId ->
-                        state.eventSink(WorkbenchScreen.Event.CloseOtherTabs(keepTabId))
-                    },
                     onCloseAllTabs = {
                         state.eventSink(WorkbenchScreen.Event.CloseAllTabs)
                         tabGroups = emptyList()
@@ -582,6 +581,15 @@ private fun CompactWorkbenchShell(
                     },
                     onNewDocument = {
                         state.eventSink(WorkbenchScreen.Event.CreateNewDocument)
+                        isOpenedDocumentsOverviewOpen = false
+                    },
+                    onCreateDocument = { title, docTypeId ->
+                        state.eventSink(
+                            WorkbenchScreen.Event.CreateDocument(
+                                title = title,
+                                docTypeId = docTypeId,
+                            ),
+                        )
                         isOpenedDocumentsOverviewOpen = false
                     },
                     onDismiss = { isOpenedDocumentsOverviewOpen = false },
