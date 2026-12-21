@@ -148,6 +148,17 @@ public class LavaNetworkRoomManager(
         }
     }
 
+    /**
+     * Restarts active solo-host room sessions so newly available LAN transports can probe peers.
+     */
+    public fun restartSoloHostRooms() {
+        for ((channelId, room) in activeRooms.value) {
+            if (room.role.value == SessionRole.Host && room.roster.value.isEmpty()) {
+                roomSessionExits.load()[channelId]?.complete(Unit)
+            }
+        }
+    }
+
     private class RoomRuntime(
         val roomJob: Job,
         val proxy: RoomChannelSeamProxy,

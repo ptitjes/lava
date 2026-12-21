@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.PlyId
@@ -38,6 +40,8 @@ public class HubPlyController(
 ) : AutoCloseable {
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val stateMutex = Mutex()
+    private var currentBasePlies: List<Pair<PlyId, Loom>> = basePlies
     private val _pliesFlow = MutableStateFlow(basePlies)
     public val pliesFlow: StateFlow<List<Pair<PlyId, Loom>>> = _pliesFlow.asStateFlow()
 
@@ -63,6 +67,14 @@ public class HubPlyController(
         statusTracker?.update(status)
     }
 
+    public suspend fun updateBasePlies(newBasePlies: List<Pair<PlyId, Loom>>) {
+        stateMutex.withLock {
+            currentBasePlies = newBasePlies
+            _pliesFlow.value =
+                currentHubLoom?.let { newBasePlies + (PlyId("hub") to it) } ?: newBasePlies
+        }
+    }
+
     @Suppress("TooGenericExceptionCaught")
     public fun start() {
         val activeSettingsStore = settingsStore ?: return
@@ -74,43 +86,41 @@ public class HubPlyController(
                 initialized = true
                 currentEndpoint = endpoint
 
-                currentHubLoom?.let { old ->
-                    val _ = runCatching { old.close() }
-                }
-                currentHubLoom = null
+                val nextStatus = stateMutex.withLock {
+                    currentHubLoom?.let { old ->
+                        val _ = runCatching { old.close() }
+                    }
+                    currentHubLoom = null
 
-                val newPlies = basePlies.toMutableList()
-                if (endpoint != null) {
-                    val hubClient =
-                        try {
-                            httpClientFactory(endpoint)
-                        } catch (c: CancellationException) {
-                            throw c
-                        } catch (e: Exception) {
-                            _pliesFlow.value = basePlies
-                            updateStatus(
-                                HubConnectionStatus.Error(
+                    if (endpoint != null) {
+                        val hubClient =
+                            try {
+                                httpClientFactory(endpoint)
+                            } catch (c: CancellationException) {
+                                throw c
+                            } catch (e: Exception) {
+                                _pliesFlow.value = currentBasePlies
+                                return@withLock HubConnectionStatus.Error(
                                     reason = e.message ?: "Hub client initialization failed",
-                                ),
+                                )
+                            }
+                        val hubLoom =
+                            LavaHubLinkLoom(
+                                endpoint = endpoint,
+                                httpClient = hubClient,
+                                selfPeerId = selfPeerId,
+                                dispatcher = dispatcher,
+                                onStatusChange = { status -> updateStatus(status) },
                             )
-                            return@collect
-                        }
-                    val hubLoom =
-                        LavaHubLinkLoom(
-                            endpoint = endpoint,
-                            httpClient = hubClient,
-                            selfPeerId = selfPeerId,
-                            dispatcher = dispatcher,
-                            onStatusChange = { status -> updateStatus(status) },
-                        )
-                    currentHubLoom = hubLoom
-                    newPlies.add(PlyId("hub") to hubLoom)
-                    _pliesFlow.value = newPlies
-                    updateStatus(HubConnectionStatus.Idle)
-                } else {
-                    _pliesFlow.value = newPlies
-                    updateStatus(HubConnectionStatus.Unconfigured)
+                        currentHubLoom = hubLoom
+                        _pliesFlow.value = currentBasePlies + (PlyId("hub") to hubLoom)
+                        HubConnectionStatus.Idle
+                    } else {
+                        _pliesFlow.value = currentBasePlies
+                        HubConnectionStatus.Unconfigured
+                    }
                 }
+                updateStatus(nextStatus)
             }
         }
     }

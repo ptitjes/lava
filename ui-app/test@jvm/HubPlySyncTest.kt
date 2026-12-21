@@ -6,6 +6,7 @@ import io.github.ptitjes.lava.core.document.DocumentState
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
+import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.net.LavaNetworkRoomManager
 import io.github.ptitjes.lava.core.net.RoomAdmissionPolicy
 import io.github.ptitjes.lava.core.settings.HubEndpoint
@@ -1116,6 +1117,55 @@ val HubPlySyncTest by testSuite {
         } finally {
             appGraph.close()
             coreGraph.close()
+        }
+    }
+
+    test("HubPlyController updateBasePlies swaps base plies while preserving active hub ply.") {
+        val store = InMemoryDurableStore()
+        val identityStore = LavaIdentityStore(store)
+        val settingsStore = LavaSettingsStore(store, identityStore)
+        val tracker = HubConnectionStatusTracker()
+        val fallbackLoom = InMemoryMeshLoom(selfPeerId = PeerId("fallback-peer"))
+        val lanLoom = InMemoryMeshLoom(selfPeerId = PeerId("lan-peer"))
+        val controller =
+            HubPlyController(
+                basePlies = listOf(PlyId("inmemory") to fallbackLoom),
+                selfPeerId = PeerId("base-plies-test"),
+                settingsStore = settingsStore,
+                dispatcher = kotlinx.coroutines.Dispatchers.Default,
+                statusTracker = tracker,
+                httpClientFactory = { _ -> HttpClient { install(WebSockets) } },
+            )
+        controller.start()
+        try {
+            settingsStore.slice(HubSettings.Key).update {
+                it.copy(hubUrl = "wss://hub.test.local/ws")
+            }
+            withContext(kotlinx.coroutines.Dispatchers.Default) {
+                withTimeout(5.seconds) {
+                    tracker.status.first { it is HubConnectionStatus.Idle }
+                }
+            }
+            assertEquals(
+                listOf(PlyId("inmemory"), PlyId("hub")),
+                controller.pliesFlow.value.map { it.first },
+            )
+
+            controller.updateBasePlies(listOf(PlyId("mdns") to lanLoom))
+            assertEquals(
+                listOf(PlyId("mdns"), PlyId("hub")),
+                controller.pliesFlow.value.map { it.first },
+            )
+
+            controller.updateBasePlies(listOf(PlyId("inmemory") to fallbackLoom))
+            assertEquals(
+                listOf(PlyId("inmemory"), PlyId("hub")),
+                controller.pliesFlow.value.map { it.first },
+            )
+        } finally {
+            controller.close()
+            lanLoom.close()
+            fallbackLoom.close()
         }
     }
 }
