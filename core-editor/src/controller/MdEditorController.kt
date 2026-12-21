@@ -1117,6 +1117,36 @@ public class MdEditorController(
         }
     }
 
+    public fun indentBlock(blockId: BlockId? = null): Boolean {
+        if (_mode.value != EditorMode.Edit) return false
+        val currentRope = document.currentView
+        val targetId =
+            blockId
+                ?: currentRope
+                    .blockAt(_selection.value.focus.index.coerceIn(0, currentRope.length))
+                    .id
+        return performLocalEdit {
+            document.edit(coalesce = false) {
+                indentBlock(targetId)
+            }
+        }
+    }
+
+    public fun outdentBlock(blockId: BlockId? = null): Boolean {
+        if (_mode.value != EditorMode.Edit) return false
+        val currentRope = document.currentView
+        val targetId =
+            blockId
+                ?: currentRope
+                    .blockAt(_selection.value.focus.index.coerceIn(0, currentRope.length))
+                    .id
+        return performLocalEdit {
+            document.edit(coalesce = false) {
+                outdentBlock(targetId)
+            }
+        }
+    }
+
     public fun toggleTaskChecked(blockId: BlockId) {
         // Strictly read-only in EditorMode.View
         if (_mode.value != EditorMode.Edit) return

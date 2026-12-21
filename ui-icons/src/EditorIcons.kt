@@ -2183,4 +2183,198 @@ object EditorIcons {
             }
             .build()
     }
+
+    public val formatIndentIncrease: ImageVector by lazy {
+        ImageVector.Builder(
+                name = "format_indent_increase",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            )
+            .apply {
+                path(
+                    fill = SolidColor(Color.Black),
+                    fillAlpha = 1f,
+                    stroke = null,
+                    strokeAlpha = 1f,
+                    strokeLineWidth = 1f,
+                    strokeLineCap = StrokeCap.Butt,
+                    strokeLineJoin = StrokeJoin.Bevel,
+                    strokeLineMiter = 1f,
+                    pathFillType = PathFillType.Companion.NonZero,
+                ) {
+                    moveTo(3f, 21f)
+                    verticalLineToRelative(-2f)
+                    horizontalLineToRelative(18f)
+                    verticalLineToRelative(2f)
+                    horizontalLineTo(3f)
+                    close()
+                    moveToRelative(8f, -4f)
+                    verticalLineToRelative(-2f)
+                    horizontalLineToRelative(10f)
+                    verticalLineToRelative(2f)
+                    horizontalLineTo(11f)
+                    close()
+                    moveToRelative(0f, -4f)
+                    verticalLineToRelative(-2f)
+                    horizontalLineToRelative(10f)
+                    verticalLineToRelative(2f)
+                    horizontalLineTo(11f)
+                    close()
+                    moveToRelative(0f, -4f)
+                    verticalLineTo(7f)
+                    horizontalLineToRelative(10f)
+                    verticalLineToRelative(2f)
+                    horizontalLineTo(11f)
+                    close()
+                    moveTo(3f, 5f)
+                    verticalLineTo(3f)
+                    horizontalLineToRelative(18f)
+                    verticalLineToRelative(2f)
+                    horizontalLineTo(3f)
+                    close()
+                    moveToRelative(0f, 11f)
+                    verticalLineTo(8f)
+                    lineToRelative(4f, 4f)
+                    lineToRelative(-4f, 4f)
+                    close()
+                }
+            }
+            .build()
+    }
+
+    public val formatIndentDecrease: ImageVector by lazy {
+        ImageVector.Builder(
+                name = "format_indent_decrease",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            )
+            .apply {
+                path(
+                    fill = SolidColor(Color.Black),
+                    fillAlpha = 1f,
+                    stroke = null,
+                    strokeAlpha = 1f,
+                    strokeLineWidth = 1f,
+                    strokeLineCap = StrokeCap.Butt,
+                    strokeLineJoin = StrokeJoin.Bevel,
+                    strokeLineMiter = 1f,
+                    pathFillType = PathFillType.Companion.NonZero,
+                ) {
+                    moveTo(3f, 21f)
+                    verticalLineToRelative(-2f)
+                    horizontalLineToRelative(18f)
+                    verticalLineToRelative(2f)
+                    horizontalLineTo(3f)
+                    close()
+                    moveToRelative(8f, -4f)
+                    verticalLineToRelative(-2f)
+                    horizontalLineToRelative(10f)
+                    verticalLineToRelative(2f)
+                    horizontalLineTo(11f)
+                    close()
+                    moveToRelative(0f, -4f)
+                    verticalLineToRelative(-2f)
+                    horizontalLineToRelative(10f)
+                    verticalLineToRelative(2f)
+                    horizontalLineTo(11f)
+                    close()
+                    moveToRelative(0f, -4f)
+                    verticalLineTo(7f)
+                    horizontalLineToRelative(10f)
+                    verticalLineToRelative(2f)
+                    horizontalLineTo(11f)
+                    close()
+                    moveTo(3f, 5f)
+                    verticalLineTo(3f)
+                    horizontalLineToRelative(18f)
+                    verticalLineToRelative(2f)
+                    horizontalLineTo(3f)
+                    close()
+                    moveToRelative(4f, 11f)
+                    lineToRelative(-4f, -4f)
+                    lineToRelative(4f, -4f)
+                    verticalLineToRelative(8f)
+                    close()
+                }
+            }
+            .build()
+    }
+
+    public val horizontalRule: ImageVector by lazy {
+        ImageVector.Builder(
+                name = "horizontal_rule",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            )
+            .apply {
+                path(
+                    fill = SolidColor(Color.Black),
+                    fillAlpha = 1f,
+                    stroke = null,
+                    strokeAlpha = 1f,
+                    strokeLineWidth = 1f,
+                    strokeLineCap = StrokeCap.Butt,
+                    strokeLineJoin = StrokeJoin.Bevel,
+                    strokeLineMiter = 1f,
+                    pathFillType = PathFillType.Companion.NonZero,
+                ) {
+                    moveTo(4f, 13f)
+                    verticalLineToRelative(-2f)
+                    horizontalLineToRelative(16f)
+                    verticalLineToRelative(2f)
+                    horizontalLineTo(4f)
+                    close()
+                }
+            }
+            .build()
+    }
+
+    public val notes: ImageVector by lazy {
+        ImageVector.Builder(
+                name = "notes",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            )
+            .apply {
+                path(
+                    fill = SolidColor(Color.Black),
+                    fillAlpha = 1f,
+                    stroke = null,
+                    strokeAlpha = 1f,
+                    strokeLineWidth = 1f,
+                    strokeLineCap = StrokeCap.Butt,
+                    strokeLineJoin = StrokeJoin.Bevel,
+                    strokeLineMiter = 1f,
+                    pathFillType = PathFillType.Companion.NonZero,
+                ) {
+                    moveTo(3f, 18f)
+                    verticalLineToRelative(-2f)
+                    horizontalLineToRelative(12f)
+                    verticalLineToRelative(2f)
+                    horizontalLineTo(3f)
+                    close()
+                    moveToRelative(0f, -5f)
+                    verticalLineToRelative(-2f)
+                    horizontalLineToRelative(18f)
+                    verticalLineToRelative(2f)
+                    horizontalLineTo(3f)
+                    close()
+                    moveToRelative(0f, -5f)
+                    verticalLineTo(6f)
+                    horizontalLineToRelative(18f)
+                    verticalLineToRelative(2f)
+                    horizontalLineTo(3f)
+                    close()
+                }
+            }
+            .build()
+    }
 }

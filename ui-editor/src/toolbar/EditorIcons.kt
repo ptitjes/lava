@@ -386,3 +386,59 @@ public fun HeadingIcon(
         tint = tint,
     )
 }
+
+@Composable
+public fun ParagraphIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = lavaContentColor(),
+    size: Dp = LocalEditorIconSize.current,
+) {
+    LavaIcon(
+        imageVector = EditorIcons.notes,
+        contentDescription = null,
+        modifier = modifier.size(size),
+        tint = tint,
+    )
+}
+
+@Composable
+public fun IndentIncreaseIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = lavaContentColor(),
+    size: Dp = LocalEditorIconSize.current,
+) {
+    LavaIcon(
+        imageVector = EditorIcons.formatIndentIncrease,
+        contentDescription = null,
+        modifier = modifier.size(size),
+        tint = tint,
+    )
+}
+
+@Composable
+public fun IndentDecreaseIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = lavaContentColor(),
+    size: Dp = LocalEditorIconSize.current,
+) {
+    LavaIcon(
+        imageVector = EditorIcons.formatIndentDecrease,
+        contentDescription = null,
+        modifier = modifier.size(size),
+        tint = tint,
+    )
+}
+
+@Composable
+public fun HorizontalRuleIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = lavaContentColor(),
+    size: Dp = LocalEditorIconSize.current,
+) {
+    LavaIcon(
+        imageVector = EditorIcons.horizontalRule,
+        contentDescription = null,
+        modifier = modifier.size(size),
+        tint = tint,
+    )
+}

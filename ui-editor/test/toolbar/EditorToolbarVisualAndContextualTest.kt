@@ -9,13 +9,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.text.md.MdBlockWrapper
+import io.github.ptitjes.lava.core.text.md.MdCalloutKind
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.controller.MdLdEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
@@ -23,6 +28,10 @@ import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.kit.LavaUiCapabilities
+import io.github.ptitjes.lava.ui.kit.LavaWidthClass
+import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
+import androidx.compose.runtime.CompositionLocalProvider
 import io.github.ptitjes.lava.ui.editor.MdEditorView
 import io.github.ptitjes.lava.ui.editor.MdLdEditorView
 import io.github.ptitjes.lava.ui.editor.PresenceDensityToolbar
@@ -411,6 +420,172 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
                 onNodeWithTag("toolbar_semantic_class").assertIsDisplayed()
                 onNodeWithTag("toolbar_clear").assertIsDisplayed()
             
+            } finally {
+                ctrl.close()
+            }
+        }
+    }
+
+    testSuite("Enhanced toolbar actions: heading picker, callout picker, indent/outdent, and horizontal rule") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("heading picker action sheet selects Paragraph and Heading levels 1 through 6.") {
+            val doc = MarkdownCodec.parse("peer-a", "Sample line")
+            val ctrl = MdEditorController(document = doc)
+
+            try {
+                setContent {
+                    LavaTheme {
+                        CompositionLocalProvider(
+                            LocalLavaUiCapabilities provides
+                                LavaUiCapabilities(
+                                    widthClass = LavaWidthClass.Compact,
+                                    isTouchPlatform = true,
+                                ),
+                        ) {
+                            MdEditorView(controller = ctrl)
+                        }
+                    }
+                }
+
+                ctrl.setSelection(0, 6, triggerInlineBarSettle = false)
+                waitForIdle()
+
+                onNodeWithTag("toolbar_heading_picker").performScrollTo().performClick()
+                waitForIdle()
+
+                onNodeWithText("Normal text").assertIsDisplayed()
+                onNodeWithText("Heading 1").assertIsDisplayed()
+                onNodeWithText("Heading 4").assertIsDisplayed()
+                onNodeWithText("Heading 6").assertIsDisplayed()
+
+                onNodeWithText("Heading 4").performClick()
+                waitForIdle()
+                assertEquals(MdBlockKind.Heading(4), ctrl.rope.value.blockByIndex(0).attributes.kind)
+
+                onNodeWithTag("toolbar_heading_picker").performScrollTo().performClick()
+                waitForIdle()
+                onNodeWithText("Normal text").performClick()
+                waitForIdle()
+                assertEquals(MdBlockKind.Paragraph, ctrl.rope.value.blockByIndex(0).attributes.kind)
+            } finally {
+                ctrl.close()
+            }
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("callout picker action sheet wraps active block in any MdCalloutKind.") {
+            val doc = MarkdownCodec.parse("peer-a", "Admonition body")
+            val ctrl = MdEditorController(document = doc)
+
+            try {
+                setContent {
+                    LavaTheme {
+                        CompositionLocalProvider(
+                            LocalLavaUiCapabilities provides
+                                LavaUiCapabilities(
+                                    widthClass = LavaWidthClass.Compact,
+                                    isTouchPlatform = true,
+                                ),
+                        ) {
+                            MdEditorView(controller = ctrl)
+                        }
+                    }
+                }
+
+                ctrl.setSelection(0, 6, triggerInlineBarSettle = false)
+                waitForIdle()
+
+                onNodeWithTag("toolbar_callout").performScrollTo().performClick()
+                waitForIdle()
+
+                onNodeWithText("Warning").performClick()
+                waitForIdle()
+
+                val wrappers = ctrl.rope.value.blockByIndex(0).attributes.wrappers
+                assertTrue(wrappers.any { it is MdBlockWrapper.Callout && it.kind == MdCalloutKind.Warning })
+            } finally {
+                ctrl.close()
+            }
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("indent and outdent buttons reflect enabled state and update list nesting.") {
+            val md = """
+                - First item
+                - Second item
+            """.trimIndent()
+            val doc = MarkdownCodec.parse("peer-a", md)
+            val ctrl = MdEditorController(document = doc)
+
+            try {
+                setContent {
+                    LavaTheme {
+                        MdEditorView(controller = ctrl)
+                    }
+                }
+
+                // On first list item: cannot indent deeper (no preceding item), can outdent (in list)
+                val b0 = ctrl.rope.value.blockByIndex(0)
+                ctrl.setCollapsedCaret(b0.charRange.first)
+                waitForIdle()
+                onNodeWithTag("toolbar_indent").performScrollTo().assertIsNotEnabled()
+                onNodeWithTag("toolbar_outdent").performScrollTo().assertIsEnabled()
+
+                // On second list item: both indent and outdent are enabled
+                val b1 = ctrl.rope.value.blockByIndex(1)
+                ctrl.setCollapsedCaret(b1.charRange.first)
+                waitForIdle()
+                onNodeWithTag("toolbar_indent").performScrollTo().assertIsEnabled()
+                onNodeWithTag("toolbar_outdent").performScrollTo().assertIsEnabled()
+
+                onNodeWithTag("toolbar_indent").performClick()
+                waitForIdle()
+                assertEquals(2, ctrl.rope.value.blockByIndex(1).attributes.wrappers.size)
+
+                onNodeWithTag("toolbar_outdent").performScrollTo().performClick()
+                waitForIdle()
+                assertEquals(1, ctrl.rope.value.blockByIndex(1).attributes.wrappers.size)
+            } finally {
+                ctrl.close()
+            }
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("compact toolbar exposes all list types, indent, heading picker, link, clear, and horizontal rule.") {
+            val doc = MarkdownCodec.parse("peer-a", "Mobile editing line")
+            val ctrl = MdEditorController(document = doc)
+
+            try {
+                setContent {
+                    LavaTheme {
+                        CompositionLocalProvider(
+                            LocalLavaUiCapabilities provides
+                                LavaUiCapabilities(
+                                    widthClass = LavaWidthClass.Compact,
+                                    isTouchPlatform = true,
+                                ),
+                        ) {
+                            MdEditorView(controller = ctrl)
+                        }
+                    }
+                }
+
+                ctrl.setSelection(0, 6, triggerInlineBarSettle = false)
+                waitForIdle()
+
+                onNodeWithTag("compact_editor_toolbar_island").assertIsDisplayed()
+                onNodeWithTag("toolbar_link").performScrollTo().assertIsDisplayed()
+                onNodeWithTag("toolbar_clear").performScrollTo().assertIsDisplayed()
+                onNodeWithTag("toolbar_heading_picker").performScrollTo().assertIsDisplayed()
+                onNodeWithTag("toolbar_bullet_list").performScrollTo().assertIsDisplayed()
+                onNodeWithTag("toolbar_ordered_list").performScrollTo().assertIsDisplayed()
+                onNodeWithTag("toolbar_task_list").performScrollTo().assertIsDisplayed()
+                onNodeWithTag("toolbar_outdent").performScrollTo().assertIsDisplayed()
+                onNodeWithTag("toolbar_indent").performScrollTo().assertIsDisplayed()
+                onNodeWithTag("toolbar_quote").performScrollTo().assertIsDisplayed()
+                onNodeWithTag("toolbar_callout").performScrollTo().assertIsDisplayed()
+                onNodeWithTag("toolbar_code_block").performScrollTo().assertIsDisplayed()
+                onNodeWithTag("toolbar_horizontal_rule").performScrollTo().assertIsDisplayed()
             } finally {
                 ctrl.close()
             }

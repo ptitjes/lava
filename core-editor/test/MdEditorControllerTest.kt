@@ -12,6 +12,8 @@ import io.github.ptitjes.lava.core.text.md.MdListKind
 import io.github.ptitjes.lava.core.text.md.MdSpanStyle
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
+import io.github.ptitjes.lava.core.editor.model.EditorMode
+import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
@@ -493,6 +495,38 @@ val MdEditorControllerTest by testSuite {
             assertSame(initialTocTree, ctrl.tocTree.value)
 
             ctrl.close()
+        }
+    }
+
+    testSuite("MdEditorController indentBlock and outdentBlock") {
+        test("indents and outdents list items and rejects edits in View mode.") {
+            val doc = MarkdownCodec.parse("peer-a", "- First\n- Second")
+            val ctrl = MdEditorController(document = doc)
+
+            try {
+                val b0 = ctrl.rope.value.blockByIndex(0)
+                val b1 = ctrl.rope.value.blockByIndex(1)
+
+                // First list item has no preceding list item to indent under
+                ctrl.setCollapsedCaret(b0.charRange.first)
+                assertFalse(ctrl.indentBlock())
+
+                // Second list item indents under first and outdents back
+                ctrl.setCollapsedCaret(b1.charRange.first)
+                assertTrue(ctrl.indentBlock())
+                assertEquals(2, ctrl.rope.value.blockByIndex(1).attributes.wrappers.size)
+
+                // View mode rejects outdent
+                ctrl.setMode(EditorMode.View)
+                assertFalse(ctrl.outdentBlock())
+                assertEquals(2, ctrl.rope.value.blockByIndex(1).attributes.wrappers.size)
+
+                ctrl.setMode(EditorMode.Edit)
+                assertTrue(ctrl.outdentBlock())
+                assertEquals(1, ctrl.rope.value.blockByIndex(1).attributes.wrappers.size)
+            } finally {
+                ctrl.close()
+            }
         }
     }
 }
