@@ -211,20 +211,8 @@ public class Text(
         var modified = false
 
         val success = undoManager.undoGroup { entries ->
-            val firstAction = LinkedHashMap<FugueId, TextEditType>()
-            for (entry in entries) {
-                if (!firstAction.containsKey(entry.fugueId)) {
-                    firstAction[entry.fugueId] = entry.editType
-                }
-            }
-            val idsToDelete = ArrayList<FugueId>()
-            val idsToUndelete = ArrayList<FugueId>()
-            for ((id, editType) in firstAction) {
-                when (editType) {
-                    TextEditType.INSERT -> idsToDelete.add(id)
-                    TextEditType.DELETE -> idsToUndelete.add(id)
-                }
-            }
+            val (idsToDelete, idsToUndelete) =
+                categorizeUndoActions(entries, workingRope.compactPositions)
             val deletionsMap = HashMap<FugueId, Boolean>(idsToDelete.size + idsToUndelete.size)
             if (idsToDelete.isNotEmpty()) {
                 val res = workingState.deleteByIds(replicaId, idsToDelete)
@@ -278,18 +266,8 @@ public class Text(
         var modified = false
 
         val success = undoManager.redoGroup { entries ->
-            val lastAction = LinkedHashMap<FugueId, TextEditType>()
-            for (entry in entries) {
-                lastAction[entry.fugueId] = entry.editType
-            }
-            val idsToDelete = ArrayList<FugueId>()
-            val idsToUndelete = ArrayList<FugueId>()
-            for ((id, editType) in lastAction) {
-                when (editType) {
-                    TextEditType.INSERT -> idsToUndelete.add(id)
-                    TextEditType.DELETE -> idsToDelete.add(id)
-                }
-            }
+            val (idsToDelete, idsToUndelete) =
+                categorizeRedoActions(entries, workingRope.compactPositions)
             val deletionsMap = HashMap<FugueId, Boolean>(idsToDelete.size + idsToUndelete.size)
             if (idsToDelete.isNotEmpty()) {
                 val res = workingState.deleteByIds(replicaId, idsToDelete)
@@ -326,5 +304,51 @@ public class Text(
         }
 
         return success
+    }
+
+    private fun categorizeUndoActions(
+        entries: List<TextUndoEntry>,
+        compactPositions: Map<FugueId, FugueId>,
+    ): Pair<List<FugueId>, List<FugueId>> {
+        val firstAction = LinkedHashMap<FugueId, TextEditType>()
+        for (entry in entries) {
+            if (!firstAction.containsKey(entry.fugueId)) {
+                firstAction[entry.fugueId] = entry.editType
+            }
+        }
+        val idsToDelete = ArrayList<FugueId>()
+        val idsToUndelete = ArrayList<FugueId>()
+        for ((id, editType) in firstAction) {
+            if (compactPositions.containsKey(id)) {
+                continue
+            }
+            when (editType) {
+                TextEditType.INSERT -> idsToDelete.add(id)
+                TextEditType.DELETE -> idsToUndelete.add(id)
+            }
+        }
+        return Pair(idsToDelete, idsToUndelete)
+    }
+
+    private fun categorizeRedoActions(
+        entries: List<TextUndoEntry>,
+        compactPositions: Map<FugueId, FugueId>,
+    ): Pair<List<FugueId>, List<FugueId>> {
+        val lastAction = LinkedHashMap<FugueId, TextEditType>()
+        for (entry in entries) {
+            lastAction[entry.fugueId] = entry.editType
+        }
+        val idsToDelete = ArrayList<FugueId>()
+        val idsToUndelete = ArrayList<FugueId>()
+        for ((id, editType) in lastAction) {
+            if (compactPositions.containsKey(id)) {
+                continue
+            }
+            when (editType) {
+                TextEditType.INSERT -> idsToUndelete.add(id)
+                TextEditType.DELETE -> idsToDelete.add(id)
+            }
+        }
+        return Pair(idsToDelete, idsToUndelete)
     }
 }
