@@ -46,7 +46,7 @@ import us.tractat.kuilt.store.InMemoryDurableStore
 
 private class CloseableCompositeLoom(
     private val plies: List<Pair<PlyId, Loom>>,
-    private val httpClient: HttpClient? = null,
+    private val httpClient: HttpClient,
 ) : Loom by CompositeLoom(plies = plies), AutoCloseable {
     override fun close() {
         for ((_, ply) in plies) {
@@ -54,9 +54,7 @@ private class CloseableCompositeLoom(
                 val _ = runCatching { ply.close() }
             }
         }
-        if (httpClient != null) {
-            val _ = runCatching { httpClient.close() }
-        }
+        val _ = runCatching { httpClient.close() }
     }
 }
 
