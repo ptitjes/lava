@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
+import io.github.ptitjes.lava.core.foundation.isDefaultPersonal
+import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.ui.contracts.TreeDropPosition
 import io.github.ptitjes.lava.ui.contracts.TreeDropTarget
 import io.github.ptitjes.lava.ui.contracts.TreeItemRow
@@ -804,14 +806,16 @@ private fun LavaMenuScope.treeItemMenuItems(
 ) {
     when (row) {
         is TreeItemRow.RootRow -> {
-            item(
-                modifier = Modifier.testTag("action_share"),
-                onClick = {
-                    onDismiss()
-                    eventSink(TreeNavigatorScreen.Event.OpenShareRoot(row.rootId))
-                },
-            ) {
-                LavaText("Share")
+            if (!row.rootId.toRootId().isDefaultPersonal()) {
+                item(
+                    modifier = Modifier.testTag("action_share"),
+                    onClick = {
+                        onDismiss()
+                        eventSink(TreeNavigatorScreen.Event.OpenShareRoot(row.rootId))
+                    },
+                ) {
+                    LavaText("Share")
+                }
             }
             item(
                 modifier = Modifier.testTag("action_new_document"),

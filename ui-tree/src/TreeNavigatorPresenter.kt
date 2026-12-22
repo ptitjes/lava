@@ -15,6 +15,7 @@ import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.isDefaultPersonal
 import io.github.ptitjes.lava.core.foundation.toDocId
 import io.github.ptitjes.lava.core.foundation.toDocTypeId
 import io.github.ptitjes.lava.core.foundation.toRootId
@@ -448,10 +449,13 @@ public class TreeNavigatorPresenter(
                         joinRootDialogHolder.submit(event.uri)
                     }
                     is TreeNavigatorScreen.Event.OpenShareRoot -> {
-                        scope.launch {
-                            treeStore.setRootShared(event.rootId.toRootId(), true)
+                        val rootId = event.rootId.toRootId()
+                        if (!rootId.isDefaultPersonal()) {
+                            scope.launch {
+                                treeStore.setRootShared(rootId, true)
+                            }
+                            navigator.goTo(RootAccessPolicyScreen(event.rootId))
                         }
-                        navigator.goTo(RootAccessPolicyScreen(event.rootId))
                     }
                     is TreeNavigatorScreen.Event.UpdateSearchFilter -> {
                         searchQuery = event.query
