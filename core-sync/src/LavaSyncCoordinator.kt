@@ -967,6 +967,9 @@ public class LavaSyncCoordinator(
     }
 
     override suspend fun hostSharedRoot(rootId: RootId, wsEndpoint: String): String {
+        require(rootId != RootId.DEFAULT_PERSONAL) {
+            "The base personal root (${RootId.DEFAULT_PERSONAL.value}) cannot be shared."
+        }
         if (accessPolicyStore.getAccessPolicy(rootId) == null) {
             val ownerId =
                 identityStore.getActivePersona()?.id?.value

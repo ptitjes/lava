@@ -14,6 +14,7 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.document.DocTypeIds
+import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.toDocId
 import io.github.ptitjes.lava.core.foundation.toDocTypeId
 import io.github.ptitjes.lava.core.foundation.toRootId
@@ -29,7 +30,6 @@ import io.github.ptitjes.lava.ui.contracts.WorkbenchTreeStateProducer
 import io.github.ptitjes.lava.ui.contracts.name
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
-import kotlin.random.Random
 import kotlinx.coroutines.launch
 
 @AssistedInject
@@ -341,8 +341,7 @@ public class TreeNavigatorPresenter(
                     }
                     is TreeNavigatorScreen.Event.CreateDocument -> {
                         scope.launch {
-                            val randomSuffix = Random.nextInt(1000, 9999)
-                            val docId = "doc-${randomSuffix}"
+                            val docId = DocId.random().value
                             val extMatch =
                                 stageRegistry.findByExtension(
                                     event.title.substringAfterLast('.', ""),
