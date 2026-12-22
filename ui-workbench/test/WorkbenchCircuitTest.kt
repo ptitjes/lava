@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -1741,6 +1742,56 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    composeUiTest("CompactTopOverlayIslands renders floating collaborator avatars nearly matching island diameter.") {
+        var presenceOpened = false
+        val collaborators =
+            listOf(
+                CollaboratorRosterItem(
+                    peerId = ReplicaId("peer-alice"),
+                    displayName = "Alice",
+                    colorSlot = 0,
+                ),
+                CollaboratorRosterItem(
+                    peerId = ReplicaId("peer-bob"),
+                    displayName = "Bob",
+                    colorSlot = 1,
+                ),
+            )
+        setContent {
+            LavaTheme {
+                CompactTopOverlayIslands(
+                    state =
+                        WorkbenchScreen.State(
+                            collaborators = collaborators,
+                            localUsername = "Owner",
+                        ),
+                    onToggleDrawer = {},
+                    onOpenPresenceSheet = { presenceOpened = true },
+                )
+            }
+        }
+
+        val menuBounds = onNode(hasContentDescription("Document menu")).getUnclippedBoundsInRoot()
+        val stackNode = onNode(hasContentDescription("Active collaborators (2)"))
+        val stackBounds = stackNode.getUnclippedBoundsInRoot()
+        val menuDiameter = menuBounds.right - menuBounds.left
+        // Two 36.dp avatars overlapping by 12.dp -> 60.dp width (no enclosing pill padding).
+        val expectedStackWidth = 60.dp
+        val tolerance = 1.dp
+
+        assertTrue(
+            kotlin.math.abs((stackBounds.right - stackBounds.left - expectedStackWidth).value) <= tolerance.value,
+            "Expected floating avatar stack width ~$expectedStackWidth, got ${stackBounds.right - stackBounds.left}",
+        )
+        assertTrue(
+            kotlin.math.abs((menuDiameter - 40.dp).value) <= tolerance.value,
+            "Expected three-dots island diameter ~40.dp, got $menuDiameter",
+        )
+
+        stackNode.performClick()
+        assertTrue(presenceOpened)
     }
 }
 

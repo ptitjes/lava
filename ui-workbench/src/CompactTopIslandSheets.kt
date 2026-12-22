@@ -21,11 +21,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
@@ -70,8 +73,13 @@ public fun visibleTopIslandCollaborators(
     }
 }
 
+private val CompactTopIslandDiameter: Dp = 40.dp
+private val FloatingAvatarDiameter: Dp = 36.dp
+private val FloatingAvatarOverlap: Dp = 12.dp
+private val SheetAvatarDiameter: Dp = 28.dp
+
 /**
- * Collapsed overlapping avatar stack displayed to the left of the compact top-right actions island.
+ * Floating overlapping avatar stack displayed to the left of the compact top-right actions island.
  */
 @Composable
 public fun CompactCollaboratorAvatarStack(
@@ -82,54 +90,49 @@ public fun CompactCollaboratorAvatarStack(
     if (collaborators.isEmpty()) return
 
     val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
     val visible = collaborators.take(3)
     val overflowCount = collaborators.size - visible.size
-    val avatarSize = 28.dp
-    val overlap = 10.dp
-    val pillShape = RoundedCornerShape(24.dp)
+    val avatarSize = FloatingAvatarDiameter
+    val overlap = FloatingAvatarOverlap
+    val totalSlots = visible.size + if (overflowCount > 0) 1 else 0
+    val stackWidth = avatarSize + (avatarSize - overlap) * (totalSlots - 1).coerceAtLeast(0)
+    val floatingBadgeStyle = typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
 
-    Row(
+    Box(
         modifier =
             modifier
-                .height(40.dp)
-                .clip(pillShape)
-                .background(colors.surfaceElevated.copy(alpha = 0.94f))
+                .height(CompactTopIslandDiameter)
+                .width(stackWidth)
                 .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 8.dp)
                 .semantics {
                     contentDescription = "Active collaborators (${collaborators.size})"
                 },
-        verticalAlignment = Alignment.CenterVertically,
+        contentAlignment = Alignment.CenterStart,
     ) {
-        val totalSlots = visible.size + if (overflowCount > 0) 1 else 0
-        val stackWidth = avatarSize + (avatarSize - overlap) * (totalSlots - 1).coerceAtLeast(0)
-        Box(modifier = Modifier.width(stackWidth).height(avatarSize)) {
-            visible.forEachIndexed { index, collaborator ->
-                CompactAvatarBadge(
-                    collaborator = collaborator,
-                    modifier = Modifier.offset(x = (avatarSize - overlap) * index),
+        visible.forEachIndexed { index, collaborator ->
+            CompactAvatarBadge(
+                collaborator = collaborator,
+                size = avatarSize,
+                style = floatingBadgeStyle,
+                modifier = Modifier.offset(x = (avatarSize - overlap) * index),
+            )
+        }
+        if (overflowCount > 0) {
+            Box(
+                modifier =
+                    Modifier.offset(x = (avatarSize - overlap) * visible.size)
+                        .size(avatarSize)
+                        .clip(CircleShape)
+                        .background(colors.surfaceContainer)
+                        .border(2.dp, colors.surfaceElevated, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                LavaText(
+                    text = "+$overflowCount",
+                    style = floatingBadgeStyle,
+                    color = colors.textSecondary,
                 )
-            }
-            if (overflowCount > 0) {
-                Box(
-                    modifier =
-                        Modifier.offset(x = (avatarSize - overlap) * visible.size)
-                            .size(avatarSize)
-                            .clip(CircleShape)
-                            .background(colors.surfaceContainer)
-                            .border(2.dp, colors.surfaceElevated, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    LavaText(
-                        text = "+$overflowCount",
-                        style =
-                            LavaTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                        color = colors.textSecondary,
-                    )
-                }
             }
         }
     }
@@ -139,24 +142,30 @@ public fun CompactCollaboratorAvatarStack(
 private fun CompactAvatarBadge(
     collaborator: CollaboratorRosterItem,
     modifier: Modifier = Modifier,
+    size: Dp = SheetAvatarDiameter,
+    style: TextStyle =
+        LavaTheme.typography.labelSmall.copy(
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+        ),
 ) {
     val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
     val color = CollaboratorThemeColors.colorForSlot(collaborator.colorSlot, colors.isDark)
     val initials = collaborator.displayName.take(2).uppercase().ifEmpty { "P" }
     val ringColor = if (collaborator.isFollowed) color else colors.surfaceElevated
+    val badgeBackground = color.copy(alpha = 0.25f).compositeOver(colors.surfaceElevated)
     Box(
         modifier =
             modifier
-                .size(28.dp)
+                .size(size)
                 .clip(CircleShape)
-                .background(color.copy(alpha = 0.25f))
+                .background(badgeBackground)
                 .border(2.dp, ringColor, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         LavaText(
             text = initials,
-            style = typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+            style = style,
             color = color,
         )
     }
