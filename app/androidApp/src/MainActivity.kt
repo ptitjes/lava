@@ -13,7 +13,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.tooling.preview.Preview
+import io.github.ptitjes.lava.core.settings.AppearanceSettings
 import io.github.ptitjes.lava.net.ACCESS_LOCAL_NETWORK_PERMISSION
 import io.github.ptitjes.lava.net.hasLocalNetworkPermission
 import io.github.ptitjes.lava.net.requiresLocalNetworkPermission
@@ -65,7 +67,16 @@ class MainActivity : ComponentActivity() {
             val launchState by lavaApplication.launchState.collectAsState()
             val ready = launchState
             if (ready != null) {
-                App(circuit = ready.appGraph.circuit, initialScreen = ready.initialScreen)
+                val appearanceSettingsSlice =
+                    remember(ready.coreGraph) {
+                        ready.coreGraph.settingsStore.slice(AppearanceSettings.Key)
+                    }
+                val appearanceSettings by appearanceSettingsSlice.state.collectAsState()
+                App(
+                    circuit = ready.appGraph.circuit,
+                    initialScreen = ready.initialScreen,
+                    themeMode = appearanceSettings.themeMode,
+                )
             }
         }
     }
