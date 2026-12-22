@@ -9,5 +9,5 @@ internal interface BaseTextMetric {
     val newlineCount: Int
     val blockCount: Int
     val openedBlockIds: Set<BlockId>
-    val maxTag: Double
+    val maxTag: Long
 }

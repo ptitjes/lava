@@ -16,9 +16,9 @@ internal interface BaseTextEntity<E : BaseTextEntity<E>> {
     val openedBlockId: BlockId?
 
     /** Monotonic order tag for $O(\log N)$ entity index lookup without map shifting. */
-    val tag: Double
+    val tag: Long
 
-    fun withTag(tag: Double): E
+    fun withTag(tag: Long): E
 
     fun withDeleted(deleted: Boolean): E
 }

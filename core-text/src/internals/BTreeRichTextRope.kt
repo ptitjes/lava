@@ -13,6 +13,8 @@ import io.github.ptitjes.lava.core.text.base.SpanRange
 import io.github.ptitjes.lava.core.text.crdt.ReversibleDeletions
 import io.github.ptitjes.lava.core.text.crdt.UndoableFugue
 import io.github.ptitjes.lava.core.text.rope.MetricBTree
+import kotlinx.collections.immutable.PersistentMap
+import kotlinx.collections.immutable.persistentMapOf
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.Quilted
@@ -28,7 +30,7 @@ internal constructor(
     val blockAttributes: Map<BlockId, Block> = emptyMap(),
     val defaultBlockAttributes: Block,
     val spanAttributes: Map<SpanId, Span> = emptyMap(),
-    idToTag: Map<FugueId, Double> = emptyMap(),
+    idToTag: PersistentMap<FugueId, Long> = persistentMapOf(),
     compactPositions: Map<FugueId, FugueId> = emptyMap(),
 ) :
     BTreeBaseTextRope<RichTextEntity, RichTextMetric, Block, BTreeRichTextRope<Block, Span>>(
@@ -43,7 +45,7 @@ internal constructor(
 
     internal override fun createRope(
         tree: MetricBTree<RichTextEntity, RichTextMetric>,
-        idToTag: Map<FugueId, Double>,
+        idToTag: PersistentMap<FugueId, Long>,
         compactPositions: Map<FugueId, FugueId>,
     ): BTreeRichTextRope<Block, Span> =
         BTreeRichTextRope(
@@ -474,7 +476,7 @@ internal constructor(
                 blockAttributes = blockAttributes,
                 defaultBlockAttributes = defaultBlockAttributes,
                 spanAttributes = spanAttributes,
-                idToTag = emptyMap(),
+                idToTag = persistentMapOf(),
             )
 
         /**

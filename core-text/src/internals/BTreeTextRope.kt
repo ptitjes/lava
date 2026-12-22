@@ -5,6 +5,8 @@ import io.github.ptitjes.lava.core.text.base.BlockId
 import io.github.ptitjes.lava.core.text.crdt.ReversibleDeletions
 import io.github.ptitjes.lava.core.text.crdt.UndoableFugue
 import io.github.ptitjes.lava.core.text.rope.MetricBTree
+import kotlinx.collections.immutable.PersistentMap
+import kotlinx.collections.immutable.persistentMapOf
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
 
@@ -15,7 +17,7 @@ import us.tractat.kuilt.crdt.FugueId
 internal class BTreeTextRope
 internal constructor(
     tree: MetricBTree<TextEntity, TextMetric>,
-    idToTag: Map<FugueId, Double> = emptyMap(),
+    idToTag: PersistentMap<FugueId, Long> = persistentMapOf(),
     compactPositions: Map<FugueId, FugueId> = emptyMap(),
 ) :
     BTreeBaseTextRope<TextEntity, TextMetric, Unit, BTreeTextRope>(
@@ -27,7 +29,7 @@ internal constructor(
 
     internal override fun createRope(
         tree: MetricBTree<TextEntity, TextMetric>,
-        idToTag: Map<FugueId, Double>,
+        idToTag: PersistentMap<FugueId, Long>,
         compactPositions: Map<FugueId, FugueId>,
     ): BTreeTextRope = BTreeTextRope(tree, idToTag, compactPositions)
 
@@ -48,7 +50,7 @@ internal constructor(
         private val EMPTY: BTreeTextRope =
             BTreeTextRope(
                 tree = MetricBTree.empty(TextMetricMonoid, TextEntityMeasurer),
-                idToTag = emptyMap(),
+                idToTag = persistentMapOf(),
             )
 
         fun empty(): BTreeTextRope = EMPTY

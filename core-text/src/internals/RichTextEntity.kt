@@ -13,7 +13,7 @@ internal data class RichTextEntity(
     override val id: FugueId,
     val item: RichTextItem,
     override val deleted: Boolean,
-    override val tag: Double = 0.0,
+    override val tag: Long = 0L,
 ) : BaseTextEntity<RichTextEntity> {
     override val visibleChar: Char?
         get() =
@@ -30,7 +30,7 @@ internal data class RichTextEntity(
     override val openedBlockId: BlockId?
         get() = if (!deleted && item is RichTextItem.BlockBreak) BlockId(id) else null
 
-    override fun withTag(tag: Double): RichTextEntity = copy(tag = tag)
+    override fun withTag(tag: Long): RichTextEntity = copy(tag = tag)
 
     override fun withDeleted(deleted: Boolean): RichTextEntity = copy(deleted = deleted)
 }
