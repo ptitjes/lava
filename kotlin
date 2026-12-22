@@ -298,6 +298,24 @@ download_and_extract "Kotlin Toolchain distribution v$kotlin_cli_version" "$kotl
 
 launcher_script="$kotlin_cli_target_dir/bin/launcher.sh"
 
+# Work around Amper 0.15.0's hardcoded 30s Playwright timeout in BrowserTestTaskKt (TEST_RUN_TIMEOUT).
+# Set WASM_TEST_TIMEOUT_SECONDS=0 to disable, or 1..127 (default 120).
+wasm_test_timeout_seconds="${WASM_TEST_TIMEOUT_SECONDS:-120}"
+if [ "$wasm_test_timeout_seconds" != "0" ]; then
+  wrapper_dir=$(dirname "$(realpath "$0")")
+  patch_dir="$kotlin_cli_cache_dir/wasm-timeout-patch-${kotlin_cli_version}-${wasm_test_timeout_seconds}"
+  expected_flag="${kotlin_cli_sha256}:${wasm_test_timeout_seconds}:${kotlin_cli_target_dir}"
+  if [ -f "$patch_dir/.flag" ] && [ -f "$patch_dir/launcher.sh" ] && [ -f "$patch_dir/browser-test-timeout.jar" ] && [ "$(cat "$patch_dir/.flag")" = "$expected_flag" ]; then
+    launcher_script="$patch_dir/launcher.sh"
+  elif command -v python3 >/dev/null 2>&1 && [ -f "$wrapper_dir/scripts/patch-wasm-test-timeout.py" ]; then
+    if patched_launcher=$(python3 "$wrapper_dir/scripts/patch-wasm-test-timeout.py" "$kotlin_cli_target_dir" "$patch_dir" "$wasm_test_timeout_seconds" "$expected_flag"); then
+      if [ -n "$patched_launcher" ] && [ -f "$patched_launcher" ]; then
+        launcher_script="$patched_launcher"
+      fi
+    fi
+  fi
+fi
+
 if [ -z "${TESTBALLOON_INCLUDE_PATTERNS+x}" ]; then
   include_classes_pattern=""
   prev_is_include_classes=0
