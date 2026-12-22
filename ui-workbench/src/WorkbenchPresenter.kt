@@ -239,6 +239,7 @@ public class WorkbenchPresenter(
                 currentDocTitle = activeDocState?.title,
                 currentDocText = activeDocState?.text,
                 isInspectorVisible = isInspectorVisible,
+                isPresenceActive = navHistory.activeDocId != null,
             )
 
         val windowGeometry by coordinator.geometry.collectAsRetainedState()

@@ -40,6 +40,7 @@ public class SecondaryInspectorPresenter(
         currentDocText: String?,
         isInspectorVisible: Boolean,
         isBacklinksActive: Boolean = false,
+        isPresenceActive: Boolean = isInspectorVisible,
     ): SecondaryInspectorState {
         var activeTab by retain { mutableStateOf(InspectorTab.METADATA) }
         var expandedSections by retain {
@@ -61,7 +62,7 @@ public class SecondaryInspectorPresenter(
             observeUnlinkedMentions(isKnowledgeGraphActive, currentDocId, currentDocTitle)
 
         val presenceState =
-            if (isInspectorVisible && currentDocId != null) {
+            if (isPresenceActive && currentDocId != null) {
                 collaboratorPresenceProducer.produce(docId = currentDocId.toDocId())
             } else {
                 null
@@ -178,6 +179,7 @@ public class SecondaryInspectorPresenter(
         currentDocText: String?,
         isInspectorVisible: Boolean,
         isBacklinksActive: Boolean = false,
+        isPresenceActive: Boolean = isInspectorVisible,
     ): SecondaryInspectorState =
         produce(
             currentDocId = currentDocId,
@@ -185,5 +187,6 @@ public class SecondaryInspectorPresenter(
             currentDocText = currentDocText,
             isInspectorVisible = isInspectorVisible,
             isBacklinksActive = isBacklinksActive,
+            isPresenceActive = isPresenceActive,
         )
 }
