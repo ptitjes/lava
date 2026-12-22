@@ -56,8 +56,8 @@ public class RealCollaboratorPresenceStateProducer(
                     ),
                 )
 
-        var currentDensity by retain { mutableStateOf(PresenceDensity.FullAwareness) }
-        var isIncognitoMode by retain { mutableStateOf(false) }
+        val currentDensity by presenceService.presenceDensity.collectAsRetainedState()
+        val isIncognitoMode by presenceService.isIncognito.collectAsRetainedState()
         var currentFollowingPeerId by retain { mutableStateOf<ReplicaId?>(null) }
         var currentJumpTargetBlockId by retain { mutableStateOf<String?>(null) }
         var currentFocusPulseTimestamp by retain { mutableStateOf(0L) }
@@ -171,8 +171,17 @@ public class RealCollaboratorPresenceStateProducer(
         }
 
         val toggleIncognito: (Boolean) -> Unit = { enabled ->
-            isIncognitoMode = enabled
-            if (!isIncognitoMode) {
+            presenceService.setIncognito(enabled)
+            if (enabled) {
+                scope.launch {
+                    presenceService.removePeerPresence(docId, presenceService.localPeerId)
+                }
+            }
+        }
+
+        var wasIncognito by remember(docId) { mutableStateOf(isIncognitoMode) }
+        LaunchedEffect(docId, isIncognitoMode) {
+            if (wasIncognito && !isIncognitoMode) {
                 val sel = getCurrentSelection?.invoke()
                 if (sel != null) {
                     val startAnchor =
@@ -183,23 +192,18 @@ public class RealCollaboratorPresenceStateProducer(
                         if (sel.isCollapsed) null
                         else if (sel.anchor.index <= sel.focus.index) sel.focus.anchor
                         else sel.anchor.anchor
-                    scope.launch {
-                        presenceService.updateLocalCaret(
-                            docId = docId,
-                            offset = sel.focus.index,
-                            anchor = sel.focus.anchor,
-                            selectionStart = if (sel.isCollapsed) null else sel.minIndex,
-                            selectionEnd = if (sel.isCollapsed) null else sel.maxIndex,
-                            selectionStartAnchor = startAnchor,
-                            selectionEndAnchor = endAnchor,
-                        )
-                    }
-                }
-            } else {
-                scope.launch {
-                    presenceService.removePeerPresence(docId, presenceService.localPeerId)
+                    presenceService.updateLocalCaret(
+                        docId = docId,
+                        offset = sel.focus.index,
+                        anchor = sel.focus.anchor,
+                        selectionStart = if (sel.isCollapsed) null else sel.minIndex,
+                        selectionEnd = if (sel.isCollapsed) null else sel.maxIndex,
+                        selectionStartAnchor = startAnchor,
+                        selectionEndAnchor = endAnchor,
+                    )
                 }
             }
+            wasIncognito = isIncognitoMode
         }
 
         var lastBroadcastOffset by retain { mutableStateOf(-1) }
@@ -266,7 +270,7 @@ public class RealCollaboratorPresenceStateProducer(
             onJumpToCollaborator = jumpToPeer,
             onFollowCollaborator = followPeer,
             onStopFollowingCollaborator = { currentFollowingPeerId = null },
-            onSetPresenceDensity = { currentDensity = it },
+            onSetPresenceDensity = { presenceService.setPresenceDensity(it) },
             onToggleIncognito = toggleIncognito,
             onToggleRosterPopover = { isRosterPopoverOpenState = !isRosterPopoverOpenState },
             onClearJumpHighlight = { currentJumpTargetBlockId = null },

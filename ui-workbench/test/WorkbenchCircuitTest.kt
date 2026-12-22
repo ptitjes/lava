@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -40,6 +41,7 @@ import io.github.ptitjes.lava.core.identity.PersonaAnomalyKind
 import io.github.ptitjes.lava.core.identity.PersonaAnomalyRecord
 import io.github.ptitjes.lava.core.identity.UserIdentityState
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
+import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
 import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.tree.projection.SearchQueryService
@@ -1793,6 +1795,138 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         stackNode.performClick()
         assertTrue(presenceOpened)
     }
+
+    test("WorkbenchPresenter forwards presence density and incognito events while inspector is closed.") {
+        val densityFlow = MutableStateFlow(PresenceDensity.FullAwareness)
+        val incognitoFlow = MutableStateFlow(false)
+        val presenter = WorkbenchPresenter(
+            treeStore = mockTreeStore(
+                initialRoots = listOf(RootItemState(RootId("root-1"), "Workspace")),
+                initialTrees = mapOf(
+                    RootId("root-1") to listOf(
+                        TreeNodeItemState.DocRef(
+                            nodeId = "node-doc-1",
+                            rootId = RootId("root-1"),
+                            parentId = null,
+                            sortOrder = 0.0,
+                            docId = DocId("doc-1"),
+                            name = "Shared Doc",
+                            docTypeId = DocTypeId("markdown"),
+                        )
+                    )
+                ),
+            ),
+            documentStore = mockDocumentStore(),
+            searchQueryService = mockSearchQueryService(),
+            networkDiagnosticsService = mockNetworkDiagnosticsService(),
+            screen = WorkbenchScreen(initialRootId = "root-1", initialDocId = "doc-1"),
+            collaboratorPresenceProducer =
+                object : CollaboratorPresenceStateProducer {
+                    @Composable
+                    override fun produce(
+                        docId: DocId,
+                        rope: TextRope<*>?,
+                        onRevealBlock: ((BlockId) -> Unit)?,
+                        getCurrentSelection: (() -> EditorSelection)?,
+                    ): CollaboratorPresenceStateProducer.State {
+                        val density by densityFlow.collectAsRetainedState()
+                        val incognito by incognitoFlow.collectAsRetainedState()
+                        return CollaboratorPresenceStateProducer.State(
+                            presenceDensity = density,
+                            isIncognito = incognito,
+                            onSetPresenceDensity = { densityFlow.value = it },
+                            onToggleIncognito = { incognitoFlow.value = it },
+                        )
+                    }
+                },
+        )
+
+        presenter.test {
+            var state = awaitItem()
+            assertEquals(PresenceDensity.FullAwareness, state.presenceDensity)
+            assertFalse(state.isIncognito)
+
+            state.eventSink(WorkbenchScreen.Event.SetPresenceDensity(PresenceDensity.SubtleGutter))
+            while (state.presenceDensity != PresenceDensity.SubtleGutter) {
+                state = awaitItem()
+            }
+            assertEquals(PresenceDensity.SubtleGutter, densityFlow.value)
+
+            state.eventSink(WorkbenchScreen.Event.SetPresenceDensity(PresenceDensity.DistractionFree))
+            while (state.presenceDensity != PresenceDensity.DistractionFree) {
+                state = awaitItem()
+            }
+            assertEquals(PresenceDensity.DistractionFree, densityFlow.value)
+
+            state.eventSink(WorkbenchScreen.Event.ToggleIncognito(true))
+            while (!state.isIncognito) {
+                state = awaitItem()
+            }
+            assertTrue(incognitoFlow.value)
+
+            state.eventSink(WorkbenchScreen.Event.ToggleIncognito(false))
+            while (state.isIncognito) {
+                state = awaitItem()
+            }
+            assertFalse(incognitoFlow.value)
+
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    composeUiTest("CollaboratorPresenceSheet renders segmented remote presence control and invokes callbacks.") {
+        val densitySelections = mutableListOf<PresenceDensity>()
+        val broadcastToggles = mutableListOf<Boolean>()
+        var currentDensity by mutableStateOf(PresenceDensity.FullAwareness)
+        var broadcastEnabled by mutableStateOf(true)
+
+        setContent {
+            LavaTheme {
+                CollaboratorPresenceSheet(
+                    collaborators = emptyList(),
+                    isLocalPresenceBroadcastEnabled = broadcastEnabled,
+                    remotePresenceDensity = currentDensity,
+                    onToggleLocalPresenceBroadcast = {
+                        broadcastEnabled = it
+                        broadcastToggles.add(it)
+                    },
+                    onSelectRemotePresenceDensity = {
+                        currentDensity = it
+                        densitySelections.add(it)
+                    },
+                    onRevealCursor = {},
+                    onFollowCollaborator = {},
+                    onStopFollowingCollaborator = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        onNodeWithText("Subtle").performClick()
+        waitForIdle()
+        assertEquals(PresenceDensity.SubtleGutter, currentDensity)
+
+        onNodeWithText("Hidden").performClick()
+        waitForIdle()
+        assertEquals(PresenceDensity.DistractionFree, currentDensity)
+
+        onNodeWithText("Full").performClick()
+        waitForIdle()
+        assertEquals(PresenceDensity.FullAwareness, currentDensity)
+        assertEquals(
+            listOf(
+                PresenceDensity.SubtleGutter,
+                PresenceDensity.DistractionFree,
+                PresenceDensity.FullAwareness,
+            ),
+            densitySelections,
+        )
+
+        onNode(androidx.compose.ui.test.hasClickAction().and(androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Switch))).performClick()
+        waitForIdle()
+        assertFalse(broadcastEnabled)
+        assertEquals(listOf(false), broadcastToggles)
+    }
 }
 
 internal fun mockTreeStore(
@@ -1866,6 +2000,8 @@ private fun mockPresenceService(
     initialPresence: Map<ReplicaId, PeerPresence> = emptyMap(),
 ): PresenceService = mock {
     every { localPeerId } returns ReplicaId("local")
+    every { presenceDensity } returns MutableStateFlow(PresenceDensity.FullAwareness)
+    every { isIncognito } returns MutableStateFlow(false)
     every { observePresence(any()) } returns MutableStateFlow(initialPresence)
     every { observePresenceState(any()) } returns MutableStateFlow(
         io.github.ptitjes.lava.core.sync.PresenceState(

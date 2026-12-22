@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.crdt.ReplicaId
@@ -69,6 +70,20 @@ public interface PresenceService : AutoCloseable {
 
     public val localEvents: Flow<LocalPresenceEvent>
         get() = emptyFlow()
+
+    /** Desired cognitive presence density shared across workbench and editor views. */
+    public val presenceDensity: StateFlow<PresenceDensity>
+        get() = MutableStateFlow(PresenceDensity.FullAwareness)
+
+    /** Whether local presence broadcasting is suppressed (incognito mode). */
+    public val isIncognito: StateFlow<Boolean>
+        get() = MutableStateFlow(false)
+
+    /** Update the shared remote presence [density]. */
+    public fun setPresenceDensity(density: PresenceDensity) {}
+
+    /** Enable or disable incognito mode (suppressing local presence broadcast when [enabled]). */
+    public fun setIncognito(enabled: Boolean) {}
 
     override fun close() {}
 
@@ -154,6 +169,12 @@ public class LavaPresenceService(
     private val _localEvents = MutableSharedFlow<LocalPresenceEvent>(extraBufferCapacity = 64)
     override val localEvents: Flow<LocalPresenceEvent> = _localEvents.asSharedFlow()
 
+    private val _presenceDensity = MutableStateFlow(PresenceDensity.FullAwareness)
+    override val presenceDensity: StateFlow<PresenceDensity> = _presenceDensity.asStateFlow()
+
+    private val _isIncognito = MutableStateFlow(false)
+    override val isIncognito: StateFlow<Boolean> = _isIncognito.asStateFlow()
+
     private val localPresenceByDoc = AtomicReference<Map<DocId, PeerPresence>>(emptyMap())
     private val _allPresence =
         MutableStateFlow<Map<DocId, Map<ReplicaId, PeerPresence>>>(emptyMap())
@@ -233,6 +254,28 @@ public class LavaPresenceService(
         }
     }
 
+    override fun setPresenceDensity(density: PresenceDensity) {
+        _presenceDensity.value = density
+    }
+
+    override fun setIncognito(enabled: Boolean) {
+        val wasIncognito = _isIncognito.getAndUpdate { enabled }
+        if (enabled && !wasIncognito) {
+            val clearedDocs = localPresenceByDoc.exchange(emptyMap()).keys
+            for (docId in clearedDocs) {
+                getOrCreateFlow(docId).update { current ->
+                    val next = current - localPeerId
+                    updateStateFlow(docId, next)
+                    _allPresence.update { all ->
+                        if (next.isEmpty()) all - docId else all + (docId to next)
+                    }
+                    next
+                }
+                _localEvents.tryEmit(LocalPresenceEvent.Cleared(docId))
+            }
+        }
+    }
+
     override suspend fun updateLocalCaret(
         docId: DocId,
         offset: Int,
@@ -242,6 +285,7 @@ public class LavaPresenceService(
         selectionStartAnchor: CaretAnchor?,
         selectionEndAnchor: CaretAnchor?,
     ) {
+        if (_isIncognito.value) return
         val now = Clock.System.now().toEpochMilliseconds()
         val cursor = CursorPosition(index = offset, anchor = anchor)
         val selection =
@@ -307,6 +351,16 @@ public class LavaPresenceService(
                 if (next.isEmpty()) all - docId else all + (docId to next)
             }
             next
+        }
+        if (peerId == localPeerId) {
+            var removedLocal = false
+            localPresenceByDoc.update { current ->
+                removedLocal = docId in current
+                if (removedLocal) current - docId else current
+            }
+            if (removedLocal) {
+                _localEvents.tryEmit(LocalPresenceEvent.Cleared(docId))
+            }
         }
     }
 
