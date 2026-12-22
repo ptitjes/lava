@@ -14,6 +14,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
+import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
@@ -271,7 +272,7 @@ public class CreateLocalVaultPresenter(
 
         onStartCore()
         if (treeStore.roots.value.isEmpty()) {
-            treeStore.createRoot("Personal")
+            treeStore.createRoot("Personal", rootId = RootId.DEFAULT_PERSONAL)
         }
         bundle
     }

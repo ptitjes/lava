@@ -705,4 +705,46 @@ val DevicePairingTest by testSuite {
             identityStore.close()
         }
     }
+
+    test("Pairing merges initial default personal roots into a single root on both devices.") {
+        val loom1 = InMemoryMeshLoom(PeerId("peer-merge-1"))
+        val loom2 = InMemoryMeshLoom(PeerId("peer-merge-2"))
+        val ws1 = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-merge-1", loom = loom1)
+        val ws2 = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-merge-2", loom = loom2)
+        try {
+            ws1.identityStore.getOrCreateIdentity()
+            ws1.identityStore.setPersonalSyncSecret(ByteArray(16) { (it + 1).toByte() })
+
+            val hostRoot = ws1.treeStore.createRoot("Personal", rootId = RootId.DEFAULT_PERSONAL)
+            ws1.treeStore.createDocRef(hostRoot.rootId, DocId("doc-vacances"), "Vacances.md")
+
+            // Simulate the joining device bootstrapping an empty default personal root before catalog sync arrives
+            ws2.treeStore.createRoot("Personal", rootId = RootId.DEFAULT_PERSONAL)
+
+            val payload = ws2.devicePairingCoordinator.generatePairingPayload(ttlSeconds = 180)
+            val hostSession = ws2.devicePairingCoordinator.startPairingHostSession(payload, "Desktop")
+            val joined = ws1.devicePairingCoordinator.executeJoin(payload.pairingUri, "Desktop")
+            assertTrue(joined)
+            assertTrue(hostSession.awaitCompletion(10.seconds).isSuccess)
+            hostSession.close()
+
+            withClue("Both devices keep a single default personal root containing Vacances.md") {
+                until(15.seconds) {
+                    ws1.treeStore.roots.value.size == 1 &&
+                        ws2.treeStore.roots.value.size == 1 &&
+                        ws1.treeStore.roots.value.first().rootId == RootId.DEFAULT_PERSONAL &&
+                        ws2.treeStore.roots.value.first().rootId == RootId.DEFAULT_PERSONAL &&
+                        ws1.treeStore.observeTree(RootId.DEFAULT_PERSONAL).value.any {
+                            it.name == "Vacances.md"
+                        } &&
+                        ws2.treeStore.observeTree(RootId.DEFAULT_PERSONAL).value.any {
+                            it.name == "Vacances.md"
+                        }
+                }
+            }
+        } finally {
+            ws2.close()
+            ws1.close()
+        }
+    }
 }

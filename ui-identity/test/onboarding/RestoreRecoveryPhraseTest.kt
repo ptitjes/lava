@@ -11,6 +11,7 @@ import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.identity.HubInceptionLookup
 import io.github.ptitjes.lava.core.identity.HubInceptionLookupException
@@ -139,7 +140,8 @@ val RestoreRecoveryPhraseTest by testSuite(testConfig = TestConfig.composeUiTest
             assertTrue(securitySettings.biometricLockEnabled)
 
             // Verify default personal Root exists
-            assertTrue(coreGraph.treeStore.roots.value.isNotEmpty())
+            assertEquals(1, coreGraph.treeStore.roots.value.size)
+            assertEquals(RootId.DEFAULT_PERSONAL, coreGraph.treeStore.roots.value.first().rootId)
             assertEquals("Personal", coreGraph.treeStore.roots.value.first().name)
 
             cancelAndIgnoreRemainingEvents()
