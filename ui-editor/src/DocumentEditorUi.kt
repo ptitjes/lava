@@ -9,24 +9,28 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.presence.PresenceDensity
+import io.github.ptitjes.lava.core.presence.PresenceLifecycleCalculator
+import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.JumpToCollaborator
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.SetPresenceDensity
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.ToggleIncognito
 import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry
+import io.github.ptitjes.lava.ui.editor.canvas.LocalRemoteCarets
+import io.github.ptitjes.lava.ui.editor.canvas.ResolvedRemoteCaret
 import io.github.ptitjes.lava.ui.theme.CollaboratorThemeColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlin.time.Clock
 import us.tractat.kuilt.crdt.ReplicaId
 
 /**
@@ -72,45 +76,48 @@ public fun DocumentEditorView(
         }
     }
 
+    val rope = state.stageController.baseController.rope.value
+    val resolvedRemoteCarets =
+        remember(rope, state.remoteCarets, state.presenceDensity) {
+            if (
+                state.presenceDensity != PresenceDensity.FullAwareness ||
+                    state.remoteCarets.isEmpty()
+            ) {
+                emptyList()
+            } else {
+                val now = Clock.System.now().toEpochMilliseconds()
+                state.remoteCarets.mapNotNull { c ->
+                    val lifecycle =
+                        PresenceLifecycleCalculator.computeState(c.lastActiveTimestamp, now)
+                    if (lifecycle == PresenceLifecycleState.Disconnected) return@mapNotNull null
+                    ResolvedRemoteCaret(
+                        caret = c,
+                        resolvedOffset = c.resolveOffset(rope),
+                        selectionStart = c.resolveSelectionStart(rope),
+                        selectionEnd = c.resolveSelectionEnd(rope),
+                        opacity = lifecycle.opacity,
+                    )
+                }
+            }
+        }
+
     val presenceViewportOverlay: @Composable BoxScope.() -> Unit = {
-        val rope = state.stageController.baseController.rope.value
-        if (
-            state.presenceDensity == PresenceDensity.FullAwareness &&
-                state.remoteCarets.isNotEmpty()
-        ) {
+        if (resolvedRemoteCarets.isNotEmpty()) {
             val caretRects =
-                remember(layoutRegistry.layoutRevision, rope, state.remoteCarets) {
+                remember(layoutRegistry.layoutRevision, resolvedRemoteCarets) {
                     val map = HashMap<ReplicaId, Rect>()
-                    for (c in state.remoteCarets) {
-                        val idx = c.resolveOffset(rope)
-                        val rect = layoutRegistry.cursorRectInViewport(rope, idx)
+                    for (resolved in resolvedRemoteCarets) {
+                        val rect =
+                            layoutRegistry.cursorRectInViewport(rope, resolved.resolvedOffset)
                         if (rect != null) {
-                            map[c.peerId] = rect
-                        }
-                    }
-                    map
-                }
-            val caretPositions =
-                remember(caretRects) {
-                    caretRects.mapValues { (_, rect) -> rect.topLeft }
-                }
-            val selectionBounds =
-                remember(layoutRegistry.layoutRevision, rope, state.remoteCarets) {
-                    val map = HashMap<ReplicaId, List<Pair<Offset, Size>>>()
-                    for (c in state.remoteCarets) {
-                        val s = c.resolveSelectionStart(rope)
-                        val e = c.resolveSelectionEnd(rope)
-                        if (s != null && e != null && s != e) {
-                            map[c.peerId] = layoutRegistry.selectionRectsInViewport(rope, s, e)
+                            map[resolved.caret.peerId] = rect
                         }
                     }
                     map
                 }
             PresenceOverlay(
                 carets = state.remoteCarets,
-                caretPositions = caretPositions,
                 caretRects = caretRects,
-                selectionBounds = selectionBounds,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -137,13 +144,15 @@ public fun DocumentEditorView(
         return
     }
 
-    state.stageAdapter?.RenderStage(
-        stageController = state.stageController,
-        layoutRegistry = layoutRegistry,
-        viewportOverlayContent = presenceViewportOverlay,
-        trailingToolbarActions = presenceTrailingActions,
-        modifier = modifier,
-    )
+    CompositionLocalProvider(LocalRemoteCarets provides resolvedRemoteCarets) {
+        state.stageAdapter?.RenderStage(
+            stageController = state.stageController,
+            layoutRegistry = layoutRegistry,
+            viewportOverlayContent = presenceViewportOverlay,
+            trailingToolbarActions = presenceTrailingActions,
+            modifier = modifier,
+        )
+    }
 }
 
 @Composable
