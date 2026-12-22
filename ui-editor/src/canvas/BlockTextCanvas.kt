@@ -61,6 +61,37 @@ import io.github.ptitjes.lava.ui.theme.LavaColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.math.max
 
+internal const val DEFAULT_CARET_WIDTH_DP: Float = 2f
+internal const val DEFAULT_CARET_MIN_HEIGHT_DP: Float = 16f
+
+internal data class CaretLineGeometry(
+    val x: Float,
+    val top: Float,
+    val bottom: Float,
+    val strokeWidth: Float,
+)
+
+internal fun computeCaretLineGeometry(
+    cursorRect: Rect,
+    strokeWidth: Float,
+    minHeight: Float,
+    maxX: Float? = null,
+): CaretLineGeometry {
+    val halfStroke = strokeWidth / 2f
+    val x =
+        if (maxX != null) {
+            cursorRect.left.coerceIn(halfStroke, (maxX - halfStroke).coerceAtLeast(halfStroke))
+        } else {
+            cursorRect.left
+        }
+    return CaretLineGeometry(
+        x = x,
+        top = cursorRect.top,
+        bottom = cursorRect.bottom.coerceAtLeast(cursorRect.top + minHeight),
+        strokeWidth = strokeWidth,
+    )
+}
+
 /**
  * Hoisted caret blink animation state shared across all visible blocks in the editor viewport.
  *
@@ -350,17 +381,18 @@ public fun BlockTextCanvas(
                         textLayoutResult.layoutInput.text.length,
                     )
                 val cursorRect = textLayoutResult.getCursorRect(localCaretOffset)
-                val strokeWidth = 2.dp.toPx()
-                val x =
-                    cursorRect.left.coerceIn(
-                        strokeWidth / 2f,
-                        (size.width - strokeWidth / 2f).coerceAtLeast(strokeWidth / 2f),
+                val geometry =
+                    computeCaretLineGeometry(
+                        cursorRect = cursorRect,
+                        strokeWidth = DEFAULT_CARET_WIDTH_DP.dp.toPx(),
+                        minHeight = DEFAULT_CARET_MIN_HEIGHT_DP.dp.toPx(),
+                        maxX = size.width,
                     )
                 drawLine(
                     color = colors.accentPrimary.copy(alpha = caretAlpha),
-                    start = Offset(x, cursorRect.top),
-                    end = Offset(x, cursorRect.bottom.coerceAtLeast(cursorRect.top + 16.dp.toPx())),
-                    strokeWidth = strokeWidth,
+                    start = Offset(geometry.x, geometry.top),
+                    end = Offset(geometry.x, geometry.bottom),
+                    strokeWidth = geometry.strokeWidth,
                 )
             }
         }

@@ -59,7 +59,7 @@ public class RoomPresenceReplicator(
     private val docFilter: suspend (DocId) -> Boolean = { true },
     private val localPersonaId: PersonaId? = null,
     private val memberLookup: (PeerId) -> Member? = { null },
-    private val displayNameResolver: (PersonaId) -> String? = { null },
+    private val displayNameResolver: suspend (PersonaId) -> String? = { null },
     private val delegationAttributionResolver:
         (suspend (PersonaId) -> VerifiedDelegationDisplay?)? =
         null,
