@@ -117,6 +117,77 @@ val TextEditorControllerTest by testSuite {
             controllerB.close()
         }
 
+        test("honors newCursorPosition when committing IME text.") {
+            val doc = Text(replicaId = "peer-a")
+            doc.edit(coalesce = false) { insert(0, "Hello world") }
+            val controller = TextEditorController(document = doc)
+
+            controller.setCollapsedCaret(6)
+            controller.commitImeText("()", newCursorPosition = 0)
+            assertEquals("Hello ()world", doc.currentView.text())
+            assertEquals(6, controller.selection.value.focus.index)
+
+            controller.setCollapsedCaret(6)
+            controller.commitImeText("ab", newCursorPosition = 2)
+            assertEquals("Hello ab()world", doc.currentView.text())
+            assertEquals(9, controller.selection.value.focus.index)
+
+            controller.setCollapsedCaret(6)
+            controller.commitImeText("x", newCursorPosition = -1)
+            assertEquals("Hello xab()world", doc.currentView.text())
+            assertEquals(5, controller.selection.value.focus.index)
+
+            controller.close()
+        }
+
+        test("commits active IME composition when caret moves so subsequent commits land at the new caret.") {
+            val doc = Text(replicaId = "peer-a")
+            doc.edit(coalesce = false) { insert(0, "Hello world") }
+            val controller = TextEditorController(document = doc)
+
+            controller.setCollapsedCaret(0)
+            controller.setImeComposingText("Start ")
+            assertNotNull(controller.imeComposition.value)
+
+            // Moving caret elsewhere commits the composing text and clears imeComposition
+            controller.setCollapsedCaret(17)
+            assertNull(controller.imeComposition.value)
+            assertEquals("Start Hello world", doc.currentView.text())
+            assertEquals(17, controller.selection.value.focus.index)
+
+            // Subsequent commit inserts at the new caret position, not stale index 0
+            controller.commitImeText("!")
+            assertEquals("Start Hello world!", doc.currentView.text())
+            assertEquals(18, controller.selection.value.focus.index)
+
+            controller.close()
+        }
+
+        test("deletes surrounding text against effective text including active IME composition.") {
+            val doc = Text(replicaId = "peer-a")
+            doc.edit(coalesce = false) { insert(0, "Say ") }
+            val controller = TextEditorController(document = doc)
+
+            controller.setCollapsedCaret(4)
+            controller.setImeComposingText("helo")
+            controller.deleteSurroundingText(beforeLength = 4, afterLength = 0)
+            assertNull(controller.imeComposition.value)
+            assertEquals("Say ", doc.currentView.text())
+            assertEquals(4, controller.selection.value.focus.index)
+
+            controller.commitImeText("hello")
+            assertEquals("Say hello", doc.currentView.text())
+            assertEquals(9, controller.selection.value.focus.index)
+
+            // Cursor positioned before composing text deletes before the composing anchor
+            controller.setImeComposingText("world", compositionSelection = 0..0)
+            controller.deleteSurroundingText(beforeLength = 1, afterLength = 0)
+            assertEquals("Say hellworld", doc.currentView.text())
+            assertEquals(8, controller.selection.value.focus.index)
+
+            controller.close()
+        }
+
         test("navigates horizontally and vertically across blocks with preferredX memory.") {
             val doc = Text(replicaId = "peer-a")
             doc.edit(coalesce = false) {
