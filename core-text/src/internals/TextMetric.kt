@@ -17,9 +17,9 @@ internal data class TextMetric(
     override val newlineCount: Int,
     override val blockCount: Int,
     override val openedBlockIds: Set<BlockId> = emptySet(),
-    override val maxTag: Double = Double.NEGATIVE_INFINITY,
+    override val maxTag: Long = Long.MIN_VALUE,
 ) : BaseTextMetric {
     companion object {
-        val ZERO: TextMetric = TextMetric(0, 0, 0, 0, emptySet(), Double.NEGATIVE_INFINITY)
+        val ZERO: TextMetric = TextMetric(0, 0, 0, 0, emptySet(), Long.MIN_VALUE)
     }
 }

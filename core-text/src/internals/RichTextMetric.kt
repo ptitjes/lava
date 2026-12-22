@@ -12,7 +12,7 @@ internal data class RichTextMetric(
     val startSpanIds: Set<SpanId> = emptySet(),
     val endSpanIds: Set<SpanId> = emptySet(),
     override val openedBlockIds: Set<BlockId> = emptySet(),
-    override val maxTag: Double = Double.NEGATIVE_INFINITY,
+    override val maxTag: Long = Long.MIN_VALUE,
 ) : BaseTextMetric {
     val hasAnyAnchors: Boolean
         get() = startSpanIds.isNotEmpty() || endSpanIds.isNotEmpty()
@@ -27,7 +27,7 @@ internal data class RichTextMetric(
                 startSpanIds = emptySet(),
                 endSpanIds = emptySet(),
                 openedBlockIds = emptySet(),
-                maxTag = Double.NEGATIVE_INFINITY,
+                maxTag = Long.MIN_VALUE,
             )
     }
 }

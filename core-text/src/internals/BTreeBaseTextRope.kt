@@ -10,6 +10,9 @@ import io.github.ptitjes.lava.core.text.crdt.ReversibleDeletions
 import io.github.ptitjes.lava.core.text.rope.Measurer
 import io.github.ptitjes.lava.core.text.rope.MetricBTree
 import io.github.ptitjes.lava.core.text.rope.Monoid
+import kotlinx.collections.immutable.PersistentMap
+import kotlinx.collections.immutable.mutate
+import kotlinx.collections.immutable.persistentMapOf
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.FugueOp
@@ -26,7 +29,7 @@ internal abstract class BTreeBaseTextRope<
     Self : BTreeBaseTextRope<E, M, Block, Self>,
 >(
     internal val tree: MetricBTree<E, M>,
-    internal val idToTag: Map<FugueId, Double> = emptyMap(),
+    internal val idToTag: PersistentMap<FugueId, Long> = persistentMapOf(),
     internal val compactPositions: Map<FugueId, FugueId> = emptyMap(),
 ) : TextRope<Block>, CharSequence {
 
@@ -45,7 +48,7 @@ internal abstract class BTreeBaseTextRope<
 
     internal abstract fun createRope(
         tree: MetricBTree<E, M>,
-        idToTag: Map<FugueId, Double>,
+        idToTag: PersistentMap<FugueId, Long>,
         compactPositions: Map<FugueId, FugueId>,
     ): Self
 
@@ -308,33 +311,6 @@ internal abstract class BTreeBaseTextRope<
         return prevLookup.index + 1
     }
 
-    protected fun computeInsertTag(entityIndex: Int): Double {
-        if (tree.isEmpty()) return 0.0
-        val leftTag = if (entityIndex > 0) tree[entityIndex - 1].tag else tree[0].tag - 1.0
-        val rightTag =
-            if (entityIndex < tree.size) tree[entityIndex].tag else tree[tree.size - 1].tag + 1.0
-        val mid = (leftTag + rightTag) / 2.0
-        return if (mid == leftTag || mid == rightTag) {
-            leftTag + (rightTag - leftTag) * 0.5
-        } else {
-            mid
-        }
-    }
-
-    protected fun computeBatchInsertTags(entityIndex: Int, count: Int): DoubleArray {
-        if (count == 0) return DoubleArray(0)
-        if (tree.isEmpty()) {
-            return DoubleArray(count) { (it + 1).toDouble() }
-        }
-        val leftTag =
-            if (entityIndex > 0) tree[entityIndex - 1].tag else tree[0].tag - (count + 1).toDouble()
-        val rightTag =
-            if (entityIndex < tree.size) tree[entityIndex].tag
-            else tree[tree.size - 1].tag + (count + 1).toDouble()
-        val step = (rightTag - leftTag) / (count + 1)
-        return DoubleArray(count) { i -> leftTag + step * (i + 1) }
-    }
-
     override fun indexToPosition(index: Int): Position {
         if (index !in 0..length) {
             throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
@@ -540,13 +516,8 @@ internal abstract class BTreeBaseTextRope<
     }
 
     /** Insert a single [entity] at [entityIndex] in $O(\log N)$ time. */
-    fun insertEntity(entityIndex: Int, entity: E): Self {
-        val tag = computeInsertTag(entityIndex)
-        val entityWithTag = entity.withTag(tag)
-        val newTree = tree.insert(entityIndex, entityWithTag)
-        val newIdToTag = idToTag + (entity.id to tag)
-        return createRope(newTree, newIdToTag, compactPositions)
-    }
+    fun insertEntity(entityIndex: Int, entity: E): Self =
+        insertEntities(entityIndex, listOf(entity))
 
     /** Insert a batch of [entities] starting at [entityIndex] in $O(\log N + K)$ time. */
     fun insertEntities(entityIndex: Int, entities: List<E>): Self {
@@ -554,17 +525,49 @@ internal abstract class BTreeBaseTextRope<
             @Suppress("UNCHECKED_CAST")
             return this as Self
         }
-        if (entities.size == 1) return insertEntity(entityIndex, entities[0])
-        val tags = computeBatchInsertTags(entityIndex, entities.size)
-        val entitiesWithTags = ArrayList<E>(entities.size)
-        val newIdToTag = HashMap<FugueId, Double>(idToTag.size + entities.size)
-        newIdToTag.putAll(idToTag)
-        for (i in entities.indices) {
-            val tag = tags[i]
-            entitiesWithTags.add(entities[i].withTag(tag))
-            newIdToTag[entities[i].id] = tag
+        if (tree.isEmpty()) {
+            val count = entities.size
+            val step = Long.MAX_VALUE / (count + 1L)
+            val entitiesWithTags = ArrayList<E>(count)
+            val newIdToTag = idToTag.mutate { map ->
+                for (i in 0 until count) {
+                    val tag = step * (i + 1L)
+                    val entityWithTag = entities[i].withTag(tag)
+                    entitiesWithTags.add(entityWithTag)
+                    map[entityWithTag.id] = tag
+                }
+            }
+            val newTree = tree.insertAll(0, entitiesWithTags)
+            return createRope(newTree, newIdToTag, compactPositions)
         }
-        val newTree = tree.insertAll(entityIndex, entitiesWithTags)
+        val bounds = findRelabelWindow(tree, entityIndex, entities.size)
+        val windowEntities =
+            allocateWindowEntities(
+                tree = tree,
+                windowStart = bounds.windowStart,
+                windowEndExclusive = bounds.windowEndExclusive,
+                entityIndex = entityIndex,
+                entities = entities,
+                leftTag = bounds.leftTag,
+                rightTag = bounds.rightTag,
+            )
+
+        val newIdToTag = idToTag.mutate { map ->
+            for (entity in windowEntities) {
+                map[entity.id] = entity.tag
+            }
+        }
+
+        val newTree =
+            applyWindowUpdate(
+                tree = tree,
+                windowStart = bounds.windowStart,
+                windowEndExclusive = bounds.windowEndExclusive,
+                entityIndex = entityIndex,
+                windowEntities = windowEntities,
+                count = entities.size,
+            )
+
         return createRope(newTree, newIdToTag, compactPositions)
     }
 
@@ -622,14 +625,14 @@ internal abstract class BTreeBaseTextRope<
             monoid: Monoid<M>,
             measurer: Measurer<E, M>,
             minDegree: Int = MetricBTree.DEFAULT_MIN_DEGREE,
-            createEntity: (id: FugueId, value: T, deleted: Boolean, tag: Double) -> E,
-        ): Triple<MetricBTree<E, M>, Map<FugueId, Double>, Map<FugueId, FugueId>> {
+            createEntity: (id: FugueId, value: T, deleted: Boolean, tag: Long) -> E,
+        ): Triple<MetricBTree<E, M>, PersistentMap<FugueId, Long>, Map<FugueId, FugueId>> {
             val size = baseSequence.size
             val compactPos = extractCompactPositions(baseSequence)
             if (size == 0) {
                 return Triple(
                     MetricBTree.empty(monoid, measurer, minDegree),
-                    emptyMap(),
+                    persistentMapOf(),
                     compactPos,
                 )
             }
@@ -641,16 +644,29 @@ internal abstract class BTreeBaseTextRope<
                 }
             }
 
-            val entities = ArrayList<E>(orderedIds.size)
-            val idToTag = HashMap<FugueId, Double>(orderedIds.size)
-            for (i in orderedIds.indices) {
-                val id = orderedIds[i]
-                val item = insertsById[id] ?: continue
-                val isDel = deletions.isDeleted(id)
-                val tag = (i + 1).toDouble()
-                idToTag[id] = tag
-                entities.add(createEntity(id, item, isDel, tag))
+            val validOrderedIds = orderedIds.filter { it in insertsById }
+            if (validOrderedIds.isEmpty()) {
+                return Triple(
+                    MetricBTree.empty(monoid, measurer, minDegree),
+                    persistentMapOf(),
+                    compactPos,
+                )
             }
+
+            val count = validOrderedIds.size
+            val step = Long.MAX_VALUE / (count + 1L)
+            val entities = ArrayList<E>(count)
+            val idToTag =
+                persistentMapOf<FugueId, Long>().mutate { map ->
+                    for (i in validOrderedIds.indices) {
+                        val id = validOrderedIds[i]
+                        val item = insertsById[id]!!
+                        val isDel = deletions.isDeleted(id)
+                        val tag = step * (i + 1L)
+                        map[id] = tag
+                        entities.add(createEntity(id, item, isDel, tag))
+                    }
+                }
 
             val tree =
                 MetricBTree.fromList(
