@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.core.editor.controller.BaseEditorController
+import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
 import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry
@@ -205,9 +206,21 @@ private fun rememberSelectionHandleDragModifier(
     var fixedOppositeIndex by remember { mutableStateOf(0) }
 
     return Modifier.pointerInput(controller, layoutRegistry, kind) {
+        fun showInlineActionBarIfExpanded() {
+            if (kind != SelectionHandleKind.Caret && !controller.selection.value.isCollapsed) {
+                controller.showInlineActionBar()
+            }
+        }
+
         detectDragGestures(
             onDragStart = {
                 hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (
+                    kind != SelectionHandleKind.Caret &&
+                        controller.activeOverlay.value is ActiveEditorOverlay.InlineActionBar
+                ) {
+                    controller.dismissOverlay()
+                }
                 fixedOppositeIndex = kind.fixedOppositeIndex(controller.selection.value)
                 dragOriginViewport = kind.dragOrigin(latestAnchorRect)
                 dragAccumulated = Offset.Zero
@@ -235,8 +248,14 @@ private fun rememberSelectionHandleDragModifier(
                     )
                 }
             },
-            onDragEnd = { latestOnMagnifierSourceChange(Offset.Unspecified) },
-            onDragCancel = { latestOnMagnifierSourceChange(Offset.Unspecified) },
+            onDragEnd = {
+                latestOnMagnifierSourceChange(Offset.Unspecified)
+                showInlineActionBarIfExpanded()
+            },
+            onDragCancel = {
+                latestOnMagnifierSourceChange(Offset.Unspecified)
+                showInlineActionBarIfExpanded()
+            },
         )
     }
 }

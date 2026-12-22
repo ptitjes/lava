@@ -49,6 +49,7 @@ import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
 import io.github.ptitjes.lava.ui.kit.LavaSelectableIconButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTooltip
+import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.kit.ProvideLavaContentColor
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
@@ -274,79 +275,49 @@ public fun EditorInlineActionBar(
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
     val density = LocalDensity.current
+    val isTouchPlatform = LocalLavaUiCapabilities.current.isTouchPlatform
+    val showShortcuts = !isTouchPlatform
 
     val content: @Composable () -> Unit = {
-        Box(
-            modifier =
-                modifier
-                    .shadow(elevation = 6.dp, shape = RoundedCornerShape(8.dp))
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.surfaceElevated)
-                    .border(1.dp, colors.borderSubtle, RoundedCornerShape(8.dp))
-                    .padding(horizontal = spacing.xs, vertical = spacing.xs)
-                    .testTag("editor_inline_action_bar"),
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        val barBody: @Composable () -> Unit = {
+            Box(
+                modifier =
+                    modifier
+                        .shadow(elevation = 6.dp, shape = RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.surfaceElevated)
+                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(8.dp))
+                        .padding(horizontal = spacing.xs, vertical = spacing.xs)
+                        .testTag("editor_inline_action_bar"),
             ) {
-                if (mode == EditorMode.Edit) {
-                    inlineFormattingActions()
-
-                    if (!selection.isCollapsed) {
-                        EditorToolbarButton(
-                            icon = { CutIcon() },
-                            tooltip = "Cut (Ctrl+X / Cmd+X)",
-                            testTag = "inline_cut",
-                            onClick = onCut,
-                        )
-                        EditorToolbarButton(
-                            icon = { CopyIcon() },
-                            tooltip = "Copy (Ctrl+C / Cmd+C)",
-                            testTag = "inline_copy",
-                            onClick = onCopy,
-                        )
-                    }
-                    EditorToolbarButton(
-                        icon = { PasteIcon() },
-                        tooltip = "Paste (Ctrl+V / Cmd+V)",
-                        testTag = "inline_paste",
-                        onClick = onPaste,
-                    )
-                    if (selection.minIndex > 0 || selection.maxIndex < documentLength) {
-                        EditorToolbarButton(
-                            icon = { SelectAllIcon() },
-                            tooltip = "Select All (Ctrl+A / Cmd+A)",
-                            testTag = "inline_select_all",
-                            onClick = onSelectAll,
-                        )
-                    }
-                } else {
-                    // Strictly read-only in View mode: only Copy and Select All
-                    if (!selection.isCollapsed) {
-                        EditorToolbarButton(
-                            icon = { CopyIcon() },
-                            tooltip = "Copy (Ctrl+C / Cmd+C)",
-                            testTag = "inline_copy",
-                            onClick = onCopy,
-                        )
-                    }
-                    if (selection.minIndex > 0 || selection.maxIndex < documentLength) {
-                        EditorToolbarButton(
-                            icon = { SelectAllIcon() },
-                            tooltip = "Select All (Ctrl+A / Cmd+A)",
-                            testTag = "inline_select_all",
-                            onClick = onSelectAll,
-                        )
-                    }
-                }
+                EditorInlineActionBarRow(
+                    mode = mode,
+                    selection = selection,
+                    documentLength = documentLength,
+                    showShortcuts = showShortcuts,
+                    onCut = onCut,
+                    onCopy = onCopy,
+                    onPaste = onPaste,
+                    onSelectAll = onSelectAll,
+                    inlineFormattingActions = inlineFormattingActions,
+                )
             }
+        }
+        if (isTouchPlatform) {
+            CompositionLocalProvider(
+                LocalEditorIconSize provides 20.dp,
+                LocalCompactIslandToolbar provides true,
+                content = barBody,
+            )
+        } else {
+            barBody()
         }
     }
 
     if (selectionBoundsInWindow != null && viewportBoundsInWindow != null) {
         val verticalGapPx = with(density) { spacing.sm.roundToPx() }
         val horizontalMarginPx = with(density) { spacing.sm.roundToPx() }
+        val handleClearancePx = if (isTouchPlatform) with(density) { 24.dp.roundToPx() } else 0
         val provider =
             EditorOverlayPositionProvider(
                 anchorRectInWindow = selectionBoundsInWindow.topLineRect.toIntRect(),
@@ -354,7 +325,8 @@ public fun EditorInlineActionBar(
                 preferredPlacement = OverlayPreferredPlacement.AboveCenter,
                 verticalGapPx = verticalGapPx,
                 horizontalMarginPx = horizontalMarginPx,
-                fallbackBottomAnchorY = selectionBoundsInWindow.bottomLineRect.bottom.toInt(),
+                fallbackBottomAnchorY =
+                    selectionBoundsInWindow.bottomLineRect.bottom.toInt() + handleClearancePx,
             )
         Popup(
             popupPositionProvider = provider,
@@ -364,6 +336,68 @@ public fun EditorInlineActionBar(
         }
     } else {
         content()
+    }
+}
+
+private fun inlineActionTooltip(
+    label: String,
+    shortcut: String,
+    showShortcuts: Boolean,
+): String = if (showShortcuts) "$label ($shortcut)" else label
+
+@Composable
+private fun EditorInlineActionBarRow(
+    mode: EditorMode,
+    selection: EditorSelection,
+    documentLength: Int,
+    showShortcuts: Boolean,
+    onCut: () -> Unit,
+    onCopy: () -> Unit,
+    onPaste: () -> Unit,
+    onSelectAll: () -> Unit,
+    inlineFormattingActions: @Composable RowScope.() -> Unit,
+) {
+    val isEditable = mode == EditorMode.Edit
+    val canSelectAll = selection.minIndex > 0 || selection.maxIndex < documentLength
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (isEditable) {
+            inlineFormattingActions()
+            if (!selection.isCollapsed) {
+                EditorToolbarButton(
+                    icon = { CutIcon() },
+                    tooltip = inlineActionTooltip("Cut", "Ctrl+X / Cmd+X", showShortcuts),
+                    testTag = "inline_cut",
+                    onClick = onCut,
+                )
+            }
+        }
+        if (!selection.isCollapsed) {
+            EditorToolbarButton(
+                icon = { CopyIcon() },
+                tooltip = inlineActionTooltip("Copy", "Ctrl+C / Cmd+C", showShortcuts),
+                testTag = "inline_copy",
+                onClick = onCopy,
+            )
+        }
+        if (isEditable) {
+            EditorToolbarButton(
+                icon = { PasteIcon() },
+                tooltip = inlineActionTooltip("Paste", "Ctrl+V / Cmd+V", showShortcuts),
+                testTag = "inline_paste",
+                onClick = onPaste,
+            )
+        }
+        if (canSelectAll) {
+            EditorToolbarButton(
+                icon = { SelectAllIcon() },
+                tooltip = inlineActionTooltip("Select All", "Ctrl+A / Cmd+A", showShortcuts),
+                testTag = "inline_select_all",
+                onClick = onSelectAll,
+            )
+        }
     }
 }
 

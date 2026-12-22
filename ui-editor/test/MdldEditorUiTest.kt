@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.ui.editor
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
@@ -14,6 +15,9 @@ import io.github.ptitjes.lava.core.editor.navigation.SemanticNavigationTarget
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry
+import io.github.ptitjes.lava.ui.kit.LavaUiCapabilities
+import io.github.ptitjes.lava.ui.kit.LavaWidthClass
+import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
@@ -218,6 +222,42 @@ val MdLdEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                     assertTrue(cursorInside.left > pillRect.left && cursorInside.left < pillRect.right)
                 }
             
+            } finally {
+                ctrl.close()
+            }
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("shows clipboard-only inline action bar without duplicate formatting buttons on compact touch viewports.") {
+            val doc = MDLDCodec.parse("peer-a", "Compact semantic text")
+            val ctrl = MdLdEditorController(document = doc, docId = "doc-compact", inlineActionBarDebounceMs = 10L)
+
+            try {
+                setContent {
+                    CompositionLocalProvider(
+                        LocalLavaUiCapabilities provides
+                            LavaUiCapabilities(
+                                widthClass = LavaWidthClass.Compact,
+                                isTouchPlatform = true,
+                            ),
+                    ) {
+                        LavaTheme {
+                            MdLdEditorView(controller = ctrl)
+                        }
+                    }
+                }
+
+                ctrl.setSelection(0, 7, triggerInlineBarSettle = false)
+                ctrl.showInlineActionBar()
+                waitForIdle()
+
+                onNodeWithTag("editor_inline_action_bar").assertExists()
+                onNodeWithTag("inline_cut").assertExists()
+                onNodeWithTag("inline_copy").assertExists()
+                onNodeWithTag("inline_paste").assertExists()
+                onNodeWithTag("inline_select_all").assertExists()
+                onNodeWithTag("inline_bold").assertDoesNotExist()
+                onNodeWithTag("inline_semantic_subject").assertDoesNotExist()
             } finally {
                 ctrl.close()
             }

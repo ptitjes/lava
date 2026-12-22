@@ -420,45 +420,43 @@ public fun TextEditorView(
             // Render active overlay (in Stage 1, InlineActionBar)
             when (val overlay = activeOverlay) {
                 is ActiveEditorOverlay.InlineActionBar -> {
-                    if (!isCompact) {
-                        val selBounds =
-                            remember(layoutRegistry.layoutRevision, rope, overlay.selectionRange) {
-                                layoutRegistry.selectionAnchorBoundsInWindow(
-                                    rope,
-                                    overlay.selectionRange,
-                                )
+                    val selBounds =
+                        remember(layoutRegistry.layoutRevision, rope, overlay.selectionRange) {
+                            layoutRegistry.selectionAnchorBoundsInWindow(
+                                rope,
+                                overlay.selectionRange,
+                            )
+                        }
+                    val vpBounds = layoutRegistry.viewportBoundsInWindow
+                    EditorInlineActionBar(
+                        mode = mode,
+                        selection = selection,
+                        documentLength = rope.length,
+                        selectionBoundsInWindow = selBounds,
+                        viewportBoundsInWindow = vpBounds,
+                        onCut = {
+                            controller.cutSelection()?.let {
+                                clipboardManager.setText(AnnotatedString(it))
                             }
-                        val vpBounds = layoutRegistry.viewportBoundsInWindow
-                        EditorInlineActionBar(
-                            mode = mode,
-                            selection = selection,
-                            documentLength = rope.length,
-                            selectionBoundsInWindow = selBounds,
-                            viewportBoundsInWindow = vpBounds,
-                            onCut = {
-                                controller.cutSelection()?.let {
-                                    clipboardManager.setText(AnnotatedString(it))
-                                }
-                                onRequestFocus()
-                            },
-                            onCopy = {
-                                controller.copySelection()?.let {
-                                    clipboardManager.setText(AnnotatedString(it))
-                                }
-                                onRequestFocus()
-                            },
-                            onPaste = {
-                                clipboardManager.getText()?.text?.let {
-                                    controller.pastePlainText(it)
-                                }
-                                onRequestFocus()
-                            },
-                            onSelectAll = {
-                                controller.selectAll()
-                                onRequestFocus()
-                            },
-                        )
-                    }
+                            onRequestFocus()
+                        },
+                        onCopy = {
+                            controller.copySelection()?.let {
+                                clipboardManager.setText(AnnotatedString(it))
+                            }
+                            onRequestFocus()
+                        },
+                        onPaste = {
+                            clipboardManager.getText()?.text?.let {
+                                controller.pastePlainText(it)
+                            }
+                            onRequestFocus()
+                        },
+                        onSelectAll = {
+                            controller.selectAll()
+                            onRequestFocus()
+                        },
+                    )
                 }
                 else -> {}
             }
