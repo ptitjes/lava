@@ -35,9 +35,6 @@ import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
-
-private val SQRT_2 = sqrt(2f)
 
 private enum class SelectionHandleKind {
     Caret,
@@ -291,15 +288,14 @@ private fun TeardropHandleCanvas(
     Canvas(modifier = Modifier.fillMaxSize()) {
         when (kind) {
             SelectionHandleKind.Caret -> {
-                val side = handlePx / SQRT_2
-                val radius = side / 2f
+                val radius = handlePx / 2f
                 val centerX = size.width / 2f
                 val roundRect =
                     RoundRect(
                         left = centerX,
                         top = 0f,
-                        right = centerX + side,
-                        bottom = side,
+                        right = centerX + handlePx,
+                        bottom = handlePx,
                         topLeftCornerRadius = CornerRadius.Zero,
                         topRightCornerRadius = CornerRadius(radius, radius),
                         bottomRightCornerRadius = CornerRadius(radius, radius),
