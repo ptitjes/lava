@@ -103,50 +103,128 @@ public class EditorTextInputModifierNode(
     public fun applyEditCommands(commands: List<EditCommand>) {
         if (!enabled || controller.mode.value != EditorMode.Edit) return
         for (cmd in commands) {
-            when (cmd) {
-                is SetComposingTextCommand -> {
-                    controller.setImeComposingText(cmd.text)
-                }
-                is CommitTextCommand -> {
-                    controller.commitImeText(cmd.text)
-                }
-                is FinishComposingTextCommand -> {
-                    val active = controller.imeComposition.value
-                    if (active != null) {
-                        controller.commitImeText(active.composingText)
-                    }
-                }
-                is DeleteSurroundingTextCommand -> {
-                    controller.deleteSurroundingText(
-                        beforeLength = cmd.lengthBeforeCursor,
-                        afterLength = cmd.lengthAfterCursor,
-                    )
-                }
-                is DeleteSurroundingTextInCodePointsCommand -> {
-                    controller.deleteSurroundingText(
-                        beforeLength = cmd.lengthBeforeCursor,
-                        afterLength = cmd.lengthAfterCursor,
-                    )
-                }
-                is DeleteAllCommand -> {
-                    controller.selectAll()
-                    controller.deleteBackward()
-                }
-                is SetSelectionCommand -> {
-                    controller.setSelection(cmd.start, cmd.end)
-                }
-                is SetComposingRegionCommand -> {
-                    val rope = controller.rope.value
-                    val s = cmd.start.coerceIn(0, rope.length)
-                    val e = cmd.end.coerceIn(s, rope.length)
-                    if (s < e) {
-                        val slice = rope.text(s..<e)
-                        controller.setSelection(s, e, triggerInlineBarSettle = false)
-                        controller.setImeComposingText(slice)
-                    }
-                }
-            }
+            applyEditCommand(controller, cmd)
         }
+    }
+}
+
+private fun applyEditCommand(
+    controller: BaseEditorController<*, *, *, *>,
+    cmd: EditCommand,
+) {
+    when (cmd) {
+        is SetComposingTextCommand -> applySetComposingText(controller, cmd)
+        is CommitTextCommand -> controller.commitImeText(cmd.text, cmd.newCursorPosition)
+        is FinishComposingTextCommand -> commitActiveComposition(controller)
+        is DeleteSurroundingTextCommand ->
+            controller.deleteSurroundingText(
+                beforeLength = cmd.lengthBeforeCursor,
+                afterLength = cmd.lengthAfterCursor,
+            )
+        is DeleteSurroundingTextInCodePointsCommand ->
+            applyDeleteSurroundingInCodePoints(controller, cmd)
+        is DeleteAllCommand -> {
+            controller.selectAll()
+            controller.deleteBackward()
+        }
+        is SetSelectionCommand -> applySetSelection(controller, cmd)
+        is SetComposingRegionCommand -> applySetComposingRegion(controller, cmd)
+    }
+}
+
+private fun commitActiveComposition(controller: BaseEditorController<*, *, *, *>) {
+    val active = controller.imeComposition.value
+    if (active != null) {
+        controller.commitImeText(active.composingText)
+    }
+}
+
+private fun applySetComposingText(
+    controller: BaseEditorController<*, *, *, *>,
+    cmd: SetComposingTextCommand,
+) {
+    if (cmd.text.isEmpty()) {
+        controller.commitImeText("", cmd.newCursorPosition)
+    } else {
+        val relCursor =
+            computeImeCompositionRelativeCursor(
+                textLength = cmd.text.length,
+                newCursorPosition = cmd.newCursorPosition,
+            )
+        controller.setImeComposingText(
+            composingText = cmd.text,
+            compositionSelection = relCursor..relCursor,
+        )
+    }
+}
+
+private fun applyDeleteSurroundingInCodePoints(
+    controller: BaseEditorController<*, *, *, *>,
+    cmd: DeleteSurroundingTextInCodePointsCommand,
+) {
+    val snapshot = controller.buildImeSnapshot()
+    val beforeChars =
+        codePointCountToCharsBefore(
+            text = snapshot.text,
+            cursor = snapshot.selectionStart,
+            codePoints = cmd.lengthBeforeCursor,
+        )
+    val afterChars =
+        codePointCountToCharsAfter(
+            text = snapshot.text,
+            cursor = snapshot.selectionEnd,
+            codePoints = cmd.lengthAfterCursor,
+        )
+    controller.deleteSurroundingText(
+        beforeLength = beforeChars,
+        afterLength = afterChars,
+    )
+}
+
+private fun applySetSelection(
+    controller: BaseEditorController<*, *, *, *>,
+    cmd: SetSelectionCommand,
+) {
+    val snapshot = controller.buildImeSnapshot()
+    val s = cmd.start.coerceIn(0, snapshot.text.length)
+    val e = cmd.end.coerceIn(0, snapshot.text.length)
+    val min = minOf(s, e)
+    val max = maxOf(s, e)
+    if (min != snapshot.selectionStart || max != snapshot.selectionEnd) {
+        commitActiveComposition(controller)
+        controller.setSelection(s, e)
+    }
+}
+
+private fun applySetComposingRegion(
+    controller: BaseEditorController<*, *, *, *>,
+    cmd: SetComposingRegionCommand,
+) {
+    val snapshot = controller.buildImeSnapshot()
+    val textLen = snapshot.text.length
+    val rawStart = minOf(cmd.start, cmd.end).coerceIn(0, textLen)
+    val rawEnd = maxOf(cmd.start, cmd.end).coerceIn(rawStart, textLen)
+    if (rawStart == rawEnd) {
+        commitActiveComposition(controller)
+        return
+    }
+    if (snapshot.candidatesStart == rawStart && snapshot.candidatesEnd == rawEnd) {
+        // Already composing this exact region; keep buffered without touching CRDT.
+        return
+    }
+    val cursor = snapshot.selectionEnd
+    commitActiveComposition(controller)
+    val rope = controller.rope.value
+    val s = rawStart.coerceIn(0, rope.length)
+    val e = rawEnd.coerceIn(s, rope.length)
+    if (s < e) {
+        val slice = rope.text(s..<e)
+        val relCursor = cursor - s
+        controller.setSelection(s, e, triggerInlineBarSettle = false)
+        controller.setImeComposingText(
+            composingText = slice,
+            compositionSelection = relCursor..relCursor,
+        )
     }
 }
 
