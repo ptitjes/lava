@@ -453,6 +453,23 @@ public open class BaseEditorController<
         cancelImeComposition()
         val sel = _selection.value
         val targetStart = sel.minIndex
+        val closingPair =
+            if (!sel.isCollapsed && text.length == 1) SELECTION_WRAP_PAIRS[text[0]] else null
+
+        if (closingPair != null) {
+            val targetEnd = sel.maxIndex
+            performLocalEdit {
+                document.edit(coalesce = false) {
+                    insert(targetEnd, closingPair.toString())
+                    insert(targetStart, text)
+                }
+                setSelection(
+                    anchorIndex = sel.anchor.index + 1,
+                    focusIndex = sel.focus.index + 1,
+                )
+            }
+            return
+        }
 
         performLocalEdit {
             document.edit(coalesce = true) {
@@ -1022,6 +1039,18 @@ public open class BaseEditorController<
         var endInclusive = clamped
         while (endInclusive + 1 < len && rope[endInclusive + 1].isLetterOrDigit()) endInclusive++
         return start..endInclusive
+    }
+
+    private companion object {
+        val SELECTION_WRAP_PAIRS: Map<Char, Char> =
+            mapOf(
+                '\'' to '\'',
+                '"' to '"',
+                '`' to '`',
+                '(' to ')',
+                '[' to ']',
+                '{' to '}',
+            )
     }
 }
 
