@@ -63,27 +63,29 @@ val WorkbenchStateAndBootstrapperTest by testSuite {
         val treeStore = mockTreeStore()
         val bootstrapper = DefaultWorkbenchBootstrapper(treeStore)
 
-        // When workspace is empty, it creates MainWorkspace root but returns null coords
+        // When workspace is empty, it creates DEFAULT_PERSONAL root but returns null coords
         val initialCoords = bootstrapper.bootstrapIfNeeded(null, null)
         assertNull(initialCoords)
 
         treeStore.refreshRoots()
         val roots = treeStore.roots.value
         assertEquals(1, roots.size)
-        assertEquals(RootId("MainWorkspace"), roots[0].rootId)
+        assertEquals(RootId.DEFAULT_PERSONAL, roots[0].rootId)
+        assertEquals("Personal", roots[0].name)
 
-        val treeNodes = treeStore.observeTree(RootId("MainWorkspace")).value
+        val treeNodes = treeStore.observeTree(RootId.DEFAULT_PERSONAL).value
         assertTrue(treeNodes.none { it is TreeNodeItemState.DocRef })
 
         // When already bootstrapped and coordinates provided
-        val subsequentCoords = bootstrapper.bootstrapIfNeeded("MainWorkspace", "doc-1")
+        val subsequentCoords =
+            bootstrapper.bootstrapIfNeeded(RootId.DEFAULT_PERSONAL.value, "doc-1")
         assertNull(subsequentCoords)
 
         // When roots exist with a document and activeDocId is null
-        treeStore.createDocRef(RootId("MainWorkspace"), DocId("doc-1"), "doc-1")
-        val resolvedCoords = bootstrapper.bootstrapIfNeeded("MainWorkspace", null)
+        treeStore.createDocRef(RootId.DEFAULT_PERSONAL, DocId("doc-1"), "doc-1")
+        val resolvedCoords = bootstrapper.bootstrapIfNeeded(RootId.DEFAULT_PERSONAL.value, null)
         assertNotNull(resolvedCoords)
-        assertEquals("MainWorkspace", resolvedCoords.rootId)
+        assertEquals(RootId.DEFAULT_PERSONAL.value, resolvedCoords.rootId)
         assertEquals("doc-1", resolvedCoords.docId)
     }
 }
