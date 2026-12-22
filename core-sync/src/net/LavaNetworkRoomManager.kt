@@ -530,7 +530,7 @@ public class LavaNetworkRoomManager(
                     val candidateTimeout = config.joinAttemptTimeoutMs.milliseconds
                     val joinTimeout =
                         when {
-                            justSteppedDown -> maxOf(candidateTimeout, 1.seconds)
+                            justSteppedDown -> candidateTimeout
                             silentPeerBackoffMs != null -> minOf(candidateTimeout, 1.seconds)
                             justFastReelect -> minOf(candidateTimeout, 100.milliseconds)
                             justLostHost -> minOf(candidateTimeout, 300.milliseconds)

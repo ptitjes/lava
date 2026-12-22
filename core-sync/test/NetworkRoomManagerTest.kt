@@ -189,6 +189,7 @@ val NetworkRoomManagerTest by testSuite {
                 loom = InMemoryMeshLoom(PeerId("peer-x")),
                 peerId = "peer-x",
                 deviceKeyStore = InMemoryDeviceKeyStore(),
+                config = CoreConfig(joinAttemptTimeoutMs = 100L),
             )
             try {
                 val rootId = RootId("root-1")
@@ -208,19 +209,19 @@ val NetworkRoomManagerTest by testSuite {
                 loom = InMemoryMeshLoom(PeerId("peer-desktop")),
                 peerId = "peer-desktop",
                 deviceKeyStore = InMemoryDeviceKeyStore(),
-                config = CoreConfig(electionPriority = PlatformPriority.DESKTOP, joinAttemptTimeoutMs = 300L),
+                config = CoreConfig(electionPriority = PlatformPriority.DESKTOP, joinAttemptTimeoutMs = 100L),
             )
             val mgrMobile = LavaNetworkRoomManager(
                 loom = InMemoryMeshLoom(PeerId("peer-mobile")),
                 peerId = "peer-mobile",
                 deviceKeyStore = InMemoryDeviceKeyStore(),
-                config = CoreConfig(electionPriority = PlatformPriority.MOBILE, joinAttemptTimeoutMs = 300L),
+                config = CoreConfig(electionPriority = PlatformPriority.MOBILE, joinAttemptTimeoutMs = 100L),
             )
             val mgrWeb = LavaNetworkRoomManager(
                 loom = InMemoryMeshLoom(PeerId("peer-web")),
                 peerId = "peer-web",
                 deviceKeyStore = InMemoryDeviceKeyStore(),
-                config = CoreConfig(electionPriority = PlatformPriority.WEB, joinAttemptTimeoutMs = 300L),
+                config = CoreConfig(electionPriority = PlatformPriority.WEB, joinAttemptTimeoutMs = 100L),
             )
 
             try {
@@ -253,13 +254,13 @@ val NetworkRoomManagerTest by testSuite {
                 loom = InMemoryMeshLoom(PeerId("peer-mobile-tier")),
                 peerId = "peer-mobile-tier",
                 deviceKeyStore = InMemoryDeviceKeyStore(),
-                config = CoreConfig(electionPriority = PlatformPriority.MOBILE, joinAttemptTimeoutMs = 300L),
+                config = CoreConfig(electionPriority = PlatformPriority.MOBILE, joinAttemptTimeoutMs = 100L),
             )
             val mgrWeb = LavaNetworkRoomManager(
                 loom = InMemoryMeshLoom(PeerId("peer-web-tier")),
                 peerId = "peer-web-tier",
                 deviceKeyStore = InMemoryDeviceKeyStore(),
-                config = CoreConfig(electionPriority = PlatformPriority.WEB, joinAttemptTimeoutMs = 300L),
+                config = CoreConfig(electionPriority = PlatformPriority.WEB, joinAttemptTimeoutMs = 100L),
             )
 
             try {
@@ -286,13 +287,13 @@ val NetworkRoomManagerTest by testSuite {
                 loom = InMemoryMeshLoom(PeerId("peer-mobile")),
                 peerId = "peer-mobile",
                 deviceKeyStore = InMemoryDeviceKeyStore(),
-                config = CoreConfig(electionPriority = PlatformPriority.MOBILE, joinAttemptTimeoutMs = 300L),
+                config = CoreConfig(electionPriority = PlatformPriority.MOBILE, joinAttemptTimeoutMs = 100L),
             )
             val mgrDesktop = LavaNetworkRoomManager(
                 loom = InMemoryMeshLoom(PeerId("peer-desktop")),
                 peerId = "peer-desktop",
                 deviceKeyStore = InMemoryDeviceKeyStore(),
-                config = CoreConfig(electionPriority = PlatformPriority.DESKTOP, joinAttemptTimeoutMs = 300L),
+                config = CoreConfig(electionPriority = PlatformPriority.DESKTOP, joinAttemptTimeoutMs = 100L),
             )
 
             try {
@@ -345,13 +346,13 @@ val NetworkRoomManagerTest by testSuite {
                 loom = InMemoryMeshLoom(PeerId("peer-quilt-mobile")),
                 peerId = "peer-quilt-mobile",
                 deviceKeyStore = InMemoryDeviceKeyStore(),
-                config = CoreConfig(electionPriority = PlatformPriority.MOBILE, joinAttemptTimeoutMs = 300L),
+                config = CoreConfig(electionPriority = PlatformPriority.MOBILE, joinAttemptTimeoutMs = 100L),
             )
             val mgrDesktop = LavaNetworkRoomManager(
                 loom = InMemoryMeshLoom(PeerId("peer-quilt-desktop")),
                 peerId = "peer-quilt-desktop",
                 deviceKeyStore = InMemoryDeviceKeyStore(),
-                config = CoreConfig(electionPriority = PlatformPriority.DESKTOP, joinAttemptTimeoutMs = 300L),
+                config = CoreConfig(electionPriority = PlatformPriority.DESKTOP, joinAttemptTimeoutMs = 100L),
             )
             val quiltScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val storeMobile = HandoffEntityStore()
@@ -467,19 +468,19 @@ val NetworkRoomManagerTest by testSuite {
                 loom = InMemoryMeshLoom(PeerId("peer-host-1")),
                 peerId = "peer-host-1",
                 deviceKeyStore = InMemoryDeviceKeyStore(),
-                config = CoreConfig(electionPriority = PlatformPriority.DESKTOP, joinAttemptTimeoutMs = 300L),
+                config = CoreConfig(electionPriority = PlatformPriority.DESKTOP, joinAttemptTimeoutMs = 100L),
             )
             val mgrJoiner = LavaNetworkRoomManager(
                 loom = InMemoryMeshLoom(PeerId("peer-joiner")),
                 peerId = "peer-joiner",
                 deviceKeyStore = InMemoryDeviceKeyStore(),
-                config = CoreConfig(electionPriority = PlatformPriority.MOBILE, joinAttemptTimeoutMs = 300L),
+                config = CoreConfig(electionPriority = PlatformPriority.MOBILE, joinAttemptTimeoutMs = 100L),
             )
             val mgrHost2 = LavaNetworkRoomManager(
                 loom = InMemoryMeshLoom(PeerId("peer-host-2")),
                 peerId = "peer-host-2",
                 deviceKeyStore = InMemoryDeviceKeyStore(),
-                config = CoreConfig(electionPriority = PlatformPriority.DESKTOP, joinAttemptTimeoutMs = 300L),
+                config = CoreConfig(electionPriority = PlatformPriority.DESKTOP, joinAttemptTimeoutMs = 100L),
             )
 
             try {
@@ -647,7 +648,7 @@ val NetworkRoomManagerTest by testSuite {
                 peerId = "peer-persona-1",
                 deviceKeyStore = keyStore1,
                 roomAdmissionPolicy = RoomAdmissionPolicy.open(deviceKeyStore = keyStore1),
-                config = CoreConfig(electionPriority = PlatformPriority.DESKTOP, joinAttemptTimeoutMs = 300L),
+                config = CoreConfig(electionPriority = PlatformPriority.DESKTOP, joinAttemptTimeoutMs = 100L),
                 actAsProvider = ActAsProvider { ActAs.Persona(alice1, personaStore1) },
             )
             val mgr2 = LavaNetworkRoomManager(
@@ -655,7 +656,7 @@ val NetworkRoomManagerTest by testSuite {
                 peerId = "peer-persona-2",
                 deviceKeyStore = keyStore2,
                 roomAdmissionPolicy = RoomAdmissionPolicy.open(deviceKeyStore = keyStore2),
-                config = CoreConfig(electionPriority = PlatformPriority.MOBILE, joinAttemptTimeoutMs = 300L),
+                config = CoreConfig(electionPriority = PlatformPriority.MOBILE, joinAttemptTimeoutMs = 100L),
                 actAsProvider = ActAsProvider { ActAs.Persona(alice2, personaStore2) },
             )
 
