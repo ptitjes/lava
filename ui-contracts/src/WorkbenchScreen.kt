@@ -7,6 +7,7 @@ import com.slack.circuit.serialization.CircuitSerializable
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.core.identity.PersonaAnomalyKind
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
+import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.sync.CommitAttribution
 import io.github.ptitjes.lava.core.tree.BacklinkGroupState
 import io.github.ptitjes.lava.core.tree.OutgoingReferenceState
@@ -97,6 +98,10 @@ public sealed interface SecondaryInspectorEvent : CircuitUiEvent {
     public data class SelectTab(val tab: InspectorTab) : SecondaryInspectorEvent
 
     public data class ToggleSection(val section: InspectorSection) : SecondaryInspectorEvent
+
+    public data class SetPresenceDensity(val density: PresenceDensity) : SecondaryInspectorEvent
+
+    public data class ToggleIncognito(val enabled: Boolean) : SecondaryInspectorEvent
 }
 
 public data class SecondaryInspectorState(
@@ -112,6 +117,8 @@ public data class SecondaryInspectorState(
     val semanticAssertions: List<SemanticAssertionGroupState> = emptyList(),
     val unlinkedMentions: List<UnlinkedMentionItemState> = emptyList(),
     val collaborators: List<CollaboratorRosterItem> = emptyList(),
+    val presenceDensity: PresenceDensity = PresenceDensity.FullAwareness,
+    val isIncognito: Boolean = false,
     val latestCommitAttribution: CommitAttribution? = null,
     val eventSink: (SecondaryInspectorEvent) -> Unit = {},
 ) : CircuitUiState
@@ -204,6 +211,10 @@ public data class WorkbenchScreen(
             val title: String,
             val docTypeId: String,
         ) : Event
+
+        public data class SetPresenceDensity(val density: PresenceDensity) : Event
+
+        public data class ToggleIncognito(val enabled: Boolean) : Event
     }
 
     public data class State(
@@ -241,6 +252,8 @@ public data class WorkbenchScreen(
             inspectorState.semanticAssertions,
         val unlinkedMentions: List<UnlinkedMentionItemState> = inspectorState.unlinkedMentions,
         val collaborators: List<CollaboratorRosterItem> = inspectorState.collaborators,
+        val presenceDensity: PresenceDensity = inspectorState.presenceDensity,
+        val isIncognito: Boolean = inspectorState.isIncognito,
         val latestCommitAttribution: CommitAttribution? = inspectorState.latestCommitAttribution,
         val isUsageTourPromptVisible: Boolean = false,
         val isUsageTourActive: Boolean = false,

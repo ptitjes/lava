@@ -629,6 +629,16 @@ public class WorkbenchPresenter(
                             )
                         }
                     }
+                    is WorkbenchScreen.Event.SetPresenceDensity -> {
+                        inspectorState.eventSink(
+                            SecondaryInspectorEvent.SetPresenceDensity(event.density),
+                        )
+                    }
+                    is WorkbenchScreen.Event.ToggleIncognito -> {
+                        inspectorState.eventSink(
+                            SecondaryInspectorEvent.ToggleIncognito(event.enabled),
+                        )
+                    }
                 }
             },
         )

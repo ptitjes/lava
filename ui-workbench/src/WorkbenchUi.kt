@@ -425,10 +425,6 @@ private fun CompactWorkbenchShell(
     var isDocumentMenuOpen by remember { mutableStateOf(false) }
     var isPresenceSheetOpen by remember { mutableStateOf(false) }
     var isReadingView by remember { mutableStateOf(false) }
-    var isLocalPresenceBroadcastEnabled by remember { mutableStateOf(true) }
-    var remotePresenceDensity by remember {
-        mutableStateOf(io.github.ptitjes.lava.core.presence.PresenceDensity.FullAwareness)
-    }
     var tabGroups by remember { mutableStateOf<List<DocumentTabGroup>>(emptyList()) }
     val compactChromeState = remember { CompactChromeState() }
 
@@ -706,10 +702,14 @@ private fun CompactWorkbenchShell(
                             collaborators = state.collaborators,
                             localUsername = state.localUsername,
                         ),
-                    isLocalPresenceBroadcastEnabled = isLocalPresenceBroadcastEnabled,
-                    remotePresenceDensity = remotePresenceDensity,
-                    onToggleLocalPresenceBroadcast = { isLocalPresenceBroadcastEnabled = it },
-                    onSelectRemotePresenceDensity = { remotePresenceDensity = it },
+                    isLocalPresenceBroadcastEnabled = !state.isIncognito,
+                    remotePresenceDensity = state.presenceDensity,
+                    onToggleLocalPresenceBroadcast = { enabled ->
+                        state.eventSink(WorkbenchScreen.Event.ToggleIncognito(!enabled))
+                    },
+                    onSelectRemotePresenceDensity = { density ->
+                        state.eventSink(WorkbenchScreen.Event.SetPresenceDensity(density))
+                    },
                     onRevealCursor = {},
                     onFollowCollaborator = {},
                     onStopFollowingCollaborator = {},

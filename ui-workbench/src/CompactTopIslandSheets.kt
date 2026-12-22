@@ -39,6 +39,8 @@ import io.github.ptitjes.lava.ui.contracts.EditorTab
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.kit.LavaHorizontalDivider
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
+import io.github.ptitjes.lava.ui.kit.LavaSegment
+import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
 import io.github.ptitjes.lava.ui.kit.LavaSurface
 import io.github.ptitjes.lava.ui.kit.LavaSwitch
 import io.github.ptitjes.lava.ui.kit.LavaText
@@ -471,11 +473,11 @@ private fun RemotePresenceDensitySelector(
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
-    val modes =
+    val segments =
         listOf(
-            PresenceDensity.FullAwareness to "Full",
-            PresenceDensity.SubtleGutter to "Subtle",
-            PresenceDensity.DistractionFree to "Hidden",
+            LavaSegment(value = PresenceDensity.FullAwareness, label = "Full"),
+            LavaSegment(value = PresenceDensity.SubtleGutter, label = "Subtle"),
+            LavaSegment(value = PresenceDensity.DistractionFree, label = "Hidden"),
         )
     Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
         LavaText(
@@ -483,31 +485,12 @@ private fun RemotePresenceDensitySelector(
             style = typography.labelMedium,
             color = colors.textSecondary,
         )
-        Row(
+        LavaSegmentedControl(
+            segments = segments,
+            selected = selectedDensity,
+            onSelect = onSelect,
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-        ) {
-            for ((mode, label) in modes) {
-                val selected = selectedDensity == mode
-                val bgColor =
-                    if (selected) colors.accentPrimary.copy(alpha = 0.16f)
-                    else colors.surfaceContainer
-                val borderColor = if (selected) colors.accentPrimary else colors.borderSubtle
-                val textColor = if (selected) colors.accentPrimary else colors.textPrimary
-                Box(
-                    modifier =
-                        Modifier.weight(1f)
-                            .height(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(bgColor)
-                            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
-                            .clickable(role = Role.Button) { onSelect(mode) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    LavaText(text = label, style = typography.labelMedium, color = textColor)
-                }
-            }
-        }
+        )
     }
 }
 

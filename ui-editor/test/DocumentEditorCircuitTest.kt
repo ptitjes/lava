@@ -23,6 +23,7 @@ import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.format.markdown.insertMarkdown
 import io.github.ptitjes.lava.core.format.mdld.insertMdLd
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
+import io.github.ptitjes.lava.core.presence.LavaPresenceService
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
 import io.github.ptitjes.lava.core.presence.PresenceService
@@ -468,9 +469,19 @@ val DocumentEditorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest
                     remoteCarets = emptyList(),
                 )
             )
+            val densityFlow = MutableStateFlow(PresenceDensity.FullAwareness)
+            val incognitoFlow = MutableStateFlow(false)
             val presenceService = mock<PresenceService> {
                 every { localPeerId } returns peerId
                 every { observePresenceState(docId) } returns presenceFlow
+                every { presenceDensity } returns densityFlow
+                every { isIncognito } returns incognitoFlow
+                every { setPresenceDensity(any()) } calls { (density: PresenceDensity) ->
+                    densityFlow.value = density
+                }
+                every { setIncognito(any()) } calls { (enabled: Boolean) ->
+                    incognitoFlow.value = enabled
+                }
                 everySuspend { updateLocalCaret(any(), any(), any(), any(), any(), any(), any()) } returns Unit
                 everySuspend { removePeerPresence(any(), any()) } returns Unit
             }
@@ -617,6 +628,8 @@ val DocumentEditorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest
             val presenceService = mock<PresenceService> {
                 every { localPeerId } returns peerId
                 every { observePresenceState(docId) } returns presenceFlow
+                every { presenceDensity } returns MutableStateFlow(PresenceDensity.FullAwareness)
+                every { isIncognito } returns MutableStateFlow(false)
             }
             val producer = RealCollaboratorPresenceStateProducer(presenceService)
             val testPresenter = object : Presenter<CollaboratorPresenceStateProducer.State> {
@@ -710,10 +723,20 @@ val DocumentEditorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest
 
             val plainPresenceFlow = MutableStateFlow(PresenceState(plainDocId, peerId, emptyList()))
             val mdPresenceFlow = MutableStateFlow(PresenceState(mdDocId, peerId, emptyList()))
+            val densityFlow = MutableStateFlow(PresenceDensity.FullAwareness)
+            val incognitoFlow = MutableStateFlow(false)
             val presenceService = mock<PresenceService> {
                 every { localPeerId } returns peerId
                 every { observePresenceState(plainDocId) } returns plainPresenceFlow
                 every { observePresenceState(mdDocId) } returns mdPresenceFlow
+                every { presenceDensity } returns densityFlow
+                every { isIncognito } returns incognitoFlow
+                every { setPresenceDensity(any()) } calls { (density: PresenceDensity) ->
+                    densityFlow.value = density
+                }
+                every { setIncognito(any()) } calls { (enabled: Boolean) ->
+                    incognitoFlow.value = enabled
+                }
                 everySuspend { updateLocalCaret(any(), any(), any(), any(), any(), any(), any()) } returns Unit
                 everySuspend { removePeerPresence(any(), any()) } returns Unit
             }
@@ -938,9 +961,19 @@ val DocumentEditorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest
                 val selEndAnchor: CaretAnchor?,
             )
             val captured = mutableListOf<CapturedUpdate>()
+            val densityFlow = MutableStateFlow(PresenceDensity.FullAwareness)
+            val incognitoFlow = MutableStateFlow(false)
             val presenceService = mock<PresenceService> {
                 every { localPeerId } returns peerId
                 every { observePresenceState(docId) } returns presenceFlow
+                every { presenceDensity } returns densityFlow
+                every { isIncognito } returns incognitoFlow
+                every { setPresenceDensity(any()) } calls { (density: PresenceDensity) ->
+                    densityFlow.value = density
+                }
+                every { setIncognito(any()) } calls { (enabled: Boolean) ->
+                    incognitoFlow.value = enabled
+                }
                 everySuspend { updateLocalCaret(any(), any(), any(), any(), any(), any(), any()) } calls { args ->
                     captured.add(
                         CapturedUpdate(
@@ -1014,6 +1047,95 @@ val DocumentEditorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest
                 }
             } finally {
                 controller.close()
+            }
+        }
+
+        test("shares presence density and incognito state across independent producers and re-broadcasts selection on resume") {
+            val docId = DocId("doc-shared-prefs")
+            val presenceService = LavaPresenceService(localPeerId = ReplicaId("peer-local"))
+            val textDoc = Text("peer-local").apply {
+                edit(coalesce = false) { insert(0, "Hello world") }
+            }
+            val controller = TextEditorController(document = textDoc)
+            controller.setCollapsedCaret(5)
+
+            val workbenchProducer = RealCollaboratorPresenceStateProducer(presenceService)
+            val editorProducer = RealCollaboratorPresenceStateProducer(presenceService)
+
+            data class DualPresenceState(
+                val workbench: CollaboratorPresenceStateProducer.State,
+                val editor: CollaboratorPresenceStateProducer.State,
+            ) : com.slack.circuit.runtime.CircuitUiState
+
+            val combinedPresenter = object : Presenter<DualPresenceState> {
+                @Composable
+                override fun present(): DualPresenceState =
+                    DualPresenceState(
+                        workbench = workbenchProducer.produce(docId = docId),
+                        editor =
+                            editorProducer.produce(
+                                docId = docId,
+                                rope = controller.rope.value,
+                                getCurrentSelection = { controller.selection.value },
+                            ),
+                    )
+            }
+
+            try {
+                combinedPresenter.test {
+                    var (workbenchState, editorState) = awaitItem()
+                    assertEquals(PresenceDensity.FullAwareness, workbenchState.presenceDensity)
+                    assertEquals(PresenceDensity.FullAwareness, editorState.presenceDensity)
+                    assertEquals(false, workbenchState.isIncognito)
+                    assertEquals(false, editorState.isIncognito)
+
+                    // Workbench updates density -> editor sees it immediately
+                    workbenchState.onSetPresenceDensity(PresenceDensity.SubtleGutter)
+                    while (editorState.presenceDensity != PresenceDensity.SubtleGutter) {
+                        val next = awaitItem()
+                        workbenchState = next.workbench
+                        editorState = next.editor
+                    }
+                    assertEquals(PresenceDensity.SubtleGutter, workbenchState.presenceDensity)
+                    assertEquals(PresenceDensity.SubtleGutter, editorState.presenceDensity)
+
+                    // Publish an initial caret, then disable broadcast from workbench producer
+                    editorState.broadcastCaret(5, null, null, controller.selection.value.focus.anchor, null, null)
+                    var attempts = 0
+                    while (presenceService.currentLocalPresence()[docId] == null && attempts < 50) {
+                        kotlinx.coroutines.delay(10)
+                        attempts++
+                    }
+                    assertNotNull(presenceService.currentLocalPresence()[docId])
+
+                    workbenchState.onToggleIncognito(true)
+                    while (!editorState.isIncognito) {
+                        val next = awaitItem()
+                        workbenchState = next.workbench
+                        editorState = next.editor
+                    }
+                    assertTrue(workbenchState.isIncognito)
+                    assertNull(presenceService.currentLocalPresence()[docId])
+
+                    // Re-enable broadcast from workbench producer -> editor re-broadcasts its selection
+                    workbenchState.onToggleIncognito(false)
+                    while (editorState.isIncognito) {
+                        val next = awaitItem()
+                        workbenchState = next.workbench
+                        editorState = next.editor
+                    }
+                    var resumed = 0
+                    while (presenceService.currentLocalPresence()[docId] == null && resumed < 50) {
+                        kotlinx.coroutines.delay(10)
+                        resumed++
+                    }
+                    assertEquals(5, presenceService.currentLocalPresence()[docId]?.cursor?.index)
+
+                    cancelAndIgnoreRemainingEvents()
+                }
+            } finally {
+                controller.close()
+                presenceService.close()
             }
         }
     }

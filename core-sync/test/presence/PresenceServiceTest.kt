@@ -105,5 +105,66 @@ val PresenceServiceTest by testSuite {
             job.cancel()
             service.close()
         }
+
+        test("updates shared presence density and clears local presence when incognito is enabled.") {
+            val service = LavaPresenceService(localPeerId = ReplicaId("peer-local"))
+            val docId = DocId("doc-incognito")
+            val events = mutableListOf<LocalPresenceEvent>()
+            val collector = launch { service.localEvents.collect { events.add(it) } }
+            // Ensure collector is subscribed before emitting events
+            delay(10.milliseconds)
+
+            assertEquals(PresenceDensity.FullAwareness, service.presenceDensity.value)
+            service.setPresenceDensity(PresenceDensity.SubtleGutter)
+            assertEquals(PresenceDensity.SubtleGutter, service.presenceDensity.value)
+
+            service.updateLocalCaret(docId = docId, offset = 7)
+            assertNotNull(service.currentLocalPresence()[docId])
+            assertNotNull(service.observePresence(docId).value[ReplicaId("peer-local")])
+
+            // Enabling incognito clears local presence, emits Cleared, and suppresses future updates
+            service.setIncognito(true)
+            assertTrue(service.isIncognito.value)
+            assertNull(service.currentLocalPresence()[docId])
+            assertNull(service.observePresence(docId).value[ReplicaId("peer-local")])
+            until(2.seconds) { events.any { it is LocalPresenceEvent.Cleared && it.docId == docId } }
+
+            service.updateLocalCaret(docId = docId, offset = 12)
+            assertNull(service.currentLocalPresence()[docId])
+
+            // Disabling incognito re-enables local presence broadcasting
+            service.setIncognito(false)
+            service.updateLocalCaret(docId = docId, offset = 14)
+            assertEquals(14, service.currentLocalPresence()[docId]?.cursor?.index)
+
+            // Direct removePeerPresence for local peer also clears localPresenceByDoc and emits Cleared
+            val clearedBefore = events.count { it is LocalPresenceEvent.Cleared && it.docId == docId }
+            service.removePeerPresence(docId, ReplicaId("peer-local"))
+            assertNull(service.currentLocalPresence()[docId])
+            until(2.seconds) {
+                events.count { it is LocalPresenceEvent.Cleared && it.docId == docId } == clearedBefore + 1
+            }
+
+            // Removing a remote peer does not emit LocalPresenceEvent.Cleared
+            val remotePeer = ReplicaId("peer-remote")
+            service.updateRemotePresence(
+                docId,
+                PeerPresence(
+                    peerId = remotePeer,
+                    cursor = CursorPosition(index = 3, anchor = null),
+                    selection = null,
+                    updatedAt = 500L,
+                ),
+            )
+            service.removePeerPresence(docId, remotePeer)
+            delay(20.milliseconds)
+            assertEquals(
+                clearedBefore + 1,
+                events.count { it is LocalPresenceEvent.Cleared && it.docId == docId },
+            )
+
+            collector.cancel()
+            service.close()
+        }
     }
 }

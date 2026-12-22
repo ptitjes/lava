@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import com.slack.circuit.retained.collectAsRetainedState
 import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.foundation.toDocId
+import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.sync.SyncCoordinator
 import io.github.ptitjes.lava.core.tree.projection.SearchQueryService
 import io.github.ptitjes.lava.ui.contracts.CollaboratorPresenceStateProducer
@@ -61,22 +62,12 @@ public class SecondaryInspectorPresenter(
         val unlinkedMentions =
             observeUnlinkedMentions(isKnowledgeGraphActive, currentDocId, currentDocTitle)
 
-        val presenceState =
-            if (isPresenceActive && currentDocId != null) {
-                collaboratorPresenceProducer.produce(docId = currentDocId.toDocId())
-            } else {
-                null
-            }
+        val presenceState = observePresenceState(isPresenceActive, currentDocId)
         val collaborators = presenceState?.collaborators ?: emptyList()
-        val latestCommitAttribution by
-            remember(isInspectorVisible, currentDocId, syncCoordinator) {
-                    if (isInspectorVisible && currentDocId != null && syncCoordinator != null) {
-                        syncCoordinator.observeLatestCommitAttribution(currentDocId.toDocId())
-                    } else {
-                        flowOf(null)
-                    }
-                }
-                .collectAsRetainedState(initial = null)
+        val presenceDensity = presenceState?.presenceDensity ?: PresenceDensity.FullAwareness
+        val isIncognito = presenceState?.isIncognito ?: false
+        val latestCommitAttribution =
+            observeLatestCommitAttribution(isInspectorVisible, currentDocId)
 
         return SecondaryInspectorState(
             activeTab = activeTab,
@@ -86,6 +77,8 @@ public class SecondaryInspectorPresenter(
             semanticAssertions = semanticAssertions,
             unlinkedMentions = unlinkedMentions,
             collaborators = collaborators,
+            presenceDensity = presenceDensity,
+            isIncognito = isIncognito,
             latestCommitAttribution = latestCommitAttribution,
             eventSink = { event ->
                 when (event) {
@@ -98,10 +91,36 @@ public class SecondaryInspectorPresenter(
                                 expandedSections + event.section
                             }
                     }
+                    is SecondaryInspectorEvent.SetPresenceDensity -> {
+                        presenceState?.onSetPresenceDensity?.invoke(event.density)
+                    }
+                    is SecondaryInspectorEvent.ToggleIncognito -> {
+                        presenceState?.onToggleIncognito?.invoke(event.enabled)
+                    }
                 }
             },
         )
     }
+
+    @Composable
+    private fun observePresenceState(isActive: Boolean, currentDocId: String?) =
+        if (isActive && currentDocId != null) {
+            collaboratorPresenceProducer.produce(docId = currentDocId.toDocId())
+        } else {
+            null
+        }
+
+    @Composable
+    private fun observeLatestCommitAttribution(isActive: Boolean, currentDocId: String?) =
+        remember(isActive, currentDocId, syncCoordinator) {
+                if (isActive && currentDocId != null && syncCoordinator != null) {
+                    syncCoordinator.observeLatestCommitAttribution(currentDocId.toDocId())
+                } else {
+                    flowOf(null)
+                }
+            }
+            .collectAsRetainedState(initial = null)
+            .value
 
     @Composable
     private fun observeIncomingBacklinks(isActive: Boolean, currentDocId: String?) =
