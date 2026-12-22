@@ -31,11 +31,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.core.presence.PresenceBadgeState
@@ -44,6 +47,9 @@ import io.github.ptitjes.lava.core.presence.PresenceLifecycleCalculator
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
 import io.github.ptitjes.lava.core.sync.PresenceCaret
 import io.github.ptitjes.lava.ui.components.StatusBadge
+import io.github.ptitjes.lava.ui.editor.canvas.DEFAULT_CARET_MIN_HEIGHT_DP
+import io.github.ptitjes.lava.ui.editor.canvas.DEFAULT_CARET_WIDTH_DP
+import io.github.ptitjes.lava.ui.editor.canvas.computeCaretLineGeometry
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.CollaboratorThemeColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -62,6 +68,7 @@ public fun PresenceOverlay(
     carets: List<PresenceCaret>,
     modifier: Modifier = Modifier,
     caretPositions: Map<ReplicaId, Offset> = emptyMap(),
+    caretRects: Map<ReplicaId, Rect> = emptyMap(),
     selectionBounds: Map<ReplicaId, List<Pair<Offset, Size>>> = emptyMap(),
     currentTimeProvider: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
@@ -94,10 +101,13 @@ public fun PresenceOverlay(
 
         // Animated Remote Carets & Badges
         for (caret in carets) {
-            val targetPos = caretPositions[caret.peerId] ?: Offset.Zero
+            val rect = caretRects[caret.peerId]
+            val targetPos = rect?.topLeft ?: caretPositions[caret.peerId] ?: Offset.Zero
+            val targetHeightPx = rect?.height
             RemoteCaretItem(
                 caret = caret,
                 targetPosition = targetPos,
+                targetHeightPx = targetHeightPx,
                 isDark = isDark,
                 currentTime = currentTime,
             )
@@ -109,6 +119,7 @@ public fun PresenceOverlay(
 private fun RemoteCaretItem(
     caret: PresenceCaret,
     targetPosition: Offset,
+    targetHeightPx: Float?,
     isDark: Boolean,
     currentTime: Long,
 ) {
@@ -124,26 +135,37 @@ private fun RemoteCaretItem(
     if (lifecycle == PresenceLifecycleState.Disconnected) return
 
     val animatedPos = remember { Animatable(targetPosition, Offset.VectorConverter) }
+    var lastLogicalPosition by remember { mutableStateOf(caret.offset to caret.caretAnchor) }
 
-    LaunchedEffect(targetPosition) {
-        val dist =
-            kotlin.math
-                .hypot(
-                    (targetPosition.x - animatedPos.value.x).toDouble(),
-                    (targetPosition.y - animatedPos.value.y).toDouble(),
-                )
-                .toFloat()
-        if (dist > PresenceCaretMotion.JUMP_CROSS_FADE_THRESHOLD_DP) {
+    LaunchedEffect(targetPosition, caret.offset, caret.caretAnchor) {
+        val currentLogicalPosition = caret.offset to caret.caretAnchor
+        val logicalChanged = currentLogicalPosition != lastLogicalPosition
+        lastLogicalPosition = currentLogicalPosition
+
+        if (!logicalChanged) {
+            // Viewport scroll moved the block without the remote caret moving: snap immediately
+            // so the remote caret stays strictly in sync with the document content.
             animatedPos.snapTo(targetPosition)
         } else {
-            animatedPos.animateTo(
-                targetValue = targetPosition,
-                animationSpec =
-                    spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
-            )
+            val dist =
+                kotlin.math
+                    .hypot(
+                        (targetPosition.x - animatedPos.value.x).toDouble(),
+                        (targetPosition.y - animatedPos.value.y).toDouble(),
+                    )
+                    .toFloat()
+            if (dist > PresenceCaretMotion.JUMP_CROSS_FADE_THRESHOLD_DP) {
+                animatedPos.snapTo(targetPosition)
+            } else {
+                animatedPos.animateTo(
+                    targetValue = targetPosition,
+                    animationSpec =
+                        spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                )
+            }
         }
     }
 
@@ -152,7 +174,7 @@ private fun RemoteCaretItem(
 
     var isBadgeExpanded by remember { mutableStateOf(true) }
 
-    LaunchedEffect(targetPosition, isHovered) {
+    LaunchedEffect(caret.offset, caret.caretAnchor, isHovered) {
         if (isHovered) {
             isBadgeExpanded = true
         } else {
@@ -177,68 +199,94 @@ private fun RemoteCaretItem(
                 }
                 .alpha(lifecycle.opacity),
     ) {
-        // Caret Vertical Line
+        // Caret Vertical Line & Top Anchor
         Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCaretFlag(color = color)
+            drawCaretFlag(color = color, heightPx = targetHeightPx)
         }
 
-        // Name Tag Badge / Pip
+        // Name Tag Bubble blowing out and in from the caret top anchor point
         Box(
             modifier =
-                Modifier.offset(x = 2.dp, y = (-18).dp)
-                    .hoverable(interactionSource)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(color)
-                    .padding(horizontal = (4 * badgeExpansion).dp, vertical = 1.dp),
-        ) {
-            if (badgeExpansion > 0.1f) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    modifier = Modifier.alpha(badgeExpansion),
-                ) {
-                    LavaText(
-                        text = caret.displayName,
-                        style = typography.labelSmall.copy(color = colors.textOnAccent),
-                    )
-                    if (actingForName != null) {
-                        StatusBadge(
-                            text = "acting for $actingForName",
-                            textColor = colors.textOnAccent,
-                            backgroundColor = colors.surface.copy(alpha = 0.25f),
-                            style = typography.labelSmall,
-                            cornerRadius = 3.dp,
-                            horizontalPadding = spacing.xs,
-                            verticalPadding = 0.dp,
-                        )
+                Modifier.layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        val anchorOffsetX = -(DEFAULT_CARET_WIDTH_DP.dp.toPx() / 2f).roundToInt()
+                        val anchorOffsetY = -CARET_TOP_ANCHOR_RADIUS_DP.dp.toPx().roundToInt()
+                        layout(placeable.width, placeable.height) {
+                            placeable.place(anchorOffsetX, -placeable.height + anchorOffsetY)
+                        }
                     }
+                    .graphicsLayer {
+                        scaleX = badgeExpansion
+                        scaleY = badgeExpansion
+                        alpha = badgeExpansion
+                        transformOrigin = TransformOrigin(0f, 1f)
+                    }
+                    .hoverable(interactionSource)
+                    .clip(
+                        RoundedCornerShape(
+                            topStart = 4.dp,
+                            topEnd = 4.dp,
+                            bottomEnd = 4.dp,
+                            bottomStart = 1.dp,
+                        ),
+                    )
+                    .background(color)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            ) {
+                LavaText(
+                    text = caret.displayName,
+                    style = typography.labelSmall.copy(color = colors.textOnAccent),
+                )
+                if (actingForName != null) {
+                    StatusBadge(
+                        text = "acting for $actingForName",
+                        textColor = colors.textOnAccent,
+                        backgroundColor = colors.surface.copy(alpha = 0.25f),
+                        style = typography.labelSmall,
+                        cornerRadius = 3.dp,
+                        horizontalPadding = spacing.xs,
+                        verticalPadding = 0.dp,
+                    )
                 }
-            } else {
-                Box(modifier = Modifier.padding(2.dp))
             }
         }
     }
 }
 
+private const val CARET_TOP_ANCHOR_RADIUS_DP: Float = 3f
+
 private fun DrawScope.drawCaretFlag(
     color: Color,
+    heightPx: Float?,
 ) {
-    // Caret vertical stroke
+    val geometry =
+        computeCaretLineGeometry(
+            cursorRect = Rect(Offset.Zero, Size(0f, heightPx ?: 20.dp.toPx())),
+            strokeWidth = DEFAULT_CARET_WIDTH_DP.dp.toPx(),
+            minHeight = DEFAULT_CARET_MIN_HEIGHT_DP.dp.toPx(),
+        )
+
+    // Caret vertical stroke using the same geometry as the user caret
     drawLine(
         color = color,
-        start = Offset(0f, 0f),
-        end = Offset(0f, 20.dp.toPx()),
-        strokeWidth = 2.dp.toPx(),
-        cap = StrokeCap.Round,
+        start = Offset(geometry.x, geometry.top),
+        end = Offset(geometry.x, geometry.bottom),
+        strokeWidth = geometry.strokeWidth,
     )
 
-    // Little top notch triangle/pip
-    val path =
+    // Compact top anchor diamond centered directly on the caret top
+    val r = CARET_TOP_ANCHOR_RADIUS_DP.dp.toPx()
+    val anchorPath =
         Path().apply {
-            moveTo(-2.dp.toPx(), 0f)
-            lineTo(4.dp.toPx(), 0f)
-            lineTo(0f, 4.dp.toPx())
+            moveTo(geometry.x, geometry.top - r)
+            lineTo(geometry.x + r, geometry.top)
+            lineTo(geometry.x, geometry.top + r)
+            lineTo(geometry.x - r, geometry.top)
             close()
         }
-    drawPath(path, color)
+    drawPath(anchorPath, color)
 }

@@ -320,7 +320,19 @@ public class LavaSyncCoordinator(
                                             ?.firstOrNull { it.id == senderPeerId }
                                     },
                                     displayNameResolver = { pId ->
-                                        contactStore.contacts.value[pId.value]?.displayName
+                                        val roster =
+                                            networkRoomManager.activeRooms.value[userChannelId]
+                                                ?.roster
+                                                ?.value
+                                                ?.toList()
+                                                .orEmpty()
+                                        SyncAttributionSupport.resolvePersonaDisplayName(
+                                            personaId = pId.value,
+                                            identityStore = identityStore,
+                                            contactStore = contactStore,
+                                            settingsStore = settingsStore,
+                                            roster = roster,
+                                        )
                                     },
                                 )
                             userPersonaGraphReplicators[userId] =
@@ -452,7 +464,19 @@ public class LavaSyncCoordinator(
                     }
                 },
                 displayNameResolver = { pId ->
-                    contactStore.contacts.value[pId.value]?.displayName
+                    val roster =
+                        networkRoomManager.activeRooms.value[channelId]
+                            ?.roster
+                            ?.value
+                            ?.toList()
+                            .orEmpty()
+                    SyncAttributionSupport.resolvePersonaDisplayName(
+                        personaId = pId.value,
+                        identityStore = identityStore,
+                        contactStore = contactStore,
+                        settingsStore = settingsStore,
+                        roster = roster,
+                    )
                 },
                 delegationAttributionResolver = { pId ->
                     val roster =

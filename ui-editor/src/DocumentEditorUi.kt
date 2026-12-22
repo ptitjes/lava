@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
 import com.slack.circuit.codegen.annotations.CircuitInject
@@ -77,17 +78,21 @@ public fun DocumentEditorView(
             state.presenceDensity == PresenceDensity.FullAwareness &&
                 state.remoteCarets.isNotEmpty()
         ) {
-            val caretPositions =
+            val caretRects =
                 remember(layoutRegistry.layoutRevision, rope, state.remoteCarets) {
-                    val map = HashMap<ReplicaId, Offset>()
+                    val map = HashMap<ReplicaId, Rect>()
                     for (c in state.remoteCarets) {
                         val idx = c.resolveOffset(rope)
-                        val offset = layoutRegistry.cursorOffsetInViewport(rope, idx)
-                        if (offset != null) {
-                            map[c.peerId] = offset
+                        val rect = layoutRegistry.cursorRectInViewport(rope, idx)
+                        if (rect != null) {
+                            map[c.peerId] = rect
                         }
                     }
                     map
+                }
+            val caretPositions =
+                remember(caretRects) {
+                    caretRects.mapValues { (_, rect) -> rect.topLeft }
                 }
             val selectionBounds =
                 remember(layoutRegistry.layoutRevision, rope, state.remoteCarets) {
@@ -104,6 +109,7 @@ public fun DocumentEditorView(
             PresenceOverlay(
                 carets = state.remoteCarets,
                 caretPositions = caretPositions,
+                caretRects = caretRects,
                 selectionBounds = selectionBounds,
                 modifier = Modifier.fillMaxSize(),
             )
