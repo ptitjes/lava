@@ -51,6 +51,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.foundation.isDefaultPersonal
+import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.ui.components.StatusBadge
 import io.github.ptitjes.lava.ui.contracts.TreeDropPosition
 import io.github.ptitjes.lava.ui.contracts.TreeDropTarget
@@ -394,7 +396,11 @@ public fun TreeItemRowView(
                     TreeInheritedPinIcon(tint = colors.textMuted.copy(alpha = 0.6f), size = 12.dp)
                 }
 
-                if (!isTouch && row is TreeItemRow.RootRow) {
+                if (
+                    !isTouch &&
+                        row is TreeItemRow.RootRow &&
+                        !row.rootId.toRootId().isDefaultPersonal()
+                ) {
                     StatusBadge(
                         text = "Share",
                         modifier = Modifier.testTag("btn_share_root_${row.rootId}"),

@@ -18,6 +18,7 @@ import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeIds
 import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.foundation.isDefaultPersonal
 import io.github.ptitjes.lava.core.foundation.toDocId
 import io.github.ptitjes.lava.core.foundation.toDocTypeId
 import io.github.ptitjes.lava.core.foundation.toRootId
@@ -457,10 +458,13 @@ public class WorkbenchPresenter(
                             }
                     }
                     is WorkbenchScreen.Event.OpenShareRoot -> {
-                        scope.launch {
-                            treeStore.setRootShared(event.rootId.toRootId(), true)
+                        val rootId = event.rootId.toRootId()
+                        if (!rootId.isDefaultPersonal()) {
+                            scope.launch {
+                                treeStore.setRootShared(rootId, true)
+                            }
+                            overlay = WorkbenchOverlay.ShareRoot(event.rootId)
                         }
-                        overlay = WorkbenchOverlay.ShareRoot(event.rootId)
                     }
                     is WorkbenchScreen.Event.DismissShareRoot -> {
                         if (overlay is WorkbenchOverlay.ShareRoot) {

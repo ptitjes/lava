@@ -1463,5 +1463,52 @@ val TreeNavigatorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 ),
             )
         }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("hides Share badge and Share menu item for default personal root") {
+            val events = TestEventSink<TreeNavigatorScreen.Event>()
+            val personalId = RootId.DEFAULT_PERSONAL.value
+            val state =
+                TreeNavigatorScreen.State(
+                    roots = listOf(RootItemState(rootId = RootId.DEFAULT_PERSONAL, name = "Personal")),
+                    linearizedItems =
+                        listOf(
+                            TreeItemRow.RootRow(
+                                id = personalId,
+                                rootId = personalId,
+                                name = "Personal",
+                                isShared = false,
+                                isExpanded = true,
+                                depth = 0,
+                                isPinned = false,
+                                isInheritedPin = false,
+                                activeGuidelineDepths = emptySet(),
+                                isLastSibling = true,
+                            ),
+                        ),
+                    eventSink = events::invoke,
+                )
+
+            setContent {
+                CompositionLocalProvider(
+                    LocalLavaUiCapabilities provides
+                        LavaUiCapabilities(
+                            widthClass = LavaWidthClass.Expanded,
+                            isTouchPlatform = false,
+                        ),
+                ) {
+                    LavaTheme {
+                        TreeNavigatorUi(state = state)
+                    }
+                }
+            }
+
+            onNodeWithTag("btn_share_root_$personalId").assertDoesNotExist()
+
+            onNodeWithTag("tree_row_$personalId").performMouseInput { rightClick() }
+            onNodeWithTag("tree_context_menu", useUnmergedTree = true).assertExists()
+            onNodeWithTag("action_share", useUnmergedTree = true).assertDoesNotExist()
+            onNodeWithTag("action_new_document", useUnmergedTree = true).assertExists()
+        }
     }
 }
