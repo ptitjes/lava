@@ -17,6 +17,7 @@ import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeIds
+import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.toDocId
 import io.github.ptitjes.lava.core.foundation.toDocTypeId
 import io.github.ptitjes.lava.core.foundation.toRootId
@@ -47,7 +48,6 @@ import io.github.ptitjes.lava.ui.contracts.findLeaf
 import io.github.ptitjes.lava.ui.contracts.findLeafContainingTab
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
-import kotlin.random.Random
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
@@ -573,9 +573,10 @@ public class WorkbenchPresenter(
                             val rootId =
                                 navHistory.activeRootId?.toRootId()
                                     ?: treeStore.roots.value.firstOrNull()?.rootId
-                                    ?: treeStore.createRoot("Personal").rootId
-                            val randomSuffix = Random.nextInt(1000, 9999)
-                            val docId = "doc-$randomSuffix".toDocId()
+                                    ?: treeStore
+                                        .createRoot("Personal", rootId = RootId.DEFAULT_PERSONAL)
+                                        .rootId
+                            val docId = DocId.random()
                             val title = "Untitled"
                             val newDoc =
                                 treeStore.createDocRef(
@@ -600,9 +601,10 @@ public class WorkbenchPresenter(
                             val rootId =
                                 navHistory.activeRootId?.toRootId()
                                     ?: treeStore.roots.value.firstOrNull()?.rootId
-                                    ?: treeStore.createRoot("Personal").rootId
-                            val randomSuffix = Random.nextInt(1000, 9999)
-                            val docId = "doc-$randomSuffix".toDocId()
+                                    ?: treeStore
+                                        .createRoot("Personal", rootId = RootId.DEFAULT_PERSONAL)
+                                        .rootId
+                            val docId = DocId.random()
                             val effectiveAdapter = stageRegistry.adapterForOrNull(event.docTypeId)
                             val effectiveTitle =
                                 event.title.ifBlank {

@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.ui.workbench
 
 import dev.zacsweers.metro.Inject
+import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
@@ -33,8 +34,7 @@ public class DefaultWorkbenchBootstrapper(
         val roots = treeStore.roots.value
         if (roots.isEmpty()) {
             withContext(NonCancellable) {
-                val defaultRootId = "MainWorkspace"
-                treeStore.createRoot(defaultRootId, rootId = defaultRootId.toRootId())
+                treeStore.createRoot("Personal", rootId = RootId.DEFAULT_PERSONAL)
                 treeStore.refreshRoots()
             }
             return null

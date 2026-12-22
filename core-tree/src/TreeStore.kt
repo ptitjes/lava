@@ -32,7 +32,6 @@ import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
 import kotlin.jvm.JvmName
-import kotlin.random.Random
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -518,6 +517,9 @@ public class LavaTreeStore(
     override suspend fun setRootShared(rootId: RootId, isShared: Boolean): Unit =
         scope
             .async {
+                require(!(isShared && rootId == RootId.DEFAULT_PERSONAL)) {
+                    "The base personal root (${RootId.DEFAULT_PERSONAL.value}) cannot be shared."
+                }
                 val root = getOrOpenRoot(rootId)
                 if (root != null) {
                     root.setShared(isShared)
@@ -606,7 +608,7 @@ public class LavaTreeStore(
     override suspend fun createRoot(name: String, rootId: RootId?): RootItemState =
         scope
             .async {
-                val effectiveRootId = rootId ?: generateRootId(name)
+                val effectiveRootId = rootId ?: RootId.random()
                 val existingManifest = runSuspendCatching {
                     store.read(DurableStoreKeys.rootManifest(effectiveRootId))
                 }
@@ -1322,11 +1324,4 @@ public class LavaTreeStore(
                 changed
             }
             .await()
-
-    private fun generateRootId(name: String): RootId {
-        val sanitized = name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
-        val suffix = Random.nextInt(1000, 9999)
-        val raw = if (sanitized.isNotBlank()) "$sanitized-$suffix" else "root-$suffix"
-        return RootId(raw)
-    }
 }
