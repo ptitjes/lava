@@ -1,8 +1,11 @@
 package io.github.ptitjes.lava.ui.editor
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
@@ -10,11 +13,15 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.AnnotatedString
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.editor.controller.TextEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.text.Text
+import io.github.ptitjes.lava.ui.kit.LavaUiCapabilities
+import io.github.ptitjes.lava.ui.kit.LavaWidthClass
+import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
@@ -500,6 +507,89 @@ val TextEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 assertTrue(controller.selection.value.isCollapsed)
                 onNodeWithTag("editor_inline_action_bar").assertExists()
                 onNodeWithTag("inline_paste").assertExists()
+            } finally {
+                controller.close()
+            }
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("compact touch viewport exposes cut, copy, paste, and select all in Edit mode and only copy and select all in View mode.") {
+            val doc = Text(replicaId = "peer-a")
+            doc.edit(coalesce = false) {
+                insert(0, "Hello world")
+            }
+            val controller = TextEditorController(document = doc, inlineActionBarDebounceMs = 10L)
+            var clipboardText: AnnotatedString? = null
+            @Suppress("DEPRECATION")
+            val fakeClipboard =
+                object : ClipboardManager {
+                    override fun setText(annotatedString: AnnotatedString) {
+                        clipboardText = annotatedString
+                    }
+
+                    override fun getText(): AnnotatedString? = clipboardText
+
+                    override fun hasText(): Boolean = clipboardText != null
+                }
+
+            try {
+                setContent {
+                    @Suppress("DEPRECATION")
+                    CompositionLocalProvider(
+                        LocalLavaUiCapabilities provides
+                            LavaUiCapabilities(
+                                widthClass = LavaWidthClass.Compact,
+                                isTouchPlatform = true,
+                            ),
+                        LocalClipboardManager provides fakeClipboard,
+                    ) {
+                        LavaTheme {
+                            TextEditorView(controller = controller)
+                        }
+                    }
+                }
+
+                waitForIdle()
+                onNodeWithText("Hello world").performTouchInput {
+                    longClick(Offset(x = 20f, y = centerY))
+                }
+                waitForIdle()
+
+                assertEquals(0, controller.selection.value.minIndex)
+                assertEquals(5, controller.selection.value.maxIndex)
+                onNodeWithTag("editor_inline_action_bar").assertExists()
+                onNodeWithTag("inline_cut").assertExists()
+                onNodeWithTag("inline_copy").assertExists()
+                onNodeWithTag("inline_paste").assertExists()
+                onNodeWithTag("inline_select_all").assertExists()
+
+                // Cut removes selected word and stores it on clipboard
+                onNodeWithTag("inline_cut").performClick()
+                waitForIdle()
+                assertEquals("Hello", clipboardText?.text)
+                assertEquals(" world", controller.rope.value.text())
+
+                // Paste restores clipboard content at caret
+                controller.showInlineActionBar()
+                waitForIdle()
+                onNodeWithTag("inline_paste").performClick()
+                waitForIdle()
+                assertEquals("Hello world", controller.rope.value.text())
+
+                // In View mode on compact touch, only Copy and Select All are exposed
+                controller.setMode(EditorMode.View)
+                controller.setSelection(0, 5, triggerInlineBarSettle = false)
+                controller.showInlineActionBar()
+                waitForIdle()
+                onNodeWithTag("inline_copy").assertExists()
+                onNodeWithTag("inline_select_all").assertExists()
+                onNodeWithTag("inline_cut").assertDoesNotExist()
+                onNodeWithTag("inline_paste").assertDoesNotExist()
+
+                clipboardText = null
+                onNodeWithTag("inline_copy").performClick()
+                waitForIdle()
+                assertEquals("Hello", clipboardText?.text)
             } finally {
                 controller.close()
             }

@@ -723,41 +723,41 @@ public fun MdLdEditorView(
             val vpBounds = layoutRegistry.viewportBoundsInWindow
             when (val overlay = activeOverlay) {
                 is ActiveEditorOverlay.InlineActionBar -> {
-                    if (!isCompact) {
-                        val selBounds =
-                            remember(layoutRegistry.layoutRevision, rope, overlay.selectionRange) {
-                                layoutRegistry.selectionAnchorBoundsInWindow(
-                                    rope,
-                                    overlay.selectionRange,
-                                )
+                    val selBounds =
+                        remember(layoutRegistry.layoutRevision, rope, overlay.selectionRange) {
+                            layoutRegistry.selectionAnchorBoundsInWindow(
+                                rope,
+                                overlay.selectionRange,
+                            )
+                        }
+                    EditorInlineActionBar(
+                        mode = mode,
+                        selection = selection,
+                        documentLength = rope.length,
+                        selectionBoundsInWindow = selBounds,
+                        viewportBoundsInWindow = vpBounds,
+                        onCut = {
+                            controller.cutSelectionMdLd()?.let {
+                                clipboardManager.setText(AnnotatedString(it))
                             }
-                        EditorInlineActionBar(
-                            mode = mode,
-                            selection = selection,
-                            documentLength = rope.length,
-                            selectionBoundsInWindow = selBounds,
-                            viewportBoundsInWindow = vpBounds,
-                            onCut = {
-                                controller.cutSelectionMdLd()?.let {
-                                    clipboardManager.setText(AnnotatedString(it))
-                                }
-                                onRequestFocus()
-                            },
-                            onCopy = {
-                                controller.copySelectionMdLd()?.let {
-                                    clipboardManager.setText(AnnotatedString(it))
-                                }
-                                onRequestFocus()
-                            },
-                            onPaste = {
-                                clipboardManager.getText()?.text?.let { controller.pasteMdLd(it) }
-                                onRequestFocus()
-                            },
-                            onSelectAll = {
-                                controller.selectAll()
-                                onRequestFocus()
-                            },
-                            inlineFormattingActions = {
+                            onRequestFocus()
+                        },
+                        onCopy = {
+                            controller.copySelectionMdLd()?.let {
+                                clipboardManager.setText(AnnotatedString(it))
+                            }
+                            onRequestFocus()
+                        },
+                        onPaste = {
+                            clipboardManager.getText()?.text?.let { controller.pasteMdLd(it) }
+                            onRequestFocus()
+                        },
+                        onSelectAll = {
+                            controller.selectAll()
+                            onRequestFocus()
+                        },
+                        inlineFormattingActions = {
+                            if (!isCompact) {
                                 EditorToolbarButton(
                                     icon = { BoldIcon() },
                                     tooltip = "Bold (Ctrl+B / Cmd+B)",
@@ -841,9 +841,9 @@ public fun MdLdEditorView(
                                     },
                                 )
                                 EditorToolbarDivider()
-                            },
-                        )
-                    }
+                            }
+                        },
+                    )
                 }
 
                 is ActiveEditorOverlay.SlashCommandMenu -> {

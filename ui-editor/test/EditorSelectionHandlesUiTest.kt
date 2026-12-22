@@ -11,12 +11,15 @@ import androidx.compose.ui.test.swipeRight
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.editor.controller.TextEditorController
+import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.text.Text
 import io.github.ptitjes.lava.ui.kit.LavaUiCapabilities
+import io.github.ptitjes.lava.ui.kit.LavaWidthClass
 import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 val EditorSelectionHandlesUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
@@ -100,6 +103,48 @@ val EditorSelectionHandlesUiTest by testSuite(testConfig = TestConfig.composeUiT
                 onNodeWithContentDescription("Caret handle").assertDoesNotExist()
                 onNodeWithContentDescription("Selection start handle").assertDoesNotExist()
                 onNodeWithContentDescription("Selection end handle").assertDoesNotExist()
+            } finally {
+                controller.close()
+            }
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("re-settles inline action bar bounds after dragging selection end handle") {
+            val doc = Text(replicaId = "peer-a")
+            doc.edit(coalesce = false) { insert(0, "Hello touch selection world") }
+            val controller = TextEditorController(document = doc, inlineActionBarDebounceMs = 10L)
+
+            try {
+                setContent {
+                    CompositionLocalProvider(
+                        LocalLavaUiCapabilities provides
+                            LavaUiCapabilities(
+                                widthClass = LavaWidthClass.Compact,
+                                isTouchPlatform = true,
+                            ),
+                    ) {
+                        LavaTheme {
+                            TextEditorView(controller = controller)
+                        }
+                    }
+                }
+
+                waitForIdle()
+                controller.setSelection(anchorIndex = 0, focusIndex = 5, triggerInlineBarSettle = false)
+                controller.showInlineActionBar()
+                waitForIdle()
+
+                val initialOverlay = controller.activeOverlay.value as ActiveEditorOverlay.InlineActionBar
+                assertEquals(0 until 5, initialOverlay.selectionRange)
+
+                onNodeWithContentDescription("Selection end handle").performTouchInput {
+                    swipeRight(startX = centerX, endX = centerX + 120f, durationMillis = 200)
+                }
+                waitForIdle()
+
+                val updatedOverlay = controller.activeOverlay.value as ActiveEditorOverlay.InlineActionBar
+                assertTrue(updatedOverlay.selectionRange.last > initialOverlay.selectionRange.last)
+                assertEquals(controller.selection.value.range, updatedOverlay.selectionRange)
             } finally {
                 controller.close()
             }

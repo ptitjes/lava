@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.ui.editor
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -19,6 +20,9 @@ import io.github.ptitjes.lava.core.text.md.MdBlockKind
 import io.github.ptitjes.lava.core.text.md.MdBlockWrapper
 import io.github.ptitjes.lava.core.text.md.MdSpanStyle
 import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry
+import io.github.ptitjes.lava.ui.kit.LavaUiCapabilities
+import io.github.ptitjes.lava.ui.kit.LavaWidthClass
+import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -236,6 +240,41 @@ val MdEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                         it.item.background == LavaColors.Light.surfaceContainer
                     },
                 )
+            } finally {
+                ctrl.close()
+            }
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("shows clipboard-only inline action bar without duplicate formatting buttons on compact touch viewports.") {
+            val doc = MarkdownCodec.parse("peer-a", "Compact markdown text")
+            val ctrl = MdEditorController(document = doc, inlineActionBarDebounceMs = 10L)
+
+            try {
+                setContent {
+                    CompositionLocalProvider(
+                        LocalLavaUiCapabilities provides
+                            LavaUiCapabilities(
+                                widthClass = LavaWidthClass.Compact,
+                                isTouchPlatform = true,
+                            ),
+                    ) {
+                        LavaTheme {
+                            MdEditorView(controller = ctrl)
+                        }
+                    }
+                }
+
+                ctrl.setSelection(0, 7, triggerInlineBarSettle = false)
+                ctrl.showInlineActionBar()
+                waitForIdle()
+
+                onNodeWithTag("editor_inline_action_bar").assertExists()
+                onNodeWithTag("inline_cut").assertExists()
+                onNodeWithTag("inline_copy").assertExists()
+                onNodeWithTag("inline_paste").assertExists()
+                onNodeWithTag("inline_select_all").assertExists()
+                onNodeWithTag("inline_bold").assertDoesNotExist()
             } finally {
                 ctrl.close()
             }
