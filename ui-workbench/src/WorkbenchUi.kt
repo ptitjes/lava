@@ -422,13 +422,29 @@ private fun CompactWorkbenchShell(
 ) {
     var isLeftDrawerOpen by remember { mutableStateOf(false) }
     var isOpenedDocumentsOverviewOpen by remember { mutableStateOf(false) }
+    var isDocumentMenuOpen by remember { mutableStateOf(false) }
+    var isPresenceSheetOpen by remember { mutableStateOf(false) }
+    var isReadingView by remember { mutableStateOf(false) }
+    var isLocalPresenceBroadcastEnabled by remember { mutableStateOf(true) }
+    var remotePresenceDensity by remember {
+        mutableStateOf(io.github.ptitjes.lava.core.presence.PresenceDensity.FullAwareness)
+    }
     var tabGroups by remember { mutableStateOf<List<DocumentTabGroup>>(emptyList()) }
     val compactChromeState = remember { CompactChromeState() }
 
     LavaBackHandler(
-        enabled = isOpenedDocumentsOverviewOpen || isLeftDrawerOpen || state.isInspectorVisible,
+        enabled =
+            isDocumentMenuOpen ||
+                isPresenceSheetOpen ||
+                isOpenedDocumentsOverviewOpen ||
+                isLeftDrawerOpen ||
+                state.isInspectorVisible,
     ) {
-        if (isOpenedDocumentsOverviewOpen) {
+        if (isDocumentMenuOpen) {
+            isDocumentMenuOpen = false
+        } else if (isPresenceSheetOpen) {
+            isPresenceSheetOpen = false
+        } else if (isOpenedDocumentsOverviewOpen) {
             isOpenedDocumentsOverviewOpen = false
         } else if (state.isInspectorVisible) {
             state.eventSink(WorkbenchScreen.Event.ToggleInspector)
@@ -619,6 +635,8 @@ private fun CompactWorkbenchShell(
                 CompactTopOverlayIslands(
                     state = state,
                     onToggleDrawer = { isLeftDrawerOpen = !isLeftDrawerOpen },
+                    onOpenDocumentMenu = { isDocumentMenuOpen = true },
+                    onOpenPresenceSheet = { isPresenceSheetOpen = true },
                     modifier =
                         Modifier.align(Alignment.TopCenter)
                             .statusBarsPadding()
@@ -669,6 +687,33 @@ private fun CompactWorkbenchShell(
                 CompactInspectorDrawer(
                     state = state,
                     onDismiss = { state.eventSink(WorkbenchScreen.Event.ToggleInspector) },
+                )
+            }
+
+            if (isDocumentMenuOpen) {
+                DocumentContextMenuSheet(
+                    state = state,
+                    isReadingView = isReadingView,
+                    onToggleReadingView = { isReadingView = !isReadingView },
+                    onDismiss = { isDocumentMenuOpen = false },
+                )
+            }
+
+            if (isPresenceSheetOpen) {
+                CollaboratorPresenceSheet(
+                    collaborators =
+                        visibleTopIslandCollaborators(
+                            collaborators = state.collaborators,
+                            localUsername = state.localUsername,
+                        ),
+                    isLocalPresenceBroadcastEnabled = isLocalPresenceBroadcastEnabled,
+                    remotePresenceDensity = remotePresenceDensity,
+                    onToggleLocalPresenceBroadcast = { isLocalPresenceBroadcastEnabled = it },
+                    onSelectRemotePresenceDensity = { remotePresenceDensity = it },
+                    onRevealCursor = {},
+                    onFollowCollaborator = {},
+                    onStopFollowingCollaborator = {},
+                    onDismiss = { isPresenceSheetOpen = false },
                 )
             }
 

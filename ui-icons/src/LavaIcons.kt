@@ -1717,6 +1717,61 @@ object LavaIcons {
             }
             .build()
     }
+
+    public val moreVert: ImageVector by lazy {
+        ImageVector.Builder(
+                name = "more_vert",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            )
+            .apply {
+                path(
+                    fill = SolidColor(Color.Black),
+                    fillAlpha = 1f,
+                    stroke = null,
+                    strokeAlpha = 1f,
+                    strokeLineWidth = 1f,
+                    strokeLineCap = StrokeCap.Butt,
+                    strokeLineJoin = StrokeJoin.Bevel,
+                    strokeLineMiter = 1f,
+                    pathFillType = PathFillType.Companion.NonZero,
+                ) {
+                    moveTo(12f, 20f)
+                    quadToRelative(-0.83f, 0f, -1.41f, -0.59f)
+                    reflectiveQuadTo(10f, 18f)
+                    reflectiveQuadToRelative(0.59f, -1.41f)
+                    reflectiveQuadTo(12f, 16f)
+                    reflectiveQuadToRelative(1.41f, 0.59f)
+                    reflectiveQuadTo(14f, 18f)
+                    reflectiveQuadToRelative(-0.59f, 1.41f)
+                    reflectiveQuadTo(12f, 20f)
+                    close()
+                    moveTo(12f, 14f)
+                    quadToRelative(-0.83f, 0f, -1.41f, -0.59f)
+                    reflectiveQuadTo(10f, 12f)
+                    reflectiveQuadToRelative(0.59f, -1.41f)
+                    reflectiveQuadTo(12f, 10f)
+                    reflectiveQuadToRelative(1.41f, 0.59f)
+                    reflectiveQuadTo(14f, 12f)
+                    reflectiveQuadToRelative(-0.59f, 1.41f)
+                    reflectiveQuadTo(12f, 14f)
+                    close()
+                    moveTo(12f, 8f)
+                    quadToRelative(-0.83f, 0f, -1.41f, -0.59f)
+                    reflectiveQuadTo(10f, 6f)
+                    reflectiveQuadToRelative(0.59f, -1.41f)
+                    reflectiveQuadTo(12f, 4f)
+                    reflectiveQuadToRelative(1.41f, 0.59f)
+                    reflectiveQuadTo(14f, 6f)
+                    reflectiveQuadToRelative(-0.59f, 1.41f)
+                    reflectiveQuadTo(12f, 8f)
+                    close()
+                }
+            }
+            .build()
+    }
 }
 
 public val LavaLogoImageVector: ImageVector by lazy {

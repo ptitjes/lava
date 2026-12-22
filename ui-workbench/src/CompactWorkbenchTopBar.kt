@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
+import io.github.ptitjes.lava.ui.icons.LavaIcons
+import io.github.ptitjes.lava.ui.kit.LavaIcon
 import io.github.ptitjes.lava.ui.kit.LavaIconButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.workbench.MenuIcon
@@ -150,20 +152,26 @@ private fun SettingsButton(
 /**
  * Floating top overlay islands for compact (phone) viewports, inspired by Obsidian mobile:
  * - Top-left circular island: navigation drawer toggle
- * - Top-right pill island: inspector toggle & settings
+ * - Top-right: collapsed collaborator avatars stack (when visible) + single three-dots pill island
  */
 @Composable
 public fun CompactTopOverlayIslands(
     state: WorkbenchScreen.State,
     onToggleDrawer: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenDocumentMenu: () -> Unit = { state.eventSink(WorkbenchScreen.Event.ToggleInspector) },
+    onOpenPresenceSheet: () -> Unit = {},
 ) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
-    val pillShape = RoundedCornerShape(24.dp)
     val islandButtonSize = 40.dp
     val islandIconSize = 26.dp
     val hPad = spacing.compactIslandHorizontalPadding
+    val visibleCollaborators =
+        visibleTopIslandCollaborators(
+            collaborators = state.collaborators,
+            localUsername = state.localUsername,
+        )
 
     Row(
         modifier = modifier.fillMaxWidth().padding(horizontal = hPad, vertical = spacing.xs),
@@ -183,39 +191,37 @@ public fun CompactTopOverlayIslands(
             )
         }
 
-        // Top-right actions island
+        // Top-right collapsed collaborator avatars + three vertical dots island
         Row(
-            modifier =
-                Modifier.clip(pillShape)
-                    .background(colors.surfaceElevated.copy(alpha = 0.94f))
-                    .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
-            LavaIconButton(
-                onClick = { state.eventSink(WorkbenchScreen.Event.ToggleInspector) },
-                modifier =
-                    Modifier.size(islandButtonSize).semantics {
-                        contentDescription = "Toggle Inspector"
-                    },
-            ) {
-                LavaText(
-                    text = "⋮",
-                    style =
-                        LavaTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 24.sp,
-                            lineHeight = 24.sp,
-                            lineHeightStyle = CenteredGlyphLineHeightStyle,
-                        ),
-                    color = colors.textPrimary,
-                )
-            }
-            SettingsButton(
-                onOpenSettings = { state.eventSink(WorkbenchScreen.Event.OpenSettings) },
-                iconSize = islandIconSize,
-                buttonSize = islandButtonSize,
+            CompactCollaboratorAvatarStack(
+                collaborators = visibleCollaborators,
+                onClick = onOpenPresenceSheet,
             )
+
+            Box(
+                modifier =
+                    Modifier.clip(CircleShape)
+                        .background(colors.surfaceElevated.copy(alpha = 0.94f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                LavaIconButton(
+                    onClick = onOpenDocumentMenu,
+                    modifier =
+                        Modifier.size(islandButtonSize).semantics {
+                            contentDescription = "Document menu"
+                        },
+                ) {
+                    LavaIcon(
+                        imageVector = LavaIcons.moreVert,
+                        contentDescription = null,
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
         }
     }
 }
