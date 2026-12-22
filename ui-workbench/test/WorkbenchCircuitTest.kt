@@ -1685,6 +1685,63 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    test("WorkbenchPresenter exposes live collaborators while inspector is closed.") {
+        val presenter = WorkbenchPresenter(
+            treeStore = mockTreeStore(
+                initialRoots = listOf(RootItemState(RootId("root-1"), "Workspace")),
+                initialTrees = mapOf(
+                    RootId("root-1") to listOf(
+                        TreeNodeItemState.DocRef(
+                            nodeId = "node-doc-1",
+                            rootId = RootId("root-1"),
+                            parentId = null,
+                            sortOrder = 0.0,
+                            docId = DocId("doc-1"),
+                            name = "Shared Doc",
+                            docTypeId = DocTypeId("markdown"),
+                        )
+                    )
+                ),
+            ),
+            documentStore = mockDocumentStore(),
+            searchQueryService = mockSearchQueryService(),
+            networkDiagnosticsService = mockNetworkDiagnosticsService(),
+            screen = WorkbenchScreen(initialRootId = "root-1", initialDocId = "doc-1"),
+            collaboratorPresenceProducer =
+                object : CollaboratorPresenceStateProducer {
+                    @Composable
+                    override fun produce(
+                        docId: DocId,
+                        rope: TextRope<*>?,
+                        onRevealBlock: ((BlockId) -> Unit)?,
+                        getCurrentSelection: (() -> EditorSelection)?,
+                    ): CollaboratorPresenceStateProducer.State =
+                        CollaboratorPresenceStateProducer.State(
+                            collaborators = listOf(
+                                CollaboratorRosterItem(
+                                    peerId = ReplicaId("peer-alice"),
+                                    displayName = "Alice",
+                                    colorSlot = 0,
+                                )
+                            )
+                        )
+                },
+        )
+
+        presenter.test {
+            var state = awaitItem()
+            while (state.collaborators.isEmpty()) {
+                state = awaitItem()
+            }
+            assertFalse(state.isInspectorVisible)
+            assertEquals(1, state.collaborators.size)
+            assertEquals("Alice", state.collaborators.first().displayName)
+            assertEquals(1, state.collaboratorCount)
+
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }
 
 internal fun mockTreeStore(
