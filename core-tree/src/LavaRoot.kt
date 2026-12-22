@@ -91,6 +91,13 @@ public constructor(
         }
     }
 
+    internal suspend fun applyManifest(updatedManifest: RootManifest) {
+        mutationMutex.withLock {
+            manifest = updatedManifest
+            store.write(DurableStoreKeys.rootManifest(rootId), updatedManifest)
+        }
+    }
+
     public suspend fun renameRoot(newName: String): Boolean {
         mutationMutex.withLock {
             manifest = manifest.copy(name = newName)

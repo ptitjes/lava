@@ -362,17 +362,32 @@ public class LavaTreeStore(
             return it
         }
 
+        val storedManifest = runSuspendCatching {
+            store.read(DurableStoreKeys.rootManifest(rootId))
+        }
+            .getOrNull()
+        val catalogManifest = _rootCatalog.value.get(rootId.value)
         val manifest =
-            runSuspendCatching { store.read(DurableStoreKeys.rootManifest(rootId)) }.getOrNull()
-                ?: _rootCatalog.value.get(rootId.value)
-                ?: RootManifest(
-                        rootId = rootId,
-                        name = rootId.value,
-                        isShared = false,
-                    )
-                    .also { newManifest ->
-                        store.write(DurableStoreKeys.rootManifest(rootId), newManifest)
-                    }
+            when {
+                storedManifest == null && catalogManifest != null -> catalogManifest
+                storedManifest != null &&
+                    catalogManifest != null &&
+                    storedManifest.name == rootId.value &&
+                    catalogManifest.name != rootId.value ->
+                    catalogManifest
+                        .copy(isShared = storedManifest.isShared || catalogManifest.isShared)
+                        .also { store.write(DurableStoreKeys.rootManifest(rootId), it) }
+                storedManifest != null -> storedManifest
+                else ->
+                    RootManifest(
+                            rootId = rootId,
+                            name = rootId.value,
+                            isShared = false,
+                        )
+                        .also { newManifest ->
+                            store.write(DurableStoreKeys.rootManifest(rootId), newManifest)
+                        }
+            }
 
         val tree =
             ReplicatedTree.load(
@@ -644,6 +659,14 @@ public class LavaTreeStore(
                             kindSerializer = LavaNodeKind.serializer(),
                             metadataSerializer = LavaNodeMetadata.serializer(),
                         )
+                if (
+                    tree.getMetadata(ReplicatedTree.ROOT_ID) == null && effectiveName.isNotBlank()
+                ) {
+                    tree.updateMetadata(
+                        ReplicatedTree.ROOT_ID,
+                        LavaNodeMetadata(name = effectiveName),
+                    )
+                }
                 loadPinnedNodesForRoot(effectiveRootId)
                 val root =
                     LavaRoot(
@@ -724,8 +747,36 @@ public class LavaTreeStore(
                     val manifestRootIds = mutableSetOf<RootId>()
                     for (manifest in _rootCatalog.value.entries.values) {
                         val manifestKey = DurableStoreKeys.rootManifest(manifest.rootId)
-                        if (store.read(manifestKey) == null) {
+                        val openRoot = openRootsRef.load()[manifest.rootId]
+                        val existingManifest =
+                            openRoot?.manifest
+                                ?: runSuspendCatching { store.read(manifestKey) }.getOrNull()
+                        if (existingManifest == null) {
                             store.write(manifestKey, manifest)
+                        } else {
+                            val isPlaceholder =
+                                existingManifest.name == manifest.rootId.value &&
+                                    manifest.name != manifest.rootId.value
+                            val updatedManifest =
+                                if (isPlaceholder) {
+                                    manifest.copy(
+                                        isShared = existingManifest.isShared || manifest.isShared,
+                                    )
+                                } else if (existingManifest.name != manifest.name) {
+                                    existingManifest.copy(
+                                        name = manifest.name,
+                                        isShared = existingManifest.isShared || manifest.isShared,
+                                    )
+                                } else {
+                                    null
+                                }
+                            if (updatedManifest != null) {
+                                if (openRoot != null) {
+                                    openRoot.applyManifest(updatedManifest)
+                                } else {
+                                    store.write(manifestKey, updatedManifest)
+                                }
+                            }
                         }
                         manifestRootIds.add(manifest.rootId)
                     }
