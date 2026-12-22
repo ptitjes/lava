@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -204,7 +205,8 @@ public fun CompactTopOverlayIslands(
                         LavaTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 24.sp,
-                            lineHeight = 26.sp,
+                            lineHeight = 24.sp,
+                            lineHeightStyle = CenteredGlyphLineHeightStyle,
                         ),
                     color = colors.textPrimary,
                 )
@@ -217,6 +219,12 @@ public fun CompactTopOverlayIslands(
         }
     }
 }
+
+private val CenteredGlyphLineHeightStyle =
+    LineHeightStyle(
+        alignment = LineHeightStyle.Alignment.Center,
+        trim = LineHeightStyle.Trim.Both,
+    )
 
 /**
  * Floating bottom navigator pill island for compact (phone) viewports, inspired by Obsidian mobile.
@@ -326,7 +334,12 @@ private fun NavigatorTextButton(
     ) {
         LavaText(
             text = text,
-            style = typography.titleLarge.copy(fontSize = 28.sp, lineHeight = 28.sp),
+            style =
+                typography.titleLarge.copy(
+                    fontSize = 28.sp,
+                    lineHeight = 28.sp,
+                    lineHeightStyle = CenteredGlyphLineHeightStyle,
+                ),
             color = if (enabled) colors.textPrimary else colors.textMuted,
         )
     }
@@ -360,7 +373,8 @@ private fun NavigatorOpenedDocumentsButton(
                     typography.labelMedium.copy(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
-                        lineHeight = 16.sp,
+                        lineHeight = 14.sp,
+                        lineHeightStyle = CenteredGlyphLineHeightStyle,
                     ),
                 color = colors.textPrimary,
             )
