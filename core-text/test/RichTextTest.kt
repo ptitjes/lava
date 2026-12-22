@@ -2060,5 +2060,68 @@ val RichTextTest by testSuite {
             assertEquals(1, doc.spans().size)
             assertEquals(MdBlockKind.Heading(1), doc.blockByIndex(0).attributes.kind)
         }
+
+        test("RichText.undo() and RichText.redo() after causal compaction filter compacted IDs cleanly and undo/redo active entities.") {
+            val peerA = ReplicaId("peer-a")
+            val doc = RichText<MdBlock, StylePayload>(
+                replicaId = peerA,
+                defaultBlockAttributes = MdBlock.DEFAULT,
+            )
+
+            // Step 1: Insert "Hello"
+            doc.edit(coalesce = false) { insert(0, "Hello") }
+
+            // Step 2: Insert a new block with "World" and a span
+            val spanId = SpanId("span-world")
+            doc.edit(coalesce = false) {
+                splitBlock(5, MdBlock.paragraph())
+                insert(6, "World")
+                addSpan(6 until 11, StylePayload("bold"), ExpandBehavior.Both, spanId)
+            }
+            assertEquals(2, doc.currentView.blockCount)
+            assertEquals(1, doc.currentView.spans.size)
+
+            // Step 3: Delete the block break and "World", and remove the span
+            doc.edit(coalesce = false) {
+                removeSpan(spanId)
+                delete(5 until 11)
+            }
+            assertEquals(1, doc.currentView.blockCount)
+            assertEquals(0, doc.currentView.spans.size)
+            assertEquals("Hello", doc.currentView.text())
+
+            // Compact stable deletions
+            val vector = VersionVector(mapOf(peerA to 100L))
+            val (compactedCrdt, _) = doc.currentState.compact(vector, vector, vector)
+            assertNotNull(compactedCrdt)
+            doc.piece(compactedCrdt)
+            assertEquals("Hello", doc.currentView.text())
+
+            // Step 4: Insert " Lava"
+            doc.edit(coalesce = false) { insert(5, " Lava") }
+            assertEquals("Hello Lava", doc.currentView.text())
+
+            // Undo Step 4 (active non-compacted " Lava"):
+            assertTrue(doc.undo())
+            assertEquals("Hello", doc.currentView.text())
+
+            // Undo Step 3 (deletion of span and "\nWorld", compacted):
+            // Compacted IDs are filtered out cleanly without throwing
+            assertTrue(doc.undo())
+            assertEquals("Hello", doc.currentView.text())
+
+            // Undo Step 2 (insertion of span and "\nWorld", compacted):
+            // Compacted IDs are filtered out cleanly without throwing
+            assertTrue(doc.undo())
+            assertEquals("Hello", doc.currentView.text())
+
+            // Undo Step 1 (insertion of "Hello", active non-compacted):
+            assertTrue(doc.undo())
+            assertEquals("", doc.currentView.text())
+
+            // Redo Step 1:
+            assertTrue(doc.redo())
+            assertEquals("Hello", doc.currentView.text())
+        }
     }
 }

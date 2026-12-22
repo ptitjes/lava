@@ -19,6 +19,7 @@ import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.random.Random
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -906,6 +907,73 @@ val RichTextRopeTest by testSuite {
             assertFalse(rope === newRope)
             val blocks3 = newRope.blocks
             assertSame(blocks3, newRope.blocks)
+        }
+
+        testSuite("Strict Missing-ID Policy on Rope Deletions") {
+            test("setEntityDeleted throws IllegalArgumentException when id is not present in the rope.") {
+                val peer = ReplicaId("peer-a")
+                var rope: BTreeRichTextRope<TestBlockAttr, TestSpanAttr> =
+                    BTreeRichTextRope.empty(TestBlockAttr("default"))
+                val id1 = FugueId(1L, peer, 1L)
+                rope = rope.insertEntity(0, id1, RichTextItem.Text('A'))
+
+                val missingId = FugueId(999L, peer, 999L)
+                assertFailsWith<IllegalArgumentException> {
+                    rope.setEntityDeleted(missingId, true)
+                }
+                assertFailsWith<IllegalArgumentException> {
+                    rope.setEntityDeleted(missingId, false)
+                }
+
+                // Valid ID succeeds
+                val updatedRope = rope.setEntityDeleted(id1, true)
+                assertEquals("", updatedRope.text())
+            }
+
+            test("setEntitiesDeleted throws IllegalArgumentException on missing ID alone.") {
+                val peer = ReplicaId("peer-a")
+                var rope: BTreeRichTextRope<TestBlockAttr, TestSpanAttr> =
+                    BTreeRichTextRope.empty(TestBlockAttr("default"))
+                val id1 = FugueId(1L, peer, 1L)
+                rope = rope.insertEntity(0, id1, RichTextItem.Text('A'))
+
+                val missingId = FugueId(999L, peer, 999L)
+                assertFailsWith<IllegalArgumentException> {
+                    rope.setEntitiesDeleted(mapOf(missingId to true))
+                }
+            }
+
+            test("setEntitiesDeleted throws IllegalArgumentException on missing ID mixed with valid IDs without mutating.") {
+                val peer = ReplicaId("peer-a")
+                var rope: BTreeRichTextRope<TestBlockAttr, TestSpanAttr> =
+                    BTreeRichTextRope.empty(TestBlockAttr("default"))
+                val id1 = FugueId(1L, peer, 1L)
+                val id2 = FugueId(2L, peer, 2L)
+                rope = rope.insertEntity(0, id1, RichTextItem.Text('A'))
+                rope = rope.insertEntity(1, id2, RichTextItem.Text('B'))
+
+                val missingId = FugueId(999L, peer, 999L)
+                assertFailsWith<IllegalArgumentException> {
+                    rope.setEntitiesDeleted(mapOf(id1 to true, missingId to true))
+                }
+                assertFailsWith<IllegalArgumentException> {
+                    rope.setEntitiesDeleted(mapOf(missingId to true, id2 to true))
+                }
+
+                // State of the original rope snapshot is unaffected
+                assertEquals("AB", rope.text())
+                assertEquals(2, rope.length)
+            }
+
+            test("setEntitiesDeleted with empty map returns identical instance.") {
+                var rope: BTreeRichTextRope<TestBlockAttr, TestSpanAttr> =
+                    BTreeRichTextRope.empty(TestBlockAttr("default"))
+                val id1 = FugueId(1L, ReplicaId("peer-a"), 1L)
+                rope = rope.insertEntity(0, id1, RichTextItem.Text('A'))
+
+                val result = rope.setEntitiesDeleted(emptyMap())
+                assertSame(rope, result)
+            }
         }
     }
 }

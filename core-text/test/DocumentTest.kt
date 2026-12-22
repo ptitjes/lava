@@ -7,7 +7,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.crdt.VersionVector
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 private data class DummyPayload(val value: String) : Quilted<DummyPayload> {
@@ -181,6 +183,54 @@ val DocumentTest by testSuite {
             doc.flushActiveGroup()
 
             assertEquals(200, doc.undoStackDepth())
+        }
+
+        test("Text.undo() and Text.redo() after causal compaction filter compacted IDs cleanly and undo/redo active entities.") {
+            val peerA = ReplicaId("peer-a")
+            val doc = Text(peerA)
+
+            // Step 1: Insert "Hello"
+            doc.edit(coalesce = false) { insert(0, "Hello") }
+
+            // Step 2: Insert " World"
+            doc.edit(coalesce = false) { insert(5, " World") }
+
+            // Step 3: Delete " World" (tombstones recorded in undo group)
+            doc.edit(coalesce = false) { delete(5 until 11) }
+            assertEquals("Hello", doc.currentView.text())
+
+            // Compact the tombstones for " World"
+            val vector = VersionVector(mapOf(peerA to 100L))
+            val (compactedCrdt, _) = doc.currentState.compact(vector, vector, vector)
+            assertNotNull(compactedCrdt)
+            doc.piece(compactedCrdt)
+            assertEquals("Hello", doc.currentView.text())
+
+            // Step 4: Insert " Kotlin"
+            doc.edit(coalesce = false) { insert(5, " Kotlin") }
+            assertEquals("Hello Kotlin", doc.currentView.text())
+
+            // Undo Step 4 (active non-compacted edit): removes " Kotlin"
+            assertTrue(doc.undo())
+            assertEquals("Hello", doc.currentView.text())
+
+            // Undo Step 3 (deletion of " World", whose IDs were causally compacted):
+            // Compacted IDs are filtered out cleanly without throwing
+            assertTrue(doc.undo())
+            assertEquals("Hello", doc.currentView.text())
+
+            // Undo Step 2 (insertion of " World", whose IDs were causally compacted):
+            // Compacted IDs are filtered out cleanly without throwing
+            assertTrue(doc.undo())
+            assertEquals("Hello", doc.currentView.text())
+
+            // Undo Step 1 (insertion of "Hello", active non-compacted):
+            assertTrue(doc.undo())
+            assertEquals("", doc.currentView.text())
+
+            // Redo Step 1: restores "Hello"
+            assertTrue(doc.redo())
+            assertEquals("Hello", doc.currentView.text())
         }
     }
 }

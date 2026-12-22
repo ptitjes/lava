@@ -585,10 +585,7 @@ internal abstract class BTreeBaseTextRope<
     /** Update the deletion status of the entity with [id] in $O(\log N)$ time. */
     fun setEntityDeleted(id: FugueId, deleted: Boolean): Self {
         val entityIndex = entityIndexOf(id)
-        if (entityIndex < 0) {
-            @Suppress("UNCHECKED_CAST")
-            return this as Self
-        }
+        require(entityIndex >= 0) { "Entity with id $id not found in rope" }
         return setEntityDeletedAt(entityIndex, deleted)
     }
 
@@ -603,7 +600,7 @@ internal abstract class BTreeBaseTextRope<
 
         for ((id, deleted) in deletions) {
             val entityIndex = entityIndexOf(id)
-            if (entityIndex < 0 || entityIndex >= currentTree.size) continue
+            require(entityIndex >= 0) { "Entity with id $id not found in rope" }
             val existing = currentTree[entityIndex]
             if (existing.deleted == deleted) continue
             currentTree = currentTree.set(entityIndex, existing.withDeleted(deleted))

@@ -928,6 +928,9 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             val idsToDelete = ArrayList<FugueId>()
             val idsToUndelete = ArrayList<FugueId>()
             for ((id, inserted) in idAction) {
+                if (workingRope.compactPositions.containsKey(id)) {
+                    continue
+                }
                 if (inserted) {
                     idsToDelete.add(id)
                 } else {
@@ -1137,6 +1140,9 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             val idsToDelete = ArrayList<FugueId>()
             val idsToUndelete = ArrayList<FugueId>()
             for ((id, inserted) in idAction) {
+                if (workingRope.compactPositions.containsKey(id)) {
+                    continue
+                }
                 if (inserted) {
                     idsToUndelete.add(id)
                 } else {
