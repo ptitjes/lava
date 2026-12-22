@@ -182,4 +182,86 @@ val LocalRootIndexTest by testSuite {
 
         treeStore.close()
     }
+
+    test("merging a remote catalog replaces a placeholder manifest on an already-open root and persists it.") {
+        val store = InMemoryDurableStore()
+        val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-phone"))
+        val remoteRootId = RootId("root-d45b842")
+
+        // Simulate remote tree arriving before catalog: getOrOpenRoot persists a placeholder with name = rootId
+        val opened = treeStore.getOrOpenRoot(remoteRootId)
+        assertNotNull(opened)
+        assertEquals(remoteRootId.value, opened.manifest.name)
+
+        var remoteCatalog = LWWMap.empty<String, RootManifest>()
+        val realManifest = RootManifest(rootId = remoteRootId, name = "Personal", createdAt = 4200L)
+        val patch = remoteCatalog.set(ReplicaId("peer-desktop"), 1L, remoteRootId.value, realManifest)
+        remoteCatalog = remoteCatalog.piece(patch.delta)
+
+        treeStore.mergeRootCatalog(remoteCatalog)
+
+        assertEquals("Personal", opened.manifest.name)
+        assertEquals("Personal", treeStore.roots.value.find { it.rootId == remoteRootId }?.name)
+        assertEquals("Personal", store.read(DurableStoreKeys.rootManifest(remoteRootId))?.name)
+        assertEquals(4200L, store.read(DurableStoreKeys.rootManifest(remoteRootId))?.createdAt)
+
+        treeStore.close()
+
+        // Restarting still sees the real name from disk
+        val reopened = LavaTreeStore(store = store, peerId = ReplicaId("peer-phone"))
+        reopened.refreshRoots()
+        assertEquals("Personal", reopened.roots.value.find { it.rootId == remoteRootId }?.name)
+        reopened.close()
+    }
+
+    test("merging a remote catalog applies a remote rename while preserving local isShared.") {
+        val store = InMemoryDurableStore()
+        val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-1"))
+        val root = treeStore.createRoot("Original", rootId = RootId("root-shared-rename"))
+        treeStore.setRootShared(root.rootId, isShared = true)
+
+        var remoteCatalog = LWWMap.empty<String, RootManifest>()
+        val renamedManifest =
+            RootManifest(rootId = root.rootId, name = "Renamed Remotely", isShared = false)
+        val patch = remoteCatalog.set(ReplicaId("peer-2"), 10L, root.rootId.value, renamedManifest)
+        remoteCatalog = remoteCatalog.piece(patch.delta)
+
+        treeStore.mergeRootCatalog(remoteCatalog)
+
+        val updated = treeStore.roots.value.find { it.rootId == root.rootId }
+        assertNotNull(updated)
+        assertEquals("Renamed Remotely", updated.name)
+        assertTrue(updated.isShared)
+        assertEquals("Renamed Remotely", store.read(DurableStoreKeys.rootManifest(root.rootId))?.name)
+        assertTrue(store.read(DurableStoreKeys.rootManifest(root.rootId))?.isShared == true)
+
+        treeStore.close()
+    }
+
+    test("merging remote tree state from a newly created root populates the name on a placeholder root.") {
+        val desktopStore = InMemoryDurableStore()
+        val phoneStore = InMemoryDurableStore()
+        val desktop = LavaTreeStore(store = desktopStore, peerId = ReplicaId("peer-desktop"))
+        val phone = LavaTreeStore(store = phoneStore, peerId = ReplicaId("peer-phone"))
+
+        try {
+            val remoteRoot = desktop.createRoot("Personal", rootId = RootId("root-d45b842"))
+            val treeBytes = desktop.encodeTreeState(remoteRoot.rootId)
+            assertNotNull(treeBytes)
+
+            val merged = phone.mergeRemoteTreeState(remoteRoot.rootId, treeBytes)
+            assertTrue(merged)
+
+            val phoneRoot = phone.roots.value.find { it.rootId == remoteRoot.rootId }
+            assertNotNull(phoneRoot)
+            assertEquals("Personal", phoneRoot.name)
+            assertEquals(
+                "Personal",
+                phoneStore.read(DurableStoreKeys.rootManifest(remoteRoot.rootId))?.name,
+            )
+        } finally {
+            phone.close()
+            desktop.close()
+        }
+    }
 }
