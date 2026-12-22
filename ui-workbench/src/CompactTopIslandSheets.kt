@@ -111,6 +111,7 @@ public fun CompactCollaboratorAvatarStack(
             modifier
                 .height(CompactTopIslandDiameter)
                 .width(stackWidth)
+                .clip(CircleShape)
                 .clickable(role = Role.Button, onClick = onClick)
                 .semantics {
                     contentDescription = "Active collaborators (${collaborators.size})"
