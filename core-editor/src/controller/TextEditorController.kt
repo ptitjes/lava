@@ -323,6 +323,7 @@ public open class BaseEditorController<
         bias: CaretBias = CaretBias.Right,
         preferredX: Float? = null,
     ) {
+        commitImeCompositionTextOnly()
         val currentRope = document.currentView
         val newSel = createCollapsedSelection(currentRope, index, bias, preferredX)
         updateSelectionInternal(newSel, triggerInlineBarSettle = false)
@@ -336,6 +337,7 @@ public open class BaseEditorController<
         preferredX: Float? = null,
         triggerInlineBarSettle: Boolean = true,
     ) {
+        commitImeCompositionTextOnly()
         val currentRope = document.currentView
         val anchorPos = makeCaretPosition(currentRope, anchorIndex, anchorBias)
         val focusPos = makeCaretPosition(currentRope, focusIndex, focusBias)
@@ -393,6 +395,7 @@ public open class BaseEditorController<
     }
 
     public fun selectAll() {
+        commitImeCompositionTextOnly()
         val len = document.currentView.length
         setSelection(anchorIndex = 0, focusIndex = len, triggerInlineBarSettle = true)
     }
@@ -804,7 +807,64 @@ public open class BaseEditorController<
         }
     }
 
-    public fun commitImeText(committedText: String) {
+    private fun commitImeCompositionTextOnly() {
+        if (_mode.value != EditorMode.Edit) {
+            _imeComposition.value = null
+            return
+        }
+        val currentIme = _imeComposition.value ?: return
+        _imeComposition.value = null
+        if (currentIme.composingText.isNotEmpty()) {
+            val targetIndex =
+                document.currentView
+                    .resolveCaretAnchor(currentIme.anchor)
+                    .coerceIn(0, document.currentView.length)
+            performLocalEdit {
+                document.edit(coalesce = true) {
+                    insert(targetIndex, currentIme.composingText)
+                }
+            }
+        }
+    }
+
+    private fun commitImeCompositionPreservingSelection() {
+        val currentIme = _imeComposition.value ?: return
+        if (_mode.value != EditorMode.Edit) {
+            _imeComposition.value = null
+            return
+        }
+        val targetIndex = document.currentView.resolveCaretAnchor(currentIme.anchor)
+        val rawSel = currentIme.compositionSelection
+        val relSelStart = if (rawSel.isEmpty()) currentIme.composingText.length else rawSel.first
+        val relSelEnd =
+            if (rawSel.isEmpty() || rawSel.first == rawSel.last) {
+                relSelStart
+            } else {
+                rawSel.last
+            }
+        commitImeCompositionTextOnly()
+        val maxLen = document.currentView.length
+        val newSelStart = (targetIndex + relSelStart).coerceIn(0, maxLen)
+        val newSelEnd = (targetIndex + relSelEnd).coerceIn(newSelStart, maxLen)
+        setSelection(newSelStart, newSelEnd, triggerInlineBarSettle = false)
+    }
+
+    private fun resolveCursorPosition(
+        start: Int,
+        textLength: Int,
+        newCursorPosition: Int,
+        maxLength: Int,
+    ): Int {
+        val raw =
+            if (newCursorPosition > 0) {
+                start + textLength + newCursorPosition - 1
+            } else {
+                start + newCursorPosition
+            }
+        return raw.coerceIn(0, maxLength.coerceAtLeast(0))
+    }
+
+    public fun commitImeText(committedText: String, newCursorPosition: Int = 1) {
         if (_mode.value != EditorMode.Edit) return
         val currentIme = _imeComposition.value
         _imeComposition.value = null
@@ -824,17 +884,28 @@ public open class BaseEditorController<
             }
         if (committedText.isNotEmpty()) {
             performLocalEdit {
+                val clampedTarget = targetIndex.coerceIn(0, document.currentView.length)
                 document.edit(coalesce = true) {
-                    insert(targetIndex.coerceIn(0, length), committedText)
+                    insert(clampedTarget, committedText)
                 }
-                setCollapsedCaret(
-                    targetIndex + committedText.length,
-                    CaretBias.Right,
-                    preferredX = null,
-                )
+                val newCaret =
+                    resolveCursorPosition(
+                        start = clampedTarget,
+                        textLength = committedText.length,
+                        newCursorPosition = newCursorPosition,
+                        maxLength = document.currentView.length,
+                    )
+                setCollapsedCaret(newCaret, CaretBias.Right, preferredX = null)
             }
         } else {
-            setCollapsedCaret(targetIndex, CaretBias.Right, preferredX = null)
+            val newCaret =
+                resolveCursorPosition(
+                    start = targetIndex,
+                    textLength = 0,
+                    newCursorPosition = newCursorPosition,
+                    maxLength = document.currentView.length,
+                )
+            setCollapsedCaret(newCaret, CaretBias.Right, preferredX = null)
         }
     }
 
@@ -844,7 +915,7 @@ public open class BaseEditorController<
 
     public fun deleteSurroundingText(beforeLength: Int, afterLength: Int) {
         if (_mode.value != EditorMode.Edit) return
-        cancelImeComposition()
+        commitImeCompositionPreservingSelection()
         val currentRope = document.currentView
         val sel = _selection.value
         val start = (sel.minIndex - beforeLength.coerceAtLeast(0)).coerceIn(0, currentRope.length)
