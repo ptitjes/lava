@@ -389,5 +389,56 @@ val TextEditorControllerTest by testSuite {
             assertEquals(6, collapsedController.selection.value.focus.index)
             collapsedController.close()
         }
+
+        test("wraps active selection when committing quote or bracket separators via IME.") {
+            val cases = listOf(
+                "'" to "'World'",
+                "\"" to "\"World\"",
+                "`" to "`World`",
+                "(" to "(World)",
+                "[" to "[World]",
+                "{" to "{World}",
+            )
+
+            for ((separator, expectedWrapped) in cases) {
+                val doc = Text(replicaId = "peer-a")
+                doc.edit(coalesce = false) { insert(0, "Hello World!") }
+                val controller = TextEditorController(document = doc)
+
+                controller.setSelection(anchorIndex = 6, focusIndex = 11)
+                controller.commitImeText(separator)
+
+                assertEquals("Hello $expectedWrapped!", controller.rope.value.text())
+                assertEquals(7..<12, controller.selection.value.range)
+                assertEquals(7, controller.selection.value.anchor.index)
+                assertEquals(12, controller.selection.value.focus.index)
+
+                assertTrue(controller.undo())
+                assertEquals("Hello World!", controller.rope.value.text())
+
+                controller.close()
+            }
+
+            // Backward selection keeps anchor/focus direction shifted by +1
+            val backwardDoc = Text(replicaId = "peer-a")
+            backwardDoc.edit(coalesce = false) { insert(0, "Hello World!") }
+            val backwardController = TextEditorController(document = backwardDoc)
+            backwardController.setSelection(anchorIndex = 11, focusIndex = 6)
+            backwardController.commitImeText("(")
+            assertEquals("Hello (World)!", backwardController.rope.value.text())
+            assertEquals(12, backwardController.selection.value.anchor.index)
+            assertEquals(7, backwardController.selection.value.focus.index)
+            backwardController.close()
+
+            // Collapsed caret still inserts only the single character
+            val collapsedDoc = Text(replicaId = "peer-a")
+            collapsedDoc.edit(coalesce = false) { insert(0, "Hello") }
+            val collapsedController = TextEditorController(document = collapsedDoc)
+            collapsedController.setCollapsedCaret(5)
+            collapsedController.commitImeText("(")
+            assertEquals("Hello(", collapsedController.rope.value.text())
+            assertEquals(6, collapsedController.selection.value.focus.index)
+            collapsedController.close()
+        }
     }
 }
