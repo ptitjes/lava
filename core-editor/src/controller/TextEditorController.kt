@@ -447,29 +447,34 @@ public open class BaseEditorController<
         }
     }
 
+    private fun tryWrapSelection(text: String): Boolean {
+        val sel = _selection.value
+        val closingPair =
+            if (!sel.isCollapsed && text.length == 1) SELECTION_WRAP_PAIRS[text[0]] else null
+        if (closingPair == null) return false
+
+        val targetStart = sel.minIndex
+        val targetEnd = sel.maxIndex
+        performLocalEdit {
+            document.edit(coalesce = false) {
+                insert(targetEnd, closingPair.toString())
+                insert(targetStart, text)
+            }
+            setSelection(
+                anchorIndex = sel.anchor.index + 1,
+                focusIndex = sel.focus.index + 1,
+            )
+        }
+        return true
+    }
+
     /** Type printable [text] at the current selection (coalesced in `Edit` mode). */
     public open fun typeText(text: String) {
         if (_mode.value != EditorMode.Edit || text.isEmpty()) return
         cancelImeComposition()
+        if (tryWrapSelection(text)) return
         val sel = _selection.value
         val targetStart = sel.minIndex
-        val closingPair =
-            if (!sel.isCollapsed && text.length == 1) SELECTION_WRAP_PAIRS[text[0]] else null
-
-        if (closingPair != null) {
-            val targetEnd = sel.maxIndex
-            performLocalEdit {
-                document.edit(coalesce = false) {
-                    insert(targetEnd, closingPair.toString())
-                    insert(targetStart, text)
-                }
-                setSelection(
-                    anchorIndex = sel.anchor.index + 1,
-                    focusIndex = sel.focus.index + 1,
-                )
-            }
-            return
-        }
 
         performLocalEdit {
             document.edit(coalesce = true) {
@@ -885,6 +890,7 @@ public open class BaseEditorController<
         if (_mode.value != EditorMode.Edit) return
         val currentIme = _imeComposition.value
         _imeComposition.value = null
+        if (currentIme == null && tryWrapSelection(committedText)) return
         val targetIndex =
             if (currentIme != null) {
                 document.currentView.resolveCaretAnchor(currentIme.anchor)
