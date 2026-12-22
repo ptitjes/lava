@@ -32,6 +32,7 @@ import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
 import io.github.ptitjes.lava.ui.components.DrawerCard
+import io.github.ptitjes.lava.ui.contracts.EditorTab
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.kit.LavaHorizontalDivider
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
@@ -232,7 +233,7 @@ public fun DocumentContextMenuSheet(
 
 @Composable
 private fun DocumentQuickActionsRow(
-    activeTab: io.github.ptitjes.lava.ui.contracts.TabItem?,
+    activeTab: EditorTab?,
     isReadingView: Boolean,
     eventSink: (WorkbenchScreen.Event) -> Unit,
     onToggleReadingView: () -> Unit,
