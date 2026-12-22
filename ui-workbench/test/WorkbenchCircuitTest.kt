@@ -1927,6 +1927,107 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         assertFalse(broadcastEnabled)
         assertEquals(listOf(false), broadcastToggles)
     }
+
+    composeUiTest("DocumentContextMenuSheet renders as a modal bottom sheet and dispatches actions") {
+        val activeTab =
+            EditorTab(
+                id = "tab-1",
+                rootId = RootId("root-1"),
+                docId = DocId("doc-1"),
+                title = "Notes.md",
+            )
+        val events = mutableListOf<WorkbenchScreen.Event>()
+        var toggledReadingView = false
+        var dismissedCount = 0
+
+        setContent {
+            LavaTheme {
+                DocumentContextMenuSheet(
+                    state =
+                        WorkbenchScreen.State(
+                            activeTabId = activeTab.id,
+                            activeDocumentTitle = activeTab.title,
+                            openTabs = listOf(activeTab),
+                            eventSink = { events.add(it) },
+                        ),
+                    isReadingView = false,
+                    onToggleReadingView = { toggledReadingView = true },
+                    onDismiss = { dismissedCount++ },
+                )
+            }
+        }
+
+        waitForIdle()
+        onNode(
+                hasContentDescription("Document Actions")
+                    .and(androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog()))
+            )
+            .assertExists()
+        onNode(androidx.compose.ui.test.hasText("Notes.md")).assertExists()
+
+        onNode(androidx.compose.ui.test.hasText("Reading view")).performClick()
+        assertTrue(toggledReadingView)
+        assertEquals(1, dismissedCount)
+
+        onNode(androidx.compose.ui.test.hasText("Pin")).performClick()
+        assertTrue(events.contains(WorkbenchScreen.Event.PinTab(activeTab.id)))
+    }
+
+    composeUiTest("CollaboratorPresenceSheet renders as a modal bottom sheet and dispatches controls") {
+        val alice =
+            CollaboratorRosterItem(
+                peerId = ReplicaId("alice"),
+                displayName = "Alice",
+                colorSlot = 0,
+                lifecycleState = io.github.ptitjes.lava.core.presence.PresenceLifecycleState.Active,
+            )
+        var broadcastEnabled: Boolean? = null
+        var selectedDensity: io.github.ptitjes.lava.core.presence.PresenceDensity? = null
+        var revealedPeer: ReplicaId? = null
+        var followedPeer: ReplicaId? = null
+
+        setContent {
+            LavaTheme {
+                CollaboratorPresenceSheet(
+                    collaborators = listOf(alice),
+                    isLocalPresenceBroadcastEnabled = true,
+                    remotePresenceDensity = io.github.ptitjes.lava.core.presence.PresenceDensity.FullAwareness,
+                    onToggleLocalPresenceBroadcast = { broadcastEnabled = it },
+                    onSelectRemotePresenceDensity = { selectedDensity = it },
+                    onRevealCursor = { revealedPeer = it },
+                    onFollowCollaborator = { followedPeer = it },
+                    onStopFollowingCollaborator = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        waitForIdle()
+        onNode(
+                hasContentDescription("Presence and Collaborators")
+                    .and(androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog()))
+            )
+            .assertExists()
+        onNode(androidx.compose.ui.test.hasText("Presence & collaborators")).assertExists()
+
+        onNode(androidx.compose.ui.test.hasText("Subtle")).performClick()
+        assertEquals(io.github.ptitjes.lava.core.presence.PresenceDensity.SubtleGutter, selectedDensity)
+
+        onNode(androidx.compose.ui.test.hasText("Reveal")).performClick()
+        assertEquals(alice.peerId, revealedPeer)
+
+        onNode(androidx.compose.ui.test.hasText("Follow")).performClick()
+        assertEquals(alice.peerId, followedPeer)
+
+        onNode(
+                androidx.compose.ui.test.SemanticsMatcher.expectValue(
+                    androidx.compose.ui.semantics.SemanticsProperties.Role,
+                    androidx.compose.ui.semantics.Role.Switch,
+                )
+            )
+            .performClick()
+        assertEquals(false, broadcastEnabled)
+    }
 }
 
 internal fun mockTreeStore(

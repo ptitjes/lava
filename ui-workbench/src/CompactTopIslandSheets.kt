@@ -11,12 +11,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,10 +38,10 @@ import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
-import io.github.ptitjes.lava.ui.components.DrawerCard
 import io.github.ptitjes.lava.ui.contracts.EditorTab
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.kit.LavaHorizontalDivider
+import io.github.ptitjes.lava.ui.kit.LavaModalBottomSheet
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaSegment
 import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
@@ -79,6 +83,7 @@ private val CompactTopIslandDiameter: Dp = 40.dp
 private val FloatingAvatarDiameter: Dp = 36.dp
 private val FloatingAvatarOverlap: Dp = 12.dp
 private val SheetAvatarDiameter: Dp = 28.dp
+private val CompactSheetMaxWidth: Dp = 520.dp
 
 /**
  * Floating overlapping avatar stack displayed to the left of the compact top-right actions island.
@@ -186,15 +191,26 @@ public fun DocumentContextMenuSheet(
     onRenameDocument: () -> Unit = {},
     onMoveDocument: () -> Unit = {},
     onExportDocument: () -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
     val activeTab = state.openTabs.firstOrNull { it.id == state.activeTabId }
 
-    DrawerCard(onDismissRequest = onDismiss) {
+    LavaModalBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = modifier.semantics { contentDescription = "Document Actions" },
+    ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(bottom = spacing.md),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .widthIn(max = CompactSheetMaxWidth)
+                    .align(Alignment.CenterHorizontally)
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = spacing.lg)
+                    .padding(bottom = spacing.lg),
             verticalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
             LavaText(
@@ -365,6 +381,7 @@ private fun DocumentMenuRow(
  * Bottom sheet for local/remote presence mode toggles and per-collaborator actions (reveal cursor,
  * follow / stop following), opened from the collapsed collaborator avatars.
  */
+@Suppress("LongMethod")
 @Composable
 public fun CollaboratorPresenceSheet(
     collaborators: List<CollaboratorRosterItem>,
@@ -376,14 +393,25 @@ public fun CollaboratorPresenceSheet(
     onFollowCollaborator: (ReplicaId) -> Unit,
     onStopFollowingCollaborator: () -> Unit,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
-    DrawerCard(onDismissRequest = onDismiss) {
+    LavaModalBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = modifier.semantics { contentDescription = "Presence and Collaborators" },
+    ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(bottom = spacing.md),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .widthIn(max = CompactSheetMaxWidth)
+                    .align(Alignment.CenterHorizontally)
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = spacing.lg)
+                    .padding(bottom = spacing.lg),
             verticalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
             LavaText(
