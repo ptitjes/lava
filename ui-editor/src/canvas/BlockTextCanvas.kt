@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -18,6 +19,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -51,18 +53,35 @@ import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.editor.style.BlockStyledRuns
 import io.github.ptitjes.lava.core.editor.syntax.SyntaxTokenCategory
+import io.github.ptitjes.lava.core.sync.PresenceCaret
 import io.github.ptitjes.lava.core.text.base.BlockId
 import io.github.ptitjes.lava.core.text.base.SpanId
 import io.github.ptitjes.lava.core.text.mdld.MdLdSemanticRole
 import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayout
 import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry
 import io.github.ptitjes.lava.ui.editor.layout.BlockLayoutKey
+import io.github.ptitjes.lava.ui.theme.CollaboratorThemeColors
 import io.github.ptitjes.lava.ui.theme.LavaColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.math.max
 
+public data class ResolvedRemoteCaret(
+    public val caret: PresenceCaret,
+    public val resolvedOffset: Int,
+    public val selectionStart: Int?,
+    public val selectionEnd: Int?,
+    public val opacity: Float,
+)
+
+public val LocalRemoteCarets:
+    androidx.compose.runtime.ProvidableCompositionLocal<List<ResolvedRemoteCaret>> =
+    compositionLocalOf {
+        emptyList()
+    }
+
 internal const val DEFAULT_CARET_WIDTH_DP: Float = 2f
 internal const val DEFAULT_CARET_MIN_HEIGHT_DP: Float = 16f
+internal const val CARET_TOP_ANCHOR_RADIUS_DP: Float = 3f
 
 internal data class CaretLineGeometry(
     val x: Float,
@@ -157,8 +176,10 @@ public fun BlockTextCanvas(
     textMeasurer: TextMeasurer = rememberTextMeasurer(),
 ) {
     val colors = LavaTheme.colors
+    val isDark = colors.isDark
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
+    val remoteCarets = LocalRemoteCarets.current
 
     val annotatedText =
         remember(blockText, styledRuns, imeOverlay, colors) {
@@ -343,6 +364,66 @@ public fun BlockTextCanvas(
                 }
             }
 
+            // 1b. Draw remote collaborator selection highlights behind glyphs
+            if (remoteCarets.isNotEmpty()) {
+                val selectionAlpha = if (isDark) 0.24f else 0.18f
+                val cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                val verticalPaddingPx =
+                    with(density) {
+                        VisibleBlockLayoutRegistry.DEFAULT_SELECTION_VERTICAL_PADDING_DP.dp.toPx()
+                    }
+                val textLen = textLayoutResult.layoutInput.text.length
+                for (remote in remoteCarets) {
+                    val s = remote.selectionStart ?: continue
+                    val e = remote.selectionEnd ?: continue
+                    val selStart = minOf(s, e)
+                    val selEndExclusive = maxOf(s, e)
+                    if (selStart >= selEndExclusive) continue
+                    if (blockEndInclusive <= selStart || blockStart >= selEndExclusive) continue
+                    val color =
+                        CollaboratorThemeColors.colorForSlot(remote.caret.colorIndex, isDark)
+                            .copy(alpha = selectionAlpha * remote.opacity)
+                    val localSelStart = (selStart - blockStart).coerceIn(0, textLen)
+                    val localSelEnd =
+                        (selEndExclusive - blockStart).coerceIn(localSelStart, textLen)
+                    if (localSelStart < localSelEnd) {
+                        val selRects =
+                            VisibleBlockLayoutRegistry.computeLineSegmentRects(
+                                textLayoutResult = textLayoutResult,
+                                localStart = localSelStart,
+                                localEnd = localSelEnd,
+                                verticalPaddingPx = verticalPaddingPx,
+                            )
+                        for (rect in selRects) {
+                            drawRoundRect(
+                                color = color,
+                                topLeft = rect.topLeft,
+                                size = rect.size,
+                                cornerRadius = cornerRadius,
+                            )
+                        }
+                    } else if (charRange.isEmpty() && blockStart in selStart..<selEndExclusive) {
+                        val widthPx =
+                            with(density) {
+                                VisibleBlockLayoutRegistry.DEFAULT_EMPTY_BLOCK_SELECTION_WIDTH_DP.dp
+                                    .toPx()
+                            }
+                        val emptyRect =
+                            VisibleBlockLayoutRegistry.computeEmptyBlockSelectionRect(
+                                textLayoutResult = textLayoutResult,
+                                verticalPaddingPx = verticalPaddingPx,
+                                widthPx = widthPx,
+                            )
+                        drawRoundRect(
+                            color = color,
+                            topLeft = emptyRect.topLeft,
+                            size = emptyRect.size,
+                            cornerRadius = cornerRadius,
+                        )
+                    }
+                }
+            }
+
             // 2. Draw zero-offset Semantic Pill capsules, borders, and dotted underlines behind
             // glyphs
             for (pill in styledRuns.semanticPills) {
@@ -362,6 +443,51 @@ public fun BlockTextCanvas(
                 drawText(placeholderLayoutResult)
             } else {
                 drawText(textLayoutResult)
+            }
+
+            // 3b. Draw remote collaborator carets and top anchor diamonds (locked to text glyphs)
+            if (remoteCarets.isNotEmpty()) {
+                val textLen = textLayoutResult.layoutInput.text.length
+                val strokeWidth = DEFAULT_CARET_WIDTH_DP.dp.toPx()
+                val minHeight = DEFAULT_CARET_MIN_HEIGHT_DP.dp.toPx()
+                val anchorRadius = CARET_TOP_ANCHOR_RADIUS_DP.dp.toPx()
+                for (remote in remoteCarets) {
+                    val idx = remote.resolvedOffset
+                    val inThisBlock =
+                        if (charRange.isEmpty()) {
+                            idx == blockStart
+                        } else {
+                            idx in blockStart..charRange.last + 1
+                        }
+                    if (!inThisBlock) continue
+                    val localOffset = (idx - blockStart).coerceIn(0, textLen)
+                    val cursorRect = textLayoutResult.getCursorRect(localOffset)
+                    val geometry =
+                        computeCaretLineGeometry(
+                            cursorRect = cursorRect,
+                            strokeWidth = strokeWidth,
+                            minHeight = minHeight,
+                            maxX = size.width,
+                        )
+                    val color =
+                        CollaboratorThemeColors.colorForSlot(remote.caret.colorIndex, isDark)
+                            .copy(alpha = remote.opacity)
+                    drawLine(
+                        color = color,
+                        start = Offset(geometry.x, geometry.top),
+                        end = Offset(geometry.x, geometry.bottom),
+                        strokeWidth = geometry.strokeWidth,
+                    )
+                    val anchorPath =
+                        Path().apply {
+                            moveTo(geometry.x, geometry.top - anchorRadius)
+                            lineTo(geometry.x + anchorRadius, geometry.top)
+                            lineTo(geometry.x, geometry.top + anchorRadius)
+                            lineTo(geometry.x - anchorRadius, geometry.top)
+                            close()
+                        }
+                    drawPath(anchorPath, color)
+                }
             }
 
             // 4. Draw blinking caret bar when in Edit mode and collapsed caret is in this block
