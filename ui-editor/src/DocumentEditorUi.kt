@@ -28,8 +28,6 @@ import io.github.ptitjes.lava.core.presence.PresenceLifecycleCalculator
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.JumpToCollaborator
-import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.SetPresenceDensity
-import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.ToggleIncognito
 import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry
 import io.github.ptitjes.lava.ui.editor.canvas.LocalRemoteCarets
 import io.github.ptitjes.lava.ui.editor.canvas.ResolvedRemoteCaret
@@ -65,13 +63,6 @@ public fun DocumentEditorView(
     val layoutRegistry = remember(state.docId) { VisibleBlockLayoutRegistry() }
 
     val presenceTrailingActions: @Composable RowScope.() -> Unit = {
-        PresenceDensityToolbar(
-            currentDensity = state.presenceDensity,
-            isIncognito = state.isIncognito,
-            onDensityChange = { state.eventSink(SetPresenceDensity(it)) },
-            onIncognitoToggle = { state.eventSink(ToggleIncognito(it)) },
-        )
-
         if (state.collaborators.isNotEmpty()) {
             CollaboratorHeaderRoster(
                 collaborators = state.collaborators,

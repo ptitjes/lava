@@ -83,8 +83,8 @@ val TextEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 onNodeWithTag("inline_copy").assertExists()
                 onNodeWithTag("inline_paste").assertExists()
 
-                // Switch to View mode via toolbar button
-                onNodeWithTag("toolbar_mode_view", useUnmergedTree = true).performClick()
+                // Switch to View mode
+                controller.setMode(EditorMode.View)
                 waitForIdle()
                 assertEquals(EditorMode.View, controller.mode.value)
 

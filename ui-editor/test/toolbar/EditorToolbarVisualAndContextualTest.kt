@@ -1,7 +1,9 @@
 package io.github.ptitjes.lava.ui.editor.toolbar
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -11,6 +13,8 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -21,6 +25,8 @@ import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.text.md.MdBlockKind
 import io.github.ptitjes.lava.core.text.md.MdBlockWrapper
 import io.github.ptitjes.lava.core.text.md.MdCalloutKind
+import io.github.ptitjes.lava.core.text.md.MdListKind
+import io.github.ptitjes.lava.core.text.md.WrapperId
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.controller.MdLdEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
@@ -59,7 +65,6 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
                                 canRedo = true,
                                 onUndo = { undoCount++ },
                                 onRedo = { redoCount++ },
-                                onModeChange = { mode = it },
                                 formattingActions = {
                                     EditorToolbarButton(
                                         label = "B",
@@ -87,14 +92,11 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
                 onNodeWithTag("toolbar_bold").assertIsDisplayed()
                 onNodeWithTag("toolbar_code_block").assertIsDisplayed()
                 onNodeWithTag("trailing_marker").assertIsDisplayed()
-                onNodeWithTag("toolbar_mode_edit", useUnmergedTree = true).assertIsDisplayed()
-                onNodeWithTag("toolbar_mode_view", useUnmergedTree = true).assertIsDisplayed()
+                onNodeWithTag("toolbar_mode_edit", useUnmergedTree = true).assertDoesNotExist()
+                onNodeWithTag("toolbar_mode_view", useUnmergedTree = true).assertDoesNotExist()
 
                 onNodeWithTag("toolbar_undo").performClick()
                 assertEquals(1, undoCount)
-
-                onNodeWithTag("toolbar_mode_view", useUnmergedTree = true).performClick()
-                assertEquals(EditorMode.View, mode)
             
         }
 
@@ -113,7 +115,6 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
                                 canRedo = true,
                                 onUndo = {},
                                 onRedo = {},
-                                onModeChange = { mode = it },
                                 formattingActions = {
                                     EditorToolbarButton(
                                         label = "B",
@@ -140,11 +141,6 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
                 assertEquals(1, codeBlockClicks)
 
                 onNodeWithTag("trailing_marker").performScrollTo().assertIsDisplayed()
-                onNodeWithTag("toolbar_mode_view", useUnmergedTree = true)
-                    .performScrollTo()
-                    .assertIsDisplayed()
-                    .performClick()
-                assertEquals(EditorMode.View, mode)
             
         }
 
@@ -243,7 +239,7 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
 
                 // Block actions are visible on paragraph
                 onNodeWithTag("toolbar_h1").assertIsDisplayed()
-                onNodeWithTag("toolbar_bullet_list").assertIsDisplayed()
+                onNodeWithTag("toolbar_list_picker").assertIsDisplayed()
                 onNodeWithTag("toolbar_code_block").assertIsDisplayed()
 
                 // Select text: inline formatting actions become visible
@@ -291,9 +287,7 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
                 onNodeWithTag("toolbar_h1").assertDoesNotExist()
                 onNodeWithTag("toolbar_h2").assertDoesNotExist()
                 onNodeWithTag("toolbar_h3").assertDoesNotExist()
-                onNodeWithTag("toolbar_bullet_list").assertDoesNotExist()
-                onNodeWithTag("toolbar_ordered_list").assertDoesNotExist()
-                onNodeWithTag("toolbar_task_list").assertDoesNotExist()
+                onNodeWithTag("toolbar_list_picker").assertDoesNotExist()
                 onNodeWithTag("toolbar_quote").assertDoesNotExist()
                 onNodeWithTag("toolbar_callout").assertDoesNotExist()
 
@@ -306,7 +300,7 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
 
                 assertEquals(MdBlockKind.Paragraph, ctrl.rope.value.blockByIndex(0).attributes.kind)
                 onNodeWithTag("toolbar_h1").assertIsDisplayed()
-                onNodeWithTag("toolbar_bullet_list").assertIsDisplayed()
+                onNodeWithTag("toolbar_list_picker").assertIsDisplayed()
             
             } finally {
                 ctrl.close()
@@ -344,31 +338,33 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
                 val b0 = ctrl.rope.value.blockByIndex(0)
                 ctrl.setCollapsedCaret(b0.charRange.first)
                 waitForIdle()
-                onNodeWithTag("toolbar_bullet_list").assertIsDisplayed()
+                onNodeWithTag("toolbar_list_picker").assertIsDisplayed().assertIsSelected()
 
                 // Block 1: Ordered List
                 val b1 = ctrl.rope.value.blockByIndex(1)
                 ctrl.setCollapsedCaret(b1.charRange.first)
                 waitForIdle()
-                onNodeWithTag("toolbar_ordered_list").assertIsDisplayed()
+                onNodeWithTag("toolbar_list_picker").assertIsDisplayed().assertIsSelected()
 
                 // Block 2: Task List
                 val b2 = ctrl.rope.value.blockByIndex(2)
                 ctrl.setCollapsedCaret(b2.charRange.first)
                 waitForIdle()
-                onNodeWithTag("toolbar_task_list").assertIsDisplayed()
+                onNodeWithTag("toolbar_list_picker").assertIsDisplayed().assertIsSelected()
 
                 // Block 3: Quote
                 val b3 = ctrl.rope.value.blockByIndex(3)
                 ctrl.setCollapsedCaret(b3.charRange.first)
                 waitForIdle()
-                onNodeWithTag("toolbar_quote").assertIsDisplayed()
+                onNodeWithTag("toolbar_quote").assertIsDisplayed().assertIsSelected()
+                onNodeWithTag("toolbar_list_picker").assertIsNotSelected()
 
                 // Block 4: Callout
                 val b4 = ctrl.rope.value.blockByIndex(4)
                 ctrl.setCollapsedCaret(b4.charRange.first)
                 waitForIdle()
-                onNodeWithTag("toolbar_callout").assertIsDisplayed()
+                onNodeWithTag("toolbar_callout").assertIsDisplayed().assertIsSelected()
+                onNodeWithTag("toolbar_quote").assertIsNotSelected()
             
             } finally {
                 ctrl.close()
@@ -403,9 +399,7 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
 
                 // Block actions are visible
                 onNodeWithTag("toolbar_h1").assertIsDisplayed()
-                onNodeWithTag("toolbar_bullet_list").assertIsDisplayed()
-                onNodeWithTag("toolbar_ordered_list").assertIsDisplayed()
-                onNodeWithTag("toolbar_task_list").assertIsDisplayed()
+                onNodeWithTag("toolbar_list_picker").assertIsDisplayed()
                 onNodeWithTag("toolbar_quote").assertIsDisplayed()
                 onNodeWithTag("toolbar_callout").assertIsDisplayed()
                 onNodeWithTag("toolbar_code_block").assertIsDisplayed()
@@ -428,7 +422,7 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
 
     testSuite("Enhanced toolbar actions: heading picker, callout picker, indent/outdent, and horizontal rule") {
         @OptIn(ExperimentalTestApi::class)
-        composeUiTest("heading picker action sheet selects Paragraph and Heading levels 1 through 6.") {
+        composeUiTest("heading picker omits Normal text and toggles selected heading off to Paragraph.") {
             val doc = MarkdownCodec.parse("peer-a", "Sample line")
             val ctrl = MdEditorController(document = doc)
 
@@ -453,7 +447,7 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
                 onNodeWithTag("toolbar_heading_picker").performScrollTo().performClick()
                 waitForIdle()
 
-                onNodeWithText("Normal text").assertIsDisplayed()
+                onNodeWithText("Normal text").assertDoesNotExist()
                 onNodeWithText("Heading 1").assertIsDisplayed()
                 onNodeWithText("Heading 4").assertIsDisplayed()
                 onNodeWithText("Heading 6").assertIsDisplayed()
@@ -464,12 +458,135 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
 
                 onNodeWithTag("toolbar_heading_picker").performScrollTo().performClick()
                 waitForIdle()
-                onNodeWithText("Normal text").performClick()
+                onNodeWithText("Heading 4").performClick()
                 waitForIdle()
                 assertEquals(MdBlockKind.Paragraph, ctrl.rope.value.blockByIndex(0).attributes.kind)
             } finally {
                 ctrl.close()
             }
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("list picker bundles Bullet, Ordered, and Task list types and toggles selection.") {
+            val doc = MarkdownCodec.parse("peer-a", "List body")
+            val ctrl = MdEditorController(document = doc)
+
+            try {
+                setContent {
+                    LavaTheme {
+                        CompositionLocalProvider(
+                            LocalLavaUiCapabilities provides
+                                LavaUiCapabilities(
+                                    widthClass = LavaWidthClass.Compact,
+                                    isTouchPlatform = true,
+                                ),
+                        ) {
+                            MdEditorView(controller = ctrl)
+                        }
+                    }
+                }
+
+                ctrl.setSelection(0, 4, triggerInlineBarSettle = false)
+                waitForIdle()
+
+                onNodeWithTag("toolbar_list_picker").performScrollTo().performClick()
+                waitForIdle()
+
+                onNodeWithText("Bulleted list").assertIsDisplayed()
+                onNodeWithText("Numbered list").assertIsDisplayed()
+                onNodeWithText("Task list").assertIsDisplayed()
+
+                onNodeWithText("Task list").performClick()
+                waitForIdle()
+                val wrappers = ctrl.rope.value.blockByIndex(0).attributes.wrappers
+                assertTrue(wrappers.lastOrNull() is MdBlockWrapper.ListItem && (wrappers.last() as MdBlockWrapper.ListItem).kind == MdListKind.Task)
+
+                onNodeWithTag("toolbar_list_picker").performScrollTo().performClick()
+                waitForIdle()
+                onNodeWithText("Task list").performClick()
+                waitForIdle()
+                assertTrue(ctrl.rope.value.blockByIndex(0).attributes.wrappers.isEmpty())
+            } finally {
+                ctrl.close()
+            }
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("shows only the innermost block wrapper as active when multiple wrappers are nested.") {
+            setContent {
+                LavaTheme {
+                    Row {
+                        EditorToolbarBlockActions(
+                            blockKind = MdBlockKind.Paragraph,
+                            wrappers = listOf(
+                                MdBlockWrapper.ListItem(id = WrapperId("list-1"), kind = MdListKind.Bullet),
+                                MdBlockWrapper.Blockquote(id = WrapperId("quote-1")),
+                                MdBlockWrapper.Callout(id = WrapperId("callout-1"), kind = MdCalloutKind.Tip),
+                            ),
+                            canIndent = false,
+                            canOutdent = true,
+                            showQuickHeadings = false,
+                            onToggleHeading = {},
+                            onToggleList = {},
+                            onIndent = {},
+                            onOutdent = {},
+                            onToggleQuote = {},
+                            onSelectCallout = {},
+                            onToggleCodeBlock = {},
+                            onToggleHorizontalRule = {},
+                        )
+                    }
+                }
+            }
+
+            waitForIdle()
+            onNodeWithTag("toolbar_callout").assertIsSelected()
+            onNodeWithTag("toolbar_quote").assertIsNotSelected()
+            onNodeWithTag("toolbar_list_picker").assertIsNotSelected()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("preserves CompactEditorToolbarIsland horizontal scroll position when hidden and shown again.") {
+            var visible by mutableStateOf(true)
+            var savedScroll = 0
+
+            setContent {
+                val scrollState = rememberScrollState()
+                savedScroll = scrollState.value
+                LavaTheme {
+                    Box(modifier = Modifier.size(width = 160.dp, height = 56.dp)) {
+                        if (visible) {
+                            CompactEditorToolbarIsland(
+                                mode = EditorMode.Edit,
+                                canUndo = true,
+                                canRedo = true,
+                                onUndo = {},
+                                onRedo = {},
+                                scrollState = scrollState,
+                                formattingActions = {
+                                    EditorToolbarButton(icon = { BoldIcon() }, testTag = "toolbar_bold", onClick = {})
+                                    EditorToolbarButton(icon = { ItalicIcon() }, testTag = "toolbar_italic", onClick = {})
+                                    EditorToolbarButton(icon = { LinkIcon() }, testTag = "toolbar_link", onClick = {})
+                                    EditorToolbarButton(icon = { CodeBlockIcon() }, testTag = "toolbar_code_block", onClick = {})
+                                    EditorToolbarButton(icon = { HorizontalRuleIcon() }, testTag = "toolbar_horizontal_rule", onClick = {})
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            waitForIdle()
+            onNodeWithTag("toolbar_horizontal_rule").performScrollTo().assertIsDisplayed()
+            waitForIdle()
+            val scrolledOffset = savedScroll
+            assertTrue(scrolledOffset > 0)
+
+            visible = false
+            waitForIdle()
+            visible = true
+            waitForIdle()
+            assertEquals(scrolledOffset, savedScroll)
         }
 
         @OptIn(ExperimentalTestApi::class)
@@ -577,15 +694,15 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
                 onNodeWithTag("toolbar_link").performScrollTo().assertIsDisplayed()
                 onNodeWithTag("toolbar_clear").performScrollTo().assertIsDisplayed()
                 onNodeWithTag("toolbar_heading_picker").performScrollTo().assertIsDisplayed()
-                onNodeWithTag("toolbar_bullet_list").performScrollTo().assertIsDisplayed()
-                onNodeWithTag("toolbar_ordered_list").performScrollTo().assertIsDisplayed()
-                onNodeWithTag("toolbar_task_list").performScrollTo().assertIsDisplayed()
+                onNodeWithTag("toolbar_list_picker").performScrollTo().assertIsDisplayed()
                 onNodeWithTag("toolbar_outdent").performScrollTo().assertIsDisplayed()
                 onNodeWithTag("toolbar_indent").performScrollTo().assertIsDisplayed()
                 onNodeWithTag("toolbar_quote").performScrollTo().assertIsDisplayed()
                 onNodeWithTag("toolbar_callout").performScrollTo().assertIsDisplayed()
                 onNodeWithTag("toolbar_code_block").performScrollTo().assertIsDisplayed()
                 onNodeWithTag("toolbar_horizontal_rule").performScrollTo().assertIsDisplayed()
+                onNodeWithTag("toolbar_mode_edit", useUnmergedTree = true).assertDoesNotExist()
+                onNodeWithTag("toolbar_mode_view", useUnmergedTree = true).assertDoesNotExist()
             } finally {
                 ctrl.close()
             }

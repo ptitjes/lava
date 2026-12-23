@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -266,6 +267,9 @@ public fun MdLdEditorView(
         }
     }
 
+    val topToolbarScrollState = rememberScrollState()
+    val compactToolbarScrollState = rememberScrollState()
+
     Column(
         modifier = modifier.fillMaxSize().background(colors.surface).testTag("mdld_editor_view"),
     ) {
@@ -282,10 +286,7 @@ public fun MdLdEditorView(
                     controller.redo()
                     onRequestFocus()
                 },
-                onModeChange = {
-                    controller.setMode(it)
-                    onRequestFocus()
-                },
+                scrollState = topToolbarScrollState,
                 formattingActions = {
                     if (!selection.isCollapsed) {
                         EditorToolbarDivider()
@@ -347,10 +348,6 @@ public fun MdLdEditorView(
                         canIndent = canIndentActiveBlock,
                         canOutdent = canOutdentActiveBlock,
                         showQuickHeadings = true,
-                        onSetParagraph = {
-                            controller.setBlockKind(MdBlockKind.Paragraph)
-                            onRequestFocus()
-                        },
                         onToggleHeading = { lvl ->
                             controller.toggleHeading(lvl)
                             onRequestFocus()
@@ -614,10 +611,7 @@ public fun MdLdEditorView(
                             controller.redo()
                             onRequestFocus()
                         },
-                        onModeChange = {
-                            controller.setMode(it)
-                            onRequestFocus()
-                        },
+                        scrollState = compactToolbarScrollState,
                         formattingActions = {
                             EditorToolbarDivider()
                             EditorToolbarInlineActions(
@@ -676,10 +670,6 @@ public fun MdLdEditorView(
                                 canIndent = canIndentActiveBlock,
                                 canOutdent = canOutdentActiveBlock,
                                 showQuickHeadings = false,
-                                onSetParagraph = {
-                                    controller.setBlockKind(MdBlockKind.Paragraph)
-                                    onRequestFocus()
-                                },
                                 onToggleHeading = { lvl ->
                                     controller.toggleHeading(lvl)
                                     onRequestFocus()

@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.ui.editor.toolbar
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -44,8 +45,6 @@ import io.github.ptitjes.lava.ui.contracts.SelectionOverlayBounds
 import io.github.ptitjes.lava.ui.editor.layout.EditorOverlayPositionProvider
 import io.github.ptitjes.lava.ui.editor.layout.OverlayPreferredPlacement
 import io.github.ptitjes.lava.ui.editor.layout.toIntRect
-import io.github.ptitjes.lava.ui.kit.LavaSegment
-import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
 import io.github.ptitjes.lava.ui.kit.LavaSelectableIconButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTooltip
@@ -64,8 +63,8 @@ public fun EditorActionToolbar(
     canRedo: Boolean,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
-    onModeChange: (EditorMode) -> Unit,
     modifier: Modifier = Modifier,
+    scrollState: ScrollState = rememberScrollState(),
     formattingActions: @Composable RowScope.() -> Unit = {},
     trailingActions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -94,7 +93,7 @@ public fun EditorActionToolbar(
     ) {
         Row(
             modifier =
-                Modifier.horizontalScroll(rememberScrollState())
+                Modifier.horizontalScroll(scrollState)
                     .widthIn(min = maxWidth)
                     .padding(horizontal = spacing.md, vertical = spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
@@ -125,33 +124,13 @@ public fun EditorActionToolbar(
                 }
             }
 
-            // Trailing presence/collaborator controls and Edit / View Mode Toggle
+            // Trailing collaborator controls
             Row(
                 modifier = Modifier.padding(start = spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
                 trailingActions()
-
-                LavaSegmentedControl(
-                    segments =
-                        listOf(
-                            LavaSegment(
-                                value = EditorMode.Edit,
-                                tooltip = "Edit Mode",
-                                testTag = "toolbar_mode_edit",
-                                content = { EditModeIcon() },
-                            ),
-                            LavaSegment(
-                                value = EditorMode.View,
-                                tooltip = "View Mode (Read-Only)",
-                                testTag = "toolbar_mode_view",
-                                content = { ViewModeIcon() },
-                            ),
-                        ),
-                    selected = mode,
-                    onSelect = onModeChange,
-                )
             }
         }
     }
@@ -170,8 +149,8 @@ public fun CompactEditorToolbarIsland(
     canRedo: Boolean,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
-    onModeChange: (EditorMode) -> Unit,
     modifier: Modifier = Modifier,
+    scrollState: ScrollState = rememberScrollState(),
     formattingActions: @Composable RowScope.() -> Unit = {},
     trailingActions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -194,7 +173,7 @@ public fun CompactEditorToolbarIsland(
         ) {
             Row(
                 modifier =
-                    Modifier.horizontalScroll(rememberScrollState())
+                    Modifier.horizontalScroll(scrollState)
                         .padding(horizontal = spacing.xs, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -219,39 +198,9 @@ public fun CompactEditorToolbarIsland(
                 }
 
                 trailingActions()
-
-                EditorToolbarDivider()
-
-                EditorModeSegmentedControl(mode = mode, onModeChange = onModeChange)
             }
         }
     }
-}
-
-@Composable
-private fun EditorModeSegmentedControl(
-    mode: EditorMode,
-    onModeChange: (EditorMode) -> Unit,
-) {
-    LavaSegmentedControl(
-        segments =
-            listOf(
-                LavaSegment(
-                    value = EditorMode.Edit,
-                    tooltip = "Edit Mode",
-                    testTag = "toolbar_mode_edit",
-                    content = { EditModeIcon() },
-                ),
-                LavaSegment(
-                    value = EditorMode.View,
-                    tooltip = "View Mode (Read-Only)",
-                    testTag = "toolbar_mode_view",
-                    content = { ViewModeIcon() },
-                ),
-            ),
-        selected = mode,
-        onSelect = onModeChange,
-    )
 }
 
 /**
@@ -405,7 +354,12 @@ private fun EditorInlineActionBarRow(
 public fun EditorToolbarDivider(modifier: Modifier = Modifier) {
     val colors = LavaTheme.colors
     Box(
-        modifier = modifier.width(1.dp).height(18.dp).background(colors.borderSubtle),
+        modifier =
+            modifier
+                .padding(horizontal = 2.dp)
+                .width(1.dp)
+                .height(18.dp)
+                .background(colors.borderDefault),
     )
 }
 
