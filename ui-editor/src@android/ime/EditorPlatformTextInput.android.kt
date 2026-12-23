@@ -25,6 +25,8 @@ import androidx.compose.ui.text.input.SetComposingRegionCommand
 import androidx.compose.ui.text.input.SetComposingTextCommand
 import androidx.compose.ui.text.input.SetSelectionCommand
 import io.github.ptitjes.lava.core.editor.controller.BaseEditorController
+import io.github.ptitjes.lava.core.editor.controller.MdEditorController
+import io.github.ptitjes.lava.core.editor.controller.MdLdEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.combine
@@ -244,18 +246,43 @@ private class EditorAndroidInputConnection(
             }
             android.R.id.cut -> {
                 if (controller.mode.value != EditorMode.Edit) return false
-                controller.cutSelection()?.let { text ->
-                    clipboard?.setPrimaryClip(ClipData.newPlainText("", text))
-                }
+                val text =
+                    when (controller) {
+                        is MdEditorController -> controller.cutSelectionMarkdown()
+                        is MdLdEditorController -> controller.cutSelectionMdLd()
+                        else -> controller.cutSelection()
+                    }
+                text?.let { clipboard?.setPrimaryClip(ClipData.newPlainText("", it)) }
                 true
             }
             android.R.id.copy -> {
-                controller.copySelection()?.let { text ->
-                    clipboard?.setPrimaryClip(ClipData.newPlainText("", text))
+                val text =
+                    when (controller) {
+                        is MdEditorController -> controller.copySelectionMarkdown()
+                        is MdLdEditorController -> controller.copySelectionMdLd()
+                        else -> controller.copySelection()
+                    }
+                text?.let { clipboard?.setPrimaryClip(ClipData.newPlainText("", it)) }
+                true
+            }
+            android.R.id.paste -> {
+                if (controller.mode.value != EditorMode.Edit) return false
+                val text =
+                    clipboard
+                        ?.primaryClip
+                        ?.takeIf { it.itemCount > 0 }
+                        ?.getItemAt(0)
+                        ?.coerceToText(context)
+                        ?.toString()
+                if (text != null) {
+                    when (controller) {
+                        is MdEditorController -> controller.pasteMarkdown(text)
+                        is MdLdEditorController -> controller.pasteMdLd(text)
+                        else -> controller.pastePlainText(text)
+                    }
                 }
                 true
             }
-            android.R.id.paste,
             android.R.id.pasteAsPlainText -> {
                 if (controller.mode.value != EditorMode.Edit) return false
                 val text =
