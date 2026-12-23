@@ -724,7 +724,9 @@ private fun CompactWorkbenchShell(
                 onDismiss = { isLeftDrawerOpen = false },
             ) {
                 ActivitySidebarContent(
-                    activity = state.activeActivity,
+                    activity =
+                        state.activeActivity.takeUnless { it == ActivityItem.SEARCH }
+                            ?: ActivityItem.EXPLORER,
                     state = state,
                     childContent = childContent,
                     onDocumentSelected = { isLeftDrawerOpen = false },

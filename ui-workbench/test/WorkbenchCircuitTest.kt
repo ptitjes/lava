@@ -769,8 +769,10 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             // Open left navigation drawer
             onNode(androidx.compose.ui.test.hasContentDescription("Toggle Navigation Drawer")).performClick()
             onNode(androidx.compose.ui.test.hasText("Files")).assertExists()
-            onNode(androidx.compose.ui.test.hasText("Search")).assertExists()
-            onNode(androidx.compose.ui.test.hasText("Peers")).assertExists()
+            onNode(androidx.compose.ui.test.hasText("Contacts")).assertExists()
+            onNode(androidx.compose.ui.test.hasText("Search")).assertDoesNotExist()
+            onNode(androidx.compose.ui.test.hasText("Peers")).assertDoesNotExist()
+            onNode(androidx.compose.ui.test.hasContentDescription("Close sidebar")).assertDoesNotExist()
             onNode(androidx.compose.ui.test.hasText("Backlinks")).assertDoesNotExist()
     }
 
@@ -1091,7 +1093,10 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 }
             }
 
-            onNode(androidx.compose.ui.test.hasText("Info")).assertExists()
+            onNode(androidx.compose.ui.test.hasText("Info")).assertDoesNotExist()
+            onNode(androidx.compose.ui.test.hasText("Outline")).assertExists()
+            onNode(androidx.compose.ui.test.hasText("Peers")).assertExists()
+            onNode(androidx.compose.ui.test.hasText("Links")).assertExists()
     }
 
     composeUiTest("clicking Settings button in top bar triggers OpenSettings event") {

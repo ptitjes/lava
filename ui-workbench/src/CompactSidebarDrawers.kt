@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.contracts.ActivityItem
 import io.github.ptitjes.lava.ui.contracts.InspectorTab
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.kit.LavaIconButton
@@ -54,7 +55,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 internal const val COMPACT_DRAWER_WIDTH_FRACTION: Float = 0.85f
-internal val CompactTouchActionSize = 48.dp
 private val CompactEdgeSwipeWidth = 28.dp
 
 internal fun sidebarSettleSpring() =
@@ -327,9 +327,13 @@ private fun CompactLeftSidebar(
             modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.xs),
         )
 
+        val effectiveActivity =
+            if (state.activeActivity == ActivityItem.SEARCH) ActivityItem.EXPLORER
+            else state.activeActivity
+
         // Narrow Jewel-like icon+label tab row
         LeftSidebarTabBar(
-            active = state.activeActivity,
+            active = effectiveActivity,
             onSelect = { state.eventSink(WorkbenchScreen.Event.SelectActivity(it)) },
         )
 
@@ -343,16 +347,10 @@ private fun CompactLeftSidebar(
         }
 
         // Fixed bottom touch tool window action bar (never hover-gated)
-        HairlineDivider()
-        BottomToolWindowActionBar(
-            headerActionsState = headerActionsState,
-            activeActivity = state.activeActivity,
-            onOpenQuickSwitcher = {
-                onDismiss()
-                state.eventSink(WorkbenchScreen.Event.TriggerQuickSwitcher)
-            },
-            onClose = onDismiss,
-        )
+        if (headerActionsState.actions != null) {
+            HairlineDivider()
+            BottomToolWindowActionBar(headerActionsState = headerActionsState)
+        }
     }
 }
 
@@ -399,28 +397,35 @@ private fun CompactRightSidebar(
             }
         }
 
+        val effectiveTab =
+            if (state.activeInspectorTab == InspectorTab.METADATA) InspectorTab.OUTLINE
+            else state.activeInspectorTab
+
         RightSidebarTabBar(
-            active = state.activeInspectorTab,
+            active = effectiveTab,
             onSelect = { state.eventSink(WorkbenchScreen.Event.SelectInspectorTab(it)) },
         )
 
         HairlineDivider()
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            CompactInspectorBody(state = state)
+            CompactInspectorBody(state = state, activeTab = effectiveTab)
         }
     }
 }
 
 @Composable
-private fun CompactInspectorBody(state: WorkbenchScreen.State) {
+private fun CompactInspectorBody(
+    state: WorkbenchScreen.State,
+    activeTab: InspectorTab,
+) {
     val spacing = LavaTheme.spacing
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(spacing.md),
         verticalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
-        when (state.activeInspectorTab) {
+        when (activeTab) {
             InspectorTab.METADATA -> MetadataInspectorContent(state = state)
             InspectorTab.OUTLINE -> OutlineInspectorContent(state = state)
             InspectorTab.ROSTER -> RosterInspectorContent(state = state)
