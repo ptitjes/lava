@@ -12,10 +12,12 @@ import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.sync.SyncCoordinator
 import io.github.ptitjes.lava.core.tree.projection.SearchQueryService
 import io.github.ptitjes.lava.ui.contracts.CollaboratorPresenceStateProducer
+import io.github.ptitjes.lava.ui.contracts.DocumentOutlineRegistry
 import io.github.ptitjes.lava.ui.contracts.InspectorSection
 import io.github.ptitjes.lava.ui.contracts.InspectorTab
 import io.github.ptitjes.lava.ui.contracts.SecondaryInspectorEvent
 import io.github.ptitjes.lava.ui.contracts.SecondaryInspectorState
+import io.github.ptitjes.lava.ui.contracts.TocSnapshot
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.flow.flowOf
 
@@ -32,6 +34,7 @@ public class SecondaryInspectorPresenter(
     private val searchQueryService: SearchQueryService,
     private val collaboratorPresenceProducer: CollaboratorPresenceStateProducer,
     private val syncCoordinator: SyncCoordinator? = null,
+    private val outlineRegistry: DocumentOutlineRegistry = DocumentOutlineRegistry(),
 ) {
 
     @Composable
@@ -44,15 +47,7 @@ public class SecondaryInspectorPresenter(
         isPresenceActive: Boolean = isInspectorVisible,
     ): SecondaryInspectorState {
         var activeTab by retain { mutableStateOf(InspectorTab.METADATA) }
-        var expandedSections by retain {
-            mutableStateOf(
-                setOf(
-                    InspectorSection.INCOMING_BACKLINKS,
-                    InspectorSection.OUTGOING_REFERENCES,
-                    InspectorSection.SEMANTIC_ASSERTIONS,
-                ),
-            )
-        }
+        var expandedSections by retain { mutableStateOf(DEFAULT_EXPANDED_SECTIONS) }
 
         val isKnowledgeGraphActive = isInspectorVisible || isBacklinksActive
         val incomingBacklinks = observeIncomingBacklinks(isKnowledgeGraphActive, currentDocId)
@@ -68,6 +63,7 @@ public class SecondaryInspectorPresenter(
         val isIncognito = presenceState?.isIncognito ?: false
         val latestCommitAttribution =
             observeLatestCommitAttribution(isInspectorVisible, currentDocId)
+        val tocSnapshot = observeTocSnapshot(currentDocId)
 
         return SecondaryInspectorState(
             activeTab = activeTab,
@@ -80,27 +76,47 @@ public class SecondaryInspectorPresenter(
             presenceDensity = presenceDensity,
             isIncognito = isIncognito,
             latestCommitAttribution = latestCommitAttribution,
+            toc = tocSnapshot.toc,
+            tocTree = tocSnapshot.tocTree,
+            activeTocEntry = tocSnapshot.activeTocEntry,
             eventSink = { event ->
-                when (event) {
-                    is SecondaryInspectorEvent.SelectTab -> activeTab = event.tab
-                    is SecondaryInspectorEvent.ToggleSection -> {
-                        expandedSections =
-                            if (expandedSections.contains(event.section)) {
-                                expandedSections - event.section
-                            } else {
-                                expandedSections + event.section
-                            }
-                    }
-                    is SecondaryInspectorEvent.SetPresenceDensity -> {
-                        presenceState?.onSetPresenceDensity?.invoke(event.density)
-                    }
-                    is SecondaryInspectorEvent.ToggleIncognito -> {
-                        presenceState?.onToggleIncognito?.invoke(event.enabled)
-                    }
-                }
+                handleEvent(
+                    event = event,
+                    currentDocId = currentDocId,
+                    onSetPresenceDensity = { presenceState?.onSetPresenceDensity?.invoke(it) },
+                    onToggleIncognito = { presenceState?.onToggleIncognito?.invoke(it) },
+                    onSelectTab = { activeTab = it },
+                    onToggleSection = { section ->
+                        expandedSections = expandedSections.toggle(section)
+                    },
+                )
             },
         )
     }
+
+    private fun handleEvent(
+        event: SecondaryInspectorEvent,
+        currentDocId: String?,
+        onSetPresenceDensity: (PresenceDensity) -> Unit,
+        onToggleIncognito: (Boolean) -> Unit,
+        onSelectTab: (InspectorTab) -> Unit,
+        onToggleSection: (InspectorSection) -> Unit,
+    ) {
+        when (event) {
+            is SecondaryInspectorEvent.SelectTab -> onSelectTab(event.tab)
+            is SecondaryInspectorEvent.ToggleSection -> onToggleSection(event.section)
+            is SecondaryInspectorEvent.SetPresenceDensity -> onSetPresenceDensity(event.density)
+            is SecondaryInspectorEvent.ToggleIncognito -> onToggleIncognito(event.enabled)
+            is SecondaryInspectorEvent.RevealHeading -> {
+                if (currentDocId != null) {
+                    outlineRegistry.revealHeading(currentDocId.toDocId(), event.blockId)
+                }
+            }
+        }
+    }
+
+    private fun Set<InspectorSection>.toggle(section: InspectorSection): Set<InspectorSection> =
+        if (contains(section)) this - section else this + section
 
     @Composable
     private fun observePresenceState(isActive: Boolean, currentDocId: String?) =
@@ -109,6 +125,18 @@ public class SecondaryInspectorPresenter(
         } else {
             null
         }
+
+    @Composable
+    private fun observeTocSnapshot(currentDocId: String?): TocSnapshot =
+        remember(currentDocId, outlineRegistry) {
+                if (currentDocId != null) {
+                    outlineRegistry.observeTocSnapshot(currentDocId.toDocId())
+                } else {
+                    flowOf(TocSnapshot())
+                }
+            }
+            .collectAsRetainedState(initial = TocSnapshot())
+            .value
 
     @Composable
     private fun observeLatestCommitAttribution(isActive: Boolean, currentDocId: String?) =
@@ -208,4 +236,13 @@ public class SecondaryInspectorPresenter(
             isBacklinksActive = isBacklinksActive,
             isPresenceActive = isPresenceActive,
         )
+
+    private companion object {
+        val DEFAULT_EXPANDED_SECTIONS =
+            setOf(
+                InspectorSection.INCOMING_BACKLINKS,
+                InspectorSection.OUTGOING_REFERENCES,
+                InspectorSection.SEMANTIC_ASSERTIONS,
+            )
+    }
 }

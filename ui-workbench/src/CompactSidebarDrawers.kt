@@ -414,8 +414,6 @@ private fun CompactRightSidebar(
 
 @Composable
 private fun CompactInspectorBody(state: WorkbenchScreen.State) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
     Column(
@@ -424,27 +422,7 @@ private fun CompactInspectorBody(state: WorkbenchScreen.State) {
     ) {
         when (state.activeInspectorTab) {
             InspectorTab.METADATA -> MetadataInspectorContent(state = state)
-            InspectorTab.OUTLINE -> {
-                LavaText(
-                    text = "DOCUMENT OUTLINE",
-                    style = typography.labelSmall,
-                    color = colors.textMuted,
-                )
-                val activeHeading = state.activeHeading
-                if (activeHeading != null) {
-                    LavaText(
-                        text = activeHeading,
-                        style = typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.accentPrimary,
-                    )
-                } else {
-                    LavaText(
-                        text = "No headings detected in current document.",
-                        style = typography.bodySmall,
-                        color = colors.textSecondary,
-                    )
-                }
-            }
+            InspectorTab.OUTLINE -> OutlineInspectorContent(state = state)
             InspectorTab.ROSTER -> RosterInspectorContent(state = state)
             InspectorTab.BACKLINKS -> BacklinksAndLinkedDataContent(state = state)
         }

@@ -20,6 +20,7 @@ import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.document.DocumentState
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.presence.PresenceService
+import io.github.ptitjes.lava.core.text.base.BlockId
 import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.ui.contracts.CollaboratorPresenceStateProducer
@@ -34,6 +35,7 @@ import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.ToggleInco
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.ToggleRosterPopover
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.UpdateActiveHeading
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.UpdateCaret
+import io.github.ptitjes.lava.ui.contracts.DocumentOutlineRegistry
 import io.github.ptitjes.lava.ui.contracts.DocumentStageAdapter
 import io.github.ptitjes.lava.ui.contracts.DocumentStageRegistry
 import io.github.ptitjes.lava.ui.contracts.StageEditorController
@@ -58,6 +60,7 @@ public class DocumentEditorPresenter(
     private val collaboratorPresenceProducer: CollaboratorPresenceStateProducer,
     private val stageRegistry: DocumentStageRegistry =
         DocumentStageRegistry(DEFAULT_STAGE_ADAPTERS),
+    private val outlineRegistry: DocumentOutlineRegistry = DocumentOutlineRegistry(),
     @Assisted private val screen: DocumentEditorScreen,
     @Assisted private val navigator: Navigator,
 ) : Presenter<DocumentEditorScreen.State> {
@@ -74,6 +77,7 @@ public class DocumentEditorPresenter(
         treeStore = treeStore,
         collaboratorPresenceProducer = RealCollaboratorPresenceStateProducer(presenceService),
         stageRegistry = DocumentStageRegistry(DEFAULT_STAGE_ADAPTERS),
+        outlineRegistry = DocumentOutlineRegistry(),
         screen = screen,
         navigator = navigator,
     )
@@ -192,6 +196,25 @@ public class DocumentEditorPresenter(
                     coroutineScope = scope,
                 )
             }
+
+        val revealHeadingHandler: (BlockId) -> Unit =
+            remember(session) {
+                { blockId ->
+                    session.revealHeading(blockId)
+                }
+            }
+        LaunchedEffect(screen.docId, tocSnapshot, revealHeadingHandler) {
+            outlineRegistry.update(
+                docId = screen.docId,
+                snapshot = tocSnapshot,
+                onRevealHeading = revealHeadingHandler,
+            )
+        }
+        DisposableEffect(screen.docId, revealHeadingHandler) {
+            onDispose {
+                outlineRegistry.clear(screen.docId, revealHeadingHandler)
+            }
+        }
 
         val presence =
             collaboratorPresenceProducer.produce(
