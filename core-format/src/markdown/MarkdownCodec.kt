@@ -979,6 +979,8 @@ public fun MdRichTextEditor.insertMarkdown(
 /** CommonMark + GFM Markdown serializer over [MdRichTextRope]. */
 public object MarkdownSerializer {
 
+    private const val LIST_INDENT = "    "
+
     public fun serialize(
         rope: MdRichTextRope,
         range: IntRange = 0..<rope.length,
@@ -1077,9 +1079,8 @@ public object MarkdownSerializer {
                             firstLinePrefix.append(marker)
                             continuationLinePrefix.append(" ".repeat(marker.length))
                         } else {
-                            val indent = if (w.kind == MdListKind.Ordered) "   " else "  "
-                            firstLinePrefix.append(indent)
-                            continuationLinePrefix.append(indent)
+                            firstLinePrefix.append(LIST_INDENT)
+                            continuationLinePrefix.append(LIST_INDENT)
                         }
                     }
                     is MdBlockWrapper.Blockquote -> {
@@ -1194,11 +1195,16 @@ public object MarkdownSerializer {
             return "\n$quotePrefix\n"
         }
 
-        // If continuing a multi-block ListItem (same WrapperId), separate with blank line `\n\n`
+        // If continuing a multi-block ListItem (same WrapperId), separate with blank line `\n\n`.
+        // A newly opened nested ListItem inside a continuing outer ListItem uses a single `\n`.
+        val lastStep = currProj.steps.lastOrNull()
+        val opensNewListItem =
+            lastStep?.wrapper is MdBlockWrapper.ListItem && lastStep.opensNewContainer
         val continuesListItem =
-            currProj.steps.any {
-                it.wrapper is MdBlockWrapper.ListItem && it.continuesPreceding
-            }
+            !opensNewListItem &&
+                currProj.steps.any {
+                    it.wrapper is MdBlockWrapper.ListItem && it.continuesPreceding
+                }
         if (continuesListItem) {
             return "\n\n"
         }
