@@ -198,7 +198,8 @@ public class DocumentEditorPresenter(
                 docId = screen.docId,
                 rope = rope,
                 onRevealBlock = { baseController.revealBlock(it) },
-                getCurrentSelection = { baseController.selection.value },
+                getCurrentSelection =
+                    if (docState.isLoaded) ({ baseController.selection.value }) else null,
             )
 
         DisposableEffect(baseController, presence.isIncognito) {

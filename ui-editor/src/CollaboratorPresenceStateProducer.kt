@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import com.slack.circuit.retained.collectAsRetainedState
 import dev.zacsweers.metro.AppScope
@@ -179,10 +180,11 @@ public class RealCollaboratorPresenceStateProducer(
             }
         }
 
-        var wasIncognito by remember(docId) { mutableStateOf(isIncognitoMode) }
-        LaunchedEffect(docId, isIncognitoMode) {
-            if (wasIncognito && !isIncognitoMode) {
-                val sel = getCurrentSelection?.invoke()
+        val currentSelectionProvider by rememberUpdatedState(getCurrentSelection)
+        val hasSelectionProvider = getCurrentSelection != null
+        LaunchedEffect(docId, isIncognitoMode, hasSelectionProvider) {
+            if (!isIncognitoMode && hasSelectionProvider) {
+                val sel = currentSelectionProvider?.invoke()
                 if (sel != null) {
                     val startAnchor =
                         if (sel.isCollapsed) null
@@ -203,7 +205,6 @@ public class RealCollaboratorPresenceStateProducer(
                     )
                 }
             }
-            wasIncognito = isIncognitoMode
         }
 
         var lastBroadcastOffset by retain { mutableStateOf(-1) }
