@@ -2112,6 +2112,88 @@ object LavaIcons {
             }
             .build()
     }
+
+    public val expandAll: ImageVector by lazy {
+        ImageVector.Builder(
+                name = "expand_all",
+                defaultWidth = 16.dp,
+                defaultHeight = 16.dp,
+                viewportWidth = 16f,
+                viewportHeight = 16f,
+            )
+            .apply {
+                path(
+                    fill = null,
+                    stroke = SolidColor(Color.Black),
+                    strokeAlpha = 1f,
+                    strokeLineWidth = 1f,
+                    strokeLineCap = StrokeCap.Round,
+                    strokeLineJoin = StrokeJoin.Round,
+                    strokeLineMiter = 1f,
+                    pathFillType = PathFillType.Companion.NonZero,
+                ) {
+                    moveTo(4.5f, 5.5f)
+                    lineTo(8f, 2f)
+                    lineTo(11.5f, 5.5f)
+                }
+                path(
+                    fill = null,
+                    stroke = SolidColor(Color.Black),
+                    strokeAlpha = 1f,
+                    strokeLineWidth = 1f,
+                    strokeLineCap = StrokeCap.Round,
+                    strokeLineJoin = StrokeJoin.Round,
+                    strokeLineMiter = 1f,
+                    pathFillType = PathFillType.Companion.NonZero,
+                ) {
+                    moveTo(4.5f, 10.5f)
+                    lineTo(8f, 14f)
+                    lineTo(11.5f, 10.5f)
+                }
+            }
+            .build()
+    }
+
+    public val collapseAll: ImageVector by lazy {
+        ImageVector.Builder(
+                name = "collapse_all",
+                defaultWidth = 16.dp,
+                defaultHeight = 16.dp,
+                viewportWidth = 16f,
+                viewportHeight = 16f,
+            )
+            .apply {
+                path(
+                    fill = null,
+                    stroke = SolidColor(Color.Black),
+                    strokeAlpha = 1f,
+                    strokeLineWidth = 1f,
+                    strokeLineCap = StrokeCap.Round,
+                    strokeLineJoin = StrokeJoin.Round,
+                    strokeLineMiter = 1f,
+                    pathFillType = PathFillType.Companion.NonZero,
+                ) {
+                    moveTo(4.5f, 2.5f)
+                    lineTo(8f, 6f)
+                    lineTo(11.5f, 2.5f)
+                }
+                path(
+                    fill = null,
+                    stroke = SolidColor(Color.Black),
+                    strokeAlpha = 1f,
+                    strokeLineWidth = 1f,
+                    strokeLineCap = StrokeCap.Round,
+                    strokeLineJoin = StrokeJoin.Round,
+                    strokeLineMiter = 1f,
+                    pathFillType = PathFillType.Companion.NonZero,
+                ) {
+                    moveTo(4.5f, 13.5f)
+                    lineTo(8f, 10f)
+                    lineTo(11.5f, 13.5f)
+                }
+            }
+            .build()
+    }
 }
 
 public val LavaLogoImageVector: ImageVector by lazy {
