@@ -757,10 +757,10 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
             // Open left navigation drawer
             onNode(androidx.compose.ui.test.hasContentDescription("Toggle Navigation Drawer")).performClick()
-            onNode(androidx.compose.ui.test.hasContentDescription("Explorer")).assertExists()
-            onNode(androidx.compose.ui.test.hasContentDescription("Search")).assertExists()
-            onNode(androidx.compose.ui.test.hasContentDescription("Keyring")).assertExists()
-            onNode(androidx.compose.ui.test.hasContentDescription("Backlinks")).assertDoesNotExist()
+            onNode(androidx.compose.ui.test.hasText("Files")).assertExists()
+            onNode(androidx.compose.ui.test.hasText("Search")).assertExists()
+            onNode(androidx.compose.ui.test.hasText("Peers")).assertExists()
+            onNode(androidx.compose.ui.test.hasText("Backlinks")).assertDoesNotExist()
     }
 
     composeUiTest("compact shell auto-closes navigation drawer when document is selected") {
@@ -1044,7 +1044,7 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 }
             }
 
-            onNode(androidx.compose.ui.test.hasText("INFO")).assertExists()
+            onNode(androidx.compose.ui.test.hasText("Info")).assertExists()
     }
 
     composeUiTest("clicking Settings button in top bar triggers OpenSettings event") {
