@@ -31,6 +31,7 @@ import io.github.ptitjes.lava.core.sync.NetworkTransportMode
 import io.github.ptitjes.lava.core.sync.SyncCoordinator
 import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.text.base.BlockId
+import io.github.ptitjes.lava.core.tree.TreeChangeEvent
 import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.tree.navigation.NavigationHistoryManager
@@ -47,6 +48,7 @@ import io.github.ptitjes.lava.ui.contracts.SecondaryInspectorEvent
 import io.github.ptitjes.lava.ui.contracts.WorkbenchOverlay
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.contracts.WorkbenchWindowCoordinator
+import io.github.ptitjes.lava.ui.contracts.allLeaves
 import io.github.ptitjes.lava.ui.contracts.allTabs
 import io.github.ptitjes.lava.ui.contracts.findLeaf
 import io.github.ptitjes.lava.ui.contracts.findLeafContainingTab
@@ -132,6 +134,10 @@ public class WorkbenchPresenter(
         // Reactive repository data
         val roots by treeStore.roots.collectAsRetainedState(initial = emptyList())
         var hasBootstrapped by retain { mutableStateOf(false) }
+
+        LaunchedEffect(treeStore) {
+            observeDeletedDocuments(treeStore, coordinator, navHistory)
+        }
 
         // Default workspace bootstrapping
         LaunchedEffect(roots) {
@@ -753,3 +759,33 @@ private fun resolveActiveDocTypeId(
                 treeStore.peekDocumentTypeId(r.toRootId(), d.toDocId())?.value
             }
         }
+
+private suspend fun observeDeletedDocuments(
+    treeStore: TreeStore,
+    coordinator: WorkbenchWindowCoordinator,
+    navHistory: NavigationHistoryState,
+) {
+    treeStore.treeEvents.collect { event ->
+        if (event is TreeChangeEvent.NodeDeleted) {
+            val deletedDocId = event.docId ?: return@collect
+            val matchesActive =
+                navHistory.activeRootId == event.rootId.value &&
+                    navHistory.activeDocId == deletedDocId.value
+            coordinator.closeTabsForDoc(event.rootId, deletedDocId)
+            if (matchesActive) {
+                val geom = coordinator.geometry.value
+                val nextActive =
+                    geom.activeLeafId?.let { geom.rootPane.findLeaf(it)?.activeTab }
+                        ?: geom.rootPane.allLeaves().firstOrNull()?.activeTab
+                if (nextActive != null) {
+                    navHistory.recordNavigation(
+                        rootId = nextActive.rootId.value,
+                        docId = nextActive.docId.value,
+                    )
+                } else {
+                    navHistory.clearActiveDocument()
+                }
+            }
+        }
+    }
+}
