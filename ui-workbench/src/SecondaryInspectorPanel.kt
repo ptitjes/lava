@@ -103,6 +103,7 @@ private fun DefaultInspectorContent(
 internal fun OutlineInspectorContent(
     state: WorkbenchScreen.State,
     modifier: Modifier = Modifier,
+    onHeadingSelected: () -> Unit = {},
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -134,6 +135,7 @@ internal fun OutlineInspectorContent(
                 activeBlockId = activeBlockId,
                 onSelectHeading = { blockId ->
                     state.eventSink(WorkbenchScreen.Event.RevealHeading(blockId))
+                    onHeadingSelected()
                 },
             )
         } else {

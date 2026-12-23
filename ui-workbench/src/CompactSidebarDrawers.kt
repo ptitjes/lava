@@ -409,7 +409,11 @@ private fun CompactRightSidebar(
         HairlineDivider()
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            CompactInspectorBody(state = state, activeTab = effectiveTab)
+            CompactInspectorBody(
+                state = state,
+                activeTab = effectiveTab,
+                onDismiss = onDismiss,
+            )
         }
     }
 }
@@ -418,6 +422,7 @@ private fun CompactRightSidebar(
 private fun CompactInspectorBody(
     state: WorkbenchScreen.State,
     activeTab: InspectorTab,
+    onDismiss: () -> Unit,
 ) {
     val spacing = LavaTheme.spacing
 
@@ -427,7 +432,11 @@ private fun CompactInspectorBody(
     ) {
         when (activeTab) {
             InspectorTab.METADATA -> MetadataInspectorContent(state = state)
-            InspectorTab.OUTLINE -> OutlineInspectorContent(state = state)
+            InspectorTab.OUTLINE ->
+                OutlineInspectorContent(
+                    state = state,
+                    onHeadingSelected = onDismiss,
+                )
             InspectorTab.ROSTER -> RosterInspectorContent(state = state)
             InspectorTab.BACKLINKS -> BacklinksAndLinkedDataContent(state = state)
         }
