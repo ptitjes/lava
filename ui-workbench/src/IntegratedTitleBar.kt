@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -31,7 +33,6 @@ import io.github.ptitjes.lava.ui.components.AvatarCircle
 import io.github.ptitjes.lava.ui.contracts.BreadcrumbKind
 import io.github.ptitjes.lava.ui.contracts.BreadcrumbSegment
 import io.github.ptitjes.lava.ui.contracts.BreadcrumbSibling
-import io.github.ptitjes.lava.ui.contracts.SyncStatus
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.kit.LavaDropdownMenu
 import io.github.ptitjes.lava.ui.kit.LavaIconButton
@@ -120,6 +121,8 @@ private fun UserMenu(
     val typography = LavaTheme.typography
 
     var isUserMenuOpen by remember { mutableStateOf(false) }
+    val displayName = state.localUsername.trim().ifBlank { "Local User" }
+    val statusColor = syncStatusLedColor(state.syncStatus)
 
     fun closeMenu() {
         isUserMenuOpen = false
@@ -140,7 +143,7 @@ private fun UserMenu(
             Box {
                 AvatarCircle(
                     modifier = Modifier.align(Alignment.Center).padding(vertical = spacing.xxs),
-                    text = state.localUsername,
+                    text = displayName,
                     style = typography.labelMedium,
                     backgroundColor = colors.accentPrimary,
                     textColor = colors.textPrimary,
@@ -150,20 +153,14 @@ private fun UserMenu(
 
                 LavaIndicatorLed(
                     modifier = Modifier.align(Alignment.TopEnd),
-                    color =
-                        when (state.syncStatus) {
-                            SyncStatus.SYNCED,
-                            SyncStatus.CONNECTED -> colors.syncConnected
-                            SyncStatus.CONNECTING -> colors.syncConnecting
-                            SyncStatus.OFFLINE -> colors.syncOffline
-                        },
+                    color = statusColor,
                 )
             }
 
             Spacer(modifier = Modifier.width(spacing.md))
 
             LavaText(
-                text = state.localUsername,
+                text = displayName,
                 style = typography.bodyMedium,
                 color = colors.textPrimary,
                 maxLines = 1,
@@ -181,6 +178,7 @@ private fun UserMenu(
         UserDropdownMenu(
             isUserMenuOpen = isUserMenuOpen,
             state = state,
+            displayName = displayName,
             onCloseMenu = ::closeMenu,
         )
     }
@@ -190,16 +188,32 @@ private fun UserMenu(
 private fun UserDropdownMenu(
     isUserMenuOpen: Boolean,
     state: WorkbenchScreen.State,
+    displayName: String,
     onCloseMenu: () -> Unit,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
+    val statusColor = syncStatusLedColor(state.syncStatus)
+    val statusText = syncStatusLabel(state.syncStatus)
 
     LavaDropdownMenu(
         expanded = isUserMenuOpen,
         onDismissRequest = { onCloseMenu() },
         modifier = Modifier.background(colors.surfaceElevated),
     ) {
+        item(
+            onClick = {
+                onCloseMenu()
+                state.eventSink(WorkbenchScreen.Event.ToggleDiagnosticsDrawer)
+            },
+        ) {
+            UserMenuStatusHeader(
+                displayName = displayName,
+                statusColor = statusColor,
+                statusText = statusText,
+            )
+        }
+        separator()
         item(
             onClick = {
                 onCloseMenu()
@@ -222,6 +236,40 @@ private fun UserDropdownMenu(
                 text = "Settings",
                 style = typography.bodySmall,
                 color = colors.textPrimary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun UserMenuStatusHeader(
+    displayName: String,
+    statusColor: Color,
+    statusText: String,
+) {
+    val colors = LavaTheme.colors
+    val spacing = LavaTheme.spacing
+    val typography = LavaTheme.typography
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+    ) {
+        LavaText(
+            text = displayName,
+            style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+            color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+        ) {
+            LavaIndicatorLed(color = statusColor)
+            LavaText(
+                text = statusText,
+                style = typography.labelSmall,
+                color = colors.textSecondary,
             )
         }
     }

@@ -36,6 +36,7 @@ import io.github.ptitjes.lava.ui.contracts.ActivityItem
 import io.github.ptitjes.lava.ui.contracts.InspectorTab
 import io.github.ptitjes.lava.ui.contracts.SyncStatus
 import io.github.ptitjes.lava.ui.kit.LavaIconButton
+import io.github.ptitjes.lava.ui.kit.LavaIndicatorLed
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.screens.tree.TreeDocumentIcon
 import io.github.ptitjes.lava.ui.screens.workbench.BacklinksIcon
@@ -60,7 +61,7 @@ internal fun ProfileAndSettingsRow(
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
-    val displayName = username.ifBlank { "Local User" }
+    val displayName = username.trim().ifBlank { "Local User" }
 
     Row(
         modifier = modifier.fillMaxWidth().height(52.dp),
@@ -89,11 +90,8 @@ internal fun ProfileAndSettingsRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Box(
-                    modifier =
-                        Modifier.size(7.dp)
-                            .clip(CircleShape)
-                            .background(syncStatusColor(syncStatus)),
+                LavaIndicatorLed(
+                    color = syncStatusLedColor(syncStatus),
                 )
                 LavaText(
                     text = subtitle ?: syncStatusLabel(syncStatus),
@@ -299,22 +297,3 @@ internal fun HairlineDivider() {
         modifier = Modifier.fillMaxWidth().height(1.dp).background(LavaTheme.colors.borderSubtle),
     )
 }
-
-@Composable
-private fun syncStatusColor(status: SyncStatus): Color {
-    val colors = LavaTheme.colors
-    return when (status) {
-        SyncStatus.CONNECTED,
-        SyncStatus.SYNCED -> colors.syncConnected
-        SyncStatus.CONNECTING -> colors.warning
-        SyncStatus.OFFLINE -> colors.textMuted
-    }
-}
-
-private fun syncStatusLabel(status: SyncStatus): String =
-    when (status) {
-        SyncStatus.CONNECTED -> "Connected"
-        SyncStatus.SYNCED -> "Synced"
-        SyncStatus.CONNECTING -> "Syncing…"
-        SyncStatus.OFFLINE -> "Offline"
-    }
