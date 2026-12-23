@@ -7,12 +7,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.semantics.contentDescription as semanticsContentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import io.github.alexzhirkevich.qrose.QrCodePainter
 import io.github.alexzhirkevich.qrose.options.QrBallShape
 import io.github.alexzhirkevich.qrose.options.QrBrush
 import io.github.alexzhirkevich.qrose.options.QrColors
@@ -21,14 +28,17 @@ import io.github.alexzhirkevich.qrose.options.QrFrameShape
 import io.github.alexzhirkevich.qrose.options.QrLogo
 import io.github.alexzhirkevich.qrose.options.QrLogoPadding
 import io.github.alexzhirkevich.qrose.options.QrLogoShape
+import io.github.alexzhirkevich.qrose.options.QrOptions
 import io.github.alexzhirkevich.qrose.options.QrPixelShape
 import io.github.alexzhirkevich.qrose.options.QrShapes
 import io.github.alexzhirkevich.qrose.options.circle
 import io.github.alexzhirkevich.qrose.options.roundCorners
 import io.github.alexzhirkevich.qrose.options.solid
-import io.github.alexzhirkevich.qrose.rememberQrCodePainter
 import io.github.ptitjes.lava.ui.icons.LavaLogoImageVector
+import io.github.ptitjes.lava.ui.kit.LavaProgressIndicator
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 public fun LavaQrCode(
@@ -49,11 +59,54 @@ public fun LavaQrCode(
         }
 
     val logoPainter = if (showLogo) rememberVectorPainter(LavaLogoImageVector) else null
+    val qrOptions = rememberLavaQrOptions(qrErrorCorrection, colors.accentPrimary, logoPainter)
 
-    val painter =
-        rememberQrCodePainter(
-            data = data,
-            errorCorrectionLevel = qrErrorCorrection,
+    val painter by
+        produceState<QrCodePainter?>(initialValue = null, data, qrOptions) {
+            if (value?.data != data) value = null
+            value =
+                withContext(Dispatchers.Default) {
+                    QrCodePainter(data = data, options = qrOptions)
+                }
+        }
+
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        modifier =
+            modifier
+                .clip(shape)
+                .background(Color.White)
+                .border(1.dp, colors.borderDefault, shape)
+                .padding(16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val currentPainter = painter
+        if (currentPainter != null) {
+            Image(
+                painter = currentPainter,
+                contentDescription = contentDescription,
+            )
+        } else {
+            LavaProgressIndicator(
+                modifier =
+                    if (contentDescription != null) {
+                        Modifier.semantics { semanticsContentDescription = contentDescription }
+                    } else {
+                        Modifier
+                    },
+            )
+        }
+    }
+}
+
+@Composable
+private fun rememberLavaQrOptions(
+    errorCorrectionLevel: QrErrorCorrectionLevel,
+    accentColor: Color,
+    logoPainter: Painter?,
+): QrOptions =
+    remember(errorCorrectionLevel, accentColor, logoPainter) {
+        QrOptions(
             shapes =
                 QrShapes(
                     ball = QrBallShape.roundCorners(0.25f),
@@ -63,8 +116,8 @@ public fun LavaQrCode(
             colors =
                 QrColors(
                     dark = QrBrush.solid(Color(0xFF1E1E1E)),
-                    ball = QrBrush.solid(colors.accentPrimary),
-                    frame = QrBrush.solid(colors.accentPrimary),
+                    ball = QrBrush.solid(accentColor),
+                    frame = QrBrush.solid(accentColor),
                 ),
             logo =
                 if (logoPainter != null) {
@@ -77,21 +130,6 @@ public fun LavaQrCode(
                 } else {
                     QrLogo()
                 },
-        )
-
-    val shape = RoundedCornerShape(12.dp)
-    Box(
-        modifier =
-            modifier
-                .clip(shape)
-                .background(Color.White)
-                .border(1.dp, colors.borderDefault, shape)
-                .padding(16.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Image(
-            painter = painter,
-            contentDescription = contentDescription,
+            errorCorrectionLevel = errorCorrectionLevel,
         )
     }
-}
