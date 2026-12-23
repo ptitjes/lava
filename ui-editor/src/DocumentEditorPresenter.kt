@@ -19,6 +19,7 @@ import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.document.DocumentState
 import io.github.ptitjes.lava.core.document.DocumentStore
+import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.text.base.BlockId
 import io.github.ptitjes.lava.core.tree.TreeNodeItemState
@@ -35,6 +36,7 @@ import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.ToggleInco
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.ToggleRosterPopover
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.UpdateActiveHeading
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.UpdateCaret
+import io.github.ptitjes.lava.ui.contracts.DocumentModeRegistry
 import io.github.ptitjes.lava.ui.contracts.DocumentOutlineRegistry
 import io.github.ptitjes.lava.ui.contracts.DocumentStageAdapter
 import io.github.ptitjes.lava.ui.contracts.DocumentStageRegistry
@@ -61,6 +63,7 @@ public class DocumentEditorPresenter(
     private val stageRegistry: DocumentStageRegistry =
         DocumentStageRegistry(DEFAULT_STAGE_ADAPTERS),
     private val outlineRegistry: DocumentOutlineRegistry = DocumentOutlineRegistry(),
+    private val modeRegistry: DocumentModeRegistry = DocumentModeRegistry(),
     @Assisted private val screen: DocumentEditorScreen,
     @Assisted private val navigator: Navigator,
 ) : Presenter<DocumentEditorScreen.State> {
@@ -78,6 +81,7 @@ public class DocumentEditorPresenter(
         collaboratorPresenceProducer = RealCollaboratorPresenceStateProducer(presenceService),
         stageRegistry = DocumentStageRegistry(DEFAULT_STAGE_ADAPTERS),
         outlineRegistry = DocumentOutlineRegistry(),
+        modeRegistry = DocumentModeRegistry(),
         screen = screen,
         navigator = navigator,
     )
@@ -213,6 +217,25 @@ public class DocumentEditorPresenter(
         DisposableEffect(screen.docId, revealHeadingHandler) {
             onDispose {
                 outlineRegistry.clear(screen.docId, revealHeadingHandler)
+            }
+        }
+
+        val setModeHandler: (EditorMode) -> Unit =
+            remember(session) {
+                { targetMode ->
+                    session.setEditorMode(targetMode)
+                }
+            }
+        LaunchedEffect(screen.docId, mode, setModeHandler) {
+            modeRegistry.update(
+                docId = screen.docId,
+                mode = mode,
+                onSetMode = setModeHandler,
+            )
+        }
+        DisposableEffect(screen.docId, setModeHandler) {
+            onDispose {
+                modeRegistry.clear(screen.docId, setModeHandler)
             }
         }
 

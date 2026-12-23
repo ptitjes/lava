@@ -15,6 +15,7 @@ import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.document.DocumentStore
+import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
@@ -40,6 +41,7 @@ import io.github.ptitjes.lava.ui.contracts.ActivityItem
 import io.github.ptitjes.lava.ui.contracts.CollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.contracts.CursorPosition
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
+import io.github.ptitjes.lava.ui.contracts.DocumentModeRegistry
 import io.github.ptitjes.lava.ui.contracts.DocumentOutlineRegistry
 import io.github.ptitjes.lava.ui.contracts.DocumentStageRegistry
 import io.github.ptitjes.lava.ui.contracts.EditorTab
@@ -58,6 +60,7 @@ import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
+@Suppress("LargeClass")
 public class WorkbenchPresenter(
     private val treeStore: TreeStore,
     private val documentStore: DocumentStore,
@@ -69,6 +72,7 @@ public class WorkbenchPresenter(
     private val settingsStore: SettingsStore? = null,
     private val coordinator: WorkbenchWindowCoordinator,
     private val stageRegistry: DocumentStageRegistry = DocumentStageRegistry(),
+    private val modeRegistry: DocumentModeRegistry = DocumentModeRegistry(),
     private val screen: WorkbenchScreen,
 ) : Presenter<WorkbenchScreen.State> {
 
@@ -85,6 +89,7 @@ public class WorkbenchPresenter(
         settingsStore: SettingsStore,
         coordinator: WorkbenchWindowCoordinator,
         stageRegistry: DocumentStageRegistry,
+        modeRegistry: DocumentModeRegistry,
     ) : this(
         treeStore,
         documentStore,
@@ -96,6 +101,7 @@ public class WorkbenchPresenter(
         settingsStore,
         coordinator,
         stageRegistry,
+        modeRegistry,
         screen,
     )
 
@@ -237,6 +243,17 @@ public class WorkbenchPresenter(
                 ?: activeDocState?.title?.ifBlank { null }
                 ?: (navHistory.activeDocId ?: "")
 
+        val activeEditorMode by
+            remember(navHistory.activeDocId, modeRegistry) {
+                    val docId = navHistory.activeDocId
+                    if (docId != null) {
+                        modeRegistry.observeMode(docId.toDocId())
+                    } else {
+                        flowOf(EditorMode.Edit)
+                    }
+                }
+                .collectAsRetainedState(initial = EditorMode.Edit)
+
         // Secondary Inspector data
         val inspectorState =
             secondaryInspectorPresenter(
@@ -289,6 +306,7 @@ public class WorkbenchPresenter(
             activeRootId = navHistory.activeRootId,
             activeDocId = navHistory.activeDocId,
             activeDocTypeId = activeDocTypeId,
+            activeEditorMode = activeEditorMode,
             activeDocumentTitle = activeDocumentTitle,
             openDocumentCount = openDocumentCount,
             openTabs = openTabs,
@@ -424,6 +442,12 @@ public class WorkbenchPresenter(
                             inspectorState.toc.firstOrNull { it.blockId == event.blockId }?.title
                         if (targetTitle != null) {
                             navHistory.updateActiveHeading(targetTitle)
+                        }
+                    }
+                    is WorkbenchScreen.Event.SetEditorMode -> {
+                        val docId = navHistory.activeDocId?.toDocId()
+                        if (docId != null) {
+                            modeRegistry.setMode(docId, event.mode)
                         }
                     }
                     is WorkbenchScreen.Event.SelectActivity -> {
@@ -707,6 +731,7 @@ public fun WorkbenchPresenter(
     coordinator: WorkbenchWindowCoordinator? = null,
     stageRegistry: DocumentStageRegistry = DocumentStageRegistry(),
     outlineRegistry: DocumentOutlineRegistry = DocumentOutlineRegistry(),
+    modeRegistry: DocumentModeRegistry = DocumentModeRegistry(),
 ): WorkbenchPresenter =
     WorkbenchPresenter(
         treeStore = treeStore,
@@ -725,6 +750,7 @@ public fun WorkbenchPresenter(
         settingsStore = settingsStore,
         coordinator = coordinator ?: InMemoryWorkbenchWindowCoordinator(),
         stageRegistry = stageRegistry,
+        modeRegistry = modeRegistry,
         screen = screen,
     )
 

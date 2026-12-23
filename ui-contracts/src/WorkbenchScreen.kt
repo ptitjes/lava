@@ -5,6 +5,7 @@ import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
 import com.slack.circuit.serialization.CircuitSerializable
 import dev.zacsweers.metro.AppScope
+import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.format.markdown.TocEntry
 import io.github.ptitjes.lava.core.format.markdown.TocNode
 import io.github.ptitjes.lava.core.identity.PersonaAnomalyKind
@@ -225,12 +226,15 @@ public data class WorkbenchScreen(
         public data class SetPresenceDensity(val density: PresenceDensity) : Event
 
         public data class ToggleIncognito(val enabled: Boolean) : Event
+
+        public data class SetEditorMode(val mode: EditorMode) : Event
     }
 
     public data class State(
         val activeRootId: String? = null,
         val activeDocId: String? = null,
         val activeDocTypeId: String? = null,
+        val activeEditorMode: EditorMode = EditorMode.Edit,
         val activeDocumentTitle: String = "Untitled",
         val openDocumentCount: Int = 1,
         val openTabs: List<EditorTab> = emptyList(),
