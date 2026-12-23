@@ -65,6 +65,7 @@ import io.github.ptitjes.lava.ui.contracts.BreadcrumbSegment
 import io.github.ptitjes.lava.ui.contracts.BreadcrumbSibling
 import io.github.ptitjes.lava.ui.contracts.CollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.contracts.CursorPosition
+import io.github.ptitjes.lava.ui.contracts.DocumentModeRegistry
 import io.github.ptitjes.lava.ui.contracts.DocumentOutlineRegistry
 import io.github.ptitjes.lava.ui.contracts.EditorTab
 import io.github.ptitjes.lava.ui.contracts.InMemoryWorkbenchWindowCoordinator
@@ -79,6 +80,7 @@ import io.github.ptitjes.lava.ui.contracts.TocSnapshot
 import io.github.ptitjes.lava.ui.contracts.WorkbenchOverlay
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.contracts.WorkbenchShellHost
+import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.text.base.BlockId
@@ -2574,6 +2576,55 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             listOf(WorkbenchScreen.Event.RevealHeading(h2.blockId)),
             events,
         )
+    }
+
+    test("observes live editor mode and forwards SetEditorMode to registered editor.") {
+        val modeRegistry = DocumentModeRegistry()
+        val docId = DocId("doc-mode")
+        val modeChanges = mutableListOf<EditorMode>()
+        val staleHandler: (EditorMode) -> Unit = { modeChanges.add(EditorMode.View) }
+        val activeHandler: (EditorMode) -> Unit = { modeChanges.add(it) }
+
+        modeRegistry.update(
+            docId = docId,
+            mode = EditorMode.Edit,
+            onSetMode = activeHandler,
+        )
+        // Clearing an outdated handler must not remove the active handler
+        modeRegistry.clear(docId = docId, onSetMode = staleHandler)
+
+        val presenter =
+            WorkbenchPresenter(
+                treeStore = mockTreeStore(),
+                documentStore = mockDocumentStore(),
+                searchQueryService = mockSearchQueryService(),
+                networkDiagnosticsService = mockNetworkDiagnosticsService(),
+                modeRegistry = modeRegistry,
+                screen = WorkbenchScreen(initialRootId = "root-1", initialDocId = docId.value),
+            )
+
+        presenter.test {
+            var state = awaitItem()
+            assertEquals(EditorMode.Edit, state.activeEditorMode)
+
+            state.eventSink(WorkbenchScreen.Event.SetEditorMode(EditorMode.View))
+            assertEquals(listOf(EditorMode.View), modeChanges)
+
+            modeRegistry.update(
+                docId = docId,
+                mode = EditorMode.View,
+                onSetMode = activeHandler,
+            )
+            while (state.activeEditorMode != EditorMode.View) {
+                state = awaitItem()
+            }
+            assertEquals(EditorMode.View, state.activeEditorMode)
+
+            state.eventSink(WorkbenchScreen.Event.SetEditorMode(EditorMode.Edit))
+            assertEquals(listOf(EditorMode.View, EditorMode.Edit), modeChanges)
+
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 }
 

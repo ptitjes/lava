@@ -70,6 +70,7 @@ import com.slack.circuit.foundation.CircuitContent
 import com.slack.circuit.foundation.NavEvent
 import com.slack.circuit.runtime.screen.Screen
 import dev.zacsweers.metro.AppScope
+import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.ui.contracts.ActivityItem
 import io.github.ptitjes.lava.ui.contracts.DefaultWorkbenchShellHost
 import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
@@ -431,7 +432,6 @@ private fun CompactWorkbenchShell(
     var isOpenedDocumentsOverviewOpen by remember { mutableStateOf(false) }
     var isDocumentMenuOpen by remember { mutableStateOf(false) }
     var isPresenceSheetOpen by remember { mutableStateOf(false) }
-    var isReadingView by remember { mutableStateOf(false) }
     var tabGroups by remember { mutableStateOf<List<DocumentTabGroup>>(emptyList()) }
     val compactChromeState = remember { CompactChromeState() }
 
@@ -744,10 +744,14 @@ private fun CompactWorkbenchShell(
             )
 
             if (isDocumentMenuOpen) {
+                val isReadingView = state.activeEditorMode == EditorMode.View
                 DocumentContextMenuSheet(
                     state = state,
                     isReadingView = isReadingView,
-                    onToggleReadingView = { isReadingView = !isReadingView },
+                    onToggleReadingView = {
+                        val nextMode = if (isReadingView) EditorMode.Edit else EditorMode.View
+                        state.eventSink(WorkbenchScreen.Event.SetEditorMode(nextMode))
+                    },
                     onDismiss = { isDocumentMenuOpen = false },
                 )
             }
