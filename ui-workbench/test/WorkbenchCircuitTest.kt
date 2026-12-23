@@ -1803,6 +1803,29 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         assertTrue(presenceOpened)
     }
 
+    test("visibleTopIslandCollaborators includes another device of the same local user and excludes disconnected peers.") {
+        val otherDeviceSameUser =
+            CollaboratorRosterItem(
+                peerId = ReplicaId("peer-phone"),
+                displayName = "Didier",
+                colorSlot = 0,
+                lifecycleState = PresenceLifecycleState.Active,
+            )
+        val disconnectedPeer =
+            CollaboratorRosterItem(
+                peerId = ReplicaId("peer-offline"),
+                displayName = "Alice",
+                colorSlot = 1,
+                lifecycleState = PresenceLifecycleState.Disconnected,
+            )
+        val visible =
+            visibleTopIslandCollaborators(
+                collaborators = listOf(otherDeviceSameUser, disconnectedPeer),
+                localUsername = "Didier",
+            )
+        assertEquals(listOf(otherDeviceSameUser), visible)
+    }
+
     test("WorkbenchPresenter forwards presence density and incognito events while inspector is closed.") {
         val densityFlow = MutableStateFlow(PresenceDensity.FullAwareness)
         val incognitoFlow = MutableStateFlow(false)

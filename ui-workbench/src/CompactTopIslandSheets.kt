@@ -58,28 +58,15 @@ import us.tractat.kuilt.crdt.ReplicaId
 /**
  * Filters collaborators for the compact top-right avatar stack.
  *
- * Only includes entries representing the local user when multiple devices of the local user are
- * actively editing the same document.
+ * `collaborators` contains remote peers only (the local device is excluded by `PresenceService`),
+ * so every non-disconnected entry — including another device of the local user — should be shown.
  */
+@Suppress("UNUSED_PARAMETER")
 public fun visibleTopIslandCollaborators(
     collaborators: List<CollaboratorRosterItem>,
-    localUsername: String,
-): List<CollaboratorRosterItem> {
-    val localName = localUsername.trim()
-    val localCount =
-        if (localName.isEmpty()) 0
-        else
-            collaborators.count {
-                it.displayName.equals(localName, ignoreCase = true) &&
-                    it.lifecycleState != PresenceLifecycleState.Disconnected
-            }
-    val includeSelf = localCount > 1
-    return collaborators.filter { item ->
-        val isDisconnected = item.lifecycleState == PresenceLifecycleState.Disconnected
-        if (isDisconnected) return@filter false
-        val isSelf = localName.isNotEmpty() && item.displayName.equals(localName, ignoreCase = true)
-        !isSelf || includeSelf
-    }
+    localUsername: String = "",
+): List<CollaboratorRosterItem> = collaborators.filter { item ->
+    item.lifecycleState != PresenceLifecycleState.Disconnected
 }
 
 private val CompactTopIslandDiameter: Dp = 40.dp
