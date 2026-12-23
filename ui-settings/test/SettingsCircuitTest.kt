@@ -5,10 +5,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.TestConfig
@@ -16,6 +19,7 @@ import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.ui.contracts.SettingsNode
 import io.github.ptitjes.lava.ui.contracts.SettingsNodeId
 import io.github.ptitjes.lava.ui.contracts.SettingsScreen
+import io.github.ptitjes.lava.ui.kit.LavaBottomSheetDefaults
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
@@ -198,11 +202,25 @@ val SettingsCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                     }
                 }
 
-                onNodeWithText("Back").assertExists()
+                onNodeWithContentDescription("Back").assertExists()
+                onNodeWithText("Back").assertDoesNotExist()
                 onNodeWithText("General").assertExists()
                 onNodeWithText("Account").assertExists()
 
-                onNodeWithText("Back").performClick()
+                val backBounds = onNodeWithContentDescription("Back").getUnclippedBoundsInRoot()
+                assertTrue(
+                    backBounds.height <= 48.dp,
+                    "Expected compact header back button height <= 48.dp, was ${backBounds.height}",
+                )
+
+                val accountBounds = onNodeWithText("Account").getUnclippedBoundsInRoot()
+                assertTrue(
+                    accountBounds.height >= 16.dp &&
+                        LavaBottomSheetDefaults.RowMinHeight >= 50.dp,
+                    "Expected touch-friendly sub-settings item height",
+                )
+
+                onNodeWithContentDescription("Back").performClick()
                 assertTrue(backClicked)
             
         }

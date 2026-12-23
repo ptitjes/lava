@@ -1,5 +1,14 @@
 package io.github.ptitjes.lava.ui.settings
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,11 +36,16 @@ import io.github.ptitjes.lava.ui.contracts.SettingsNodeId
 import io.github.ptitjes.lava.ui.contracts.SettingsScreen
 import io.github.ptitjes.lava.ui.icons.LavaIcons
 import io.github.ptitjes.lava.ui.kit.LavaBackHandler
+import io.github.ptitjes.lava.ui.kit.LavaBottomSheetDefaults
 import io.github.ptitjes.lava.ui.kit.LavaIcon
+import io.github.ptitjes.lava.ui.kit.LavaIconButton
 import io.github.ptitjes.lava.ui.kit.LavaSurface
 import io.github.ptitjes.lava.ui.kit.LavaText
-import io.github.ptitjes.lava.ui.kit.LavaTextButton
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+
+private const val PANEL_ANIM_DURATION_MS = 240
+private const val PANEL_FADE_IN_DURATION_MS = 200
+private const val PANEL_FADE_OUT_DURATION_MS = 160
 
 @Composable
 internal fun CompactSettingsView(
@@ -58,25 +73,78 @@ internal fun CompactSettingsView(
 
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(colors.borderSubtle))
 
+        CompactSettingsAnimatedPanel(
+            state = state,
+            currentNode = currentNode,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+@Composable
+private fun CompactSettingsAnimatedPanel(
+    state: SettingsScreen.State,
+    currentNode: SettingsScreen.TreeNode?,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = LavaTheme.spacing
+
+    AnimatedContent(
+        targetState = state.compactBackStack,
+        modifier = modifier,
+        transitionSpec = {
+            compactPanelTransition(isForward = targetState.size >= initialState.size)
+        },
+        label = "compact_settings_panel",
+    ) { targetBackStack ->
+        val targetNode =
+            if (targetBackStack == state.compactBackStack) {
+                currentNode
+            } else {
+                findTreeNode(state.rootNodes, targetBackStack)
+            }
+
         Column(
             modifier =
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(spacing.md),
             verticalArrangement = Arrangement.spacedBy(spacing.md),
         ) {
-            if (currentNode == null) {
+            if (targetNode == null) {
                 CompactSettingsRootList(
                     rootNodes = state.rootNodes,
                     onDrillDown = { state.eventSink(SettingsScreen.Event.DrillDown(it)) },
                 )
             } else {
                 CompactSettingsCategoryDetail(
-                    currentNode = currentNode,
+                    currentNode = targetNode,
                     onDrillDown = { state.eventSink(SettingsScreen.Event.DrillDown(it)) },
                 )
             }
         }
     }
 }
+
+private fun AnimatedContentTransitionScope<*>.compactPanelTransition(isForward: Boolean) =
+    (if (isForward) {
+            slideInHorizontally(
+                animationSpec = tween(PANEL_ANIM_DURATION_MS),
+                initialOffsetX = { it },
+            ) + fadeIn(animationSpec = tween(PANEL_FADE_IN_DURATION_MS)) togetherWith
+                slideOutHorizontally(
+                    animationSpec = tween(PANEL_ANIM_DURATION_MS),
+                    targetOffsetX = { -it / 3 },
+                ) + fadeOut(animationSpec = tween(PANEL_FADE_OUT_DURATION_MS))
+        } else {
+            slideInHorizontally(
+                animationSpec = tween(PANEL_ANIM_DURATION_MS),
+                initialOffsetX = { -it / 3 },
+            ) + fadeIn(animationSpec = tween(PANEL_FADE_IN_DURATION_MS)) togetherWith
+                slideOutHorizontally(
+                    animationSpec = tween(PANEL_ANIM_DURATION_MS),
+                    targetOffsetX = { it },
+                ) + fadeOut(animationSpec = tween(PANEL_FADE_OUT_DURATION_MS))
+        })
+        .using(SizeTransform(clip = true))
 
 @Composable
 private fun CompactSettingsRootList(
@@ -139,39 +207,49 @@ private fun CompactSettingsHeader(
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
+    val title = currentNode?.node?.titleKey ?: "Settings"
 
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
+                .height(spacing.titleBarHeightTouch)
                 .background(colors.surfaceElevated)
-                .padding(horizontal = spacing.md, vertical = spacing.sm),
+                .padding(horizontal = spacing.xs),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (currentNode != null) {
-            LavaTextButton(onClick = onBack) {
-                LavaText("Back", color = colors.accentPrimary)
-            }
-
-            LavaText(
-                text = currentNode.node.titleKey,
-                style = typography.titleMedium,
-                color = colors.textPrimary,
+        LavaIconButton(
+            onClick = if (currentNode != null) onBack else onClose,
+            modifier = Modifier.size(spacing.titleBarHeightTouch),
+        ) {
+            LavaIcon(
+                imageVector = LavaIcons.chevronLeft,
+                contentDescription = "Back",
+                tint = colors.textPrimary,
+                modifier = Modifier.size(20.dp),
             )
-        } else {
-            LavaTextButton(onClick = onClose) {
-                LavaText("Back", color = colors.accentPrimary)
-            }
+        }
 
+        AnimatedContent(
+            targetState = title,
+            transitionSpec = {
+                fadeIn(animationSpec = tween(PANEL_FADE_IN_DURATION_MS)) togetherWith
+                    fadeOut(animationSpec = tween(PANEL_FADE_OUT_DURATION_MS))
+            },
+            label = "compact_settings_title",
+        ) { targetTitle ->
             LavaText(
-                text = "Settings",
+                text = targetTitle,
                 style = typography.titleMedium,
                 color = colors.textPrimary,
             )
         }
 
-        LavaTextButton(onClick = onClose) {
+        LavaIconButton(
+            onClick = onClose,
+            modifier = Modifier.size(spacing.titleBarHeightTouch),
+        ) {
             LavaIcon(
                 imageVector = LavaIcons.close,
                 contentDescription = "Close",
@@ -200,7 +278,9 @@ private fun CompactRowItem(
     ) {
         Row(
             modifier =
-                Modifier.fillMaxWidth().padding(horizontal = spacing.md, vertical = spacing.md),
+                Modifier.fillMaxWidth()
+                    .heightIn(min = LavaBottomSheetDefaults.RowMinHeight)
+                    .padding(horizontal = spacing.lg, vertical = spacing.md),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -211,9 +291,9 @@ private fun CompactRowItem(
                         imageVector = icon,
                         contentDescription = null,
                         tint = colors.textPrimary,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(20.dp),
                     )
-                    Spacer(modifier = Modifier.width(spacing.sm))
+                    Spacer(modifier = Modifier.width(spacing.md))
                 }
 
                 LavaText(
@@ -228,9 +308,29 @@ private fun CompactRowItem(
                     imageVector = LavaIcons.chevronRight,
                     contentDescription = null,
                     tint = colors.textMuted,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
     }
+}
+
+private fun findTreeNode(
+    rootNodes: List<SettingsScreen.TreeNode>,
+    backStack: List<SettingsNodeId>,
+): SettingsScreen.TreeNode? {
+    val targetId = backStack.lastOrNull() ?: return null
+    return findTreeNodeById(rootNodes, targetId)
+}
+
+private fun findTreeNodeById(
+    nodes: List<SettingsScreen.TreeNode>,
+    id: SettingsNodeId,
+): SettingsScreen.TreeNode? {
+    for (node in nodes) {
+        if (node.node.id == id) return node
+        val found = findTreeNodeById(node.children, id)
+        if (found != null) return found
+    }
+    return null
 }

@@ -1,5 +1,12 @@
 package io.github.ptitjes.lava.ui.contracts
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -22,7 +29,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +75,11 @@ public interface WorkbenchShellHost {
     )
 }
 
+private const val SETTINGS_OVERLAY_ENTER_MS = 240
+private const val SETTINGS_OVERLAY_FADE_IN_MS = 200
+private const val SETTINGS_OVERLAY_EXIT_MS = 200
+private const val SETTINGS_OVERLAY_FADE_OUT_MS = 160
+
 public object DefaultWorkbenchShellHost : WorkbenchShellHost {
     override val embedsTopBarInWindowContent: Boolean = true
     override val supportsNativeDetachedWindows: Boolean = false
@@ -75,14 +90,58 @@ public object DefaultWorkbenchShellHost : WorkbenchShellHost {
         onDismiss: () -> Unit,
         content: @Composable (WorkbenchOverlay) -> Unit,
     ) {
-        if (overlay == null) return
+        val settingsVisibleState = remember { MutableTransitionState(false) }
+        settingsVisibleState.targetState = overlay is WorkbenchOverlay.Settings
+
+        var lastSettingsOverlay by remember { mutableStateOf<WorkbenchOverlay.Settings?>(null) }
+        if (overlay is WorkbenchOverlay.Settings) {
+            lastSettingsOverlay = overlay
+        }
+
+        val showSettingsAnimation =
+            lastSettingsOverlay != null &&
+                (settingsVisibleState.currentState || settingsVisibleState.targetState)
+        if (!showSettingsAnimation) {
+            lastSettingsOverlay = null
+        }
+
+        if (overlay == null && !showSettingsAnimation) return
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isCompact = maxWidth < 600.dp || LavaTheme.capabilities.isCompact
 
             if (isCompact) {
-                CompactOverlayHost(overlay = overlay, onDismiss = onDismiss, content = content)
-            } else {
+                if (showSettingsAnimation) {
+                    val settingsOverlay = lastSettingsOverlay
+                    if (settingsOverlay != null) {
+                        AnimatedVisibility(
+                            visibleState = settingsVisibleState,
+                            enter =
+                                slideInVertically(
+                                    animationSpec = tween(SETTINGS_OVERLAY_ENTER_MS),
+                                    initialOffsetY = { it / 6 },
+                                ) + fadeIn(animationSpec = tween(SETTINGS_OVERLAY_FADE_IN_MS)),
+                            exit =
+                                slideOutVertically(
+                                    animationSpec = tween(SETTINGS_OVERLAY_EXIT_MS),
+                                    targetOffsetY = { it / 6 },
+                                ) + fadeOut(animationSpec = tween(SETTINGS_OVERLAY_FADE_OUT_MS)),
+                            label = "settings_overlay",
+                        ) {
+                            CompactOverlayModal(
+                                title = "Settings",
+                                onDismiss = onDismiss,
+                                showTopHeader = false,
+                            ) {
+                                content(settingsOverlay)
+                            }
+                        }
+                    }
+                }
+                if (overlay != null && overlay !is WorkbenchOverlay.Settings) {
+                    CompactOverlayHost(overlay = overlay, onDismiss = onDismiss, content = content)
+                }
+            } else if (overlay != null) {
                 ExpandedOverlayHost(overlay = overlay, onDismiss = onDismiss, content = content)
             }
         }
