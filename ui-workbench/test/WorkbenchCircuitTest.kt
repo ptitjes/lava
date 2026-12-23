@@ -2239,7 +2239,7 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             assertEquals("Bob", awaitStateMatching { it.localUsername == "Bob" }.localUsername)
 
             profileFlow.value = io.github.ptitjes.lava.core.settings.UserProfileSettings(displayName = "   ")
-            assertEquals("Local User", awaitStateMatching { it.localUsername == "Local User" }.localUsername)
+            assertEquals("", awaitStateMatching { it.localUsername == "" }.localUsername)
 
             cancelAndIgnoreRemainingEvents()
         }

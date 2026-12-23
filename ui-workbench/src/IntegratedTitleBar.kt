@@ -121,7 +121,7 @@ private fun UserMenu(
     val typography = LavaTheme.typography
 
     var isUserMenuOpen by remember { mutableStateOf(false) }
-    val displayName = state.localUsername.trim().ifBlank { "Local User" }
+    val displayName = state.localUsername.trim()
     val statusColor = syncStatusLedColor(state.syncStatus)
 
     fun closeMenu() {

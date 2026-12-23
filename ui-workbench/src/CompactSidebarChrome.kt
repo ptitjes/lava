@@ -61,7 +61,7 @@ internal fun ProfileAndSettingsRow(
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
-    val displayName = username.trim().ifBlank { "Local User" }
+    val displayName = username.trim()
 
     Row(
         modifier = modifier.fillMaxWidth().height(52.dp),
