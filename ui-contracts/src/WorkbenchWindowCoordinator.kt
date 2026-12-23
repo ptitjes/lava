@@ -56,6 +56,8 @@ public interface WorkbenchWindowCoordinator : AutoCloseable {
 
     public fun updateSingleDocTitle(rootId: RootId, docId: DocId, newTitle: String)
 
+    public fun updateSingleDocTypeId(rootId: RootId, docId: DocId, docTypeId: String) {}
+
     public fun closeTabsForDoc(rootId: RootId, docId: DocId)
 
     public fun splitPane(
@@ -243,6 +245,17 @@ public class InMemoryWorkbenchWindowCoordinator(
             val updatedDetached =
                 current.detachedWindows.map { win ->
                     win.copy(rootPane = win.rootPane.updateTabTitle(rootId, docId, newTitle))
+                }
+            current.copy(rootPane = updatedRoot, detachedWindows = updatedDetached)
+        }
+    }
+
+    override fun updateSingleDocTypeId(rootId: RootId, docId: DocId, docTypeId: String) {
+        updateGeometry { current ->
+            val updatedRoot = current.rootPane.updateTabDocTypeId(rootId, docId, docTypeId)
+            val updatedDetached =
+                current.detachedWindows.map { win ->
+                    win.copy(rootPane = win.rootPane.updateTabDocTypeId(rootId, docId, docTypeId))
                 }
             current.copy(rootPane = updatedRoot, detachedWindows = updatedDetached)
         }

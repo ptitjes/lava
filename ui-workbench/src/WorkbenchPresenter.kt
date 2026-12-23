@@ -13,10 +13,10 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
+import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.foundation.DocId
-import io.github.ptitjes.lava.core.foundation.DocTypeIds
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.isDefaultPersonal
 import io.github.ptitjes.lava.core.foundation.toDocId
@@ -40,6 +40,7 @@ import io.github.ptitjes.lava.ui.contracts.CollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.contracts.CursorPosition
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.contracts.DocumentStageRegistry
+import io.github.ptitjes.lava.ui.contracts.EditorTab
 import io.github.ptitjes.lava.ui.contracts.InMemoryWorkbenchWindowCoordinator
 import io.github.ptitjes.lava.ui.contracts.PersonaAnomalyBannerItem
 import io.github.ptitjes.lava.ui.contracts.SecondaryInspectorEvent
@@ -250,31 +251,27 @@ public class WorkbenchPresenter(
 
         val windowGeometry by coordinator.geometry.collectAsRetainedState()
         val openTabs =
-            (windowGeometry.rootPane.allTabs() +
-                    windowGeometry.detachedWindows.flatMap { it.rootPane.allTabs() })
-                .map { tab ->
-                    if (tab.title.isBlank() || tab.title == tab.docId.value) {
-                        val resolved =
-                            treeStore.peekDocumentTitle(tab.rootId, tab.docId).takeIf {
-                                it.isNotBlank() && it != tab.docId.value
-                            }
-                                ?: if (
-                                    tab.rootId.value == navHistory.activeRootId &&
-                                        tab.docId.value == navHistory.activeDocId
-                                ) {
-                                    activeTreeDocName
-                                } else {
-                                    null
-                                }
-                        if (resolved != null) tab.copy(title = resolved) else tab
-                    } else {
-                        tab
-                    }
-                }
+            resolveOpenTabs(
+                rawTabs =
+                    windowGeometry.rootPane.allTabs() +
+                        windowGeometry.detachedWindows.flatMap { it.rootPane.allTabs() },
+                treeStore = treeStore,
+                activeRootId = navHistory.activeRootId,
+                activeDocId = navHistory.activeDocId,
+                activeTreeDocName = activeTreeDocName,
+                activeDocTypeId = activeDocState?.docTypeId?.value,
+            )
         val activeTabId =
             windowGeometry.activeLeafId?.let {
                 windowGeometry.rootPane.findLeaf(it)?.activeTabId
             }
+        val activeDocTypeId =
+            resolveActiveDocTypeId(
+                activeDocTypeId = activeDocState?.docTypeId?.value,
+                activeRootId = navHistory.activeRootId,
+                activeDocId = navHistory.activeDocId,
+                treeStore = treeStore,
+            )
         val openDocumentCount =
             if (openTabs.isNotEmpty()) openTabs.size
             else (if (navHistory.activeDocId != null) 1 else 0)
@@ -282,6 +279,7 @@ public class WorkbenchPresenter(
         return WorkbenchScreen.State(
             activeRootId = navHistory.activeRootId,
             activeDocId = navHistory.activeDocId,
+            activeDocTypeId = activeDocTypeId,
             activeDocumentTitle = activeDocumentTitle,
             openDocumentCount = openDocumentCount,
             openTabs = openTabs,
@@ -349,10 +347,15 @@ public class WorkbenchPresenter(
                                     treeStore
                                         .peekDocumentTitle(rootId.toRootId(), docId.toDocId())
                                         .ifBlank { docId }
+                                val resolvedDocTypeId =
+                                    treeStore
+                                        .peekDocumentTypeId(rootId.toRootId(), docId.toDocId())
+                                        ?.value
                                 coordinator.openTab(
                                     rootId = rootId.toRootId(),
                                     docId = docId.toDocId(),
                                     title = resolvedTitle,
+                                    docTypeId = resolvedDocTypeId,
                                 )
                             }
                         } else if (docId == null) {
@@ -548,11 +551,19 @@ public class WorkbenchPresenter(
                                             )
                                             .takeIf { it.isNotBlank() && it != activeDoc }
                                             ?: activeDocumentTitle.ifBlank { activeDoc }
+                                    val resolvedDocTypeId =
+                                        treeStore
+                                            .peekDocumentTypeId(
+                                                activeRoot.toRootId(),
+                                                activeDoc.toDocId(),
+                                            )
+                                            ?.value ?: activeDocState?.docTypeId?.value
                                     coordinator.openTab(
                                         rootId = activeRoot.toRootId(),
                                         docId = activeDoc.toDocId(),
                                         title = resolvedTitle,
                                         isPinned = true,
+                                        docTypeId = resolvedDocTypeId,
                                     )
                                 }
                             }
@@ -695,3 +706,50 @@ public fun WorkbenchPresenter(
         stageRegistry = stageRegistry,
         screen = screen,
     )
+
+private fun resolveOpenTabs(
+    rawTabs: List<EditorTab>,
+    treeStore: TreeStore,
+    activeRootId: String?,
+    activeDocId: String?,
+    activeTreeDocName: String?,
+    activeDocTypeId: String?,
+): List<EditorTab> = rawTabs.map { tab ->
+    val isActive = tab.rootId.value == activeRootId && tab.docId.value == activeDocId
+    val resolvedTitle =
+        if (tab.title.isBlank() || tab.title == tab.docId.value) {
+            treeStore.peekDocumentTitle(tab.rootId, tab.docId).takeIf {
+                it.isNotBlank() && it != tab.docId.value
+            } ?: if (isActive) activeTreeDocName else null
+        } else {
+            null
+        }
+    val resolvedDocTypeId =
+        if (tab.docTypeId == null) {
+            treeStore.peekDocumentTypeId(tab.rootId, tab.docId)?.value
+                ?: if (isActive) activeDocTypeId else null
+        } else {
+            null
+        }
+    if (resolvedTitle != null || resolvedDocTypeId != null) {
+        tab.copy(
+            title = resolvedTitle ?: tab.title,
+            docTypeId = resolvedDocTypeId ?: tab.docTypeId,
+        )
+    } else {
+        tab
+    }
+}
+
+private fun resolveActiveDocTypeId(
+    activeDocTypeId: String?,
+    activeRootId: String?,
+    activeDocId: String?,
+    treeStore: TreeStore,
+): String? =
+    activeDocTypeId
+        ?: activeRootId?.let { r ->
+            activeDocId?.let { d ->
+                treeStore.peekDocumentTypeId(r.toRootId(), d.toDocId())?.value
+            }
+        }

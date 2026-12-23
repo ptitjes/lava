@@ -780,6 +780,7 @@ private fun CompactWorkbenchShell(
                     activeTabId = state.activeTabId,
                     activeDocId = state.activeDocId,
                     activeRootId = state.activeRootId,
+                    activeDocTypeId = state.activeDocTypeId,
                     activeDocumentTitle = state.activeDocumentTitle,
                     stageAdapters = state.stageAdapters,
                     tabGroups = tabGroups,

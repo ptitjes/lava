@@ -40,6 +40,7 @@ import io.github.ptitjes.lava.ui.contracts.setSplitRatio
 import io.github.ptitjes.lava.ui.contracts.splitLeaf
 import io.github.ptitjes.lava.ui.contracts.tearOffTab
 import io.github.ptitjes.lava.ui.contracts.unpinTab
+import io.github.ptitjes.lava.ui.contracts.updateTabDocTypeId
 import io.github.ptitjes.lava.ui.contracts.updateTabTitle
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
@@ -255,6 +256,7 @@ public class EditorGridStateHolder(
         targetRootId: String,
         targetDocId: String,
         resolvedTitle: String = targetDocId,
+        resolvedDocTypeId: String? = null,
     ) {
         val currentLeaf =
             activeLeafId?.let { rootPane.findLeaf(it) } ?: rootPane.allLeaves().firstOrNull()
@@ -263,12 +265,20 @@ public class EditorGridStateHolder(
             currentActive?.rootId?.value == targetRootId && currentActive.docId.value == targetDocId
         ) {
             val titleToApply = resolveFallbackTitle(resolvedTitle, targetDocId, currentActive.title)
-            val updatedPane =
+            var updatedPane =
                 rootPane.updateTabTitle(
                     targetRootId.toRootId(),
                     targetDocId.toDocId(),
                     titleToApply,
                 )
+            if (resolvedDocTypeId != null) {
+                updatedPane =
+                    updatedPane.updateTabDocTypeId(
+                        targetRootId.toRootId(),
+                        targetDocId.toDocId(),
+                        resolvedDocTypeId,
+                    )
+            }
             val updatedLeaf =
                 updatedPane.findLeaf(currentLeaf.id) ?: updatedPane.allLeaves().firstOrNull()
             updateStateAndPersist(
@@ -298,10 +308,18 @@ public class EditorGridStateHolder(
                     it.rootId.value == targetRootId && it.docId.value == targetDocId
                 }
             val titleToApply = resolveFallbackTitle(resolvedTitle, targetDocId, existingTab.title)
-            val selectedGrid =
+            var selectedGrid =
                 rootPane
                     .selectTab(leafWithDoc.id, existingTab.id)
                     .updateTabTitle(targetRootId.toRootId(), targetDocId.toDocId(), titleToApply)
+            if (resolvedDocTypeId != null) {
+                selectedGrid =
+                    selectedGrid.updateTabDocTypeId(
+                        targetRootId.toRootId(),
+                        targetDocId.toDocId(),
+                        resolvedDocTypeId,
+                    )
+            }
             val updatedLeaf = selectedGrid.findLeaf(leafWithDoc.id)
             updateStateAndPersist(
                 newRootPane = selectedGrid,
@@ -317,6 +335,7 @@ public class EditorGridStateHolder(
                     docId = targetDocId.toDocId(),
                     title = resolvedTitle,
                     isPreview = false,
+                    docTypeId = resolvedDocTypeId,
                 )
             val targetLeafId = currentLeaf?.id ?: rootPane.allLeaves().firstOrNull()?.id
             val updatedGrid = rootPane.openTab(newTab, targetLeafId)
@@ -359,6 +378,48 @@ public class EditorGridStateHolder(
             }
             if (winPane !== window.rootPane || winTitle != window.title) {
                 window.copy(rootPane = winPane, title = winTitle)
+            } else {
+                window
+            }
+        }
+        if (gridChanged || detachedChanged) {
+            val leaf =
+                activeLeafId?.let { updatedGrid.findLeaf(it) }
+                    ?: updatedGrid.allLeaves().firstOrNull()
+            updateStateAndPersist(
+                newRootPane = updatedGrid,
+                newDetachedWindows = updatedDetached,
+                newActiveLeafId = leaf?.id,
+                newActiveTab = leaf?.activeTab,
+                newTabDrag = tabDrag,
+            )
+        }
+    }
+
+    public fun updateTabDocTypeIds(
+        resolveDocTypeId: (rootId: String, docId: String) -> String?,
+    ) {
+        var updatedGrid = rootPane
+        var gridChanged = false
+        for (tab in rootPane.allTabs()) {
+            val resolved = resolveDocTypeId(tab.rootId.value, tab.docId.value)
+            if (resolved != null && resolved != tab.docTypeId) {
+                updatedGrid = updatedGrid.updateTabDocTypeId(tab.rootId, tab.docId, resolved)
+                gridChanged = true
+            }
+        }
+        var detachedChanged = false
+        val updatedDetached = detachedWindows.map { window ->
+            var winPane = window.rootPane
+            for (tab in window.rootPane.allTabs()) {
+                val resolved = resolveDocTypeId(tab.rootId.value, tab.docId.value)
+                if (resolved != null && resolved != tab.docTypeId) {
+                    winPane = winPane.updateTabDocTypeId(tab.rootId, tab.docId, resolved)
+                    detachedChanged = true
+                }
+            }
+            if (winPane !== window.rootPane) {
+                window.copy(rootPane = winPane)
             } else {
                 window
             }
@@ -449,6 +510,7 @@ public class EditorGridStateHolder(
         leafId: String? = null,
         isPreview: Boolean = false,
         isPinned: Boolean = false,
+        docTypeId: String? = null,
     ): EditorTab? {
         val newTab =
             EditorTab(
@@ -458,6 +520,7 @@ public class EditorGridStateHolder(
                 title = title,
                 isPreview = isPreview,
                 isPinned = isPinned,
+                docTypeId = docTypeId,
             )
         val targetLeaf = leafId ?: activeLeafId ?: rootPane.allLeaves().firstOrNull()?.id
         val updatedGrid = rootPane.openTab(newTab, targetLeaf)

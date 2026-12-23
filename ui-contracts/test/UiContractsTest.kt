@@ -162,6 +162,50 @@ val UiContractsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             val closedAll = split.closeAllTabs()
             assertTrue(closedAll.allTabs().isEmpty())
         }
+
+        test("openTab backfills docTypeId and updateTabDocTypeId updates matching tabs.") {
+            val initialTab =
+                EditorTab(
+                    id = "tab-1",
+                    rootId = RootId("root-1"),
+                    docId = DocId("doc-1"),
+                    title = "Notes",
+                    docTypeId = null,
+                )
+            val leaf = PaneNode.Leaf(id = "leaf-1", tabs = listOf(initialTab), activeTabId = "tab-1")
+
+            val reopened =
+                leaf.openTab(
+                    EditorTab(
+                        id = "tab-2",
+                        rootId = RootId("root-1"),
+                        docId = DocId("doc-1"),
+                        title = "Notes",
+                        docTypeId = "lava:type:markdown",
+                    ),
+                )
+            assertEquals("lava:type:markdown", reopened.allTabs().single().docTypeId)
+
+            val preserved =
+                reopened.openTab(
+                    EditorTab(
+                        id = "tab-3",
+                        rootId = RootId("root-1"),
+                        docId = DocId("doc-1"),
+                        title = "Notes",
+                        docTypeId = null,
+                    ),
+                )
+            assertEquals("lava:type:markdown", preserved.allTabs().single().docTypeId)
+
+            val updated =
+                preserved.updateTabDocTypeId(
+                    RootId("root-1"),
+                    DocId("doc-1"),
+                    "lava:type:markdown-ld",
+                )
+            assertEquals("lava:type:markdown-ld", updated.allTabs().single().docTypeId)
+        }
     }
 
     testSuite("DefaultWorkbenchShellHost OverlayHost") {

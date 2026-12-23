@@ -159,6 +159,13 @@ public class EditorGridPresenter(
                     docId = initialTab.docId,
                     title = initialTab.title,
                     isPreview = initialTab.isPreview,
+                    docTypeId =
+                        initialTab.docTypeId
+                            ?: resolveDocTypeId(
+                                treeState.treeNodesByRoot,
+                                initialTab.rootId.value,
+                                initialTab.docId.value,
+                            ),
                 )
             }
             isRestored = true
@@ -170,15 +177,7 @@ public class EditorGridPresenter(
             if (!targetRootId.isNullOrBlank() && !targetDocId.isNullOrBlank()) {
                 val title = treeState.resolveTitle(targetRootId, targetDocId, targetDocId)
                 val docTypeId =
-                    treeState.treeNodesByRoot[targetRootId]?.firstNotNullOfOrNull { node ->
-                        when (node) {
-                            is TreeNodeItemState.DocRef ->
-                                if (node.docId.value == targetDocId) node.docTypeId.value else null
-                            is TreeNodeItemState.DocAlias ->
-                                if (node.docId.value == targetDocId) node.docTypeId.value else null
-                            else -> null
-                        }
-                    }
+                    resolveDocTypeId(treeState.treeNodesByRoot, targetRootId, targetDocId)
                 coordinator.openTab(
                     rootId = targetRootId.toRootId(),
                     docId = targetDocId.toDocId(),
@@ -233,6 +232,13 @@ public class EditorGridPresenter(
                             isPreview = event.isPreview,
                             isPinned = event.isPinned,
                             targetLeafId = event.leafId,
+                            docTypeId =
+                                event.docTypeId
+                                    ?: resolveDocTypeId(
+                                        treeState.treeNodesByRoot,
+                                        event.rootId,
+                                        event.docId,
+                                    ),
                         )
                     }
                     is CloseTab -> {
@@ -430,6 +436,22 @@ public class EditorGridPresenter(
         }
     }
 
+    private fun resolveDocTypeId(
+        treeNodesByRoot: Map<String, List<TreeNodeItemState>>,
+        rootId: String,
+        docId: String,
+    ): String? {
+        return treeNodesByRoot[rootId]?.firstNotNullOfOrNull { node ->
+            when (node) {
+                is TreeNodeItemState.DocRef ->
+                    if (node.docId.value == docId) node.docTypeId.value else null
+                is TreeNodeItemState.DocAlias ->
+                    if (node.docId.value == docId) node.docTypeId.value else null
+                else -> null
+            }
+        } ?: treeStore.peekDocumentTypeId(rootId.toRootId(), docId.toDocId())?.value
+    }
+
     @Composable
     private fun SyncLiveDocumentTitlesEffect(
         stateHolder: EditorGridStateHolder,
@@ -439,6 +461,9 @@ public class EditorGridPresenter(
     ) {
         LaunchedEffect(treeNodesByRoot) {
             stateHolder.updateTabTitles(resolveTitle)
+            stateHolder.updateTabDocTypeIds { rootId, docId ->
+                resolveDocTypeId(treeNodesByRoot, rootId, docId)
+            }
             val currentGeometry = coordinator.geometry.value
             val allTabs =
                 currentGeometry.rootPane.allTabs() +
@@ -447,6 +472,11 @@ public class EditorGridPresenter(
                 val resolved = resolveTitle(tab.rootId.value, tab.docId.value, tab.title)
                 if (resolved.isNotBlank() && resolved != tab.title) {
                     coordinator.updateSingleDocTitle(tab.rootId, tab.docId, resolved)
+                }
+                val resolvedDocTypeId =
+                    resolveDocTypeId(treeNodesByRoot, tab.rootId.value, tab.docId.value)
+                if (resolvedDocTypeId != null && resolvedDocTypeId != tab.docTypeId) {
+                    coordinator.updateSingleDocTypeId(tab.rootId, tab.docId, resolvedDocTypeId)
                 }
             }
         }

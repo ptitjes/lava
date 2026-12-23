@@ -204,9 +204,12 @@ public fun PaneNode.openTab(
         if (existingIndex >= 0) {
             // Tab already present, activate it
             val existing = leaf.tabs[existingIndex]
+            val resolvedDocTypeId = tab.docTypeId ?: existing.docTypeId
             val updatedTab =
-                if (!tab.isPreview && existing.isPreview) existing.copy(isPreview = false)
-                else existing
+                existing.copy(
+                    isPreview = if (!tab.isPreview) false else existing.isPreview,
+                    docTypeId = resolvedDocTypeId,
+                )
             val updatedTabs = leaf.tabs.toMutableList()
             updatedTabs[existingIndex] = updatedTab
             return@transformLeaves leaf.copy(tabs = updatedTabs, activeTabId = updatedTab.id)
@@ -350,6 +353,27 @@ public fun PaneNode.updateTabTitle(rootId: RootId, docId: DocId, newTitle: Strin
                 if (tab.rootId == rootId && tab.docId == docId && tab.title != newTitle) {
                     changed = true
                     tab.copy(title = newTitle)
+                } else {
+                    tab
+                }
+            }
+        if (changed) leaf.copy(tabs = updatedTabs) else leaf
+    }
+}
+
+/** Update the document type ID of all tabs matching ([rootId], [docId]). */
+public fun PaneNode.updateTabDocTypeId(
+    rootId: RootId,
+    docId: DocId,
+    docTypeId: String,
+): PaneNode {
+    return transformLeaves { leaf ->
+        var changed = false
+        val updatedTabs =
+            leaf.tabs.map { tab ->
+                if (tab.rootId == rootId && tab.docId == docId && tab.docTypeId != docTypeId) {
+                    changed = true
+                    tab.copy(docTypeId = docTypeId)
                 } else {
                     tab
                 }
