@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
@@ -51,16 +52,22 @@ import io.github.ptitjes.lava.ui.contracts.TreeDropTarget
 import io.github.ptitjes.lava.ui.contracts.TreeItemRow
 import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen
 import io.github.ptitjes.lava.ui.contracts.name
+import io.github.ptitjes.lava.ui.icons.EditorIcons
+import io.github.ptitjes.lava.ui.icons.LavaIcons
+import io.github.ptitjes.lava.ui.icons.TreeIcons
 import io.github.ptitjes.lava.ui.kit.LavaActionSheet
+import io.github.ptitjes.lava.ui.kit.LavaBottomSheetDefaults
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaDialog
 import io.github.ptitjes.lava.ui.kit.LavaDropdownMenu
+import io.github.ptitjes.lava.ui.kit.LavaIcon
 import io.github.ptitjes.lava.ui.kit.LavaInputOutline
 import io.github.ptitjes.lava.ui.kit.LavaMenuScope
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
+import io.github.ptitjes.lava.ui.kit.lavaContentColor
 import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
 import io.github.ptitjes.lava.ui.screens.tree.TreeFolderClosedIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreeFolderIcon
@@ -351,6 +358,7 @@ public fun TreeNavigatorUi(
                             treeItemMenuItems(
                                 row = row,
                                 eventSink = state.eventSink,
+                                isTouchSheet = false,
                                 onDismiss = { actionSheetRow = null },
                                 onRename = { onRequestRename(row) },
                                 onMove = { onRequestMove(row) },
@@ -377,6 +385,7 @@ public fun TreeNavigatorUi(
                     treeItemMenuItems(
                         row = currentActionRow,
                         eventSink = state.eventSink,
+                        isTouchSheet = true,
                         onDismiss = { actionSheetRow = null },
                         onRename = { onRequestRename(currentActionRow) },
                         onMove = { onRequestMove(currentActionRow) },
@@ -462,9 +471,13 @@ public fun TreeNavigatorUi(
                             moveSheetRow = null
                         },
                     ) {
+                        val iconSize =
+                            if (capabilities.isTouchPlatform) LavaBottomSheetDefaults.IconSize
+                            else 14.dp
+                        val itemGap = if (capabilities.isTouchPlatform) spacing.lg else spacing.xs
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                            horizontalArrangement = Arrangement.spacedBy(itemGap),
                         ) {
                             if (dest.depth > 0) {
                                 Spacer(modifier = Modifier.width((dest.depth * 12).dp))
@@ -474,23 +487,19 @@ public fun TreeNavigatorUi(
                                     TreeRootIcon(
                                         tint =
                                             if (dest.isShared) colors.accentPrimary
-                                            else colors.textPrimary,
-                                        size = 14.dp,
+                                            else colors.textSecondary,
+                                        size = iconSize,
                                     )
                                 }
                                 is TreeItemRow.FolderRow -> {
                                     TreeFolderClosedIcon(
                                         tint = colors.textSecondary,
-                                        size = 14.dp,
+                                        size = iconSize,
                                     )
                                 }
                                 else -> {}
                             }
-                            LavaText(
-                                text = dest.name,
-                                style = typography.bodySmall,
-                                color = colors.textPrimary,
-                            )
+                            LavaText(text = dest.name)
                         }
                     }
                 }
@@ -796,9 +805,40 @@ private sealed interface PendingTouchAction {
     data class Move(val row: TreeItemRow) : PendingTouchAction
 }
 
+@Composable
+private fun TreeMenuItemRow(
+    label: String,
+    icon: ImageVector,
+    isTouchSheet: Boolean,
+    destructive: Boolean = false,
+) {
+    val colors = LavaTheme.colors
+    val spacing = LavaTheme.spacing
+    val contentColor = if (destructive) colors.error else lavaContentColor()
+    val iconTint =
+        when {
+            destructive -> colors.error
+            isTouchSheet -> colors.textSecondary
+            else -> contentColor
+        }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (isTouchSheet) spacing.lg else spacing.md),
+    ) {
+        LavaIcon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(if (isTouchSheet) LavaBottomSheetDefaults.IconSize else 16.dp),
+        )
+        LavaText(text = label, color = contentColor)
+    }
+}
+
 private fun LavaMenuScope.treeItemMenuItems(
     row: TreeItemRow,
     eventSink: (TreeNavigatorScreen.Event) -> Unit,
+    isTouchSheet: Boolean,
     onDismiss: () -> Unit,
     onRename: () -> Unit,
     onMove: () -> Unit,
@@ -814,7 +854,7 @@ private fun LavaMenuScope.treeItemMenuItems(
                         eventSink(TreeNavigatorScreen.Event.OpenShareRoot(row.rootId))
                     },
                 ) {
-                    LavaText("Share")
+                    TreeMenuItemRow("Share", TreeIcons.share, isTouchSheet)
                 }
             }
             item(
@@ -824,7 +864,7 @@ private fun LavaMenuScope.treeItemMenuItems(
                     eventSink(TreeNavigatorScreen.Event.CreateDocument(rootId = row.rootId))
                 },
             ) {
-                LavaText("New Document here")
+                TreeMenuItemRow("New Document here", TreeIcons.newDocument, isTouchSheet)
             }
             item(
                 modifier = Modifier.testTag("action_new_folder"),
@@ -833,13 +873,13 @@ private fun LavaMenuScope.treeItemMenuItems(
                     eventSink(TreeNavigatorScreen.Event.CreateFolder(rootId = row.rootId))
                 },
             ) {
-                LavaText("New Folder here")
+                TreeMenuItemRow("New Folder here", TreeIcons.newFolder, isTouchSheet)
             }
             item(
                 modifier = Modifier.testTag("action_rename"),
                 onClick = onRename,
             ) {
-                LavaText("Rename")
+                TreeMenuItemRow("Rename", EditorIcons.edit, isTouchSheet)
             }
             item(
                 modifier = Modifier.testTag("action_pin"),
@@ -853,7 +893,7 @@ private fun LavaMenuScope.treeItemMenuItems(
                     )
                 },
             ) {
-                LavaText(if (row.isPinned) "Unpin" else "Pin")
+                TreeMenuItemRow(if (row.isPinned) "Unpin" else "Pin", LavaIcons.pin, isTouchSheet)
             }
             separator()
             item(
@@ -861,7 +901,7 @@ private fun LavaMenuScope.treeItemMenuItems(
                 destructive = true,
                 onClick = onDelete,
             ) {
-                LavaText("Delete")
+                TreeMenuItemRow("Delete", LavaIcons.trash, isTouchSheet, destructive = true)
             }
         }
         is TreeItemRow.FolderRow -> {
@@ -877,7 +917,7 @@ private fun LavaMenuScope.treeItemMenuItems(
                     )
                 },
             ) {
-                LavaText("New Document here")
+                TreeMenuItemRow("New Document here", TreeIcons.newDocument, isTouchSheet)
             }
             item(
                 modifier = Modifier.testTag("action_new_folder"),
@@ -891,19 +931,19 @@ private fun LavaMenuScope.treeItemMenuItems(
                     )
                 },
             ) {
-                LavaText("New Folder here")
+                TreeMenuItemRow("New Folder here", TreeIcons.newFolder, isTouchSheet)
             }
             item(
                 modifier = Modifier.testTag("action_rename"),
                 onClick = onRename,
             ) {
-                LavaText("Rename")
+                TreeMenuItemRow("Rename", EditorIcons.edit, isTouchSheet)
             }
             item(
                 modifier = Modifier.testTag("action_move"),
                 onClick = onMove,
             ) {
-                LavaText("Move to...")
+                TreeMenuItemRow("Move to...", LavaIcons.explorer, isTouchSheet)
             }
             item(
                 modifier = Modifier.testTag("action_pin"),
@@ -917,7 +957,7 @@ private fun LavaMenuScope.treeItemMenuItems(
                     )
                 },
             ) {
-                LavaText(if (row.isPinned) "Unpin" else "Pin")
+                TreeMenuItemRow(if (row.isPinned) "Unpin" else "Pin", LavaIcons.pin, isTouchSheet)
             }
             separator()
             item(
@@ -925,7 +965,7 @@ private fun LavaMenuScope.treeItemMenuItems(
                 destructive = true,
                 onClick = onDelete,
             ) {
-                LavaText("Delete")
+                TreeMenuItemRow("Delete", LavaIcons.trash, isTouchSheet, destructive = true)
             }
         }
         is TreeItemRow.DocRefRow -> {
@@ -933,13 +973,13 @@ private fun LavaMenuScope.treeItemMenuItems(
                 modifier = Modifier.testTag("action_rename"),
                 onClick = onRename,
             ) {
-                LavaText("Rename")
+                TreeMenuItemRow("Rename", EditorIcons.edit, isTouchSheet)
             }
             item(
                 modifier = Modifier.testTag("action_move"),
                 onClick = onMove,
             ) {
-                LavaText("Move to...")
+                TreeMenuItemRow("Move to...", LavaIcons.explorer, isTouchSheet)
             }
             item(
                 modifier = Modifier.testTag("action_pin"),
@@ -953,7 +993,7 @@ private fun LavaMenuScope.treeItemMenuItems(
                     )
                 },
             ) {
-                LavaText(if (row.isPinned) "Unpin" else "Pin")
+                TreeMenuItemRow(if (row.isPinned) "Unpin" else "Pin", LavaIcons.pin, isTouchSheet)
             }
             separator()
             item(
@@ -961,7 +1001,7 @@ private fun LavaMenuScope.treeItemMenuItems(
                 destructive = true,
                 onClick = onDelete,
             ) {
-                LavaText("Delete")
+                TreeMenuItemRow("Delete", LavaIcons.trash, isTouchSheet, destructive = true)
             }
         }
         is TreeItemRow.DocAliasRow -> {
@@ -979,7 +1019,7 @@ private fun LavaMenuScope.treeItemMenuItems(
                         )
                     },
                 ) {
-                    LavaText("Relink")
+                    TreeMenuItemRow("Relink", EditorIcons.link, isTouchSheet)
                 }
                 item(
                     modifier = Modifier.testTag("action_remove_alias"),
@@ -994,20 +1034,21 @@ private fun LavaMenuScope.treeItemMenuItems(
                         )
                     },
                 ) {
-                    LavaText("Remove")
+                    TreeMenuItemRow("Remove", LavaIcons.trash, isTouchSheet, destructive = true)
                 }
+                separator()
             }
             item(
                 modifier = Modifier.testTag("action_rename"),
                 onClick = onRename,
             ) {
-                LavaText("Rename")
+                TreeMenuItemRow("Rename", EditorIcons.edit, isTouchSheet)
             }
             item(
                 modifier = Modifier.testTag("action_move"),
                 onClick = onMove,
             ) {
-                LavaText("Move to...")
+                TreeMenuItemRow("Move to...", LavaIcons.explorer, isTouchSheet)
             }
             item(
                 modifier = Modifier.testTag("action_pin"),
@@ -1021,7 +1062,7 @@ private fun LavaMenuScope.treeItemMenuItems(
                     )
                 },
             ) {
-                LavaText(if (row.isPinned) "Unpin" else "Pin")
+                TreeMenuItemRow(if (row.isPinned) "Unpin" else "Pin", LavaIcons.pin, isTouchSheet)
             }
             separator()
             item(
@@ -1029,7 +1070,7 @@ private fun LavaMenuScope.treeItemMenuItems(
                 destructive = true,
                 onClick = onDelete,
             ) {
-                LavaText("Delete")
+                TreeMenuItemRow("Delete", LavaIcons.trash, isTouchSheet, destructive = true)
             }
         }
     }

@@ -100,9 +100,9 @@ private fun HeadingOptionRow(label: String, level: Int?, isSelected: Boolean) {
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
     val colors = LavaTheme.colors
-    val tint = if (isSelected) colors.accentPrimary else colors.textPrimary
+    val tint = if (isSelected) colors.accentPrimary else colors.textSecondary
     Row(
-        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(spacing.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (level == null) {
@@ -117,7 +117,7 @@ private fun HeadingOptionRow(label: String, level: Int?, isSelected: Boolean) {
                     1 -> typography.titleLarge
                     2 -> typography.titleMedium
                     3 -> typography.titleSmall
-                    else -> typography.bodyMedium
+                    else -> typography.bodyLarge
                 },
         )
     }
@@ -137,7 +137,6 @@ public fun EditorCalloutPickerButton(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val spacing = LavaTheme.spacing
-    val typography = LavaTheme.typography
     val colors = LavaTheme.colors
 
     Box(modifier = modifier) {
@@ -166,17 +165,14 @@ public fun EditorCalloutPickerButton(
                     },
                 ) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.lg),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         CalloutIcon(
                             kind = kind,
-                            tint = if (isSelected) colors.accentPrimary else colors.textPrimary,
+                            tint = if (isSelected) colors.accentPrimary else colors.textSecondary,
                         )
-                        LavaText(
-                            text = kind.name,
-                            style = typography.bodyMedium,
-                        )
+                        LavaText(text = kind.name)
                     }
                 }
             }
