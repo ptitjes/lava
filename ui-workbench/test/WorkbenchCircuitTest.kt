@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.ui.workbench
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +16,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -2617,6 +2619,66 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             listOf(WorkbenchScreen.Event.RevealHeading(h2.blockId)),
             events,
         )
+    }
+
+    composeUiTest("clicking heading in compact outline sidebar dispatches RevealHeading and dismisses sidebar.") {
+        val h1 =
+            TocEntry(
+                blockId = BlockId(FugueId(1L, ReplicaId("peer-a"), 1L)),
+                blockIndex = 0,
+                level = 1,
+                title = "Getting Started",
+                slug = "getting-started",
+                charRange = 0..15,
+                lineRange = 0..0,
+            )
+        val h2 =
+            TocEntry(
+                blockId = BlockId(FugueId(2L, ReplicaId("peer-a"), 2L)),
+                blockIndex = 1,
+                level = 2,
+                title = "Installation",
+                slug = "installation",
+                charRange = 16..28,
+                lineRange = 1..1,
+            )
+        val toc = listOf(h1, h2)
+        val events = mutableListOf<WorkbenchScreen.Event>()
+        var dismissed = false
+        val state =
+            WorkbenchScreen.State(
+                isInspectorVisible = true,
+                inspectorState =
+                    SecondaryInspectorState(
+                        activeTab = InspectorTab.OUTLINE,
+                        toc = toc,
+                        tocTree = buildTocTree(toc),
+                        activeTocEntry = h1,
+                    ),
+                eventSink = { events.add(it) },
+            )
+
+        setContent {
+            val scope = rememberCoroutineScope()
+            LavaTheme {
+                CompactRightDrawerOverlay(
+                    state = state,
+                    progress = Animatable(1f),
+                    drawerWidthPx = 320f,
+                    scope = scope,
+                    onDismiss = { dismissed = true },
+                )
+            }
+        }
+
+        onNodeWithText("Installation").assertExists()
+        onNodeWithText("Installation").performClick()
+
+        assertEquals<List<WorkbenchScreen.Event>>(
+            listOf(WorkbenchScreen.Event.RevealHeading(h2.blockId)),
+            events,
+        )
+        assertTrue(dismissed)
     }
 
     test("observes live editor mode and forwards SetEditorMode to registered editor.") {
