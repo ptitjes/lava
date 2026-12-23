@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -222,6 +223,9 @@ public fun TextEditorView(
         controller.clearRevealRequest()
     }
 
+    val topToolbarScrollState = rememberScrollState()
+    val compactToolbarScrollState = rememberScrollState()
+
     Column(
         modifier = modifier.fillMaxSize().background(colors.surface).testTag("text_editor_view"),
     ) {
@@ -238,10 +242,7 @@ public fun TextEditorView(
                     controller.redo()
                     onRequestFocus()
                 },
-                onModeChange = {
-                    controller.setMode(it)
-                    onRequestFocus()
-                },
+                scrollState = topToolbarScrollState,
                 trailingActions = trailingToolbarActions,
             )
         }
@@ -414,10 +415,7 @@ public fun TextEditorView(
                             controller.redo()
                             onRequestFocus()
                         },
-                        onModeChange = {
-                            controller.setMode(it)
-                            onRequestFocus()
-                        },
+                        scrollState = compactToolbarScrollState,
                         trailingActions = trailingToolbarActions,
                     )
                 }

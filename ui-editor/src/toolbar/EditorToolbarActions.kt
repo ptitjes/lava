@@ -4,14 +4,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import io.github.ptitjes.lava.core.text.md.MdBlockKind
 import io.github.ptitjes.lava.core.text.md.MdBlockWrapper
 import io.github.ptitjes.lava.core.text.md.MdCalloutKind
@@ -20,22 +27,82 @@ import io.github.ptitjes.lava.core.text.md.MdSpanStyle
 import io.github.ptitjes.lava.ui.kit.LavaActionSheet
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LocalCompactChromeState
+import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+
+private const val IME_HIDE_TIMEOUT_MS = 450L
+
+@Stable
+private class PickerSheetState {
+    var pendingOpen: Boolean by mutableStateOf(false)
+        private set
+
+    var expanded: Boolean by mutableStateOf(false)
+        private set
+
+    val isActive: Boolean
+        get() = pendingOpen || expanded
+
+    fun requestOpen() {
+        pendingOpen = true
+    }
+
+    fun openNow() {
+        pendingOpen = false
+        expanded = true
+    }
+
+    fun dismiss() {
+        pendingOpen = false
+        expanded = false
+    }
+}
+
+@Composable
+private fun rememberPickerSheetState(): PickerSheetState {
+    val isTouchPlatform = LocalLavaUiCapabilities.current.isTouchPlatform
+    val softwareKeyboardController = LocalSoftwareKeyboardController.current
+    val density = LocalDensity.current
+    val imeInsets = WindowInsets.ime
+    val state = remember { PickerSheetState() }
+
+    KeepEditorOverlayActive(state.isActive)
+
+    LaunchedEffect(
+        state.pendingOpen,
+        isTouchPlatform,
+        imeInsets,
+        density,
+        softwareKeyboardController,
+    ) {
+        if (!state.pendingOpen) return@LaunchedEffect
+        if (isTouchPlatform && imeInsets.getBottom(density) > 0) {
+            softwareKeyboardController?.hide()
+            withTimeoutOrNull(IME_HIDE_TIMEOUT_MS) {
+                snapshotFlow { imeInsets.getBottom(density) == 0 }.first { it }
+            }
+        }
+        state.openNow()
+    }
+
+    return state
+}
 
 /**
  * Toolbar button that opens a [LavaActionSheet] (bottom sheet on touch platforms, dropdown menu on
- * desktop) allowing the user to pick Paragraph (normal text) or Heading levels 1 through 6.
+ * desktop) allowing the user to pick or unselect Heading levels 1 through 6.
  */
 @Composable
 public fun EditorHeadingPickerButton(
     activeHeadingLevel: Int?,
-    onSelectParagraph: () -> Unit,
     onSelectHeading: (Int) -> Unit,
     modifier: Modifier = Modifier,
     tooltip: String = "Heading Level",
     testTag: String = "toolbar_heading_picker",
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    val sheetState = rememberPickerSheetState()
 
     Box(modifier = modifier) {
         EditorToolbarButton(
@@ -49,38 +116,20 @@ public fun EditorHeadingPickerButton(
             tooltip = tooltip,
             isActive = activeHeadingLevel != null,
             testTag = testTag,
-            onClick = { expanded = true },
+            onClick = { sheetState.requestOpen() },
         )
 
-        KeepEditorOverlayActive(expanded)
-
         LavaActionSheet(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
+            expanded = sheetState.expanded,
+            onDismissRequest = { sheetState.dismiss() },
             title = "Heading level",
         ) {
-            selectableItem(
-                selected = activeHeadingLevel == null,
-                onClick = {
-                    expanded = false
-                    onSelectParagraph()
-                },
-            ) {
-                HeadingOptionRow(
-                    label = "Normal text",
-                    level = null,
-                    isSelected = activeHeadingLevel == null,
-                )
-            }
-
-            separator()
-
             for (level in 1..6) {
                 val isSelected = activeHeadingLevel == level
                 selectableItem(
                     selected = isSelected,
                     onClick = {
-                        expanded = false
+                        sheetState.dismiss()
                         onSelectHeading(level)
                     },
                 ) {
@@ -125,6 +174,79 @@ private fun HeadingOptionRow(label: String, level: Int?, isSelected: Boolean) {
 
 /**
  * Toolbar button that opens a [LavaActionSheet] (bottom sheet on touch platforms, dropdown menu on
+ * desktop) allowing the user to pick or unselect a list type (Bullet, Ordered, Task).
+ */
+@Composable
+public fun EditorListPickerButton(
+    activeListKind: MdListKind?,
+    onSelectList: (MdListKind) -> Unit,
+    modifier: Modifier = Modifier,
+    tooltip: String = "List Type",
+    testTag: String = "toolbar_list_picker",
+) {
+    val sheetState = rememberPickerSheetState()
+    val spacing = LavaTheme.spacing
+    val colors = LavaTheme.colors
+
+    Box(modifier = modifier) {
+        EditorToolbarButton(
+            icon = { ListKindIcon(kind = activeListKind ?: MdListKind.Bullet) },
+            tooltip = tooltip,
+            isActive = activeListKind != null,
+            testTag = testTag,
+            onClick = { sheetState.requestOpen() },
+        )
+
+        LavaActionSheet(
+            expanded = sheetState.expanded,
+            onDismissRequest = { sheetState.dismiss() },
+            title = "List type",
+        ) {
+            val options =
+                listOf(
+                    MdListKind.Bullet to "Bulleted list",
+                    MdListKind.Ordered to "Numbered list",
+                    MdListKind.Task to "Task list",
+                )
+            for ((kind, label) in options) {
+                val isSelected = activeListKind == kind
+                selectableItem(
+                    selected = isSelected,
+                    onClick = {
+                        sheetState.dismiss()
+                        onSelectList(kind)
+                    },
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(spacing.lg),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ListKindIcon(
+                            kind = kind,
+                            tint = if (isSelected) colors.accentPrimary else colors.textSecondary,
+                        )
+                        LavaText(text = label)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ListKindIcon(
+    kind: MdListKind,
+    tint: androidx.compose.ui.graphics.Color = io.github.ptitjes.lava.ui.kit.lavaContentColor(),
+) {
+    when (kind) {
+        MdListKind.Bullet -> BulletListIcon(tint = tint)
+        MdListKind.Ordered -> OrderedListIcon(tint = tint)
+        MdListKind.Task -> TaskListIcon(tint = tint)
+    }
+}
+
+/**
+ * Toolbar button that opens a [LavaActionSheet] (bottom sheet on touch platforms, dropdown menu on
  * desktop) allowing the user to pick any [MdCalloutKind] admonition wrapper.
  */
 @Composable
@@ -135,7 +257,7 @@ public fun EditorCalloutPickerButton(
     tooltip: String = "Callout",
     testTag: String = "toolbar_callout",
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    val sheetState = rememberPickerSheetState()
     val spacing = LavaTheme.spacing
     val colors = LavaTheme.colors
 
@@ -145,14 +267,12 @@ public fun EditorCalloutPickerButton(
             tooltip = tooltip,
             isActive = activeCalloutKind != null,
             testTag = testTag,
-            onClick = { expanded = true },
+            onClick = { sheetState.requestOpen() },
         )
 
-        KeepEditorOverlayActive(expanded)
-
         LavaActionSheet(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
+            expanded = sheetState.expanded,
+            onDismissRequest = { sheetState.dismiss() },
             title = "Callout",
         ) {
             for (kind in MdCalloutKind.entries) {
@@ -160,7 +280,7 @@ public fun EditorCalloutPickerButton(
                 selectableItem(
                     selected = isSelected,
                     onClick = {
-                        expanded = false
+                        sheetState.dismiss()
                         onSelectCallout(kind)
                     },
                 ) {
@@ -254,9 +374,9 @@ public fun RowScope.EditorToolbarInlineActions(
 }
 
 /**
- * Shared block-level formatting actions: headings (quick H1-H3 on desktop + H1-H6/Paragraph picker
- * sheet), all list/bullet types (Bullet, Ordered, Task), indent/outdent, blockquote, callout picker
- * sheet (Note/Tip/Info/Warning/Danger), code block, and horizontal rule.
+ * Shared block-level formatting actions: headings (quick H1-H3 on desktop + H1-H6 picker sheet),
+ * list picker sheet (Bullet, Ordered, Task), indent/outdent, blockquote, callout picker sheet
+ * (Note/Tip/Info/Warning/Danger), code block, and horizontal rule.
  */
 @Composable
 public fun RowScope.EditorToolbarBlockActions(
@@ -265,7 +385,6 @@ public fun RowScope.EditorToolbarBlockActions(
     canIndent: Boolean,
     canOutdent: Boolean,
     showQuickHeadings: Boolean,
-    onSetParagraph: () -> Unit,
     onToggleHeading: (Int) -> Unit,
     onToggleList: (MdListKind) -> Unit,
     onIndent: () -> Unit,
@@ -295,7 +414,6 @@ public fun RowScope.EditorToolbarBlockActions(
         }
         EditorHeadingPickerButton(
             activeHeadingLevel = activeHeadingLevel,
-            onSelectParagraph = onSetParagraph,
             onSelectHeading = onToggleHeading,
         )
         EditorToolbarListAndIndentActions(
@@ -341,26 +459,10 @@ private fun RowScope.EditorToolbarListAndIndentActions(
     onIndent: () -> Unit,
     onOutdent: () -> Unit,
 ) {
-    EditorToolbarButton(
-        icon = { BulletListIcon() },
-        tooltip = "Bulleted List",
-        isActive = wrappers.any { it is MdBlockWrapper.ListItem && it.kind == MdListKind.Bullet },
-        testTag = "toolbar_bullet_list",
-        onClick = { onToggleList(MdListKind.Bullet) },
-    )
-    EditorToolbarButton(
-        icon = { OrderedListIcon() },
-        tooltip = "Numbered List",
-        isActive = wrappers.any { it is MdBlockWrapper.ListItem && it.kind == MdListKind.Ordered },
-        testTag = "toolbar_ordered_list",
-        onClick = { onToggleList(MdListKind.Ordered) },
-    )
-    EditorToolbarButton(
-        icon = { TaskListIcon() },
-        tooltip = "Task List",
-        isActive = wrappers.any { it is MdBlockWrapper.ListItem && it.kind == MdListKind.Task },
-        testTag = "toolbar_task_list",
-        onClick = { onToggleList(MdListKind.Task) },
+    val activeListKind = (wrappers.lastOrNull() as? MdBlockWrapper.ListItem)?.kind
+    EditorListPickerButton(
+        activeListKind = activeListKind,
+        onSelectList = onToggleList,
     )
     EditorToolbarButton(
         icon = { IndentDecreaseIcon() },
@@ -384,14 +486,13 @@ private fun RowScope.EditorToolbarQuoteAndCalloutActions(
     onToggleQuote: () -> Unit,
     onSelectCallout: (MdCalloutKind) -> Unit,
 ) {
-    val activeCalloutKind =
-        wrappers
-            .lastOrNull { it is MdBlockWrapper.Callout }
-            ?.let { (it as MdBlockWrapper.Callout).kind }
+    val innermostWrapper = wrappers.lastOrNull()
+    val activeCalloutKind = (innermostWrapper as? MdBlockWrapper.Callout)?.kind
+    val isQuoteActive = innermostWrapper is MdBlockWrapper.Blockquote
     EditorToolbarButton(
         icon = { QuoteIcon() },
         tooltip = "Blockquote",
-        isActive = wrappers.any { it is MdBlockWrapper.Blockquote },
+        isActive = isQuoteActive,
         testTag = "toolbar_quote",
         onClick = onToggleQuote,
     )

@@ -90,7 +90,6 @@ val EditorToolbarButtonTest by testSuite(testConfig = TestConfig.composeUiTest()
         @OptIn(ExperimentalTestApi::class)
         composeUiTest("CompactEditorToolbarIsland delivers button clicks without falling through") {
             var boldClicked = false
-            var selectedMode = EditorMode.Edit
             var backgroundClicked = false
 
             setContent {
@@ -101,12 +100,11 @@ val EditorToolbarButtonTest by testSuite(testConfig = TestConfig.composeUiTest()
                                 Modifier.fillMaxSize().clickable { backgroundClicked = true },
                         )
                         CompactEditorToolbarIsland(
-                            mode = selectedMode,
+                            mode = EditorMode.Edit,
                             canUndo = true,
                             canRedo = false,
                             onUndo = {},
                             onRedo = {},
-                            onModeChange = { selectedMode = it },
                             modifier = Modifier.align(Alignment.BottomCenter),
                             formattingActions = {
                                 EditorToolbarButton(
@@ -124,10 +122,8 @@ val EditorToolbarButtonTest by testSuite(testConfig = TestConfig.composeUiTest()
             onNodeWithTag("toolbar_bold").performClick()
             assertTrue(boldClicked)
             assertFalse(backgroundClicked)
-
-            onNodeWithTag("toolbar_mode_view", useUnmergedTree = true).performClick()
-            assertEquals(EditorMode.View, selectedMode)
-            assertFalse(backgroundClicked)
+            onNodeWithTag("toolbar_mode_edit", useUnmergedTree = true).assertDoesNotExist()
+            onNodeWithTag("toolbar_mode_view", useUnmergedTree = true).assertDoesNotExist()
         }
     }
 }

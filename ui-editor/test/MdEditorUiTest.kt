@@ -92,7 +92,7 @@ val MdEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 assertTrue(ctrl.rope.value.spans.any { it.payload.style == MdSpanStyle.Bold })
 
                 // Switch to View mode -> task checkbox is strictly read-only and language badge is static!
-                onNodeWithTag("toolbar_mode_view", useUnmergedTree = true).performClick()
+                ctrl.setMode(EditorMode.View)
                 waitForIdle()
                 assertEquals(EditorMode.View, ctrl.mode.value)
                 onNodeWithTag("code_language_static_${codeBlock.id.id}").assertExists()

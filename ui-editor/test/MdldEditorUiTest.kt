@@ -93,7 +93,7 @@ val MdLdEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 onNodeWithTag("mdld_completion_popup").assertDoesNotExist()
 
                 // Switch to View mode -> clicking block LD badge opens QuadInspectorPopover in read-only mode
-                onNodeWithTag("toolbar_mode_view", useUnmergedTree = true).performClick()
+                ctrl.setMode(EditorMode.View)
                 waitForIdle()
                 assertEquals(EditorMode.View, ctrl.mode.value)
 
