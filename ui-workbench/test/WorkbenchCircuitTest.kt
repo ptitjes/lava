@@ -1480,11 +1480,9 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
     composeUiTest("OpenedDocumentsOverviewSheet shows activeDocumentTitle fallback instead of raw docId and opens New Document picker sheet") {
         val fakeAdapter = object : io.github.ptitjes.lava.ui.contracts.DocumentStageAdapter {
             override val docTypeId: String = "lava.doc.markdown"
-            override val defaultFileExtension: String = "md"
             override val displayName: String = "Markdown document"
-            override val defaultUntitledName: String = "Untitled.md"
+            override val defaultUntitledName: String = "Untitled"
             override val menuItemTestTag: String = "menu_item_new_markdown"
-            override val fileExtensions: Set<String> = setOf("md")
             override fun createStageController(
                 docId: String,
                 document: io.github.ptitjes.lava.core.text.Document<*, *, *>?,
@@ -1544,7 +1542,7 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         onNode(androidx.compose.ui.test.hasContentDescription("New Document")).performClick()
         waitForIdle()
         onNode(androidx.compose.ui.test.hasText("Markdown document")).performClick()
-        assertEquals("Untitled.md", createdTitle)
+        assertEquals("Untitled", createdTitle)
         assertEquals("lava.doc.markdown", createdDocTypeId)
     }
 

@@ -51,9 +51,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.foundation.isDefaultPersonal
 import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.ui.components.StatusBadge
+import io.github.ptitjes.lava.ui.contracts.DocumentStageAdapter
 import io.github.ptitjes.lava.ui.contracts.TreeDropPosition
 import io.github.ptitjes.lava.ui.contracts.TreeDropTarget
 import io.github.ptitjes.lava.ui.contracts.TreeItemRow
@@ -69,9 +71,12 @@ import io.github.ptitjes.lava.ui.screens.tree.TreeDocumentIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreeFolderClosedIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreeFolderOpenIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreeInheritedPinIcon
+import io.github.ptitjes.lava.ui.screens.tree.TreeMarkdownDocumentIcon
+import io.github.ptitjes.lava.ui.screens.tree.TreeMarkdownLdDocumentIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreeMoreActionsIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreePinIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreeRootIcon
+import io.github.ptitjes.lava.ui.screens.tree.TreeTextDocumentIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -98,6 +103,7 @@ public fun TreeItemRowView(
     contextMenuContent: (LavaMenuScope.() -> Unit)? = null,
     dropTarget: TreeDropTarget? = null,
     isDragged: Boolean = false,
+    stageAdapters: List<DocumentStageAdapter> = emptyList(),
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -241,10 +247,24 @@ public fun TreeItemRowView(
                     }
                 }
                 is TreeItemRow.DocRefRow -> {
-                    when {
-                        isSelected -> TreeDocumentIcon(tint = colors.accentPrimary, size = 16.dp)
-                        isPreview -> TreeDocumentIcon(tint = colors.accentHover, size = 16.dp)
-                        else -> TreeDocumentIcon(tint = colors.textSecondary, size = 16.dp)
+                    val iconTint =
+                        when {
+                            isSelected -> colors.accentPrimary
+                            isPreview -> colors.accentHover
+                            else -> colors.textSecondary
+                        }
+                    val adapter = stageAdapters.firstOrNull { it.docTypeId == row.docTypeId }
+                    if (adapter != null) {
+                        adapter.RenderIcon(tint = iconTint, modifier = Modifier.size(16.dp))
+                    } else {
+                        when (row.docTypeId) {
+                            DocTypeIds.MARKDOWN_LD ->
+                                TreeMarkdownLdDocumentIcon(tint = iconTint, size = 16.dp)
+                            DocTypeIds.MARKDOWN ->
+                                TreeMarkdownDocumentIcon(tint = iconTint, size = 16.dp)
+                            DocTypeIds.TEXT -> TreeTextDocumentIcon(tint = iconTint, size = 16.dp)
+                            else -> TreeDocumentIcon(tint = iconTint, size = 16.dp)
+                        }
                     }
                 }
                 is TreeItemRow.DocAliasRow -> {

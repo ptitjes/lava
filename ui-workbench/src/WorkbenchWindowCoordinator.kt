@@ -133,6 +133,7 @@ internal class WorkbenchWindowCoordinator(
         isPinned: Boolean,
         targetLeafId: String?,
         windowId: String?,
+        docTypeId: String?,
     ) {
         val tab =
             EditorTab(
@@ -142,6 +143,7 @@ internal class WorkbenchWindowCoordinator(
                 title = title,
                 isPinned = isPinned,
                 isPreview = isPreview,
+                docTypeId = docTypeId,
             )
         updatePaneTree(windowId) { pane, activeLeafId ->
             val leafId = targetLeafId ?: activeLeafId ?: pane.allLeaves().firstOrNull()?.id

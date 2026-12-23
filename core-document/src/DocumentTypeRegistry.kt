@@ -16,7 +16,7 @@ public interface DocumentTypeGraphModule {
     public fun documentTypeHandlers(): Map<String, DocumentTypeHandler<*>>
 }
 
-/** Registry resolving [DocumentTypeHandler] instances for document type IDs and file extensions. */
+/** Registry resolving [DocumentTypeHandler] instances for document type IDs. */
 @SingleIn(CoreScope::class)
 @Inject
 public class DocumentTypeRegistry(
@@ -29,11 +29,6 @@ public class DocumentTypeRegistry(
         typeHandlers[docType]
             ?: typeHandlers[DocTypeIds.MARKDOWN_LD]
             ?: error("No document type handler found for docType: $docType")
-
-    public fun findByExtension(extension: String): DocumentTypeHandler<*>? =
-        typeHandlers.values.firstOrNull {
-            it.defaultFileExtension.equals(extension, ignoreCase = true)
-        }
 
     public val all: List<DocumentTypeHandler<*>>
         get() = typeHandlers.values.toList()

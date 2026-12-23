@@ -13,7 +13,6 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
-import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.isDefaultPersonal
 import io.github.ptitjes.lava.core.foundation.toDocId
@@ -343,26 +342,9 @@ public class TreeNavigatorPresenter(
                     is TreeNavigatorScreen.Event.CreateDocument -> {
                         scope.launch {
                             val docId = DocId.random().value
-                            val extMatch =
-                                stageRegistry.findByExtension(
-                                    event.title.substringAfterLast('.', ""),
-                                )
-                            val effectiveDocTypeId =
-                                if (event.docTypeId != DocTypeIds.MARKDOWN_LD) {
-                                    event.docTypeId
-                                } else {
-                                    extMatch?.docTypeId ?: event.docTypeId
-                                }
-                            val effectiveAdapter =
-                                stageRegistry.adapterForOrNull(effectiveDocTypeId)
+                            val effectiveAdapter = stageRegistry.adapterForOrNull(event.docTypeId)
                             val effectiveTitle =
-                                if (
-                                    event.title.startsWith("Untitled", ignoreCase = true) &&
-                                        (event.title == "Untitled.mdld" ||
-                                            event.title == "Untitled" ||
-                                            event.title == "Untitled.txt" ||
-                                            event.title == "Untitled.md")
-                                ) {
+                                if (event.title.equals("Untitled", ignoreCase = true)) {
                                     effectiveAdapter?.defaultUntitledName ?: event.title
                                 } else {
                                     event.title
@@ -372,7 +354,7 @@ public class TreeNavigatorPresenter(
                                     rootId = event.rootId.toRootId(),
                                     docId = docId.toDocId(),
                                     name = effectiveTitle,
-                                    docTypeId = effectiveDocTypeId.toDocTypeId(),
+                                    docTypeId = event.docTypeId.toDocTypeId(),
                                     parentFolderId = event.parentFolderId,
                                 )
                             navigator.goTo(

@@ -10,7 +10,6 @@ import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.ui.contracts.TreeDropPosition
 import io.github.ptitjes.lava.ui.contracts.TreeDropTarget
 import io.github.ptitjes.lava.ui.contracts.TreeItemRow
-import io.github.ptitjes.lava.ui.contracts.calculateBaseNameSelection
 import io.github.ptitjes.lava.ui.contracts.name
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -20,13 +19,6 @@ import kotlin.test.assertTrue
 
 val TreeProjectionAndOperationsTest by testSuite {
     testSuite("Tree projection and pure algorithms") {
-        test("calculateBaseNameSelection extracts name without extension") {
-            assertEquals(0 to 4, calculateBaseNameSelection("file.md"))
-            assertEquals(0 to 11, calculateBaseNameSelection("archive.tar.gz"))
-            assertEquals(0 to 10, calculateBaseNameSelection(".gitignore"))
-            assertEquals(0 to 11, calculateBaseNameSelection("noextension"))
-        }
-
         test("calculateDropPosition resolves drop zone from pointer position") {
             assertEquals(TreeDropPosition.Above, calculateDropPosition(yRatio = 0.1f, isFolderOrRoot = true))
             assertEquals(TreeDropPosition.Into, calculateDropPosition(yRatio = 0.5f, isFolderOrRoot = true))
@@ -300,7 +292,7 @@ val TreeProjectionAndOperationsTest by testSuite {
             assertEquals("doc-1", ren.nodeId)
             assertEquals("Readme.txt", ren.initialText)
             assertEquals(0, ren.selectionStart)
-            assertEquals(6, ren.selectionEnd) // "Readme" length
+            assertEquals(10, ren.selectionEnd) // full name length
 
             holder.cancelRenaming()
             assertNull(holder.renaming)

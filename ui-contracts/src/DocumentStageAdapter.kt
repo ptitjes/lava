@@ -57,11 +57,9 @@ public data class TocSnapshot(
  */
 public interface DocumentStageAdapter {
     public val docTypeId: String
-    public val defaultFileExtension: String
     public val displayName: String
     public val defaultUntitledName: String
     public val menuItemTestTag: String
-    public val fileExtensions: Set<String>
 
     public fun createStageController(
         docId: String,
@@ -91,9 +89,7 @@ public interface DocumentStageGraphModule {
     public fun documentStageAdapters(): Map<String, DocumentStageAdapter>
 }
 
-/**
- * Registry resolving [DocumentStageAdapter] instances for document type IDs and file extensions.
- */
+/** Registry resolving [DocumentStageAdapter] instances for document type IDs. */
 @SingleIn(AppScope::class)
 @Inject
 public class DocumentStageRegistry(
@@ -112,9 +108,6 @@ public class DocumentStageRegistry(
     public fun adapterFor(docTypeId: String = DocTypeIds.MarkdownLd.value): DocumentStageAdapter =
         adapterForOrNull(docTypeId)
             ?: error("No document stage adapter found for docTypeId: $docTypeId")
-
-    public fun findByExtension(extension: String): DocumentStageAdapter? =
-        stageAdapters.values.firstOrNull { it.fileExtensions.contains(extension.lowercase()) }
 
     public val all: List<DocumentStageAdapter>
         get() = stageAdapters.values.toList()

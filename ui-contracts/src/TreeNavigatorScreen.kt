@@ -83,15 +83,6 @@ public sealed class TreeItemRow {
     ) : TreeItemRow()
 }
 
-public fun calculateBaseNameSelection(name: String): Pair<Int, Int> {
-    val lastDot = name.lastIndexOf('.')
-    return if (lastDot > 0) {
-        0 to lastDot
-    } else {
-        0 to name.length
-    }
-}
-
 public val TreeItemRow.name: String
     get() =
         when (this) {
@@ -169,7 +160,7 @@ public data class TreeNavigatorScreen(
         public data class CreateDocument(
             val rootId: String,
             val parentFolderId: String? = null,
-            val title: String = "Untitled.mdld",
+            val title: String = "Untitled",
             val docTypeId: String = DocTypeIds.MARKDOWN_LD,
         ) : Event
 

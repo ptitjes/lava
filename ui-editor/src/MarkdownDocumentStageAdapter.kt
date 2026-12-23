@@ -31,11 +31,9 @@ import io.github.ptitjes.lava.ui.screens.tree.TreeMarkdownDocumentIcon
 @Inject
 public class MarkdownDocumentStageAdapter : DocumentStageAdapter {
     override val docTypeId: String = DocTypeIds.MARKDOWN
-    override val defaultFileExtension: String = "md"
     override val displayName: String = "New Markdown document"
-    override val defaultUntitledName: String = "Untitled.md"
+    override val defaultUntitledName: String = "Untitled"
     override val menuItemTestTag: String = "menu_item_new_md"
-    override val fileExtensions: Set<String> = setOf("md", "markdown")
 
     override fun createStageController(
         docId: String,

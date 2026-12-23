@@ -31,11 +31,9 @@ import io.github.ptitjes.lava.ui.screens.tree.TreeMarkdownLdDocumentIcon
 @Inject
 public class MdLdDocumentStageAdapter : DocumentStageAdapter {
     override val docTypeId: String = DocTypeIds.MARKDOWN_LD
-    override val defaultFileExtension: String = "mdld"
     override val displayName: String = "New Markdown-LD document"
-    override val defaultUntitledName: String = "Untitled.mdld"
+    override val defaultUntitledName: String = "Untitled"
     override val menuItemTestTag: String = "menu_item_new_mdld"
-    override val fileExtensions: Set<String> = setOf("mdld")
 
     override fun createStageController(
         docId: String,

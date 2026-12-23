@@ -615,7 +615,7 @@ private fun OpenedDocumentCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val iconTint = if (isActive) colors.textPrimary else colors.textSecondary
-            OpenedDocumentTypeIcon(title = tab.title, tint = iconTint)
+            OpenedDocumentTypeIcon(docTypeId = tab.docTypeId, tint = iconTint)
             Spacer(modifier = Modifier.width(spacing.xs))
             LavaText(
                 text = tab.title,
@@ -704,15 +704,16 @@ private fun OpenedDocumentCard(
 
 @Composable
 private fun OpenedDocumentTypeIcon(
-    title: String,
+    docTypeId: String?,
     tint: Color,
 ) {
-    when {
-        title.endsWith(".mdld", ignoreCase = true) ->
+    when (docTypeId) {
+        io.github.ptitjes.lava.core.document.DocTypeIds.MARKDOWN_LD ->
             TreeMarkdownLdDocumentIcon(tint = tint, size = 16.dp)
-        title.endsWith(".md", ignoreCase = true) ->
+        io.github.ptitjes.lava.core.document.DocTypeIds.MARKDOWN ->
             TreeMarkdownDocumentIcon(tint = tint, size = 16.dp)
-        title.endsWith(".txt", ignoreCase = true) -> TreeTextDocumentIcon(tint = tint, size = 16.dp)
+        io.github.ptitjes.lava.core.document.DocTypeIds.TEXT ->
+            TreeTextDocumentIcon(tint = tint, size = 16.dp)
         else -> TreeDocumentIcon(tint = tint, size = 16.dp)
     }
 }

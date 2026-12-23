@@ -64,7 +64,6 @@ import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen.Event.ToggleExpan
 import io.github.ptitjes.lava.ui.contracts.TreeViewStateStore
 import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry
 import io.github.ptitjes.lava.ui.contracts.WorkbenchTreeStateProducer
-import io.github.ptitjes.lava.ui.contracts.calculateBaseNameSelection
 import io.github.ptitjes.lava.ui.contracts.name
 import io.github.ptitjes.lava.ui.kit.LavaUiCapabilities
 import io.github.ptitjes.lava.ui.kit.LavaWidthClass
@@ -83,11 +82,9 @@ import kotlinx.coroutines.flow.asStateFlow
 
 private class FakeStageAdapter(
     override val docTypeId: String,
-    override val defaultFileExtension: String,
     override val displayName: String,
     override val defaultUntitledName: String,
     override val menuItemTestTag: String,
-    override val fileExtensions: Set<String>,
 ) : DocumentStageAdapter {
     override fun createStageController(
         docId: String,
@@ -238,19 +235,13 @@ internal fun mockTreeStore(
                 rootsFlow.value = rootsFlow.value.map { if (it.rootId == rootId) it.copy(name = newName) else it }
                 return@calls true
             }
-            val inferredDocTypeId = when {
-                newName.endsWith(".txt", ignoreCase = true) -> DocTypeIds.Text
-                newName.endsWith(".md", ignoreCase = true) -> DocTypeIds.Markdown
-                newName.endsWith(".mdld", ignoreCase = true) -> DocTypeIds.MarkdownLd
-                else -> null
-            }
             val flow = treeFlows[rootId.value] ?: return@calls false
             flow.value = flow.value.map { item ->
                 if (item.nodeId == nodeId) {
                     when (item) {
                         is TreeNodeItemState.Folder -> item.copy(name = newName)
-                        is TreeNodeItemState.DocRef -> item.copy(name = newName, docTypeId = inferredDocTypeId ?: item.docTypeId)
-                        is TreeNodeItemState.DocAlias -> item.copy(name = newName, docTypeId = inferredDocTypeId ?: item.docTypeId)
+                        is TreeNodeItemState.DocRef -> item.copy(name = newName)
+                        is TreeNodeItemState.DocAlias -> item.copy(name = newName)
                     }
                 } else {
                     item
@@ -321,7 +312,7 @@ val TreeNavigatorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 // Start Renaming Index.md
                 expandedState.eventSink(StartRenaming("d1"))
                 var renamingState = awaitItem()
-                while (renamingState.renaming?.selectionEnd != 5) {
+                while (renamingState.renaming?.selectionEnd != 8) {
                     renamingState = awaitItem()
                 }
                 val ren = renamingState.renaming
@@ -329,7 +320,7 @@ val TreeNavigatorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 assertEquals("d1", ren.nodeId)
                 assertEquals("Index.md", ren.initialText)
                 assertEquals(0, ren.selectionStart)
-                assertEquals(5, ren.selectionEnd) // "Index" length
+                assertEquals(8, ren.selectionEnd) // full name length
 
                 // Submit Renaming
                 renamingState.eventSink(SubmitRenaming("root-1", "d1", "Home.md"))
@@ -392,7 +383,7 @@ val TreeNavigatorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
             }
         }
 
-        test("creates typed documents and updates docTypeId when renaming file extension") {
+        test("creates typed documents and preserves docTypeId when renaming") {
             val fakeRepo =
                 mockTreeStore(
                     initialRoots =
@@ -449,7 +440,7 @@ val TreeNavigatorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 assertIs<TreeNodeItemState.DocRef>(txtDoc)
                 assertEquals(DocTypeIds.Text, txtDoc.docTypeId)
 
-                // Rename d1 to .txt and verify docTypeId updates
+                // Rename d1 to Doc.txt and verify docTypeId is preserved
                 state.eventSink(SubmitRenaming("root-1", "d1", "Doc.txt"))
                 var d1Doc = fakeRepo.observeTree(RootId("root-1")).value.find { it.nodeId == "d1" }
                 while (d1Doc?.name != "Doc.txt") {
@@ -457,16 +448,16 @@ val TreeNavigatorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                     d1Doc = fakeRepo.observeTree(RootId("root-1")).value.find { it.nodeId == "d1" }
                 }
                 assertIs<TreeNodeItemState.DocRef>(d1Doc)
-                assertEquals(DocTypeIds.Text, d1Doc.docTypeId)
+                assertEquals(DocTypeIds.MarkdownLd, d1Doc.docTypeId)
 
-                // Rename d1 back to .md and verify docTypeId updates
+                // Rename d1 back to Doc.md and verify docTypeId is preserved
                 state.eventSink(SubmitRenaming("root-1", "d1", "Doc.md"))
                 while (d1Doc?.name != "Doc.md") {
                     awaitItem()
                     d1Doc = fakeRepo.observeTree(RootId("root-1")).value.find { it.nodeId == "d1" }
                 }
                 assertIs<TreeNodeItemState.DocRef>(d1Doc)
-                assertEquals(DocTypeIds.Markdown, d1Doc.docTypeId)
+                assertEquals(DocTypeIds.MarkdownLd, d1Doc.docTypeId)
 
                 cancelAndIgnoreRemainingEvents()
             }
@@ -843,27 +834,21 @@ val TreeNavigatorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
             val events = TestEventSink<TreeNavigatorScreen.Event>()
             val fakeTxtAdapter = FakeStageAdapter(
                 docTypeId = DocTypeIds.TEXT,
-                defaultFileExtension = "txt",
-                displayName = "Plain Text (.txt)",
-                defaultUntitledName = "Untitled.txt",
+                displayName = "Plain Text",
+                defaultUntitledName = "Untitled",
                 menuItemTestTag = "menu_item_new_txt",
-                fileExtensions = setOf("txt"),
             )
             val fakeMdAdapter = FakeStageAdapter(
                 docTypeId = DocTypeIds.MARKDOWN,
-                defaultFileExtension = "md",
-                displayName = "Markdown (.md)",
-                defaultUntitledName = "Untitled.md",
+                displayName = "Markdown",
+                defaultUntitledName = "Untitled",
                 menuItemTestTag = "menu_item_new_md",
-                fileExtensions = setOf("md"),
             )
             val fakeMdLdAdapter = FakeStageAdapter(
                 docTypeId = DocTypeIds.MARKDOWN_LD,
-                defaultFileExtension = "mdld",
-                displayName = "Linked Document (.mdld)",
-                defaultUntitledName = "Untitled.mdld",
+                displayName = "Linked Document",
+                defaultUntitledName = "Untitled",
                 menuItemTestTag = "menu_item_new_mdld",
-                fileExtensions = setOf("mdld"),
             )
             val state =
                 TreeNavigatorScreen.State(
@@ -896,7 +881,7 @@ val TreeNavigatorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                 events.assertEvent(
                     CreateDocument(
                         rootId = "root-1",
-                        title = "Untitled.md",
+                        title = "Untitled",
                         docTypeId = DocTypeIds.MARKDOWN,
                         parentFolderId = null,
                     ),

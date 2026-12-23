@@ -39,6 +39,7 @@ public interface WorkbenchWindowCoordinator : AutoCloseable {
         isPinned: Boolean = false,
         targetLeafId: String? = null,
         windowId: String? = null,
+        docTypeId: String? = null,
     )
 
     public fun closeTab(tabId: String, windowId: String? = null)
@@ -154,6 +155,7 @@ public class InMemoryWorkbenchWindowCoordinator(
         isPinned: Boolean,
         targetLeafId: String?,
         windowId: String?,
+        docTypeId: String?,
     ) {
         val tab =
             EditorTab(
@@ -163,6 +165,7 @@ public class InMemoryWorkbenchWindowCoordinator(
                 title = title,
                 isPinned = isPinned,
                 isPreview = isPreview,
+                docTypeId = docTypeId,
             )
         updatePaneTree(windowId) { pane, activeLeafId ->
             val leafId = targetLeafId ?: activeLeafId ?: pane.allLeaves().firstOrNull()?.id

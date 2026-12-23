@@ -15,7 +15,6 @@ import us.tractat.kuilt.store.DurableStore
 @Suppress("TooManyFunctions")
 public interface DocumentTypeHandler<D : Document<*, *, *>> {
     public val docTypeId: DocTypeId
-    public val defaultFileExtension: String
 
     // 1. Lifecycle & Durable Storage
     public fun createDocument(replicaId: ReplicaId): D

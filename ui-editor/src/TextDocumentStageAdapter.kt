@@ -29,11 +29,9 @@ import us.tractat.kuilt.crdt.ReplicaId
 @Inject
 public class TextDocumentStageAdapter : DocumentStageAdapter {
     override val docTypeId: String = DocTypeIds.TEXT
-    override val defaultFileExtension: String = "txt"
     override val displayName: String = "New Plain Text document"
-    override val defaultUntitledName: String = "Untitled.txt"
+    override val defaultUntitledName: String = "Untitled"
     override val menuItemTestTag: String = "menu_item_new_txt"
-    override val fileExtensions: Set<String> = setOf("txt")
 
     override fun createStageController(
         docId: String,
