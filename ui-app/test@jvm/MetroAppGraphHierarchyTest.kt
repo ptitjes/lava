@@ -1,11 +1,15 @@
 package io.github.ptitjes.lava
 
 import com.slack.circuit.test.FakeNavigator
+import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.format.mdld.insertMdLd
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.storage.read
+import io.github.ptitjes.lava.core.settings.SettingsScope
+import io.github.ptitjes.lava.core.settings.UserProfileSettings
+import io.github.ptitjes.lava.core.settings.set
 import io.github.ptitjes.lava.core.text.MdLdRichText
 import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
@@ -276,6 +280,31 @@ val MetroAppGraphHierarchyTest by testSuite {
         } finally {
             appGraph3.close()
             coreGraph3.close()
+        }
+    }
+
+    test("WorkbenchPresenter injected via Circuit receives SettingsStore and exposes UserProfileSettings displayName") {
+        val (coreGraph, appGraph) = JvmAppGraphs.createInMemory()
+        coreGraph.start()
+        try {
+            coreGraph.settingsStore
+                .slice(UserProfileSettings.Key, SettingsScope.User)
+                .set(UserProfileSettings(displayName = "Alice"))
+
+            val navigator = FakeNavigator(WorkbenchScreen())
+            @Suppress("UNCHECKED_CAST")
+            val presenter =
+                appGraph.circuit.presenter(WorkbenchScreen(), navigator)
+                    as com.slack.circuit.runtime.presenter.Presenter<WorkbenchScreen.State>
+
+            presenter.test {
+                val state = awaitItem()
+                assertEquals("Alice", state.localUsername)
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            appGraph.close()
+            coreGraph.close()
         }
     }
 }

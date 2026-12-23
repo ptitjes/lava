@@ -54,7 +54,6 @@ import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
-@AssistedInject
 public class WorkbenchPresenter(
     private val treeStore: TreeStore,
     private val documentStore: DocumentStore,
@@ -66,48 +65,34 @@ public class WorkbenchPresenter(
     private val settingsStore: SettingsStore? = null,
     private val coordinator: WorkbenchWindowCoordinator,
     private val stageRegistry: DocumentStageRegistry = DocumentStageRegistry(),
-    @Assisted private val screen: WorkbenchScreen,
+    private val screen: WorkbenchScreen,
 ) : Presenter<WorkbenchScreen.State> {
 
+    @AssistedInject
     public constructor(
+        @Assisted screen: WorkbenchScreen,
         treeStore: TreeStore,
         documentStore: DocumentStore,
-        searchQueryService: SearchQueryService,
         networkDiagnosticsService: NetworkDiagnosticsService,
-        screen: WorkbenchScreen = WorkbenchScreen(),
-        collaboratorPresenceProducer: CollaboratorPresenceStateProducer =
-            object : CollaboratorPresenceStateProducer {
-                @Composable
-                override fun produce(
-                    docId: DocId,
-                    rope: TextRope<*>?,
-                    onRevealBlock: ((BlockId) -> Unit)?,
-                    getCurrentSelection: (() -> EditorSelection)?,
-                ): CollaboratorPresenceStateProducer.State =
-                    CollaboratorPresenceStateProducer.State()
-            },
-        identityStore: IdentityStore? = null,
-        settingsStore: SettingsStore? = null,
-        syncCoordinator: SyncCoordinator? = null,
-        coordinator: WorkbenchWindowCoordinator? = null,
-        stageRegistry: DocumentStageRegistry = DocumentStageRegistry(),
+        secondaryInspectorPresenter: SecondaryInspectorPresenter,
+        breadcrumbProducer: BreadcrumbStateProducer,
+        defaultBootstrapper: DefaultWorkbenchBootstrapper,
+        identityStore: IdentityStore,
+        settingsStore: SettingsStore,
+        coordinator: WorkbenchWindowCoordinator,
+        stageRegistry: DocumentStageRegistry,
     ) : this(
-        treeStore = treeStore,
-        documentStore = documentStore,
-        networkDiagnosticsService = networkDiagnosticsService,
-        secondaryInspectorPresenter =
-            SecondaryInspectorPresenter(
-                searchQueryService = searchQueryService,
-                collaboratorPresenceProducer = collaboratorPresenceProducer,
-                syncCoordinator = syncCoordinator,
-            ),
-        breadcrumbProducer = BreadcrumbStateProducer(treeStore),
-        defaultBootstrapper = DefaultWorkbenchBootstrapper(treeStore),
-        identityStore = identityStore,
-        settingsStore = settingsStore,
-        coordinator = coordinator ?: InMemoryWorkbenchWindowCoordinator(),
-        stageRegistry = stageRegistry,
-        screen = screen,
+        treeStore,
+        documentStore,
+        networkDiagnosticsService,
+        secondaryInspectorPresenter,
+        breadcrumbProducer,
+        defaultBootstrapper,
+        identityStore,
+        settingsStore,
+        coordinator,
+        stageRegistry,
+        screen,
     )
 
     @CircuitInject(WorkbenchScreen::class, AppScope::class)
@@ -194,7 +179,7 @@ public class WorkbenchPresenter(
                 .collectAsRetainedState(
                     initial = userProfileSlice?.state?.value ?: UserProfileSettings(),
                 )
-        val localUsername = userProfile.displayName.trim().ifBlank { "Local User" }
+        val localUsername = userProfile.displayName.trim()
         val rawAnomalies by
             remember(identityStore) { identityStore?.personaAnomalies ?: flowOf(emptyList()) }
                 .collectAsRetainedState(initial = emptyList())
@@ -669,3 +654,44 @@ public class WorkbenchPresenter(
         )
     }
 }
+
+public fun WorkbenchPresenter(
+    treeStore: TreeStore,
+    documentStore: DocumentStore,
+    searchQueryService: SearchQueryService,
+    networkDiagnosticsService: NetworkDiagnosticsService,
+    screen: WorkbenchScreen = WorkbenchScreen(),
+    collaboratorPresenceProducer: CollaboratorPresenceStateProducer =
+        object : CollaboratorPresenceStateProducer {
+            @Composable
+            override fun produce(
+                docId: DocId,
+                rope: TextRope<*>?,
+                onRevealBlock: ((BlockId) -> Unit)?,
+                getCurrentSelection: (() -> EditorSelection)?,
+            ): CollaboratorPresenceStateProducer.State = CollaboratorPresenceStateProducer.State()
+        },
+    identityStore: IdentityStore? = null,
+    settingsStore: SettingsStore? = null,
+    syncCoordinator: SyncCoordinator? = null,
+    coordinator: WorkbenchWindowCoordinator? = null,
+    stageRegistry: DocumentStageRegistry = DocumentStageRegistry(),
+): WorkbenchPresenter =
+    WorkbenchPresenter(
+        treeStore = treeStore,
+        documentStore = documentStore,
+        networkDiagnosticsService = networkDiagnosticsService,
+        secondaryInspectorPresenter =
+            SecondaryInspectorPresenter(
+                searchQueryService = searchQueryService,
+                collaboratorPresenceProducer = collaboratorPresenceProducer,
+                syncCoordinator = syncCoordinator,
+            ),
+        breadcrumbProducer = BreadcrumbStateProducer(treeStore),
+        defaultBootstrapper = DefaultWorkbenchBootstrapper(treeStore),
+        identityStore = identityStore,
+        settingsStore = settingsStore,
+        coordinator = coordinator ?: InMemoryWorkbenchWindowCoordinator(),
+        stageRegistry = stageRegistry,
+        screen = screen,
+    )
