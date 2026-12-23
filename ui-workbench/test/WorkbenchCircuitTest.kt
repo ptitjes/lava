@@ -54,6 +54,7 @@ import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.core.sync.PeerPresence
 import io.github.ptitjes.lava.core.tree.RootItemState
+import io.github.ptitjes.lava.core.tree.TreeChangeEvent
 import io.github.ptitjes.lava.core.tree.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.ui.contracts.ActivityItem
@@ -79,6 +80,8 @@ import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.text.base.BlockId
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import us.tractat.kuilt.crdt.ReplicaId
@@ -2323,16 +2326,111 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             "Expected Settings icon centerY ($settingsCenterY) to match island icon centerY ($islandCenterY)",
         )
     }
+
+    test("closes tabs and clears or advances active document when an open document is deleted") {
+        val rootId = RootId("root-1")
+        val doc1 = DocId("doc-1")
+        val doc2 = DocId("doc-2")
+        val treeEvents = MutableSharedFlow<TreeChangeEvent>(extraBufferCapacity = 8)
+        val treeStore =
+            mockTreeStore(
+                initialRoots = listOf(RootItemState(rootId, "Personal")),
+                initialTrees =
+                    mapOf(
+                        rootId to
+                            listOf(
+                                TreeNodeItemState.DocRef(
+                                    nodeId = "node-1",
+                                    rootId = rootId,
+                                    parentId = null,
+                                    name = "First",
+                                    sortOrder = 0.0,
+                                    docId = doc1,
+                                    docTypeId = DocTypeId("markdown"),
+                                ),
+                                TreeNodeItemState.DocRef(
+                                    nodeId = "node-2",
+                                    rootId = rootId,
+                                    parentId = null,
+                                    name = "Second",
+                                    sortOrder = 1.0,
+                                    docId = doc2,
+                                    docTypeId = DocTypeId("markdown"),
+                                ),
+                            ),
+                    ),
+                treeEvents = treeEvents,
+            )
+        val coordinator = InMemoryWorkbenchWindowCoordinator()
+        coordinator.openTab(rootId = rootId, docId = doc1, title = "First", docTypeId = "markdown")
+        coordinator.openTab(rootId = rootId, docId = doc2, title = "Second", docTypeId = "markdown")
+        val presenter =
+            WorkbenchPresenter(
+                treeStore = treeStore,
+                documentStore = mockDocumentStore(),
+                searchQueryService = mockSearchQueryService(),
+                networkDiagnosticsService = mockNetworkDiagnosticsService(),
+                coordinator = coordinator,
+                screen =
+                    WorkbenchScreen(
+                        initialRootId = rootId.value,
+                        initialDocId = doc2.value,
+                    ),
+            )
+
+        presenter.test {
+            var state = awaitItem()
+            while (state.openTabs.size != 2 || state.activeDocId != doc2.value) {
+                state = awaitItem()
+            }
+
+            // Delete active doc-2: should close its tab and advance activeDocId to doc-1
+            treeEvents.emit(
+                TreeChangeEvent.NodeDeleted(
+                    rootId = rootId,
+                    nodeId = "node-2",
+                    parentId = null,
+                    docId = doc2,
+                ),
+            )
+            while (state.openTabs.size != 1 || state.activeDocId != doc1.value) {
+                state = awaitItem()
+            }
+            assertEquals(doc1.value, state.openTabs.single().docId.value)
+            assertEquals(1, state.openDocumentCount)
+
+            // Delete last remaining open doc-1: should close its tab and clear activeDocId/openDocumentCount
+            treeEvents.emit(
+                TreeChangeEvent.NodeDeleted(
+                    rootId = rootId,
+                    nodeId = "node-1",
+                    parentId = null,
+                    docId = doc1,
+                ),
+            )
+            while (state.openTabs.isNotEmpty() || state.activeDocId != null || state.openDocumentCount != 0) {
+                state = awaitItem()
+            }
+            assertEquals(rootId.value, state.activeRootId)
+            assertNull(state.activeDocId)
+            assertTrue(state.openTabs.isEmpty())
+            assertEquals(0, state.openDocumentCount)
+
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }
 
 internal fun mockTreeStore(
     initialRoots: List<RootItemState> = emptyList(),
     initialTrees: Map<RootId, List<TreeNodeItemState>> = emptyMap(),
+    treeEvents: Flow<TreeChangeEvent> = emptyFlow(),
 ): TreeStore {
     val rootsFlow = MutableStateFlow(initialRoots)
     val treeFlows = initialTrees.mapValues { MutableStateFlow(it.value) }.toMutableMap()
     return mock {
         every { roots } returns rootsFlow
+        every { this@mock.treeEvents } returns treeEvents
         every { observeTree(any()) } calls { (rootId: RootId) ->
             treeFlows.getOrPut(rootId) { MutableStateFlow(emptyList()) }
         }
