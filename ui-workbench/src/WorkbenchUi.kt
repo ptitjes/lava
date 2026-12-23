@@ -3,6 +3,7 @@
 package io.github.ptitjes.lava.ui.workbench
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -45,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -421,6 +424,10 @@ private fun CompactWorkbenchShell(
         (screen: Screen, key: String?, onNavEvent: (NavEvent) -> Unit) -> Unit,
 ) {
     var isLeftDrawerOpen by remember { mutableStateOf(false) }
+    val leftDrawerProgress = remember { Animatable(0f) }
+    val rightDrawerProgress = remember { Animatable(0f) }
+    val drawerScope = rememberCoroutineScope()
+    var viewportWidthPx by remember { mutableIntStateOf(0) }
     var isOpenedDocumentsOverviewOpen by remember { mutableStateOf(false) }
     var isDocumentMenuOpen by remember { mutableStateOf(false) }
     var isPresenceSheetOpen by remember { mutableStateOf(false) }
@@ -461,6 +468,20 @@ private fun CompactWorkbenchShell(
 
     LaunchedEffect(state.activeTabId, state.activeDocId) {
         compactChromeState.showToolbars()
+    }
+
+    LaunchedEffect(isLeftDrawerOpen) {
+        leftDrawerProgress.animateTo(
+            targetValue = if (isLeftDrawerOpen) 1f else 0f,
+            animationSpec = sidebarSettleSpring(),
+        )
+    }
+
+    LaunchedEffect(state.isInspectorVisible) {
+        rightDrawerProgress.animateTo(
+            targetValue = if (state.isInspectorVisible) 1f else 0f,
+            animationSpec = sidebarSettleSpring(),
+        )
     }
 
     LaunchedEffect(compactChromeState, compactChromeState.settleTarget) {
@@ -554,6 +575,7 @@ private fun CompactWorkbenchShell(
             modifier =
                 Modifier.fillMaxSize()
                     .background(colors.surface)
+                    .onSizeChanged { viewportWidthPx = it.width }
                     .pointerInput(pointerTimestampHolder) {
                         awaitPointerEventScope {
                             while (true) {
@@ -573,8 +595,14 @@ private fun CompactWorkbenchShell(
                     .nestedScroll(nestedScrollConnection),
         ) {
             // Full-bleed single-column Document editing (no BSP, no tab bar, no internal windows)
+            val canvasScale =
+                1f - 0.04f * maxOf(leftDrawerProgress.value, rightDrawerProgress.value)
             Box(
-                modifier = Modifier.fillMaxSize(),
+                modifier =
+                    Modifier.fillMaxSize().graphicsLayer {
+                        scaleX = canvasScale
+                        scaleY = canvasScale
+                    },
             ) {
                 EditorGridContent(state = state, childContent = childContent)
             }
@@ -671,20 +699,49 @@ private fun CompactWorkbenchShell(
                 }
             }
 
-            if (isLeftDrawerOpen) {
-                CompactNavigationDrawer(
-                    state = state,
-                    childContent = childContent,
-                    onDismiss = { isLeftDrawerOpen = false },
+            val drawerWidthPx = (viewportWidthPx * COMPACT_DRAWER_WIDTH_FRACTION).coerceAtLeast(1f)
+
+            if (!isLeftDrawerOpen && !state.isInspectorVisible) {
+                CompactEdgeSwipeZones(
+                    leftProgress = leftDrawerProgress,
+                    rightProgress = rightDrawerProgress,
+                    drawerWidthPx = drawerWidthPx,
+                    scope = drawerScope,
+                    onLeftOpenChange = { shouldOpen -> isLeftDrawerOpen = shouldOpen },
+                    onRightOpenChange = { shouldOpen ->
+                        if (shouldOpen != state.isInspectorVisible) {
+                            state.eventSink(WorkbenchScreen.Event.ToggleInspector)
+                        }
+                    },
                 )
             }
 
-            if (state.isInspectorVisible) {
-                CompactInspectorDrawer(
+            CompactLeftDrawerOverlay(
+                state = state,
+                progress = leftDrawerProgress,
+                drawerWidthPx = drawerWidthPx,
+                scope = drawerScope,
+                onDismiss = { isLeftDrawerOpen = false },
+            ) {
+                ActivitySidebarContent(
+                    activity = state.activeActivity,
                     state = state,
-                    onDismiss = { state.eventSink(WorkbenchScreen.Event.ToggleInspector) },
+                    childContent = childContent,
+                    onDocumentSelected = { isLeftDrawerOpen = false },
                 )
             }
+
+            CompactRightDrawerOverlay(
+                state = state,
+                progress = rightDrawerProgress,
+                drawerWidthPx = drawerWidthPx,
+                scope = drawerScope,
+                onDismiss = {
+                    if (state.isInspectorVisible) {
+                        state.eventSink(WorkbenchScreen.Event.ToggleInspector)
+                    }
+                },
+            )
 
             if (isDocumentMenuOpen) {
                 DocumentContextMenuSheet(

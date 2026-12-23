@@ -51,6 +51,10 @@ public val LocalToolWindowHeaderActions: ProvidableCompositionLocal<ToolWindowHe
         null
     }
 
+public val LocalToolWindowActionButtonSize: ProvidableCompositionLocal<Dp?> = compositionLocalOf {
+    null
+}
+
 @Composable
 public fun ToolWindowActionButton(
     onClick: () -> Unit,
@@ -59,11 +63,12 @@ public fun ToolWindowActionButton(
     content: @Composable (tint: Color) -> Unit,
 ) {
     val colors = LavaTheme.colors
+    val buttonSize = LocalToolWindowActionButtonSize.current ?: 24.dp
 
     val button: @Composable () -> Unit = {
         LavaIconButton(
             onClick = onClick,
-            modifier = modifier.size(24.dp).focusProperties { canFocus = false },
+            modifier = modifier.size(buttonSize).focusProperties { canFocus = false },
         ) {
             content(colors.textSecondary)
         }
