@@ -19,6 +19,7 @@ dependencies:
   - $compose.runtime
   - $compose.foundation
   - $compose.ui
+  - $compose.preview
   - $compose.components.resources
   - $libs.circuit.foundation: exported
   - $libs.circuit.codegen.annotations
