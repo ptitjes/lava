@@ -12,10 +12,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.kit.LavaIcon
 import io.github.ptitjes.lava.ui.kit.LavaProgressIndicator
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.screens.workbench.LavaIcons
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
@@ -27,7 +30,7 @@ public fun StatusBanner(
     status: String,
     modifier: Modifier = Modifier,
     isBusy: Boolean = false,
-    icon: String = "🛡️",
+    icon: ImageVector = LavaIcons.shieldCheck,
     cornerRadius: Dp = 8.dp,
 ) {
     val colors = LavaTheme.colors
@@ -54,7 +57,12 @@ public fun StatusBanner(
                 modifier = Modifier.size(16.dp),
             )
         } else {
-            LavaText(icon, style = typography.bodySmall)
+            LavaIcon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = colors.accentPrimary,
+                modifier = Modifier.size(16.dp),
+            )
         }
         LavaText(
             text = status,

@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.diagnostics
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.slack.circuit.test.FakeNavigator
@@ -293,7 +294,7 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
                     }
                 }
 
-                onNodeWithText("✕").performClick()
+                onNodeWithContentDescription("Close").performClick()
                 events.assertEvent(NetworkDiagnosticsScreen.Event.CloseDrawer)
             
         }
@@ -313,7 +314,7 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
                     }
                 }
 
-                onNodeWithText("🔄 Force Anti-Entropy Resync").performClick()
+                onNodeWithText("Force Anti-Entropy Resync").performClick()
                 events.assertEvent(NetworkDiagnosticsScreen.Event.ForceAntiEntropyResync())
             
         }

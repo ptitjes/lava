@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -184,7 +185,7 @@ val UiContractsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
             onNodeWithText("Quick Switcher").assertExists()
             onNodeWithText("Back").assertExists()
-            onNodeWithText("✕").assertExists()
+            onNodeWithContentDescription("Close").assertExists()
             onNodeWithText("Search Content").assertExists()
 
             onNodeWithText("Back").performClick()

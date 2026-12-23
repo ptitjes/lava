@@ -168,10 +168,11 @@ private fun SettingsDetailPane(
                 )
 
                 LavaTextButton(onClick = { state.eventSink(SettingsScreen.Event.Close) }) {
-                    LavaText(
-                        text = "✕",
-                        style = typography.bodyMedium,
-                        color = colors.textMuted,
+                    LavaIcon(
+                        imageVector = LavaIcons.close,
+                        contentDescription = "Close",
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }

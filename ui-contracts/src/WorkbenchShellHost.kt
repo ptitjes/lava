@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -30,8 +31,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.ui.kit.LavaBackHandler
+import io.github.ptitjes.lava.ui.kit.LavaIcon
+import io.github.ptitjes.lava.ui.kit.LavaIconButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextButton
+import io.github.ptitjes.lava.ui.screens.workbench.LavaIcons
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.serialization.Serializable
 
@@ -268,11 +272,12 @@ private fun CompactOverlayHeader(
             color = colors.textPrimary,
         )
 
-        LavaTextButton(onClick = onDismiss) {
-            LavaText(
-                text = "✕",
-                style = typography.bodyMedium,
-                color = colors.textMuted,
+        LavaIconButton(onClick = onDismiss) {
+            LavaIcon(
+                imageVector = LavaIcons.close,
+                contentDescription = "Close",
+                tint = colors.textMuted,
+                modifier = Modifier.size(18.dp),
             )
         }
     }

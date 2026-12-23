@@ -49,6 +49,7 @@ import io.github.ptitjes.lava.ui.editor.layout.toIntRect
 import io.github.ptitjes.lava.ui.editor.toolbar.EditorToolbarButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
+import io.github.ptitjes.lava.ui.screens.workbench.ChevronDownIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
@@ -84,29 +85,12 @@ public fun CodeBlockHeaderBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (mode == EditorMode.Edit) {
-            Box(
-                modifier =
-                    Modifier.clip(RoundedCornerShape(4.dp))
-                        .background(colors.surface)
-                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
-                        .clickable(onClick = onOpenLanguagePicker)
-                        .padding(horizontal = spacing.xs + 2.dp, vertical = 1.dp)
-                        .onGloballyPositioned { coords ->
-                            layoutRegistry.updateCodeLanguageBadgeCoordinates(blockId, coords)
-                        }
-                        .testTag("code_language_badge_${blockId.id}"),
-            ) {
-                LavaText(
-                    text = "$displayLabel ▾",
-                    style =
-                        typography.labelSmall.copy(
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 11.sp,
-                            lineHeight = 13.sp,
-                        ),
-                    color = colors.accentPrimary,
-                )
-            }
+            CodeLanguageBadge(
+                blockId = blockId,
+                displayLabel = displayLabel,
+                layoutRegistry = layoutRegistry,
+                onOpenLanguagePicker = onOpenLanguagePicker,
+            )
         } else {
             LavaText(
                 text = displayLabel,
@@ -122,6 +106,50 @@ public fun CodeBlockHeaderBar(
             testTag = "code_copy_button_${blockId.id}",
             onClick = onCopyCode,
         )
+    }
+}
+
+@Composable
+private fun CodeLanguageBadge(
+    blockId: BlockId,
+    displayLabel: String,
+    layoutRegistry: VisibleBlockLayoutRegistry,
+    onOpenLanguagePicker: () -> Unit,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    val spacing = LavaTheme.spacing
+    Box(
+        modifier =
+            Modifier.clip(RoundedCornerShape(4.dp))
+                .background(colors.surface)
+                .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
+                .clickable(onClick = onOpenLanguagePicker)
+                .padding(horizontal = spacing.xs + 2.dp, vertical = 1.dp)
+                .onGloballyPositioned { coords ->
+                    layoutRegistry.updateCodeLanguageBadgeCoordinates(blockId, coords)
+                }
+                .testTag("code_language_badge_${blockId.id}"),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            LavaText(
+                text = displayLabel,
+                style =
+                    typography.labelSmall.copy(
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 11.sp,
+                        lineHeight = 13.sp,
+                    ),
+                color = colors.accentPrimary,
+            )
+            ChevronDownIcon(
+                tint = colors.accentPrimary,
+                size = 12.dp,
+            )
+        }
     }
 }
 

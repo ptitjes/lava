@@ -172,10 +172,11 @@ private fun CompactSettingsHeader(
         }
 
         LavaTextButton(onClick = onClose) {
-            LavaText(
-                text = "✕",
-                style = typography.bodyMedium,
-                color = colors.textMuted,
+            LavaIcon(
+                imageVector = LavaIcons.close,
+                contentDescription = "Close",
+                tint = colors.textMuted,
+                modifier = Modifier.size(18.dp),
             )
         }
     }

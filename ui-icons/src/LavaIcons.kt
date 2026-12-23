@@ -1772,6 +1772,310 @@ object LavaIcons {
             }
             .build()
     }
+
+    public val chevronLeft: ImageVector by lazy {
+        ImageVector.Builder(
+                name = "chevron_left",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            )
+            .apply {
+                path(
+                    fill = SolidColor(Color.Black),
+                    fillAlpha = 1f,
+                    stroke = null,
+                    strokeAlpha = 1f,
+                    strokeLineWidth = 1f,
+                    strokeLineCap = StrokeCap.Butt,
+                    strokeLineJoin = StrokeJoin.Bevel,
+                    strokeLineMiter = 1f,
+                    pathFillType = PathFillType.Companion.NonZero,
+                ) {
+                    moveTo(14f, 18f)
+                    lineTo(8f, 12f)
+                    lineTo(14f, 6f)
+                    lineToRelative(1.4f, 1.4f)
+                    lineTo(10.8f, 12f)
+                    lineToRelative(4.6f, 4.6f)
+                    lineTo(14f, 18f)
+                    close()
+                }
+            }
+            .build()
+    }
+
+    public val add: ImageVector by lazy {
+        ImageVector.Builder(
+                name = "add",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            )
+            .apply {
+                path(
+                    fill = SolidColor(Color.Black),
+                    fillAlpha = 1f,
+                    stroke = null,
+                    strokeAlpha = 1f,
+                    strokeLineWidth = 1f,
+                    strokeLineCap = StrokeCap.Butt,
+                    strokeLineJoin = StrokeJoin.Bevel,
+                    strokeLineMiter = 1f,
+                    pathFillType = PathFillType.Companion.NonZero,
+                ) {
+                    moveTo(11f, 13f)
+                    horizontalLineTo(5f)
+                    verticalLineTo(11f)
+                    horizontalLineToRelative(6f)
+                    verticalLineTo(5f)
+                    horizontalLineToRelative(2f)
+                    verticalLineToRelative(6f)
+                    horizontalLineToRelative(6f)
+                    verticalLineToRelative(2f)
+                    horizontalLineTo(13f)
+                    verticalLineToRelative(6f)
+                    horizontalLineTo(11f)
+                    verticalLineTo(13f)
+                    close()
+                }
+            }
+            .build()
+    }
+
+    public val lock: ImageVector by lazy {
+        ImageVector.Builder(
+                name = "lock",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            )
+            .apply {
+                path(
+                    fill = SolidColor(Color.Black),
+                    fillAlpha = 1f,
+                    stroke = null,
+                    strokeAlpha = 1f,
+                    strokeLineWidth = 1f,
+                    strokeLineCap = StrokeCap.Butt,
+                    strokeLineJoin = StrokeJoin.Bevel,
+                    strokeLineMiter = 1f,
+                    pathFillType = PathFillType.Companion.NonZero,
+                ) {
+                    moveTo(6f, 22f)
+                    quadTo(5.18f, 22f, 4.59f, 21.41f)
+                    reflectiveQuadTo(4f, 20f)
+                    verticalLineTo(10f)
+                    quadTo(4f, 9.17f, 4.59f, 8.59f)
+                    reflectiveQuadTo(6f, 8f)
+                    horizontalLineTo(7f)
+                    verticalLineTo(6f)
+                    quadTo(7f, 3.92f, 8.46f, 2.46f)
+                    reflectiveQuadTo(12f, 1f)
+                    reflectiveQuadToRelative(3.54f, 1.46f)
+                    reflectiveQuadTo(17f, 6f)
+                    verticalLineTo(8f)
+                    horizontalLineToRelative(1f)
+                    quadToRelative(0.82f, 0f, 1.41f, 0.59f)
+                    reflectiveQuadTo(20f, 10f)
+                    verticalLineTo(20f)
+                    quadToRelative(0f, 0.82f, -0.59f, 1.41f)
+                    reflectiveQuadTo(18f, 22f)
+                    horizontalLineTo(6f)
+                    close()
+                    moveTo(6f, 20f)
+                    horizontalLineTo(18f)
+                    verticalLineTo(10f)
+                    horizontalLineTo(6f)
+                    verticalLineTo(20f)
+                    close()
+                    moveToRelative(7.41f, -3.59f)
+                    quadTo(14f, 15.83f, 14f, 15f)
+                    reflectiveQuadTo(13.41f, 13.59f)
+                    reflectiveQuadTo(12f, 13f)
+                    reflectiveQuadToRelative(-1.41f, 0.59f)
+                    quadTo(10f, 14.18f, 10f, 15f)
+                    reflectiveQuadToRelative(0.59f, 1.41f)
+                    reflectiveQuadTo(12f, 17f)
+                    reflectiveQuadToRelative(1.41f, -0.59f)
+                    close()
+                    moveTo(9f, 8f)
+                    horizontalLineToRelative(6f)
+                    verticalLineTo(6f)
+                    quadTo(15f, 4.75f, 14.13f, 3.88f)
+                    reflectiveQuadTo(12f, 3f)
+                    reflectiveQuadTo(9.88f, 3.88f)
+                    reflectiveQuadTo(9f, 6f)
+                    verticalLineTo(8f)
+                    close()
+                    moveTo(6f, 20f)
+                    verticalLineTo(10f)
+                    verticalLineTo(20f)
+                    close()
+                }
+            }
+            .build()
+    }
+
+    public val arrowForward: ImageVector by lazy {
+        ImageVector.Builder(
+                name = "arrow_forward",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            )
+            .apply {
+                path(
+                    fill = SolidColor(Color.Black),
+                    fillAlpha = 1f,
+                    stroke = null,
+                    strokeAlpha = 1f,
+                    strokeLineWidth = 1f,
+                    strokeLineCap = StrokeCap.Butt,
+                    strokeLineJoin = StrokeJoin.Bevel,
+                    strokeLineMiter = 1f,
+                    pathFillType = PathFillType.Companion.NonZero,
+                ) {
+                    moveTo(16.18f, 13f)
+                    horizontalLineTo(4f)
+                    verticalLineTo(11f)
+                    horizontalLineTo(16.18f)
+                    lineTo(10.58f, 5.4f)
+                    lineTo(12f, 4f)
+                    lineToRelative(8f, 8f)
+                    lineToRelative(-8f, 8f)
+                    lineTo(10.58f, 18.6f)
+                    lineTo(16.18f, 13f)
+                    close()
+                }
+            }
+            .build()
+    }
+
+    public val globe: ImageVector by lazy {
+        ImageVector.Builder(
+                name = "language",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            )
+            .apply {
+                path(
+                    fill = SolidColor(Color.Black),
+                    fillAlpha = 1f,
+                    stroke = null,
+                    strokeAlpha = 1f,
+                    strokeLineWidth = 1f,
+                    strokeLineCap = StrokeCap.Butt,
+                    strokeLineJoin = StrokeJoin.Bevel,
+                    strokeLineMiter = 1f,
+                    pathFillType = PathFillType.Companion.NonZero,
+                ) {
+                    moveTo(8.13f, 21.21f)
+                    quadTo(6.3f, 20.43f, 4.94f, 19.06f)
+                    quadTo(3.58f, 17.7f, 2.79f, 15.88f)
+                    reflectiveQuadTo(2f, 11.99f)
+                    reflectiveQuadTo(2.79f, 8.11f)
+                    reflectiveQuadTo(4.94f, 4.94f)
+                    reflectiveQuadTo(8.13f, 2.79f)
+                    reflectiveQuadTo(12.01f, 2f)
+                    reflectiveQuadToRelative(3.88f, 0.79f)
+                    reflectiveQuadToRelative(3.17f, 2.15f)
+                    reflectiveQuadToRelative(2.15f, 3.17f)
+                    reflectiveQuadTo(22f, 11.99f)
+                    reflectiveQuadToRelative(-0.79f, 3.89f)
+                    reflectiveQuadToRelative(-2.15f, 3.19f)
+                    reflectiveQuadToRelative(-3.17f, 2.15f)
+                    reflectiveQuadTo(12.01f, 22f)
+                    reflectiveQuadTo(8.13f, 21.21f)
+                    close()
+                    moveTo(12f, 19.95f)
+                    quadToRelative(0.65f, -0.9f, 1.13f, -1.88f)
+                    reflectiveQuadTo(13.9f, 16f)
+                    horizontalLineTo(10.1f)
+                    quadToRelative(0.3f, 1.1f, 0.77f, 2.07f)
+                    reflectiveQuadTo(12f, 19.95f)
+                    close()
+                    moveTo(9.4f, 19.55f)
+                    quadTo(8.95f, 18.73f, 8.61f, 17.84f)
+                    reflectiveQuadTo(8.05f, 16f)
+                    horizontalLineTo(5.1f)
+                    quadToRelative(0.72f, 1.25f, 1.81f, 2.18f)
+                    reflectiveQuadTo(9.4f, 19.55f)
+                    close()
+                    moveToRelative(5.2f, 0f)
+                    quadTo(16f, 19.1f, 17.09f, 18.18f)
+                    reflectiveQuadTo(18.9f, 16f)
+                    horizontalLineTo(15.95f)
+                    quadToRelative(-0.22f, 0.95f, -0.56f, 1.84f)
+                    quadToRelative(-0.34f, 0.89f, -0.79f, 1.71f)
+                    close()
+                    moveTo(4.25f, 14f)
+                    horizontalLineToRelative(3.4f)
+                    quadTo(7.58f, 13.5f, 7.54f, 13.01f)
+                    reflectiveQuadTo(7.5f, 12f)
+                    reflectiveQuadTo(7.54f, 10.99f)
+                    reflectiveQuadTo(7.65f, 10f)
+                    horizontalLineTo(4.25f)
+                    quadTo(4.13f, 10.5f, 4.06f, 10.99f)
+                    quadTo(4f, 11.48f, 4f, 12f)
+                    quadToRelative(0f, 0.52f, 0.06f, 1.01f)
+                    reflectiveQuadTo(4.25f, 14f)
+                    close()
+                    moveToRelative(5.4f, 0f)
+                    horizontalLineToRelative(4.7f)
+                    quadToRelative(0.07f, -0.5f, 0.11f, -0.99f)
+                    reflectiveQuadTo(14.5f, 12f)
+                    reflectiveQuadTo(14.46f, 10.99f)
+                    reflectiveQuadTo(14.35f, 10f)
+                    horizontalLineTo(9.65f)
+                    quadTo(9.58f, 10.5f, 9.54f, 10.99f)
+                    quadTo(9.5f, 11.48f, 9.5f, 12f)
+                    quadToRelative(0f, 0.52f, 0.04f, 1.01f)
+                    quadTo(9.58f, 13.5f, 9.65f, 14f)
+                    close()
+                    moveToRelative(6.7f, 0f)
+                    horizontalLineToRelative(3.4f)
+                    quadToRelative(0.13f, -0.5f, 0.19f, -0.99f)
+                    reflectiveQuadTo(20f, 12f)
+                    reflectiveQuadTo(19.94f, 10.99f)
+                    reflectiveQuadTo(19.75f, 10f)
+                    horizontalLineToRelative(-3.4f)
+                    quadToRelative(0.07f, 0.5f, 0.11f, 0.99f)
+                    quadTo(16.5f, 11.48f, 16.5f, 12f)
+                    quadToRelative(0f, 0.52f, -0.04f, 1.01f)
+                    reflectiveQuadTo(16.35f, 14f)
+                    close()
+                    moveTo(15.95f, 8f)
+                    horizontalLineTo(18.9f)
+                    quadTo(18.18f, 6.75f, 17.09f, 5.82f)
+                    reflectiveQuadTo(14.6f, 4.45f)
+                    quadToRelative(0.45f, 0.82f, 0.79f, 1.71f)
+                    reflectiveQuadTo(15.95f, 8f)
+                    close()
+                    moveTo(10.1f, 8f)
+                    horizontalLineToRelative(3.8f)
+                    quadTo(13.6f, 6.9f, 13.13f, 5.93f)
+                    reflectiveQuadTo(12f, 4.05f)
+                    quadToRelative(-0.65f, 0.9f, -1.13f, 1.88f)
+                    reflectiveQuadTo(10.1f, 8f)
+                    close()
+                    moveToRelative(-5f, 0f)
+                    horizontalLineTo(8.05f)
+                    quadTo(8.28f, 7.05f, 8.61f, 6.16f)
+                    reflectiveQuadTo(9.4f, 4.45f)
+                    quadTo(8f, 4.9f, 6.91f, 5.82f)
+                    reflectiveQuadTo(5.1f, 8f)
+                    close()
+                }
+            }
+            .build()
+    }
 }
 
 public val LavaLogoImageVector: ImageVector by lazy {

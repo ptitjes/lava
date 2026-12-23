@@ -30,6 +30,9 @@ import io.github.ptitjes.lava.ui.contracts.InspectorSection
 import io.github.ptitjes.lava.ui.contracts.InspectorTab
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.screens.workbench.ArrowForwardIcon
+import io.github.ptitjes.lava.ui.screens.workbench.ChevronDownIcon
+import io.github.ptitjes.lava.ui.screens.workbench.ChevronRightIcon
 import io.github.ptitjes.lava.ui.screens.workbench.ToolWindow
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
@@ -315,11 +318,11 @@ private fun InspectorSectionHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
-            LavaText(
-                text = if (isCollapsed) "▶" else "▼",
-                style = typography.labelSmall,
-                color = colors.textMuted,
-            )
+            if (isCollapsed) {
+                ChevronRightIcon(tint = colors.textMuted, size = 14.dp)
+            } else {
+                ChevronDownIcon(tint = colors.textMuted, size = 14.dp)
+            }
             LavaText(
                 text = title,
                 style = typography.labelSmall.copy(fontWeight = FontWeight.Bold),
@@ -372,11 +375,11 @@ private fun BacklinkGroupView(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
-                LavaText(
-                    text = if (isCollapsed) "▶" else "▼",
-                    style = typography.labelSmall,
-                    color = colors.textMuted,
-                )
+                if (isCollapsed) {
+                    ChevronRightIcon(tint = colors.textMuted, size = 14.dp)
+                } else {
+                    ChevronDownIcon(tint = colors.textMuted, size = 14.dp)
+                }
                 LavaText(
                     text = group.sourceTitle,
                     style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
@@ -539,10 +542,9 @@ private fun SemanticAssertionGroupView(
                                 else colors.textPrimary,
                         )
                     }
-                    LavaText(
-                        text = "→",
-                        style = typography.labelSmall,
-                        color = colors.textMuted,
+                    ArrowForwardIcon(
+                        tint = colors.textMuted,
+                        size = 12.dp,
                     )
                     Box(
                         modifier =

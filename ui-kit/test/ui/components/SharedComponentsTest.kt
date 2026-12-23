@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertPositionInRootIsEqualTo
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -18,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.screens.workbench.LavaIcons
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertTrue
@@ -56,7 +58,7 @@ val SharedComponentsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                     LavaTheme {
                         DrawerCardHeader(
                             title = "Diagnostics Drawer",
-                            icon = "🌐",
+                            icon = LavaIcons.globe,
                             onCloseClick = { closed = true },
                             badge = {
                                 LavaText("Online")
@@ -67,11 +69,10 @@ val SharedComponentsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 }
 
                 onNodeWithTag("drawer_header").assertIsDisplayed()
-                onNodeWithText("🌐").assertIsDisplayed()
                 onNodeWithText("Diagnostics Drawer").assertIsDisplayed()
                 onNodeWithText("Online").assertIsDisplayed()
 
-                onNodeWithText("✕").performClick()
+                onNodeWithContentDescription("Close").performClick()
                 assertTrue(closed)
             
         }
