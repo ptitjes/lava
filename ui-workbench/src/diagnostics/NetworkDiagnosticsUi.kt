@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -40,6 +41,8 @@ import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaProgressIndicator
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.screens.workbench.LavaIcons
+import io.github.ptitjes.lava.ui.screens.workbench.RefreshIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @CircuitInject(NetworkDiagnosticsScreen::class, AppScope::class)
@@ -125,7 +128,7 @@ private fun DiagnosticsHeader(
 
     DrawerCardHeader(
         title = "Live Sync Room Network Diagnostics",
-        icon = "🌐",
+        icon = LavaIcons.globe,
         onCloseClick = { state.eventSink(NetworkDiagnosticsScreen.Event.CloseDrawer) },
         badge = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -218,8 +221,13 @@ private fun SelfHealingActionsSection(
                         color = colors.textOnAccent,
                     )
                 } else {
+                    RefreshIcon(
+                        tint = colors.textOnAccent,
+                        size = 14.dp,
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                     LavaText(
-                        "🔄 Force Anti-Entropy Resync",
+                        "Force Anti-Entropy Resync",
                         style = typography.bodySmall,
                         color = colors.textOnAccent,
                     )

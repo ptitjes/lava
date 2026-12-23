@@ -7,10 +7,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.kit.LavaIcon
 import io.github.ptitjes.lava.ui.kit.LavaIconButton
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.screens.workbench.LavaIcons
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
@@ -22,7 +25,7 @@ public fun DrawerCardHeader(
     title: String,
     onCloseClick: () -> Unit,
     modifier: Modifier = Modifier,
-    icon: String? = null,
+    icon: ImageVector? = null,
     badge: (@Composable () -> Unit)? = null,
 ) {
     val colors = LavaTheme.colors
@@ -39,9 +42,11 @@ public fun DrawerCardHeader(
             horizontalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
             if (icon != null) {
-                LavaText(
-                    text = icon,
-                    style = typography.titleMedium,
+                LavaIcon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = colors.textPrimary,
+                    modifier = Modifier.size(20.dp),
                 )
             }
             LavaText(
@@ -56,10 +61,11 @@ public fun DrawerCardHeader(
             onClick = onCloseClick,
             modifier = Modifier.size(32.dp),
         ) {
-            LavaText(
-                text = "✕",
-                style = typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                color = colors.textSecondary,
+            LavaIcon(
+                imageVector = LavaIcons.close,
+                contentDescription = "Close",
+                tint = colors.textSecondary,
+                modifier = Modifier.size(16.dp),
             )
         }
     }

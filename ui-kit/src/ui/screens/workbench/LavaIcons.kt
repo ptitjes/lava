@@ -190,6 +190,20 @@ public fun ChevronRightIcon(
 }
 
 @Composable
+public fun ChevronLeftIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = LavaTheme.colors.textPrimary,
+    size: Dp = 12.dp,
+) {
+    LavaVectorIcon(
+        imageVector = LavaIcons.chevronLeft,
+        contentDescription = null,
+        modifier = modifier.size(size),
+        tint = tint,
+    )
+}
+
+@Composable
 public fun ChevronDownIcon(
     modifier: Modifier = Modifier,
     tint: Color = LavaTheme.colors.textPrimary,
@@ -197,6 +211,62 @@ public fun ChevronDownIcon(
 ) {
     LavaVectorIcon(
         imageVector = LavaIcons.chevronDown,
+        contentDescription = null,
+        modifier = modifier.size(size),
+        tint = tint,
+    )
+}
+
+@Composable
+public fun AddIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = LavaTheme.colors.textPrimary,
+    size: Dp = 18.dp,
+) {
+    LavaVectorIcon(
+        imageVector = LavaIcons.add,
+        contentDescription = null,
+        modifier = modifier.size(size),
+        tint = tint,
+    )
+}
+
+@Composable
+public fun LockIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = LavaTheme.colors.textPrimary,
+    size: Dp = 16.dp,
+) {
+    LavaVectorIcon(
+        imageVector = LavaIcons.lock,
+        contentDescription = null,
+        modifier = modifier.size(size),
+        tint = tint,
+    )
+}
+
+@Composable
+public fun ArrowForwardIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = LavaTheme.colors.textPrimary,
+    size: Dp = 14.dp,
+) {
+    LavaVectorIcon(
+        imageVector = LavaIcons.arrowForward,
+        contentDescription = null,
+        modifier = modifier.size(size),
+        tint = tint,
+    )
+}
+
+@Composable
+public fun GlobeIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = LavaTheme.colors.textPrimary,
+    size: Dp = 18.dp,
+) {
+    LavaVectorIcon(
+        imageVector = LavaIcons.globe,
         contentDescription = null,
         modifier = modifier.size(size),
         tint = tint,

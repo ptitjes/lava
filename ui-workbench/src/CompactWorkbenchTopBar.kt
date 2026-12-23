@@ -32,6 +32,9 @@ import io.github.ptitjes.lava.ui.icons.LavaIcons
 import io.github.ptitjes.lava.ui.kit.LavaIcon
 import io.github.ptitjes.lava.ui.kit.LavaIconButton
 import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.screens.workbench.AddIcon
+import io.github.ptitjes.lava.ui.screens.workbench.ChevronLeftIcon
+import io.github.ptitjes.lava.ui.screens.workbench.ChevronRightIcon
 import io.github.ptitjes.lava.ui.screens.workbench.MenuIcon
 import io.github.ptitjes.lava.ui.screens.workbench.SearchIcon
 import io.github.ptitjes.lava.ui.screens.workbench.SettingsIcon
@@ -260,19 +263,13 @@ public fun CompactBottomNavigatorIsland(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        NavigatorTextButton(
-            text = "‹",
-            contentDescription = "Navigate Back",
-            enabled = state.canGoBack,
+        CompactHistoryButtons(
+            canGoBack = state.canGoBack,
+            canGoForward = state.canGoForward,
             buttonSize = islandButtonSize,
-            onClick = { state.eventSink(WorkbenchScreen.Event.NavigateBack) },
-        )
-        NavigatorTextButton(
-            text = "›",
-            contentDescription = "Navigate Forward",
-            enabled = state.canGoForward,
-            buttonSize = islandButtonSize,
-            onClick = { state.eventSink(WorkbenchScreen.Event.NavigateForward) },
+            iconSize = islandIconSize,
+            onNavigateBack = { state.eventSink(WorkbenchScreen.Event.NavigateBack) },
+            onNavigateForward = { state.eventSink(WorkbenchScreen.Event.NavigateForward) },
         )
         NavigatorIconButton(
             contentDescription = "Quick Switcher",
@@ -281,13 +278,13 @@ public fun CompactBottomNavigatorIsland(
         ) {
             SearchIcon(tint = colors.textPrimary, size = islandIconSize)
         }
-        NavigatorTextButton(
-            text = "+",
+        NavigatorIconButton(
             contentDescription = "New Document",
-            enabled = true,
             buttonSize = islandButtonSize,
             onClick = { state.eventSink(WorkbenchScreen.Event.CreateNewDocument) },
-        )
+        ) {
+            AddIcon(tint = colors.textPrimary, size = islandIconSize)
+        }
         NavigatorOpenedDocumentsButton(
             count = state.openDocumentCount,
             buttonSize = islandButtonSize,
@@ -304,32 +301,47 @@ public fun CompactBottomNavigatorIsland(
 }
 
 @Composable
+private fun CompactHistoryButtons(
+    canGoBack: Boolean,
+    canGoForward: Boolean,
+    buttonSize: Dp,
+    iconSize: Dp,
+    onNavigateBack: () -> Unit,
+    onNavigateForward: () -> Unit,
+) {
+    val colors = LavaTheme.colors
+    NavigatorIconButton(
+        contentDescription = "Navigate Back",
+        enabled = canGoBack,
+        buttonSize = buttonSize,
+        onClick = onNavigateBack,
+    ) {
+        ChevronLeftIcon(
+            tint = if (canGoBack) colors.textPrimary else colors.textMuted,
+            size = iconSize,
+        )
+    }
+    NavigatorIconButton(
+        contentDescription = "Navigate Forward",
+        enabled = canGoForward,
+        buttonSize = buttonSize,
+        onClick = onNavigateForward,
+    ) {
+        ChevronRightIcon(
+            tint = if (canGoForward) colors.textPrimary else colors.textMuted,
+            size = iconSize,
+        )
+    }
+}
+
+@Composable
 private fun NavigatorIconButton(
     contentDescription: String,
     buttonSize: Dp,
     onClick: () -> Unit,
+    enabled: Boolean = true,
     icon: @Composable () -> Unit,
 ) {
-    LavaIconButton(
-        onClick = onClick,
-        modifier =
-            Modifier.size(buttonSize).semantics {
-                this.contentDescription = contentDescription
-            },
-        content = icon,
-    )
-}
-
-@Composable
-private fun NavigatorTextButton(
-    text: String,
-    contentDescription: String,
-    enabled: Boolean,
-    buttonSize: Dp,
-    onClick: () -> Unit,
-) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
     LavaIconButton(
         onClick = onClick,
         enabled = enabled,
@@ -337,18 +349,8 @@ private fun NavigatorTextButton(
             Modifier.size(buttonSize).semantics {
                 this.contentDescription = contentDescription
             },
-    ) {
-        LavaText(
-            text = text,
-            style =
-                typography.titleLarge.copy(
-                    fontSize = 28.sp,
-                    lineHeight = 28.sp,
-                    lineHeightStyle = CenteredGlyphLineHeightStyle,
-                ),
-            color = if (enabled) colors.textPrimary else colors.textMuted,
-        )
-    }
+        content = icon,
+    )
 }
 
 @Composable

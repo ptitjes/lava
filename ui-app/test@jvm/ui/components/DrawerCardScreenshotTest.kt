@@ -6,6 +6,7 @@ import androidx.compose.ui.unit.dp
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.runDesktopScreenshotTest
+import io.github.ptitjes.lava.ui.screens.workbench.LavaIcons
 import io.github.ptitjes.lava.ui.theme.ThemeMode
 
 val DrawerCardScreenshotTest by testSuite {
@@ -21,7 +22,7 @@ val DrawerCardScreenshotTest by testSuite {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     DrawerCardHeader(
                         title = "Diagnostics Drawer",
-                        icon = "🌐",
+                        icon = LavaIcons.globe,
                         onCloseClick = {},
                         badge = { StatusBadge(text = "Online") },
                     )
@@ -43,7 +44,7 @@ val DrawerCardScreenshotTest by testSuite {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     DrawerCardHeader(
                         title = "Diagnostics Drawer",
-                        icon = "🌐",
+                        icon = LavaIcons.globe,
                         onCloseClick = {},
                         badge = { StatusBadge(text = "Online") },
                     )

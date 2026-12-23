@@ -37,6 +37,7 @@ import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
+import io.github.ptitjes.lava.ui.screens.workbench.LockIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
@@ -388,14 +389,23 @@ internal fun ForwardSecrecyCallout(explanation: String) {
                 .padding(spacing.md),
     ) {
         Column {
-            LavaText(
-                text = "🔒 Cryptographic Forward Secrecy",
-                style =
-                    typography.bodySmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFEF5350),
-                    ),
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                LockIcon(
+                    tint = Color(0xFFEF5350),
+                    size = 14.dp,
+                )
+                LavaText(
+                    text = "Cryptographic Forward Secrecy",
+                    style =
+                        typography.bodySmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFEF5350),
+                        ),
+                )
+            }
             Spacer(modifier = Modifier.height(4.dp))
             LavaText(
                 text = explanation,

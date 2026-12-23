@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -45,7 +46,9 @@ import io.github.ptitjes.lava.core.editor.model.SlashCommandState
 import io.github.ptitjes.lava.ui.editor.layout.EditorOverlayPositionProvider
 import io.github.ptitjes.lava.ui.editor.layout.OverlayPreferredPlacement
 import io.github.ptitjes.lava.ui.editor.layout.toIntRect
+import io.github.ptitjes.lava.ui.editor.toolbar.EditorIcons
 import io.github.ptitjes.lava.ui.editor.toolbar.EditorToolbarButton
+import io.github.ptitjes.lava.ui.kit.LavaIcon
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -121,11 +124,21 @@ public fun SlashCommandPopup(
                                 .background(colors.surfaceContainer),
                         contentAlignment = Alignment.Center,
                     ) {
-                        LavaText(
-                            text = item.icon,
-                            style = typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = colors.accentPrimary,
-                        )
+                        val iconVector = slashCommandIcon(item.id)
+                        if (iconVector != null) {
+                            LavaIcon(
+                                imageVector = iconVector,
+                                contentDescription = null,
+                                tint = colors.accentPrimary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        } else {
+                            LavaText(
+                                text = item.icon,
+                                style = typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = colors.accentPrimary,
+                            )
+                        }
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         LavaText(
@@ -166,6 +179,31 @@ public fun SlashCommandPopup(
         content()
     }
 }
+
+private val SlashCommandIcons: Map<String, ImageVector> by lazy {
+    mapOf(
+        "h1" to EditorIcons.formatH1,
+        "h2" to EditorIcons.formatH2,
+        "h3" to EditorIcons.formatH3,
+        "h4" to EditorIcons.formatH4,
+        "h5" to EditorIcons.formatH5,
+        "h6" to EditorIcons.formatH6,
+        "paragraph" to EditorIcons.notes,
+        "bullet" to EditorIcons.formatListBulleted,
+        "ordered" to EditorIcons.formatListNumbered,
+        "task" to EditorIcons.checklist,
+        "quote" to EditorIcons.formatQuote,
+        "callout-note" to EditorIcons.calloutInfo,
+        "callout-info" to EditorIcons.calloutInfo,
+        "callout-tip" to EditorIcons.calloutTip,
+        "callout-warning" to EditorIcons.calloutWarning,
+        "callout-danger" to EditorIcons.calloutDanger,
+        "code" to EditorIcons.code,
+        "divider" to EditorIcons.horizontalRule,
+    )
+}
+
+private fun slashCommandIcon(commandId: String): ImageVector? = SlashCommandIcons[commandId]
 
 /**
  * Link editor / viewer popover anchored via [EditorOverlayPositionProvider]
