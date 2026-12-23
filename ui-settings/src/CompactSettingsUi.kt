@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.slack.circuit.foundation.CircuitContent
 import io.github.ptitjes.lava.ui.contracts.SettingsNodeId
@@ -66,6 +67,8 @@ internal fun CompactSettingsView(
 
     Column(modifier = modifier.fillMaxSize().background(colors.surface)) {
         CompactSettingsHeader(
+            backStack = state.compactBackStack,
+            rootNodes = state.rootNodes,
             currentNode = currentNode,
             onBack = { state.eventSink(SettingsScreen.Event.NavigateBack) },
             onClose = { state.eventSink(SettingsScreen.Event.Close) },
@@ -199,6 +202,8 @@ private fun CompactSettingsCategoryDetail(
 
 @Composable
 private fun CompactSettingsHeader(
+    backStack: List<SettingsNodeId>,
+    rootNodes: List<SettingsScreen.TreeNode>,
     currentNode: SettingsScreen.TreeNode?,
     onBack: () -> Unit,
     onClose: () -> Unit,
@@ -206,49 +211,41 @@ private fun CompactSettingsHeader(
 ) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
-    val typography = LavaTheme.typography
-    val title = currentNode?.node?.titleKey ?: "Settings"
+    val headerHeight = spacing.titleBarHeightTouch + 4.dp
 
-    Row(
+    Box(
         modifier =
             modifier
                 .fillMaxWidth()
-                .height(spacing.titleBarHeightTouch)
+                .height(headerHeight)
                 .background(colors.surfaceElevated)
                 .padding(horizontal = spacing.xs),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        LavaIconButton(
-            onClick = if (currentNode != null) onBack else onClose,
-            modifier = Modifier.size(spacing.titleBarHeightTouch),
-        ) {
-            LavaIcon(
-                imageVector = LavaIcons.chevronLeft,
-                contentDescription = "Back",
-                tint = colors.textPrimary,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-
         AnimatedContent(
-            targetState = title,
+            targetState = backStack,
+            modifier = Modifier.fillMaxSize().padding(end = headerHeight),
             transitionSpec = {
-                fadeIn(animationSpec = tween(PANEL_FADE_IN_DURATION_MS)) togetherWith
-                    fadeOut(animationSpec = tween(PANEL_FADE_OUT_DURATION_MS))
+                compactPanelTransition(isForward = targetState.size >= initialState.size)
             },
-            label = "compact_settings_title",
-        ) { targetTitle ->
-            LavaText(
-                text = targetTitle,
-                style = typography.titleMedium,
-                color = colors.textPrimary,
+            label = "compact_settings_header",
+        ) { targetBackStack ->
+            val targetNode =
+                if (targetBackStack == backStack) {
+                    currentNode
+                } else {
+                    findTreeNode(rootNodes, targetBackStack)
+                }
+
+            CompactSettingsHeaderContent(
+                title = targetNode?.node?.titleKey ?: "Settings",
+                headerHeight = headerHeight,
+                onBackClick = if (targetNode != null) onBack else onClose,
             )
         }
 
         LavaIconButton(
             onClick = onClose,
-            modifier = Modifier.size(spacing.titleBarHeightTouch),
+            modifier = Modifier.align(Alignment.CenterEnd).size(headerHeight),
         ) {
             LavaIcon(
                 imageVector = LavaIcons.close,
@@ -257,6 +254,38 @@ private fun CompactSettingsHeader(
                 modifier = Modifier.size(18.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun CompactSettingsHeaderContent(
+    title: String,
+    headerHeight: Dp,
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+
+    Box(modifier = modifier.fillMaxSize()) {
+        LavaIconButton(
+            onClick = onBackClick,
+            modifier = Modifier.align(Alignment.CenterStart).size(headerHeight),
+        ) {
+            LavaIcon(
+                imageVector = LavaIcons.arrowBack,
+                contentDescription = "Back",
+                tint = colors.textPrimary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+
+        LavaText(
+            text = title,
+            style = typography.titleMedium,
+            color = colors.textPrimary,
+            modifier = Modifier.align(Alignment.Center).padding(start = headerHeight),
+        )
     }
 }
 
@@ -308,7 +337,7 @@ private fun CompactRowItem(
                     imageVector = LavaIcons.chevronRight,
                     contentDescription = null,
                     tint = colors.textMuted,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
