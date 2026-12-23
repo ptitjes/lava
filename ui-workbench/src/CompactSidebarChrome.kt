@@ -5,7 +5,11 @@
 package io.github.ptitjes.lava.ui.workbench
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,9 +22,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -181,75 +188,93 @@ private fun RowScope.FallbackActivityActions(
     }
 }
 
+private const val ACTIVE_TAB_BORDER_ALPHA = 0.6f
+
 @Composable
-internal fun LeftUnderlineTabBar(
+internal fun LeftSidebarTabBar(
     active: ActivityItem,
     onSelect: (ActivityItem) -> Unit,
 ) {
-    Row(modifier = Modifier.fillMaxWidth().height(48.dp)) {
-        UnderlineTabItem(
+    val spacing = LavaTheme.spacing
+    Row(
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(horizontal = spacing.sm, vertical = spacing.xxs)
+                .height(spacing.editorTabBarHeightDesktop),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
+        SidebarTabItem(
             label = "Files",
             selected = active == ActivityItem.EXPLORER,
             onClick = { onSelect(ActivityItem.EXPLORER) },
-            icon = { tint -> ExplorerIcon(tint = tint, size = 18.dp) },
+            icon = { tint -> ExplorerIcon(tint = tint, size = 16.dp) },
             modifier = Modifier.weight(1f),
         )
-        UnderlineTabItem(
+        SidebarTabItem(
             label = "Search",
             selected = active == ActivityItem.SEARCH,
             onClick = { onSelect(ActivityItem.SEARCH) },
-            icon = { tint -> SearchIcon(tint = tint, size = 18.dp) },
+            icon = { tint -> SearchIcon(tint = tint, size = 16.dp) },
             modifier = Modifier.weight(1f),
         )
-        UnderlineTabItem(
+        SidebarTabItem(
             label = "Peers",
             selected = active == ActivityItem.KEYRING,
             onClick = { onSelect(ActivityItem.KEYRING) },
-            icon = { tint -> KeyringIcon(tint = tint, size = 18.dp) },
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-@Composable
-internal fun RightUnderlineTabBar(
-    active: InspectorTab,
-    onSelect: (InspectorTab) -> Unit,
-) {
-    Row(modifier = Modifier.fillMaxWidth().height(48.dp)) {
-        UnderlineTabItem(
-            label = "Info",
-            selected = active == InspectorTab.METADATA,
-            onClick = { onSelect(InspectorTab.METADATA) },
-            icon = { tint -> TreeDocumentIcon(tint = tint, size = 16.dp) },
-            modifier = Modifier.weight(1f),
-        )
-        UnderlineTabItem(
-            label = "Outline",
-            selected = active == InspectorTab.OUTLINE,
-            onClick = { onSelect(InspectorTab.OUTLINE) },
-            icon = { tint -> ToolWindowOutlineIcon(tint = tint, size = 16.dp) },
-            modifier = Modifier.weight(1f),
-        )
-        UnderlineTabItem(
-            label = "Peers",
-            selected = active == InspectorTab.ROSTER,
-            onClick = { onSelect(InspectorTab.ROSTER) },
             icon = { tint -> KeyringIcon(tint = tint, size = 16.dp) },
             modifier = Modifier.weight(1f),
         )
-        UnderlineTabItem(
+    }
+}
+
+@Composable
+internal fun RightSidebarTabBar(
+    active: InspectorTab,
+    onSelect: (InspectorTab) -> Unit,
+) {
+    val spacing = LavaTheme.spacing
+    Row(
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(horizontal = spacing.sm, vertical = spacing.xxs)
+                .height(spacing.editorTabBarHeightDesktop),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
+        SidebarTabItem(
+            label = "Info",
+            selected = active == InspectorTab.METADATA,
+            onClick = { onSelect(InspectorTab.METADATA) },
+            icon = { tint -> TreeDocumentIcon(tint = tint, size = 14.dp) },
+            modifier = Modifier.weight(1f),
+        )
+        SidebarTabItem(
+            label = "Outline",
+            selected = active == InspectorTab.OUTLINE,
+            onClick = { onSelect(InspectorTab.OUTLINE) },
+            icon = { tint -> ToolWindowOutlineIcon(tint = tint, size = 14.dp) },
+            modifier = Modifier.weight(1f),
+        )
+        SidebarTabItem(
+            label = "Peers",
+            selected = active == InspectorTab.ROSTER,
+            onClick = { onSelect(InspectorTab.ROSTER) },
+            icon = { tint -> KeyringIcon(tint = tint, size = 14.dp) },
+            modifier = Modifier.weight(1f),
+        )
+        SidebarTabItem(
             label = "Links",
             selected = active == InspectorTab.BACKLINKS,
             onClick = { onSelect(InspectorTab.BACKLINKS) },
-            icon = { tint -> BacklinksIcon(tint = tint, size = 16.dp) },
+            icon = { tint -> BacklinksIcon(tint = tint, size = 14.dp) },
             modifier = Modifier.weight(1f),
         )
     }
 }
 
 @Composable
-private fun UnderlineTabItem(
+private fun SidebarTabItem(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -257,36 +282,57 @@ private fun UnderlineTabItem(
     modifier: Modifier = Modifier,
 ) {
     val colors = LavaTheme.colors
-    val tint = if (selected) colors.accentPrimary else colors.textSecondary
+    val spacing = LavaTheme.spacing
+    val typography = LavaTheme.typography
 
-    Column(
-        modifier = modifier.fillMaxHeight().clickable(role = Role.Tab, onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Spacer(modifier = Modifier.weight(1f))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            icon(tint)
-            LavaText(
-                text = label,
-                style =
-                    LavaTheme.typography.labelMedium.copy(
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    ),
-                color = tint,
-                maxLines = 1,
-            )
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+
+    val tabShape = RoundedCornerShape(spacing.smallCornerRadius)
+    val background =
+        when {
+            selected -> colors.accentSelected
+            isHovered -> colors.surfaceElevated
+            else -> Color.Transparent
         }
-        Spacer(modifier = Modifier.weight(1f))
-        Box(
-            modifier =
-                Modifier.fillMaxWidth(0.75f)
-                    .height(2.5.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) colors.accentPrimary else Color.Transparent),
+    val borderColor =
+        when {
+            selected -> colors.accentPrimary.copy(alpha = ACTIVE_TAB_BORDER_ALPHA)
+            else -> Color.Transparent
+        }
+    val tint = if (selected) colors.textPrimary else colors.textSecondary
+
+    Row(
+        modifier =
+            modifier
+                .padding(vertical = spacing.xs)
+                .fillMaxHeight()
+                .clip(tabShape)
+                .background(background, tabShape)
+                .border(1.dp, borderColor, tabShape)
+                .hoverable(interactionSource)
+                .selectable(
+                    selected = selected,
+                    onClick = onClick,
+                    role = Role.Tab,
+                    interactionSource = interactionSource,
+                    indication = null,
+                )
+                .padding(horizontal = spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.xs, Alignment.CenterHorizontally),
+    ) {
+        icon(tint)
+        LavaText(
+            text = label,
+            style =
+                typography.labelMedium.copy(
+                    lineHeight = typography.labelMedium.fontSize,
+                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                ),
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

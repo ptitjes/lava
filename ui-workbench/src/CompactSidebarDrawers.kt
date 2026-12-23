@@ -327,8 +327,8 @@ private fun CompactLeftSidebar(
             modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.xs),
         )
 
-        // Underline icon+label tab row
-        LeftUnderlineTabBar(
+        // Narrow Jewel-like icon+label tab row
+        LeftSidebarTabBar(
             active = state.activeActivity,
             onSelect = { state.eventSink(WorkbenchScreen.Event.SelectActivity(it)) },
         )
@@ -399,7 +399,7 @@ private fun CompactRightSidebar(
             }
         }
 
-        RightUnderlineTabBar(
+        RightSidebarTabBar(
             active = state.activeInspectorTab,
             onSelect = { state.eventSink(WorkbenchScreen.Event.SelectInspectorTab(it)) },
         )
