@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.core.text.md
 
 import io.github.ptitjes.lava.core.text.RichTextEditor
 import io.github.ptitjes.lava.core.text.base.BlockId
+import io.github.ptitjes.lava.core.text.base.BlockRange
 import io.github.ptitjes.lava.core.text.base.ExpandBehavior
 import io.github.ptitjes.lava.core.text.base.MarkdownBlock
 import io.github.ptitjes.lava.core.text.base.MarkdownSpan
@@ -394,18 +395,148 @@ public fun <B : MarkdownBlock<B>, S> RichTextEditor<B, S>.indentBlock(blockId: B
 }
 
 /**
- * Outdent [blockId] by removing its innermost wrapper and rebinding any trailing contiguous
- * continuation blocks that shared the removed wrapper's [WrapperId].
+ * Outdent [blockId] by one structural level:
+ * - When [blockId] opens a nested [MdBlockWrapper.ListItem] directly inside a parent
+ *   [MdBlockWrapper.ListItem], promotes it up one list level (preserving its own list kind and
+ *   checked state), moves any contiguous continuation/descendant blocks of that item out one level,
+ *   and reparents any trailing contiguous siblings under the promoted item.
+ * - Otherwise, removes its innermost wrapper and rebinds (or promotes, for directly nested list
+ *   children) any trailing contiguous blocks that shared the removed wrapper's [WrapperId].
  */
 public fun <B : MarkdownBlock<B>, S> RichTextEditor<B, S>.outdentBlock(blockId: BlockId): Boolean {
     val block = blockById(blockId) ?: return false
     val wrappers = block.attributes.wrappers
     if (wrappers.isEmpty()) return false
-    val dropped = wrappers.last()
-    val droppedDepth = wrappers.lastIndex
+    val depth = wrappers.lastIndex
+    val last = wrappers[depth]
+    val prevWrappers =
+        if (block.blockIndex > 0) blockByIndex(block.blockIndex - 1).attributes.wrappers else null
+
+    if (opensNestedListItem(prevWrappers, wrappers)) {
+        return outdentNestedListItem(
+            block = block,
+            prevWrappers = prevWrappers,
+            wrappers = wrappers,
+            last = last as MdBlockWrapper.ListItem,
+        )
+    }
+
     val ok = updateBlock(blockId, block.attributes.withWrappers(wrappers.dropLast(1)))
-    rebindTrailingContiguousWrappersAfter(block.blockIndex, droppedDepth, dropped.id)
+    if (
+        last is MdBlockWrapper.ListItem &&
+            hasDirectlyNestedTrailingListChild(block.blockIndex, depth, last.id)
+    ) {
+        promoteTrailingNestedChildrenAfterListUnwrap(
+            startIdx = block.blockIndex + 1,
+            droppedDepth = depth,
+            droppedId = last.id,
+        )
+    } else {
+        rebindTrailingContiguousWrappersAfter(block.blockIndex, depth, last.id)
+    }
     return ok
+}
+
+private fun opensNestedListItem(
+    prevWrappers: List<MdBlockWrapper>?,
+    wrappers: List<MdBlockWrapper>,
+): Boolean {
+    val depth = wrappers.lastIndex
+    return depth >= 1 &&
+        wrappers[depth] is MdBlockWrapper.ListItem &&
+        wrappers[depth - 1] is MdBlockWrapper.ListItem &&
+        WrapperProjection.opensNewContainerAtDepth(prevWrappers, wrappers, depth)
+}
+
+private fun <B : MarkdownBlock<B>, S> RichTextEditor<B, S>.outdentNestedListItem(
+    block: BlockRange<B>,
+    prevWrappers: List<MdBlockWrapper>?,
+    wrappers: List<MdBlockWrapper>,
+    last: MdBlockWrapper.ListItem,
+): Boolean {
+    val depth = wrappers.lastIndex
+    val parentDepth = depth - 1
+    val parent = wrappers[parentDepth]
+    val promotedId =
+        if (prevWrappers?.getOrNull(parentDepth)?.id == last.id) {
+            WrapperId.random()
+        } else {
+            last.id
+        }
+    val promoted = last.copy(id = promotedId, ordinal = null)
+    val newWrappers = wrappers.subList(0, parentDepth) + promoted
+    val ok = updateBlock(block.id, block.attributes.withWrappers(newWrappers))
+    reparentTrailingBlocksAfterNestedListOutdent(
+        blockIndex = block.blockIndex,
+        parentDepth = parentDepth,
+        parentId = parent.id,
+        childDepth = depth,
+        childId = last.id,
+        promoted = promoted,
+    )
+    return ok
+}
+
+private fun <B : MarkdownBlock<B>, S> RichTextEditor<B, S>.hasDirectlyNestedTrailingListChild(
+    blockIndex: Int,
+    droppedDepth: Int,
+    droppedId: WrapperId,
+): Boolean {
+    val startIdx = blockIndex + 1
+    if (startIdx >= blockCount) return false
+    val firstNextWrappers = blockByIndex(startIdx).attributes.wrappers
+    return droppedDepth < firstNextWrappers.size &&
+        firstNextWrappers[droppedDepth].id == droppedId &&
+        firstNextWrappers.size > droppedDepth + 1 &&
+        firstNextWrappers[droppedDepth + 1] is MdBlockWrapper.ListItem
+}
+
+private fun <B : MarkdownBlock<B>, S> RichTextEditor<B, S>
+    .reparentTrailingBlocksAfterNestedListOutdent(
+    blockIndex: Int,
+    parentDepth: Int,
+    parentId: WrapperId,
+    childDepth: Int,
+    childId: WrapperId,
+    promoted: MdBlockWrapper.ListItem,
+) {
+    val startIdx = blockIndex + 1
+    val totalBlocks = blockCount
+    if (startIdx >= totalBlocks) return
+    var inChildSubtree = true
+    for (i in startIdx until totalBlocks) {
+        val trailing = blockByIndex(i)
+        val w = trailing.attributes.wrappers
+        if (parentDepth >= w.size || w[parentDepth].id != parentId) {
+            break
+        }
+        val updatedWrappers =
+            if (inChildSubtree && childDepth < w.size && w[childDepth].id == childId) {
+                w.subList(0, parentDepth) + promoted + w.subList(childDepth + 1, w.size)
+            } else {
+                inChildSubtree = false
+                w.subList(0, parentDepth) + promoted + w.subList(parentDepth + 1, w.size)
+            }
+        updateBlock(trailing.id, trailing.attributes.withWrappers(updatedWrappers))
+    }
+}
+
+private fun <B : MarkdownBlock<B>, S> RichTextEditor<B, S>
+    .promoteTrailingNestedChildrenAfterListUnwrap(
+    startIdx: Int,
+    droppedDepth: Int,
+    droppedId: WrapperId,
+) {
+    val totalBlocks = blockCount
+    for (i in startIdx until totalBlocks) {
+        val trailing = blockByIndex(i)
+        val w = trailing.attributes.wrappers
+        if (droppedDepth >= w.size || w[droppedDepth].id != droppedId) {
+            break
+        }
+        val updatedWrappers = w.subList(0, droppedDepth) + w.subList(droppedDepth + 1, w.size)
+        updateBlock(trailing.id, trailing.attributes.withWrappers(updatedWrappers))
+    }
 }
 
 /**
