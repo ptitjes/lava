@@ -235,5 +235,27 @@ val UiContractsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             onNodeWithText("Back").performClick()
             assertTrue(dismissed)
         }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("presents animated compact Settings overlay without host header.") {
+            setContent {
+                LavaTheme {
+                    Box(modifier = Modifier.size(360.dp, 640.dp)) {
+                        DefaultWorkbenchShellHost.OverlayHost(
+                            overlay = WorkbenchOverlay.Settings,
+                            onDismiss = {},
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                LavaText("Settings Content")
+                            }
+                        }
+                    }
+                }
+            }
+
+            waitForIdle()
+            onNodeWithText("Settings Content").assertExists()
+            onNodeWithText("Back").assertDoesNotExist()
+        }
     }
 }
