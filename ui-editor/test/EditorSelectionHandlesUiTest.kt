@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.ui.editor
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -10,9 +11,11 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.controller.TextEditorController
 import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
 import io.github.ptitjes.lava.core.editor.model.EditorMode
+import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.text.Text
 import io.github.ptitjes.lava.ui.kit.LavaUiCapabilities
 import io.github.ptitjes.lava.ui.kit.LavaWidthClass
@@ -145,6 +148,64 @@ val EditorSelectionHandlesUiTest by testSuite(testConfig = TestConfig.composeUiT
                 val updatedOverlay = controller.activeOverlay.value as ActiveEditorOverlay.InlineActionBar
                 assertTrue(updatedOverlay.selectionRange.last > initialOverlay.selectionRange.last)
                 assertEquals(controller.selection.value.range, updatedOverlay.selectionRange)
+            } finally {
+                controller.close()
+            }
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("moves caret to empty second list item when tapping under caret handle.") {
+            val md =
+                """
+                ## Beyond Meat
+
+                - Steak: CT 1x2
+                - 
+
+                ## Accro
+                """
+                    .trimIndent()
+            val doc = MarkdownCodec.parse("peer-a", md)
+            val controller = MdEditorController(document = doc)
+
+            try {
+                setContent {
+                    CompositionLocalProvider(
+                        LocalLavaUiCapabilities provides
+                            LavaUiCapabilities(
+                                widthClass = LavaWidthClass.Compact,
+                                isTouchPlatform = true,
+                            ),
+                    ) {
+                        LavaTheme {
+                            MdEditorView(controller = controller)
+                        }
+                    }
+                }
+
+                waitForIdle()
+                val rope = controller.rope.value
+                val firstItem = rope.blockByIndex(1)
+                val emptySecondItem = rope.blockByIndex(2)
+                assertEquals("Steak: CT 1x2", rope.text(firstItem.charRange))
+                assertTrue(emptySecondItem.charRange.isEmpty())
+
+                // Focus the editor and place the caret at the end of the first list item.
+                onNodeWithText("Steak: CT 1x2").performClick()
+                waitForIdle()
+                val endOfFirstItem = firstItem.charRange.last + 1
+                controller.setCollapsedCaret(endOfFirstItem)
+                waitForIdle()
+                onNodeWithContentDescription("Caret handle").assertExists()
+
+                // Tap inside the caret handle's bounds directly over the empty second list item.
+                onNodeWithContentDescription("Caret handle").performTouchInput {
+                    click(Offset(x = centerX, y = 10f))
+                }
+                waitForIdle()
+
+                assertTrue(controller.selection.value.isCollapsed)
+                assertEquals(emptySecondItem.charRange.first, controller.selection.value.focus.index)
             } finally {
                 controller.close()
             }
