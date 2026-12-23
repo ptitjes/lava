@@ -416,7 +416,6 @@ public fun TextEditorView(
                             onRequestFocus()
                         },
                         scrollState = compactToolbarScrollState,
-                        trailingActions = trailingToolbarActions,
                     )
                 }
             }

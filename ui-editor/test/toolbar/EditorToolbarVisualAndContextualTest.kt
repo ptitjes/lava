@@ -682,7 +682,15 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
                                     isTouchPlatform = true,
                                 ),
                         ) {
-                            MdEditorView(controller = ctrl)
+                            MdEditorView(
+                                controller = ctrl,
+                                trailingToolbarActions = {
+                                    LavaText(
+                                        text = "Trailing",
+                                        modifier = Modifier.testTag("trailing_marker"),
+                                    )
+                                },
+                            )
                         }
                     }
                 }
@@ -703,6 +711,7 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
                 onNodeWithTag("toolbar_horizontal_rule").performScrollTo().assertIsDisplayed()
                 onNodeWithTag("toolbar_mode_edit", useUnmergedTree = true).assertDoesNotExist()
                 onNodeWithTag("toolbar_mode_view", useUnmergedTree = true).assertDoesNotExist()
+                onNodeWithTag("trailing_marker", useUnmergedTree = true).assertDoesNotExist()
             } finally {
                 ctrl.close()
             }

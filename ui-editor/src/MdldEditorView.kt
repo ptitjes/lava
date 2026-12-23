@@ -712,7 +712,6 @@ public fun MdLdEditorView(
                                 },
                             )
                         },
-                        trailingActions = trailingToolbarActions,
                     )
                 }
             }
