@@ -146,6 +146,43 @@ val MarkdownCodecAndTocTest by testSuite {
             assertTrue(reparsedProj[3].opensContainerAt(0))
         }
 
+        test("serializes nested list items with 4-space indentation and no extra blank lines.") {
+            val md = """
+                - Parent bullet
+                    - Child bullet 1
+                        - Grandchild bullet
+                    - Child bullet 2
+                - Second parent
+                1. Ordered parent
+                    1. Ordered child 1
+                    2. Ordered child 2
+                - [ ] Task parent
+                    - [x] Task child
+            """.trimIndent()
+
+            val doc = MarkdownCodec.parse("peer-a", md)
+            val serialized = MarkdownCodec.serialize(doc.currentView)
+            assertEquals(md, serialized)
+        }
+
+        test("uses 4-space indentation for continuation blocks inside a list item while keeping blank line separators.") {
+            val md = """
+                - First paragraph
+
+                    Second paragraph
+
+                    ```bash
+                    echo "inside"
+                    ```
+                    - Nested child after code block
+                - Next sibling
+            """.trimIndent()
+
+            val doc = MarkdownCodec.parse("peer-a", md)
+            val serialized = MarkdownCodec.serialize(doc.currentView)
+            assertEquals(md, serialized)
+        }
+
         test("insertMarkdown inserts parsed blocks and spans at arbitrary caret offset.") {
             val doc = MdRichText("peer-a")
             doc.edit(coalesce = false) {
