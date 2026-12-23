@@ -10,6 +10,11 @@ import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.kotest.assertions.nondeterministic.until
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.store.InMemoryDurableStore
@@ -406,6 +411,67 @@ val TreeWorkspaceHierarchyTest by testSuite {
             val updatedTxtMeta = store.read(DurableStoreKeys.docMeta(DocId("doc-txt-1")))
             assertNotNull(updatedTxtMeta)
             assertEquals(DocTypeIds.TEXT, updatedTxtMeta.docTypeId)
+
+            treeStore.close()
+        }
+    }
+
+    testSuite("Deletion events") {
+        test("emits NodeDeleted with docId for deleted documents and nested folder doc refs.") {
+            val store = InMemoryDurableStore()
+            val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-test-1"))
+            val root = treeStore.createRoot("Docs Root", rootId = RootId("root-del"))
+            val folder = treeStore.createFolder(root.rootId, "Archive")
+            val topDoc =
+                treeStore.createDocRef(
+                    rootId = root.rootId,
+                    docId = DocId("doc-top"),
+                    name = "Top",
+                    docTypeId = DocTypeIds.Markdown,
+                )
+            val nestedDoc =
+                treeStore.createDocRef(
+                    rootId = root.rootId,
+                    docId = DocId("doc-nested"),
+                    name = "Nested",
+                    docTypeId = DocTypeIds.Markdown,
+                    parentFolderId = folder.nodeId,
+                )
+
+            val received = mutableListOf<TreeChangeEvent.NodeDeleted>()
+            val collector = async {
+                treeStore.treeEvents.filterIsInstance<TreeChangeEvent.NodeDeleted>().take(3).toList()
+            }
+            yield()
+
+            assertTrue(treeStore.deleteNode(root.rootId, topDoc.nodeId))
+            assertTrue(treeStore.deleteNode(root.rootId, folder.nodeId))
+
+            received.addAll(collector.await())
+            assertTrue(
+                received.any {
+                    it.rootId == root.rootId &&
+                        it.nodeId == topDoc.nodeId &&
+                        it.parentId == null &&
+                        it.docId == DocId("doc-top")
+                },
+            )
+            assertTrue(
+                received.any {
+                    it.rootId == root.rootId &&
+                        it.nodeId == folder.nodeId &&
+                        it.parentId == null &&
+                        it.docId == null
+                },
+            )
+            assertTrue(
+                received.any {
+                    it.rootId == root.rootId &&
+                        it.nodeId == nestedDoc.nodeId &&
+                        it.parentId == folder.nodeId &&
+                        it.docId == DocId("doc-nested")
+                },
+            )
 
             treeStore.close()
         }
