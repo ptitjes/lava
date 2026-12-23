@@ -1209,26 +1209,67 @@ public class LavaTreeStore(
         scope
             .async {
                 val root = getOrOpenRoot(rootId) ?: return@async false
+                val existingNode = root.getNode(nodeId)
+                val deletedSubtreeDocRefs =
+                    if (existingNode is LavaTreeNode.Folder) {
+                        collectSubtreeDocRefs(root, existingNode.nodeId)
+                    } else {
+                        emptyList()
+                    }
                 val changed = root.deleteNode(nodeId)
                 if (changed) {
                     val nodes = buildTreeNodesFromRoot(root)
                     val (flow, _) = getOrCreateTreeFlow(rootId)
                     flow.update { nodes }
 
+                    val remainingDocIds = root.docIds()
+                    val docId =
+                        when (existingNode) {
+                            is LavaTreeNode.DocRefNode -> existingNode.docId
+                            is LavaTreeNode.DocAliasNode ->
+                                existingNode.docId.takeIf { it !in remainingDocIds }
+                            else -> null
+                        }
                     _treeEvents.tryEmit(
-                        TreeChangeEvent.NodeMutated(
+                        TreeChangeEvent.NodeDeleted(
                             rootId = rootId,
                             nodeId = nodeId,
-                            docId = null,
-                            title = null,
-                            causalWatermark = root.tree.lamportClock.toInt(),
-                            isLocal = true,
+                            parentId = existingNode?.parentId,
+                            docId = docId,
                         ),
                     )
+                    for (docRef in deletedSubtreeDocRefs) {
+                        _treeEvents.tryEmit(
+                            TreeChangeEvent.NodeDeleted(
+                                rootId = rootId,
+                                nodeId = docRef.nodeId,
+                                parentId = docRef.parentId,
+                                docId = docRef.docId,
+                            ),
+                        )
+                    }
                 }
                 changed
             }
             .await()
+
+    private fun collectSubtreeDocRefs(
+        root: LavaRoot,
+        folderId: String,
+    ): List<LavaTreeNode.DocRefNode> {
+        val docRefs = mutableListOf<LavaTreeNode.DocRefNode>()
+        fun visit(parentId: String) {
+            for (child in root.listChildren(parentId)) {
+                when (child) {
+                    is LavaTreeNode.DocRefNode -> docRefs.add(child)
+                    is LavaTreeNode.Folder -> visit(child.nodeId)
+                    is LavaTreeNode.DocAliasNode -> {}
+                }
+            }
+        }
+        visit(folderId)
+        return docRefs
+    }
 
     override suspend fun setPinned(rootId: RootId, nodeId: String, pinned: Boolean): Unit =
         scope
