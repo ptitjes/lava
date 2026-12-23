@@ -498,6 +498,34 @@ public fun RefreshIcon(
 }
 
 @Composable
+public fun ExpandAllIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = LavaTheme.colors.textPrimary,
+    size: Dp = 16.dp,
+) {
+    LavaVectorIcon(
+        imageVector = LavaIcons.expandAll,
+        contentDescription = null,
+        modifier = modifier.size(size),
+        tint = tint,
+    )
+}
+
+@Composable
+public fun CollapseAllIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = LavaTheme.colors.textPrimary,
+    size: Dp = 16.dp,
+) {
+    LavaVectorIcon(
+        imageVector = LavaIcons.collapseAll,
+        contentDescription = null,
+        modifier = modifier.size(size),
+        tint = tint,
+    )
+}
+
+@Composable
 public fun LavaLogoIcon(
     modifier: Modifier = Modifier,
     size: Dp = 24.dp,

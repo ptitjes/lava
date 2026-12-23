@@ -55,6 +55,10 @@ public val LocalToolWindowActionButtonSize: ProvidableCompositionLocal<Dp?> = co
     null
 }
 
+public val LocalToolWindowActionIconSize: ProvidableCompositionLocal<Dp?> = compositionLocalOf {
+    null
+}
+
 @Composable
 public fun ToolWindowActionButton(
     onClick: () -> Unit,
