@@ -169,11 +169,22 @@ public class EditorGridPresenter(
             val targetDocId = screen.initialDocId
             if (!targetRootId.isNullOrBlank() && !targetDocId.isNullOrBlank()) {
                 val title = treeState.resolveTitle(targetRootId, targetDocId, targetDocId)
+                val docTypeId =
+                    treeState.treeNodesByRoot[targetRootId]?.firstNotNullOfOrNull { node ->
+                        when (node) {
+                            is TreeNodeItemState.DocRef ->
+                                if (node.docId.value == targetDocId) node.docTypeId.value else null
+                            is TreeNodeItemState.DocAlias ->
+                                if (node.docId.value == targetDocId) node.docTypeId.value else null
+                            else -> null
+                        }
+                    }
                 coordinator.openTab(
                     rootId = targetRootId.toRootId(),
                     docId = targetDocId.toDocId(),
                     title = title,
                     isPreview = false,
+                    docTypeId = docTypeId,
                 )
             }
         }

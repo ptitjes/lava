@@ -594,6 +594,7 @@ public class WorkbenchPresenter(
                                 rootId = rootId,
                                 docId = newDoc.docId,
                                 title = title,
+                                docTypeId = DocTypeIds.Text.value,
                             )
                             navHistory.recordNavigation(
                                 rootId = rootId.value,
@@ -626,6 +627,7 @@ public class WorkbenchPresenter(
                                 rootId = rootId,
                                 docId = newDoc.docId,
                                 title = effectiveTitle,
+                                docTypeId = event.docTypeId,
                             )
                             navHistory.recordNavigation(
                                 rootId = rootId.value,

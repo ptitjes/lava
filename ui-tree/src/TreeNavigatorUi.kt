@@ -367,6 +367,7 @@ public fun TreeNavigatorUi(
                         },
                         dropTarget = drag?.dropTarget,
                         isDragged = drag?.draggedNodeId == row.id,
+                        stageAdapters = state.stageAdapters,
                     )
                 }
             }

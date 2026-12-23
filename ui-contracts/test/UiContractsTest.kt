@@ -48,14 +48,6 @@ val UiContractsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         }
     }
 
-    testSuite("Tree utilities") {
-        test("calculates base name selection range excluding file extension.") {
-            assertEquals(0 to 8, calculateBaseNameSelection("document.mdld"))
-            assertEquals(0 to 4, calculateBaseNameSelection("file.txt"))
-            assertEquals(0 to 6, calculateBaseNameSelection("README"))
-        }
-    }
-
     testSuite("CommandPaletteCatalog") {
         test("filters commands by query and returns all defaults when empty.") {
             val filtered = CommandPaletteCatalog.filter("sidebar")

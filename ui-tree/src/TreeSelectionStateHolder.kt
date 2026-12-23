@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.ptitjes.lava.ui.contracts.TreeItemRow
 import io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen
-import io.github.ptitjes.lava.ui.contracts.calculateBaseNameSelection
 import io.github.ptitjes.lava.ui.contracts.name
 
 internal class TreeSelectionStateHolder(
@@ -149,13 +148,12 @@ internal class TreeSelectionStateHolder(
     fun startRenaming(linearizedItems: List<TreeItemRow>, nodeId: String) {
         val row = linearizedItems.firstOrNull { it.id == nodeId }
         if (row != null) {
-            val (start, end) = calculateBaseNameSelection(row.name)
             renaming =
                 TreeNavigatorScreen.RenamingState(
                     nodeId = nodeId,
                     initialText = row.name,
-                    selectionStart = start,
-                    selectionEnd = end,
+                    selectionStart = 0,
+                    selectionEnd = row.name.length,
                 )
         }
     }

@@ -34,6 +34,7 @@ public enum class DockQuadrant {
  * @property rootId The Root owning the document
  * @property docId The immutable document identifier
  * @property title Human-readable document title
+ * @property docTypeId Optional document type identifier used for icon rendering
  * @property isPinned Whether the tab is permanently pinned
  * @property isPreview Whether the tab is a transient single-click preview
  */
@@ -45,6 +46,7 @@ public data class EditorTab(
     val title: String,
     val isPinned: Boolean = false,
     val isPreview: Boolean = false,
+    val docTypeId: String? = null,
 )
 
 /** Binary Space Partitioning (BSP) tree node representing the editor layout. */

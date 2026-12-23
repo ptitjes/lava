@@ -36,7 +36,6 @@ import us.tractat.kuilt.store.DurableStore
 public class MdDocumentTypeHandler : DocumentTypeHandler<MdRichText> {
 
     override val docTypeId: DocTypeId = DocTypeIds.Markdown
-    override val defaultFileExtension: String = "md"
 
     override fun createDocument(replicaId: ReplicaId): MdRichText =
         MdRichText(replicaId = replicaId)

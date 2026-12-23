@@ -33,7 +33,6 @@ import us.tractat.kuilt.store.DurableStore
 public class TextDocumentTypeHandler : DocumentTypeHandler<Text> {
 
     override val docTypeId: DocTypeId = DocTypeIds.Text
-    override val defaultFileExtension: String = "txt"
 
     override fun createDocument(replicaId: ReplicaId): Text = Text(replicaId = replicaId)
 

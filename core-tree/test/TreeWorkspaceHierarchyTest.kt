@@ -352,8 +352,8 @@ val TreeWorkspaceHierarchyTest by testSuite {
         }
     }
 
-    testSuite("Document types and extension renaming") {
-        test("persists metadata for text, markdown, and mdld documents and updates docTypeId on rename.") {
+    testSuite("Document types and renaming") {
+        test("persists metadata for text, markdown, and mdld documents and preserves docTypeId on rename.") {
             val store = InMemoryDurableStore()
             val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-test-1"))
             val root = treeStore.createRoot("Docs Root", rootId = RootId("root-docs"))
@@ -362,21 +362,21 @@ val TreeWorkspaceHierarchyTest by testSuite {
                 treeStore.createDocRef(
                     rootId = root.rootId,
                     docId = DocId("doc-txt-1"),
-                    name = "Notes.txt",
+                    name = "Notes",
                     docTypeId = DocTypeIds.Text,
                 )
             val docMd =
                 treeStore.createDocRef(
                     rootId = root.rootId,
                     docId = DocId("doc-md-1"),
-                    name = "Guide.md",
+                    name = "Guide",
                     docTypeId = DocTypeIds.Markdown,
                 )
             val docMdLd =
                 treeStore.createDocRef(
                     rootId = root.rootId,
                     docId = DocId("doc-mdld-1"),
-                    name = "Spec.mdld",
+                    name = "Spec",
                     docTypeId = DocTypeIds.MarkdownLd,
                 )
 
@@ -393,19 +393,19 @@ val TreeWorkspaceHierarchyTest by testSuite {
             assertNotNull(mdldMeta)
             assertEquals(DocTypeIds.MARKDOWN_LD, mdldMeta.docTypeId)
 
-            // Rename Notes.txt -> Notes.md
-            val renamedToMd = treeStore.renameNode(root.rootId, docTxt.nodeId, "Notes.md")
-            assertTrue(renamedToMd)
+            // Renaming does not alter docTypeId even if the new name has an extension suffix
+            val renamed = treeStore.renameNode(root.rootId, docTxt.nodeId, "Notes.md")
+            assertTrue(renamed)
 
             val treeFlow = treeStore.observeTree(root.rootId)
             until(5.seconds) {
                 treeFlow.value.find { it.nodeId == docTxt.nodeId }?.name == "Notes.md" &&
-                    (treeFlow.value.find { it.nodeId == docTxt.nodeId } as? TreeNodeItemState.DocRef)?.docTypeId == DocTypeIds.Markdown
+                    (treeFlow.value.find { it.nodeId == docTxt.nodeId } as? TreeNodeItemState.DocRef)?.docTypeId == DocTypeIds.Text
             }
 
             val updatedTxtMeta = store.read(DurableStoreKeys.docMeta(DocId("doc-txt-1")))
             assertNotNull(updatedTxtMeta)
-            assertEquals(DocTypeIds.MARKDOWN, updatedTxtMeta.docTypeId)
+            assertEquals(DocTypeIds.TEXT, updatedTxtMeta.docTypeId)
 
             treeStore.close()
         }

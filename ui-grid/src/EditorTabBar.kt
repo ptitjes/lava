@@ -35,6 +35,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.ui.contracts.DockQuadrant
 import io.github.ptitjes.lava.ui.contracts.EditorGridScreen
 import io.github.ptitjes.lava.ui.contracts.EditorTab
@@ -228,13 +229,10 @@ public fun EditorTabItem(
         ) {
             // File Type Icon
             val iconTint = if (isActive) colors.textPrimary else colors.textSecondary
-            when {
-                tab.title.endsWith(".mdld", ignoreCase = true) ->
-                    TreeMarkdownLdDocumentIcon(tint = iconTint, size = 16.dp)
-                tab.title.endsWith(".md", ignoreCase = true) ->
-                    TreeMarkdownDocumentIcon(tint = iconTint, size = 16.dp)
-                tab.title.endsWith(".txt", ignoreCase = true) ->
-                    TreeTextDocumentIcon(tint = iconTint, size = 16.dp)
+            when (tab.docTypeId) {
+                DocTypeIds.MARKDOWN_LD -> TreeMarkdownLdDocumentIcon(tint = iconTint, size = 16.dp)
+                DocTypeIds.MARKDOWN -> TreeMarkdownDocumentIcon(tint = iconTint, size = 16.dp)
+                DocTypeIds.TEXT -> TreeTextDocumentIcon(tint = iconTint, size = 16.dp)
                 else -> TreeDocumentIcon(tint = iconTint, size = 16.dp)
             }
 
