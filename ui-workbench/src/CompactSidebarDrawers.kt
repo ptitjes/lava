@@ -376,7 +376,10 @@ private fun CompactRightSidebar(
                 ),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = spacing.md),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = spacing.md, vertical = spacing.xs)
+                    .height(CompactTopIslandButtonSize),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -390,7 +393,7 @@ private fun CompactRightSidebar(
             )
             LavaIconButton(
                 onClick = onDismiss,
-                modifier = Modifier.size(CompactTouchActionSize),
+                modifier = Modifier.size(CompactTopIslandButtonSize),
             ) {
                 CloseIcon(tint = colors.textSecondary, size = 20.dp)
             }

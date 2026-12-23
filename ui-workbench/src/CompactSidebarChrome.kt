@@ -64,7 +64,7 @@ internal fun ProfileAndSettingsRow(
     val displayName = username.trim()
 
     Row(
-        modifier = modifier.fillMaxWidth().height(52.dp),
+        modifier = modifier.fillMaxWidth().height(CompactTopIslandButtonSize),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -106,7 +106,7 @@ internal fun ProfileAndSettingsRow(
         LavaIconButton(
             onClick = onOpenSettings,
             modifier =
-                Modifier.size(CompactTouchActionSize).semantics {
+                Modifier.size(CompactTopIslandButtonSize).semantics {
                     contentDescription = "Settings"
                 },
         ) {
