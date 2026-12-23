@@ -59,7 +59,6 @@ import io.github.ptitjes.lava.ui.kit.LavaActionSheet
 import io.github.ptitjes.lava.ui.kit.LavaBottomSheetDefaults
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaDialog
-import io.github.ptitjes.lava.ui.kit.LavaDropdownMenu
 import io.github.ptitjes.lava.ui.kit.LavaIcon
 import io.github.ptitjes.lava.ui.kit.LavaInputOutline
 import io.github.ptitjes.lava.ui.kit.LavaMenuScope
@@ -74,6 +73,7 @@ import io.github.ptitjes.lava.ui.screens.tree.TreeFolderIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreePersonalRootIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreeRootIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreeSharedRootIcon
+import io.github.ptitjes.lava.ui.screens.workbench.LocalToolWindowActionIconSize
 import io.github.ptitjes.lava.ui.screens.workbench.LocalToolWindowHeaderActions
 import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowActionButton
 import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowAddIcon
@@ -609,8 +609,14 @@ private fun TreeNavigatorHeaderActions(
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
+    val capabilities = LocalLavaUiCapabilities.current
+    val isTouch = capabilities.isTouchPlatform
+    val iconSize = LocalToolWindowActionIconSize.current ?: 16.dp
+    val menuIconSize = if (isTouch) LavaBottomSheetDefaults.IconSize else 14.dp
+    val menuRowSpacing = if (isTouch) spacing.lg else spacing.xs
+    val menuTextStyle = if (isTouch) typography.bodyMedium else typography.bodySmall
 
-    // New Menu (All "new" items in a dropdown)
+    // New Menu (All "new" items in a dropdown on desktop, bottom sheet on touch)
     var isNewMenuOpen by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(isNewMenuOpen) {
         onMenuOpenChange(isNewMenuOpen)
@@ -624,13 +630,14 @@ private fun TreeNavigatorHeaderActions(
             modifier = Modifier.testTag("btn_new_menu"),
             tooltip = "New...",
         ) { tint ->
-            ToolWindowAddIcon(tint = tint, size = 16.dp)
+            ToolWindowAddIcon(tint = tint, size = iconSize)
         }
 
-        LavaDropdownMenu(
+        LavaActionSheet(
             expanded = isNewMenuOpen,
             onDismissRequest = { isNewMenuOpen = false },
-            modifier = Modifier.background(colors.surfaceElevated).testTag("menu_new_items"),
+            title = if (isTouch) "New" else null,
+            modifier = Modifier.testTag("menu_new_items"),
         ) {
             item(
                 modifier = Modifier.testTag("menu_item_new_personal_root"),
@@ -646,15 +653,15 @@ private fun TreeNavigatorHeaderActions(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(menuRowSpacing),
                 ) {
                     TreePersonalRootIcon(
                         tint = colors.accentPrimary,
-                        size = 14.dp,
+                        size = menuIconSize,
                     )
                     LavaText(
                         "New personal root",
-                        style = typography.bodySmall,
+                        style = menuTextStyle,
                         color = colors.textPrimary,
                     )
                 }
@@ -673,15 +680,15 @@ private fun TreeNavigatorHeaderActions(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(menuRowSpacing),
                 ) {
                     TreeSharedRootIcon(
                         tint = colors.accentPrimary,
-                        size = 14.dp,
+                        size = menuIconSize,
                     )
                     LavaText(
                         "New shared root",
-                        style = typography.bodySmall,
+                        style = menuTextStyle,
                         color = colors.textPrimary,
                     )
                 }
@@ -702,17 +709,17 @@ private fun TreeNavigatorHeaderActions(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(menuRowSpacing),
                 ) {
                     TreeFolderIcon(
                         tint =
                             if (activeRootId.isNotBlank()) colors.accentPrimary
                             else colors.textMuted,
-                        size = 14.dp,
+                        size = menuIconSize,
                     )
                     LavaText(
                         "New folder",
-                        style = typography.bodySmall,
+                        style = menuTextStyle,
                         color =
                             if (activeRootId.isNotBlank()) colors.textPrimary else colors.textMuted,
                     )
@@ -736,17 +743,17 @@ private fun TreeNavigatorHeaderActions(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        horizontalArrangement = Arrangement.spacedBy(menuRowSpacing),
                     ) {
                         adapter.RenderIcon(
                             tint =
                                 if (activeRootId.isNotBlank()) colors.accentPrimary
                                 else colors.textMuted,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(menuIconSize),
                         )
                         LavaText(
                             adapter.displayName,
-                            style = typography.bodySmall,
+                            style = menuTextStyle,
                             color =
                                 if (activeRootId.isNotBlank()) colors.textPrimary
                                 else colors.textMuted,
@@ -763,20 +770,22 @@ private fun TreeNavigatorHeaderActions(
         modifier = Modifier.testTag("btn_join_shared_root"),
         tooltip = "Join Shared Root",
     ) { tint ->
-        ToolWindowJoinRootIcon(tint = tint, size = 16.dp)
+        ToolWindowJoinRootIcon(tint = tint, size = iconSize)
     }
 
-    Box(
-        modifier = Modifier.width(1.dp).height(16.dp).background(colors.borderSubtle),
-    )
+    if (!isTouch) {
+        Box(
+            modifier = Modifier.width(1.dp).height(16.dp).background(colors.borderSubtle),
+        )
 
-    // Reveal Opened File
-    ToolWindowActionButton(
-        onClick = { state.eventSink(TreeNavigatorScreen.Event.RevealActiveDocument) },
-        modifier = Modifier.testTag("btn_reveal_active_document"),
-        tooltip = "Select Opened File",
-    ) { tint ->
-        ToolWindowRevealIcon(tint = tint, size = 16.dp)
+        // Reveal Opened File
+        ToolWindowActionButton(
+            onClick = { state.eventSink(TreeNavigatorScreen.Event.RevealActiveDocument) },
+            modifier = Modifier.testTag("btn_reveal_active_document"),
+            tooltip = "Select Opened File",
+        ) { tint ->
+            ToolWindowRevealIcon(tint = tint, size = iconSize)
+        }
     }
 
     // Expand All
@@ -785,7 +794,7 @@ private fun TreeNavigatorHeaderActions(
         modifier = Modifier.testTag("btn_expand_all"),
         tooltip = "Expand All",
     ) { tint ->
-        ToolWindowExpandAllIcon(tint = tint, size = 16.dp)
+        ToolWindowExpandAllIcon(tint = tint, size = iconSize)
     }
 
     // Collapse All
@@ -794,7 +803,7 @@ private fun TreeNavigatorHeaderActions(
         modifier = Modifier.testTag("btn_collapse_all"),
         tooltip = "Collapse All",
     ) { tint ->
-        ToolWindowCollapseAllIcon(tint = tint, size = 16.dp)
+        ToolWindowCollapseAllIcon(tint = tint, size = iconSize)
     }
 }
 
