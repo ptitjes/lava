@@ -3,7 +3,9 @@ package io.github.ptitjes.lava.ui.kit
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.padding
@@ -250,3 +252,15 @@ public actual fun LavaSwitch(
     modifier: Modifier,
     enabled: Boolean,
 ) = MaterialLavaSwitch(checked, onCheckedChange, modifier, enabled)
+
+@Composable
+public actual fun LavaVerticallyScrollableContainer(
+    scrollState: ScrollableState,
+    modifier: Modifier,
+    scrollbarModifier: Modifier,
+    reverseLayout: Boolean,
+    scrollbarEnabled: Boolean,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Box(modifier = modifier, content = content)
+}

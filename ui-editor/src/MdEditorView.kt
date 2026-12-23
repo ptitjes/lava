@@ -94,6 +94,7 @@ import io.github.ptitjes.lava.ui.editor.toolbar.ItalicIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.LinkIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.StrikethroughIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.UnderlineIcon
+import io.github.ptitjes.lava.ui.kit.LavaVerticallyScrollableContainer
 import io.github.ptitjes.lava.ui.kit.LocalCompactChromeState
 import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.kit.compactChromeScrollTransform
@@ -380,88 +381,95 @@ public fun MdEditorView(
                     PaddingValues(horizontal = spacing.xl, vertical = spacing.lg)
                 }
 
-            LazyColumn(
-                state = listState,
-                contentPadding = editorContentPadding,
-                modifier =
-                    Modifier.fillMaxSize()
-                        .editorPointerSelectionInput(
-                            controller = controller,
-                            layoutRegistry = layoutRegistry,
-                            listState = listState,
-                            onRequestFocus = onRequestFocus,
-                            onCustomClick = { hit, isModPressed ->
-                                // Check if click hits a Link span
-                                val linksAtHit =
-                                    rope.spansAt(hit.documentIndex).mapNotNull {
-                                        (it.payload.style as? MdSpanStyle.Link)?.url
-                                    }
-                                val hitUrl = linksAtHit.firstOrNull()
-                                if (hitUrl != null && (mode == EditorMode.View || isModPressed)) {
-                                    onNavigateToUrl?.invoke(hitUrl)
-                                    true
-                                } else {
-                                    false
-                                }
-                            },
-                        ),
+            LavaVerticallyScrollableContainer(
+                scrollState = listState,
+                modifier = Modifier.fillMaxSize(),
             ) {
-                items(
-                    items = rope.blocks,
-                    key = { block: BlockRange<MdBlock> -> block.id.toString() },
-                ) { block ->
-                    val blockText = rope.text(block.charRange)
-                    val styledRuns =
-                        remember(rope, block) {
-                            controller.styleProvider.provideStyledRuns(rope, block)
-                        }
-                    val blockIme =
-                        if (imeComposition?.blockId == block.id) {
-                            BlockImeOverlay(
-                                offsetInBlock = imeComposition!!.offsetInBlock,
-                                composingText = imeComposition!!.composingText,
-                                compositionSelection = imeComposition!!.compositionSelection,
-                            )
-                        } else {
-                            null
-                        }
-                    val isPulsed = pulsedBlockId == block.id && pulseAlpha.value > 0.01f
+                LazyColumn(
+                    state = listState,
+                    contentPadding = editorContentPadding,
+                    modifier =
+                        Modifier.fillMaxSize()
+                            .editorPointerSelectionInput(
+                                controller = controller,
+                                layoutRegistry = layoutRegistry,
+                                listState = listState,
+                                onRequestFocus = onRequestFocus,
+                                onCustomClick = { hit, isModPressed ->
+                                    // Check if click hits a Link span
+                                    val linksAtHit =
+                                        rope.spansAt(hit.documentIndex).mapNotNull {
+                                            (it.payload.style as? MdSpanStyle.Link)?.url
+                                        }
+                                    val hitUrl = linksAtHit.firstOrNull()
+                                    if (
+                                        hitUrl != null && (mode == EditorMode.View || isModPressed)
+                                    ) {
+                                        onNavigateToUrl?.invoke(hitUrl)
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                },
+                            ),
+                ) {
+                    items(
+                        items = rope.blocks,
+                        key = { block: BlockRange<MdBlock> -> block.id.toString() },
+                    ) { block ->
+                        val blockText = rope.text(block.charRange)
+                        val styledRuns =
+                            remember(rope, block) {
+                                controller.styleProvider.provideStyledRuns(rope, block)
+                            }
+                        val blockIme =
+                            if (imeComposition?.blockId == block.id) {
+                                BlockImeOverlay(
+                                    offsetInBlock = imeComposition!!.offsetInBlock,
+                                    composingText = imeComposition!!.composingText,
+                                    compositionSelection = imeComposition!!.compositionSelection,
+                                )
+                            } else {
+                                null
+                            }
+                        val isPulsed = pulsedBlockId == block.id && pulseAlpha.value > 0.01f
 
-                    RichBlockRow(
-                        blockId = block.id,
-                        blockIndex = block.blockIndex,
-                        charRange = block.charRange,
-                        blockText = blockText,
-                        styledRuns = styledRuns,
-                        selection = selection,
-                        editorMode = mode,
-                        imeOverlay = blockIme,
-                        layoutCache = controller.layoutCache,
-                        layoutRegistry = layoutRegistry,
-                        onToggleTaskChecked = { controller.toggleTaskChecked(it) },
-                        onOpenCodeLanguagePicker = { bId ->
-                            val lang =
-                                (block.attributes.kind as? MdBlockKind.CodeBlock)
-                                    ?.language
-                                    .orEmpty()
-                            controller.openOverlay(
-                                ActiveEditorOverlay.CodeLanguagePicker(
-                                    blockId = bId,
-                                    currentLanguage = lang,
-                                ),
-                            )
-                        },
-                        onCopyCodeBlock = { code ->
-                            clipboardManager.setText(AnnotatedString(code))
-                        },
-                        highlightPulseAlpha = if (isPulsed) pulseAlpha.value else 0f,
-                        isBlockPulsed = isPulsed,
-                        caretAlpha = caretAlpha,
-                    )
-                }
+                        RichBlockRow(
+                            blockId = block.id,
+                            blockIndex = block.blockIndex,
+                            charRange = block.charRange,
+                            blockText = blockText,
+                            styledRuns = styledRuns,
+                            selection = selection,
+                            editorMode = mode,
+                            imeOverlay = blockIme,
+                            layoutCache = controller.layoutCache,
+                            layoutRegistry = layoutRegistry,
+                            onToggleTaskChecked = { controller.toggleTaskChecked(it) },
+                            onOpenCodeLanguagePicker = { bId ->
+                                val lang =
+                                    (block.attributes.kind as? MdBlockKind.CodeBlock)
+                                        ?.language
+                                        .orEmpty()
+                                controller.openOverlay(
+                                    ActiveEditorOverlay.CodeLanguagePicker(
+                                        blockId = bId,
+                                        currentLanguage = lang,
+                                    ),
+                                )
+                            },
+                            onCopyCodeBlock = { code ->
+                                clipboardManager.setText(AnnotatedString(code))
+                            },
+                            highlightPulseAlpha = if (isPulsed) pulseAlpha.value else 0f,
+                            isBlockPulsed = isPulsed,
+                            caretAlpha = caretAlpha,
+                        )
+                    }
 
-                item(key = "editor-footer-spacing") {
-                    Box(modifier = Modifier.height(spacing.xxl))
+                    item(key = "editor-footer-spacing") {
+                        Box(modifier = Modifier.height(spacing.xxl))
+                    }
                 }
             }
 

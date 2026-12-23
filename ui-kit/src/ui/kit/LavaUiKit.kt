@@ -4,7 +4,9 @@ package io.github.ptitjes.lava.ui.kit
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -265,6 +267,23 @@ public expect fun LavaSwitch(
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+)
+
+/**
+ * Vertically scrollable container that renders a native desktop vertical scrollbar (via Jewel on
+ * JVM) when [scrollState] can scroll, and wraps [content] in a [Box] on other platforms.
+ *
+ * This container does not attach a scroll modifier itself; pass the same [scrollState] to the
+ * scrollable child (such as a `LazyColumn`) inside [content].
+ */
+@Composable
+public expect fun LavaVerticallyScrollableContainer(
+    scrollState: ScrollableState,
+    modifier: Modifier = Modifier,
+    scrollbarModifier: Modifier = Modifier,
+    reverseLayout: Boolean = false,
+    scrollbarEnabled: Boolean = true,
+    content: @Composable BoxScope.() -> Unit,
 )
 
 @Composable
