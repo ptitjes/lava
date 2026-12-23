@@ -19,8 +19,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.core.format.markdown.TocNode
+import io.github.ptitjes.lava.core.format.markdown.buildTocTree
 import io.github.ptitjes.lava.core.tree.BacklinkGroupState
 import io.github.ptitjes.lava.core.tree.OutgoingReferenceKind
 import io.github.ptitjes.lava.core.tree.OutgoingReferenceState
@@ -78,8 +82,6 @@ private fun DefaultInspectorContent(
     state: WorkbenchScreen.State,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
     Column(
@@ -88,31 +90,127 @@ private fun DefaultInspectorContent(
     ) {
         when (state.activeInspectorTab) {
             InspectorTab.METADATA -> MetadataInspectorContent(state = state)
-            InspectorTab.OUTLINE -> {
-                LavaText(
-                    text = "DOCUMENT OUTLINE",
-                    style = typography.labelSmall,
-                    color = colors.textMuted,
-                )
-                val activeHeading = state.activeHeading
-                if (activeHeading != null) {
-                    LavaText(
-                        text = activeHeading,
-                        style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.accentPrimary,
-                    )
-                } else {
-                    LavaText(
-                        text = "No headings detected in current document.",
-                        style = typography.bodySmall,
-                        color = colors.textSecondary,
-                    )
-                }
-            }
+            InspectorTab.OUTLINE -> OutlineInspectorContent(state = state)
             InspectorTab.ROSTER -> RosterInspectorContent(state = state)
             InspectorTab.BACKLINKS -> {
                 BacklinksAndLinkedDataContent(state = state)
             }
+        }
+    }
+}
+
+@Composable
+internal fun OutlineInspectorContent(
+    state: WorkbenchScreen.State,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    val spacing = LavaTheme.spacing
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
+        LavaText(
+            text = "DOCUMENT OUTLINE",
+            style = typography.labelSmall,
+            color = colors.textMuted,
+            modifier = Modifier.padding(bottom = spacing.xs),
+        )
+
+        val nodes =
+            if (state.tocTree.isNotEmpty()) {
+                state.tocTree
+            } else {
+                buildTocTree(state.toc)
+            }
+
+        if (nodes.isNotEmpty()) {
+            val activeBlockId = state.activeTocEntry?.blockId
+            OutlineTocBranch(
+                nodes = nodes,
+                depth = 0,
+                activeBlockId = activeBlockId,
+                onSelectHeading = { blockId ->
+                    state.eventSink(WorkbenchScreen.Event.RevealHeading(blockId))
+                },
+            )
+        } else {
+            val activeHeading = state.activeHeading
+            if (activeHeading != null) {
+                LavaText(
+                    text = activeHeading,
+                    style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.accentPrimary,
+                )
+            } else {
+                LavaText(
+                    text = "No headings detected in current document.",
+                    style = typography.bodySmall,
+                    color = colors.textSecondary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OutlineTocBranch(
+    nodes: List<TocNode>,
+    depth: Int,
+    activeBlockId: io.github.ptitjes.lava.core.text.base.BlockId?,
+    onSelectHeading: (io.github.ptitjes.lava.core.text.base.BlockId) -> Unit,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    val rowShape = RoundedCornerShape(4.dp)
+
+    for (node in nodes) {
+        val entry = node.entry
+        val isActive = entry.blockId == activeBlockId
+        val label = entry.title.ifBlank { "(Untitled heading)" }
+        Row(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .clip(rowShape)
+                    .background(if (isActive) colors.accentMuted else Color.Transparent)
+                    .clickable { onSelectHeading(entry.blockId) }
+                    .padding(
+                        start = (8 + depth * 12).dp,
+                        end = 8.dp,
+                        top = 4.dp,
+                        bottom = 4.dp,
+                    ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            LavaText(
+                text = "H${entry.level}",
+                style = typography.labelSmall,
+                color = if (isActive) colors.accentPrimary else colors.textMuted,
+            )
+            LavaText(
+                text = label,
+                style =
+                    if (isActive) {
+                        typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
+                    } else {
+                        typography.bodySmall
+                    },
+                color = if (isActive) colors.accentPrimary else colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (node.children.isNotEmpty()) {
+            OutlineTocBranch(
+                nodes = node.children,
+                depth = depth + 1,
+                activeBlockId = activeBlockId,
+                onSelectHeading = onSelectHeading,
+            )
         }
     }
 }

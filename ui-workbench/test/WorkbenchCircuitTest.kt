@@ -37,6 +37,8 @@ import dev.mokkery.everySuspend
 import dev.mokkery.matcher.any
 import dev.mokkery.mock
 import io.github.ptitjes.lava.core.document.DocumentStore
+import io.github.ptitjes.lava.core.format.markdown.TocEntry
+import io.github.ptitjes.lava.core.format.markdown.buildTocTree
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.identity.PersonaAnomalyKind
 import io.github.ptitjes.lava.core.identity.PersonaAnomalyRecord
@@ -63,6 +65,7 @@ import io.github.ptitjes.lava.ui.contracts.BreadcrumbSegment
 import io.github.ptitjes.lava.ui.contracts.BreadcrumbSibling
 import io.github.ptitjes.lava.ui.contracts.CollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.contracts.CursorPosition
+import io.github.ptitjes.lava.ui.contracts.DocumentOutlineRegistry
 import io.github.ptitjes.lava.ui.contracts.EditorTab
 import io.github.ptitjes.lava.ui.contracts.InMemoryWorkbenchWindowCoordinator
 import io.github.ptitjes.lava.ui.contracts.InspectorSection
@@ -72,6 +75,7 @@ import io.github.ptitjes.lava.ui.contracts.PersonaAnomalyBannerItem
 import io.github.ptitjes.lava.ui.contracts.SecondaryInspectorEvent
 import io.github.ptitjes.lava.ui.contracts.SecondaryInspectorState
 import io.github.ptitjes.lava.ui.contracts.SyncStatus
+import io.github.ptitjes.lava.ui.contracts.TocSnapshot
 import io.github.ptitjes.lava.ui.contracts.WorkbenchOverlay
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.contracts.WorkbenchShellHost
@@ -84,6 +88,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -2418,6 +2423,134 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    test("observes live document outline and forwards RevealHeading to registered editor.") {
+        val outlineRegistry = DocumentOutlineRegistry()
+        val docId = DocId("doc-outline")
+        val h1Id = BlockId(FugueId(1L, ReplicaId("peer-a"), 1L))
+        val h2Id = BlockId(FugueId(2L, ReplicaId("peer-a"), 2L))
+        val h1 =
+            TocEntry(
+                blockId = h1Id,
+                blockIndex = 0,
+                level = 1,
+                title = "Overview",
+                slug = "overview",
+                charRange = 0..8,
+                lineRange = 0..0,
+            )
+        val h2 =
+            TocEntry(
+                blockId = h2Id,
+                blockIndex = 1,
+                level = 2,
+                title = "Architecture",
+                slug = "architecture",
+                charRange = 9..21,
+                lineRange = 1..1,
+            )
+        val toc = listOf(h1, h2)
+        val revealed = mutableListOf<BlockId>()
+        val staleHandler: (BlockId) -> Unit = {
+            revealed.add(BlockId(FugueId(999L, ReplicaId("peer-a"), 999L)))
+        }
+        val activeHandler: (BlockId) -> Unit = { revealed.add(it) }
+        outlineRegistry.update(
+            docId = docId,
+            snapshot = TocSnapshot(toc = toc, tocTree = buildTocTree(toc), activeTocEntry = h1),
+            onRevealHeading = activeHandler,
+        )
+        // Clearing an outdated handler must not remove the active handler
+        outlineRegistry.clear(docId = docId, onRevealHeading = staleHandler)
+
+        val presenter =
+            WorkbenchPresenter(
+                treeStore = mockTreeStore(),
+                documentStore = mockDocumentStore(),
+                searchQueryService = mockSearchQueryService(),
+                networkDiagnosticsService = mockNetworkDiagnosticsService(),
+                outlineRegistry = outlineRegistry,
+                screen = WorkbenchScreen(initialRootId = "root-1", initialDocId = docId.value),
+            )
+
+        presenter.test {
+            var state = awaitItem()
+            while (state.toc.size < 2 || state.activeHeading != "Overview") {
+                state = awaitItem()
+            }
+            assertEquals(toc, state.toc)
+            assertEquals(h1, state.activeTocEntry)
+            assertEquals("Overview", state.activeHeading)
+
+            state.eventSink(WorkbenchScreen.Event.RevealHeading(h2Id))
+            assertEquals(listOf(h2Id), revealed)
+
+            // Updating active entry refreshes activeHeading
+            outlineRegistry.update(
+                docId = docId,
+                snapshot = TocSnapshot(toc = toc, tocTree = buildTocTree(toc), activeTocEntry = h2),
+                onRevealHeading = activeHandler,
+            )
+            while (state.activeTocEntry != h2 || state.activeHeading != "Architecture") {
+                state = awaitItem()
+            }
+            assertEquals("Architecture", state.activeHeading)
+
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    composeUiTest("renders document outline hierarchy and clicking heading dispatches RevealHeading.") {
+        val h1 =
+            TocEntry(
+                blockId = BlockId(FugueId(1L, ReplicaId("peer-a"), 1L)),
+                blockIndex = 0,
+                level = 1,
+                title = "Getting Started",
+                slug = "getting-started",
+                charRange = 0..15,
+                lineRange = 0..0,
+            )
+        val h2 =
+            TocEntry(
+                blockId = BlockId(FugueId(2L, ReplicaId("peer-a"), 2L)),
+                blockIndex = 1,
+                level = 2,
+                title = "Installation",
+                slug = "installation",
+                charRange = 16..28,
+                lineRange = 1..1,
+            )
+        val toc = listOf(h1, h2)
+        val events = mutableListOf<WorkbenchScreen.Event>()
+        val state =
+            WorkbenchScreen.State(
+                isInspectorVisible = true,
+                inspectorState =
+                    SecondaryInspectorState(
+                        activeTab = InspectorTab.OUTLINE,
+                        toc = toc,
+                        tocTree = buildTocTree(toc),
+                        activeTocEntry = h1,
+                    ),
+                eventSink = { events.add(it) },
+            )
+
+        setContent {
+            LavaTheme {
+                SecondaryInspectorPanel(state = state)
+            }
+        }
+
+        onNodeWithText("Getting Started").assertExists()
+        onNodeWithText("Installation").assertExists()
+        onNodeWithText("Installation").performClick()
+
+        assertEquals<List<WorkbenchScreen.Event>>(
+            listOf(WorkbenchScreen.Event.RevealHeading(h2.blockId)),
+            events,
+        )
     }
 }
 

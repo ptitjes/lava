@@ -5,10 +5,13 @@ import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
 import com.slack.circuit.serialization.CircuitSerializable
 import dev.zacsweers.metro.AppScope
+import io.github.ptitjes.lava.core.format.markdown.TocEntry
+import io.github.ptitjes.lava.core.format.markdown.TocNode
 import io.github.ptitjes.lava.core.identity.PersonaAnomalyKind
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.sync.CommitAttribution
+import io.github.ptitjes.lava.core.text.base.BlockId
 import io.github.ptitjes.lava.core.tree.BacklinkGroupState
 import io.github.ptitjes.lava.core.tree.OutgoingReferenceState
 import io.github.ptitjes.lava.core.tree.SemanticAssertionGroupState
@@ -102,6 +105,8 @@ public sealed interface SecondaryInspectorEvent : CircuitUiEvent {
     public data class SetPresenceDensity(val density: PresenceDensity) : SecondaryInspectorEvent
 
     public data class ToggleIncognito(val enabled: Boolean) : SecondaryInspectorEvent
+
+    public data class RevealHeading(val blockId: BlockId) : SecondaryInspectorEvent
 }
 
 public data class SecondaryInspectorState(
@@ -120,6 +125,9 @@ public data class SecondaryInspectorState(
     val presenceDensity: PresenceDensity = PresenceDensity.FullAwareness,
     val isIncognito: Boolean = false,
     val latestCommitAttribution: CommitAttribution? = null,
+    val toc: List<TocEntry> = emptyList(),
+    val tocTree: List<TocNode> = emptyList(),
+    val activeTocEntry: TocEntry? = null,
     val eventSink: (SecondaryInspectorEvent) -> Unit = {},
 ) : CircuitUiState
 
@@ -150,6 +158,8 @@ public data class WorkbenchScreen(
         public data class NavigateToBreadcrumb(val segment: BreadcrumbSegment) : Event
 
         public data class UpdateActiveHeading(val heading: String?) : Event
+
+        public data class RevealHeading(val blockId: BlockId) : Event
 
         public data class SelectActivity(val activity: ActivityItem) : Event
 
@@ -256,6 +266,9 @@ public data class WorkbenchScreen(
         val presenceDensity: PresenceDensity = inspectorState.presenceDensity,
         val isIncognito: Boolean = inspectorState.isIncognito,
         val latestCommitAttribution: CommitAttribution? = inspectorState.latestCommitAttribution,
+        val toc: List<TocEntry> = inspectorState.toc,
+        val tocTree: List<TocNode> = inspectorState.tocTree,
+        val activeTocEntry: TocEntry? = inspectorState.activeTocEntry,
         val isUsageTourPromptVisible: Boolean = false,
         val isUsageTourActive: Boolean = false,
         val personaAnomalies: List<PersonaAnomalyBannerItem> = emptyList(),

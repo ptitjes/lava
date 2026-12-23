@@ -40,6 +40,7 @@ import io.github.ptitjes.lava.ui.contracts.ActivityItem
 import io.github.ptitjes.lava.ui.contracts.CollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.contracts.CursorPosition
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen
+import io.github.ptitjes.lava.ui.contracts.DocumentOutlineRegistry
 import io.github.ptitjes.lava.ui.contracts.DocumentStageRegistry
 import io.github.ptitjes.lava.ui.contracts.EditorTab
 import io.github.ptitjes.lava.ui.contracts.InMemoryWorkbenchWindowCoordinator
@@ -236,15 +237,6 @@ public class WorkbenchPresenter(
                 ?: activeDocState?.title?.ifBlank { null }
                 ?: (navHistory.activeDocId ?: "")
 
-        // Breadcrumbs calculation
-        val breadcrumbSegments =
-            breadcrumbProducer(
-                activeRootId = navHistory.activeRootId,
-                activeDocId = navHistory.activeDocId,
-                activeDocumentTitle = activeDocumentTitle,
-                activeHeading = navHistory.activeHeading,
-            )
-
         // Secondary Inspector data
         val inspectorState =
             secondaryInspectorPresenter(
@@ -253,6 +245,17 @@ public class WorkbenchPresenter(
                 currentDocText = activeDocState?.text,
                 isInspectorVisible = isInspectorVisible,
                 isPresenceActive = navHistory.activeDocId != null,
+            )
+        val effectiveActiveHeading =
+            inspectorState.activeTocEntry?.title ?: navHistory.activeHeading
+
+        // Breadcrumbs calculation
+        val breadcrumbSegments =
+            breadcrumbProducer(
+                activeRootId = navHistory.activeRootId,
+                activeDocId = navHistory.activeDocId,
+                activeDocumentTitle = activeDocumentTitle,
+                activeHeading = effectiveActiveHeading,
             )
 
         val windowGeometry by coordinator.geometry.collectAsRetainedState()
@@ -291,7 +294,7 @@ public class WorkbenchPresenter(
             openTabs = openTabs,
             activeTabId = activeTabId,
             stageAdapters = stageRegistry.all,
-            activeHeading = navHistory.activeHeading,
+            activeHeading = effectiveActiveHeading,
             breadcrumbSegments = breadcrumbSegments,
             canGoBack = navHistory.canGoBack,
             canGoForward = navHistory.canGoForward,
@@ -412,6 +415,16 @@ public class WorkbenchPresenter(
                     }
                     is WorkbenchScreen.Event.UpdateActiveHeading -> {
                         navHistory.updateActiveHeading(event.heading)
+                    }
+                    is WorkbenchScreen.Event.RevealHeading -> {
+                        inspectorState.eventSink(
+                            SecondaryInspectorEvent.RevealHeading(event.blockId),
+                        )
+                        val targetTitle =
+                            inspectorState.toc.firstOrNull { it.blockId == event.blockId }?.title
+                        if (targetTitle != null) {
+                            navHistory.updateActiveHeading(targetTitle)
+                        }
                     }
                     is WorkbenchScreen.Event.SelectActivity -> {
                         if (activeActivity == event.activity && isSidebarVisible) {
@@ -693,6 +706,7 @@ public fun WorkbenchPresenter(
     syncCoordinator: SyncCoordinator? = null,
     coordinator: WorkbenchWindowCoordinator? = null,
     stageRegistry: DocumentStageRegistry = DocumentStageRegistry(),
+    outlineRegistry: DocumentOutlineRegistry = DocumentOutlineRegistry(),
 ): WorkbenchPresenter =
     WorkbenchPresenter(
         treeStore = treeStore,
@@ -703,6 +717,7 @@ public fun WorkbenchPresenter(
                 searchQueryService = searchQueryService,
                 collaboratorPresenceProducer = collaboratorPresenceProducer,
                 syncCoordinator = syncCoordinator,
+                outlineRegistry = outlineRegistry,
             ),
         breadcrumbProducer = BreadcrumbStateProducer(treeStore),
         defaultBootstrapper = DefaultWorkbenchBootstrapper(treeStore),
