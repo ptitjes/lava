@@ -8,6 +8,7 @@ dependencies:
   - //core-runtime
   - //ui-app
   - $libs.androidx.activity.compose
+  - $libs.slf4j.android
   - $compose.preview
   - $compose.uiTooling
 
