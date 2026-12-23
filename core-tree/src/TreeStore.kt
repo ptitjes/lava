@@ -171,6 +171,8 @@ public interface TreeStore : AutoCloseable {
 
     public fun peekDocumentTitle(rootId: RootId, docId: DocId): String
 
+    public fun peekDocumentTypeId(rootId: RootId, docId: DocId): DocTypeId? = null
+
     public fun handleRemoteTreeChange(rootId: RootId)
 
     public suspend fun mergeRootCatalog(remoteCatalog: LWWMap<String, RootManifest>)
@@ -244,6 +246,14 @@ public class LavaTreeStore(
 
     override fun peekDocumentTitle(rootId: RootId, docId: DocId): String {
         return getInternalRootForTesting(rootId)?.findDocNode(docId)?.name ?: docId.value
+    }
+
+    override fun peekDocumentTypeId(rootId: RootId, docId: DocId): DocTypeId? {
+        return when (val node = getInternalRootForTesting(rootId)?.findDocNode(docId)) {
+            is LavaTreeNode.DocRefNode -> node.docTypeId
+            is LavaTreeNode.DocAliasNode -> node.docTypeId
+            else -> null
+        }
     }
 
     override suspend fun compactRoot(

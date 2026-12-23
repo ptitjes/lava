@@ -89,6 +89,7 @@ private fun mockTreeStore(
     every { peekDocumentTitle(any(), any()) } calls { (rootId: RootId, docId: DocId) ->
         titles[rootId to docId] ?: docId.value
     }
+    every { peekDocumentTypeId(any(), any()) } returns null
 }
 
 val EditorGridCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {

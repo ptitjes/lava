@@ -65,6 +65,7 @@ public class DetachedEditorWindowPresenter(
                                     isPreview = gridEvent.isPreview,
                                     targetLeafId = gridEvent.leafId,
                                     windowId = screen.windowId,
+                                    docTypeId = gridEvent.docTypeId,
                                 )
                             is EditorGridScreen.Event.CloseTab ->
                                 coordinator.closeTab(gridEvent.tabId, windowId = screen.windowId)

@@ -87,6 +87,7 @@ public fun OpenedDocumentsOverviewSheet(
     modifier: Modifier = Modifier,
     activeDocId: String? = null,
     activeRootId: String? = null,
+    activeDocTypeId: String? = null,
     activeDocumentTitle: String? = null,
     stageAdapters: List<DocumentStageAdapter> = emptyList(),
     onCreateDocument: (title: String, docTypeId: String) -> Unit = { _, _ -> onNewDocument() },
@@ -100,8 +101,14 @@ public fun OpenedDocumentsOverviewSheet(
     var isNewDocSheetOpen by remember { mutableStateOf(false) }
 
     val effectiveTabs =
-        remember(tabs, activeDocId, activeRootId, activeDocumentTitle) {
-            resolveEffectiveTabs(tabs, activeDocId, activeRootId, activeDocumentTitle)
+        remember(tabs, activeDocId, activeRootId, activeDocTypeId, activeDocumentTitle) {
+            resolveEffectiveTabs(
+                tabs = tabs,
+                activeDocId = activeDocId,
+                activeRootId = activeRootId,
+                activeDocTypeId = activeDocTypeId,
+                activeDocumentTitle = activeDocumentTitle,
+            )
         }
 
     val effectiveTabById = remember(effectiveTabs) { effectiveTabs.associateBy { it.id } }
@@ -223,6 +230,7 @@ private fun resolveEffectiveTabs(
     tabs: List<EditorTab>,
     activeDocId: String?,
     activeRootId: String?,
+    activeDocTypeId: String?,
     activeDocumentTitle: String?,
 ): List<EditorTab> =
     if (tabs.isEmpty() && activeDocId != null && activeRootId != null) {
@@ -232,6 +240,7 @@ private fun resolveEffectiveTabs(
                 rootId = RootId(activeRootId),
                 docId = DocId(activeDocId),
                 title = activeDocumentTitle?.ifBlank { activeDocId } ?: activeDocId,
+                docTypeId = activeDocTypeId,
             ),
         )
     } else {

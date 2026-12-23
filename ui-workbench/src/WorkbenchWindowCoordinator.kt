@@ -35,6 +35,7 @@ import io.github.ptitjes.lava.ui.contracts.selectTab
 import io.github.ptitjes.lava.ui.contracts.setSplitRatio
 import io.github.ptitjes.lava.ui.contracts.splitLeaf
 import io.github.ptitjes.lava.ui.contracts.unpinTab
+import io.github.ptitjes.lava.ui.contracts.updateTabDocTypeId
 import io.github.ptitjes.lava.ui.contracts.updateTabTitle
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
@@ -221,6 +222,17 @@ internal class WorkbenchWindowCoordinator(
             val updatedDetached =
                 current.detachedWindows.map { win ->
                     win.copy(rootPane = win.rootPane.updateTabTitle(rootId, docId, newTitle))
+                }
+            current.copy(rootPane = updatedRoot, detachedWindows = updatedDetached)
+        }
+    }
+
+    override fun updateSingleDocTypeId(rootId: RootId, docId: DocId, docTypeId: String) {
+        updateGeometry { current ->
+            val updatedRoot = current.rootPane.updateTabDocTypeId(rootId, docId, docTypeId)
+            val updatedDetached =
+                current.detachedWindows.map { win ->
+                    win.copy(rootPane = win.rootPane.updateTabDocTypeId(rootId, docId, docTypeId))
                 }
             current.copy(rootPane = updatedRoot, detachedWindows = updatedDetached)
         }

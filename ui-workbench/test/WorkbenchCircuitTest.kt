@@ -2309,6 +2309,15 @@ internal fun mockTreeStore(
                 ?.name
                 ?: docId.value
         }
+        every { peekDocumentTypeId(any(), any()) } calls { (rootId: RootId, docId: DocId) ->
+            treeFlows[rootId]?.value?.firstNotNullOfOrNull { node ->
+                when (node) {
+                    is TreeNodeItemState.DocRef -> if (node.docId == docId) node.docTypeId else null
+                    is TreeNodeItemState.DocAlias -> if (node.docId == docId) node.docTypeId else null
+                    else -> null
+                }
+            }
+        }
         everySuspend { docIdsForRoot(any()) } calls { (rootId: RootId) ->
             treeFlows[rootId]?.value?.filterIsInstance<TreeNodeItemState.DocRef>()?.map { it.docId }?.toSet() ?: emptySet()
         }

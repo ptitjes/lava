@@ -220,6 +220,7 @@ public data class WorkbenchScreen(
     public data class State(
         val activeRootId: String? = null,
         val activeDocId: String? = null,
+        val activeDocTypeId: String? = null,
         val activeDocumentTitle: String = "Untitled",
         val openDocumentCount: Int = 1,
         val openTabs: List<EditorTab> = emptyList(),

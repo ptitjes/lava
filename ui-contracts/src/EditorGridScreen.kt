@@ -20,6 +20,7 @@ public data class EditorGridScreen(
             val leafId: String? = null,
             val isPreview: Boolean = false,
             val isPinned: Boolean = false,
+            val docTypeId: String? = null,
         ) : Event
 
         public data class CloseTab(val tabId: String) : Event
