@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -132,9 +131,9 @@ private fun EmptyPanePlaceholder(
                     style = typography.bodySmall,
                     color = colors.textMuted,
                 )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     LavaButton(onClick = {}) {
                         LavaText("Open Explorer", style = typography.labelMedium)

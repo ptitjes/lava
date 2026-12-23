@@ -910,9 +910,18 @@ val EditorGridCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) 
                 }
             }
 
-            onNodeWithText("Open Explorer").assertExists()
-            onNodeWithText("New Document").assertExists()
-            onNodeWithText("Search").assertExists()
+            val openExplorerBounds = onNodeWithText("Open Explorer").fetchSemanticsNode().boundsInRoot
+            val newDocumentBounds = onNodeWithText("New Document").fetchSemanticsNode().boundsInRoot
+            val searchBounds = onNodeWithText("Search").fetchSemanticsNode().boundsInRoot
+
+            assertTrue(
+                newDocumentBounds.top > openExplorerBounds.bottom,
+                "Expected New Document below Open Explorer, got $openExplorerBounds and $newDocumentBounds",
+            )
+            assertTrue(
+                searchBounds.top > newDocumentBounds.bottom,
+                "Expected Search below New Document, got $newDocumentBounds and $searchBounds",
+            )
         }
 
         @OptIn(ExperimentalTestApi::class)
