@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
-import io.github.ptitjes.lava.ui.screens.tree.TreeAddIcon
 import io.github.ptitjes.lava.ui.screens.tree.TreeShareIcon
 
 @Composable
@@ -13,7 +12,7 @@ public actual fun ToolWindowAddIcon(
     modifier: Modifier,
     size: Dp,
 ) {
-    TreeAddIcon(tint = tint, modifier = modifier, size = size)
+    AddIcon(tint = tint, modifier = modifier, size = size)
 }
 
 @Composable
@@ -40,7 +39,7 @@ public actual fun ToolWindowExpandAllIcon(
     modifier: Modifier,
     size: Dp,
 ) {
-    ChevronDownIcon(tint = tint, modifier = modifier, size = size)
+    ExpandAllIcon(tint = tint, modifier = modifier, size = size)
 }
 
 @Composable
@@ -49,7 +48,7 @@ public actual fun ToolWindowCollapseAllIcon(
     modifier: Modifier,
     size: Dp,
 ) {
-    ChevronRightIcon(tint = tint, modifier = modifier, size = size)
+    CollapseAllIcon(tint = tint, modifier = modifier, size = size)
 }
 
 @Composable
