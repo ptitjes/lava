@@ -1138,5 +1138,133 @@ val DocumentEditorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest
                 presenceService.close()
             }
         }
+
+        test("advertises local presence on document open once loaded, respects incognito, and ignores observers without a selection provider") {
+            val peerId = ReplicaId("peer-local")
+            val docId = DocId("doc-open-presence")
+            val rootId = RootId("root-1")
+            val presenceService = LavaPresenceService(localPeerId = peerId)
+            val textDoc = Text("peer-local").apply {
+                edit(coalesce = false) { insert(0, "Hello world") }
+            }
+            val docStateFlow = MutableStateFlow(
+                DocumentState(
+                    docId = docId,
+                    rootId = rootId,
+                    title = "Open.txt",
+                    text = "",
+                    isLoaded = false,
+                    docTypeId = DocTypeIds.Text,
+                ),
+            )
+            val documentStore = mock<DocumentStore> {
+                every { peekDocument(docId) } returns null
+                every { peekDocTypeId(docId) } returns DocTypeIds.Text
+                every { observeDocument(docId, any()) } returns docStateFlow
+            }
+            val treeStore = mock<TreeStore> {
+                every { observeTree(rootId) } returns MutableStateFlow(emptyList())
+            }
+            val screen = DocumentEditorScreen(rootId = rootId, docId = docId)
+            val presenter = DocumentEditorPresenter(
+                documentStore = documentStore,
+                presenceService = presenceService,
+                treeStore = treeStore,
+                screen = screen,
+                navigator = FakeNavigator(screen),
+            )
+
+            try {
+                // Read-only consumer (no getCurrentSelection) must never advertise local presence
+                val readOnlyProducer = RealCollaboratorPresenceStateProducer(presenceService)
+                val readOnlyPresenter = object : Presenter<CollaboratorPresenceStateProducer.State> {
+                    @Composable
+                    override fun present(): CollaboratorPresenceStateProducer.State =
+                        readOnlyProducer.produce(docId = docId)
+                }
+                readOnlyPresenter.test {
+                    awaitItem()
+                    kotlinx.coroutines.delay(30)
+                    assertNull(presenceService.currentLocalPresence()[docId])
+                    cancelAndIgnoreRemainingEvents()
+                }
+
+                // DocumentEditorPresenter waits until isLoaded is true, then advertises offset 0
+                presenter.test {
+                    var state = awaitItem()
+                    kotlinx.coroutines.delay(30)
+                    assertNull(presenceService.currentLocalPresence()[docId])
+
+                    every { documentStore.peekDocument(docId) } returns textDoc
+                    docStateFlow.value = docStateFlow.value.copy(
+                        text = textDoc.currentView.text(),
+                        isLoaded = true,
+                    )
+                    while (!state.isLoaded) {
+                        state = awaitItem()
+                    }
+                    var attempts = 0
+                    while (presenceService.currentLocalPresence()[docId] == null && attempts < 50) {
+                        kotlinx.coroutines.delay(10)
+                        attempts++
+                    }
+                    val initial = presenceService.currentLocalPresence()[docId]
+                    assertNotNull(initial)
+                    assertEquals(0, initial.cursor.index)
+                    assertNotNull(initial.cursor.anchor)
+
+                    state.stageController.baseController.close()
+                    cancelAndIgnoreRemainingEvents()
+                }
+
+                // Opening while incognito suppresses initial presence advertisement
+                presenceService.setIncognito(true)
+                val incognitoDocId = DocId("doc-open-incognito")
+                val incognitoDocState = MutableStateFlow(
+                    DocumentState(
+                        docId = incognitoDocId,
+                        rootId = rootId,
+                        title = "Secret.txt",
+                        text = "Secret",
+                        isLoaded = true,
+                        docTypeId = DocTypeIds.Text,
+                    ),
+                )
+                val incognitoStore = mock<DocumentStore> {
+                    every { peekDocument(incognitoDocId) } returns textDoc
+                    every { peekDocTypeId(incognitoDocId) } returns DocTypeIds.Text
+                    every { observeDocument(incognitoDocId, any()) } returns incognitoDocState
+                }
+                val incognitoScreen = DocumentEditorScreen(rootId = rootId, docId = incognitoDocId)
+                val incognitoPresenter = DocumentEditorPresenter(
+                    documentStore = incognitoStore,
+                    presenceService = presenceService,
+                    treeStore = treeStore,
+                    screen = incognitoScreen,
+                    navigator = FakeNavigator(incognitoScreen),
+                )
+                incognitoPresenter.test {
+                    var state = awaitItem()
+                    while (!state.isLoaded) {
+                        state = awaitItem()
+                    }
+                    kotlinx.coroutines.delay(30)
+                    assertNull(presenceService.currentLocalPresence()[incognitoDocId])
+
+                    state.eventSink(ToggleIncognito(false))
+                    var resumed = 0
+                    while (presenceService.currentLocalPresence()[incognitoDocId] == null && resumed < 50) {
+                        kotlinx.coroutines.delay(10)
+                        resumed++
+                    }
+                    assertEquals(0, presenceService.currentLocalPresence()[incognitoDocId]?.cursor?.index)
+
+                    state.stageController.baseController.close()
+                    cancelAndIgnoreRemainingEvents()
+                }
+            } finally {
+                presenceService.close()
+            }
+        }
     }
 }
