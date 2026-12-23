@@ -435,4 +435,103 @@ val TreeProjectionAndOperationsTest by testSuite {
             assertEquals("f1", d1AfterInto.parentId)
         }
     }
+
+    testSuite("findTopMostDocumentNode") {
+        test("returns top-most matching node in DFS tree order with all ancestor ids to expand.") {
+            val roots =
+                listOf(
+                    RootItemState(rootId = RootId("root-1"), name = "Primary"),
+                    RootItemState(rootId = RootId("root-2"), name = "Secondary"),
+                )
+            val nodes =
+                mapOf(
+                    "root-1" to
+                        listOf(
+                            TreeNodeItemState.Folder(
+                                nodeId = "f-outer",
+                                rootId = RootId("root-1"),
+                                parentId = null,
+                                name = "Outer",
+                                sortOrder = 0.0,
+                            ),
+                            TreeNodeItemState.Folder(
+                                nodeId = "f-inner",
+                                rootId = RootId("root-1"),
+                                parentId = "f-outer",
+                                name = "Inner",
+                                sortOrder = 0.0,
+                            ),
+                            TreeNodeItemState.DocAlias(
+                                nodeId = "alias-top",
+                                rootId = RootId("root-1"),
+                                parentId = "f-inner",
+                                name = "Alpha Alias",
+                                docId = DocId("doc-target"),
+                                docTypeId = DocTypeIds.MarkdownLd,
+                                sortOrder = 0.0,
+                            ),
+                            TreeNodeItemState.DocRef(
+                                nodeId = "ref-later",
+                                rootId = RootId("root-1"),
+                                parentId = null,
+                                name = "Zeta Ref",
+                                docId = DocId("doc-target"),
+                                docTypeId = DocTypeIds.MarkdownLd,
+                                sortOrder = 1.0,
+                            ),
+                        ),
+                    "root-2" to
+                        listOf(
+                            TreeNodeItemState.DocRef(
+                                nodeId = "ref-root2",
+                                rootId = RootId("root-2"),
+                                parentId = null,
+                                name = "Other Root Ref",
+                                docId = DocId("doc-target"),
+                                docTypeId = DocTypeIds.MarkdownLd,
+                                sortOrder = 0.0,
+                            ),
+                        ),
+                )
+
+            val match =
+                findTopMostDocumentNode(
+                    roots = roots,
+                    nodesByRoot = nodes,
+                    docId = "doc-target",
+                )
+            assertEquals(
+                RevealedTreeNode(
+                    rootId = "root-1",
+                    nodeId = "alias-top",
+                    ancestorIdsToExpand = setOf("root-1", "f-outer", "f-inner"),
+                ),
+                match,
+            )
+
+            val preferredMatch =
+                findTopMostDocumentNode(
+                    roots = roots,
+                    nodesByRoot = nodes,
+                    docId = "doc-target",
+                    preferredRootId = "root-2",
+                )
+            assertEquals(
+                RevealedTreeNode(
+                    rootId = "root-2",
+                    nodeId = "ref-root2",
+                    ancestorIdsToExpand = setOf("root-2"),
+                ),
+                preferredMatch,
+            )
+
+            val missingMatch =
+                findTopMostDocumentNode(
+                    roots = roots,
+                    nodesByRoot = nodes,
+                    docId = "doc-missing",
+                )
+            assertNull(missingMatch)
+        }
+    }
 }

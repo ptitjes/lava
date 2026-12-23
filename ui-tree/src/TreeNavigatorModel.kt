@@ -270,3 +270,87 @@ public fun validateTreeDrop(
         isAliasCreation = isAliasCreation,
     )
 }
+
+public data class RevealedTreeNode(
+    val rootId: String,
+    val nodeId: String,
+    val ancestorIdsToExpand: Set<String>,
+)
+
+public fun findTopMostDocumentNode(
+    roots: List<RootItemState>,
+    nodesByRoot: Map<String, List<TreeNodeItemState>>,
+    docId: String,
+    preferredRootId: String? = null,
+): RevealedTreeNode? {
+    for (root in orderRoots(roots, preferredRootId)) {
+        val rootId = root.rootId.value
+        val nodes = nodesByRoot[rootId] ?: continue
+        val match =
+            findMatchingNodeInParent(
+                childrenByParent = nodes.groupBy { it.parentId },
+                parentId = null,
+                docId = docId,
+                visited = mutableSetOf(),
+            ) ?: continue
+
+        return RevealedTreeNode(
+            rootId = rootId,
+            nodeId = match.nodeId,
+            ancestorIdsToExpand =
+                collectAncestorIds(rootId, match, nodes.associateBy { it.nodeId }),
+        )
+    }
+
+    return null
+}
+
+private fun orderRoots(roots: List<RootItemState>, preferredRootId: String?): List<RootItemState> {
+    if (preferredRootId == null) return roots
+    val (preferred, others) = roots.partition { it.rootId.value == preferredRootId }
+    return preferred + others
+}
+
+private fun findMatchingNodeInParent(
+    childrenByParent: Map<String?, List<TreeNodeItemState>>,
+    parentId: String?,
+    docId: String,
+    visited: MutableSet<String>,
+): TreeNodeItemState? {
+    val children =
+        childrenByParent[parentId].orEmpty().sortedWith(compareBy({ it.sortOrder }, { it.name }))
+    for (child in children) {
+        if (!visited.add(child.nodeId)) continue
+        when {
+            child is TreeNodeItemState.Folder -> {
+                findMatchingNodeInParent(childrenByParent, child.nodeId, docId, visited)?.let {
+                    return it
+                }
+            }
+            child.matchesDocumentId(docId) -> return child
+        }
+    }
+    return null
+}
+
+private fun TreeNodeItemState.matchesDocumentId(targetDocId: String): Boolean =
+    when (this) {
+        is TreeNodeItemState.DocRef -> docId.value == targetDocId
+        is TreeNodeItemState.DocAlias -> docId.value == targetDocId
+        is TreeNodeItemState.Folder -> false
+    }
+
+private fun collectAncestorIds(
+    rootId: String,
+    node: TreeNodeItemState,
+    nodesById: Map<String, TreeNodeItemState>,
+): Set<String> {
+    val ancestors = mutableSetOf(rootId)
+    var currentParentId = node.parentId
+    val visited = mutableSetOf<String>()
+    while (currentParentId != null && visited.add(currentParentId)) {
+        ancestors.add(currentParentId)
+        currentParentId = nodesById[currentParentId]?.parentId
+    }
+    return ancestors
+}

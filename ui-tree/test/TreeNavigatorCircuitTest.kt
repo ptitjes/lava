@@ -598,6 +598,77 @@ val TreeNavigatorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
             }
         }
 
+        test("Selects and expands ancestors for the top-most matching active document.") {
+            val fakeRepo = mockTreeStore(
+                initialRoots = listOf(
+                    RootItemState(rootId = RootId("root-1"), name = "Personal Root"),
+                ),
+                initialNodes = mapOf(
+                    "root-1" to listOf(
+                        TreeNodeItemState.Folder(
+                            nodeId = "f1",
+                            rootId = RootId("root-1"),
+                            parentId = null,
+                            name = "Notes",
+                            sortOrder = 0.0,
+                        ),
+                        TreeNodeItemState.DocRef(
+                            nodeId = "d-sub",
+                            rootId = RootId("root-1"),
+                            parentId = "f1",
+                            name = "Sub.md",
+                            docId = DocId("doc-target"),
+                            docTypeId = DocTypeIds.MarkdownLd,
+                            sortOrder = 0.0,
+                        ),
+                        TreeNodeItemState.DocRef(
+                            nodeId = "d-later",
+                            rootId = RootId("root-1"),
+                            parentId = null,
+                            name = "Later.md",
+                            docId = DocId("doc-target"),
+                            docTypeId = DocTypeIds.MarkdownLd,
+                            sortOrder = 1.0,
+                        ),
+                    ),
+                ),
+            )
+
+            val screen =
+                TreeNavigatorScreen(
+                    initialRootId = "root-1",
+                    activeRootId = "root-1",
+                    activeDocId = "doc-target",
+                )
+            val presenter = TreeNavigatorPresenter(
+                treeStore = fakeRepo,
+                treeViewStateStore = LavaTreeViewStateStore(),
+                screen = screen,
+                navigator = FakeNavigator(screen),
+            )
+
+            presenter.test {
+                var state = awaitItem()
+                while (state.selectedNodeId != "d-sub") {
+                    state = awaitItem()
+                }
+
+                assertEquals("d-sub", state.selectedNodeId)
+                assertEquals(setOf("d-sub"), state.selectedNodeIds)
+                assertTrue(state.expandedNodeIds.contains("root-1"))
+                assertTrue(state.expandedNodeIds.contains("f1"))
+
+                // Subsequent user selection is not overridden
+                state.eventSink(TreeNavigatorScreen.Event.SelectNode("d-later"))
+                while (state.selectedNodeId != "d-later") {
+                    state = awaitItem()
+                }
+                assertEquals("d-later", state.selectedNodeId)
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
         test("Drag and drop dispatches intra-root and cross-root moves and aliases.") {
             val fakeRepo = mockTreeStore(
                 initialRoots = listOf(

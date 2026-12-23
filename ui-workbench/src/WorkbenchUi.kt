@@ -728,6 +728,7 @@ private fun CompactWorkbenchShell(
                     state = state,
                     childContent = childContent,
                     onDocumentSelected = { isLeftDrawerOpen = false },
+                    selectActiveDocument = true,
                 )
             }
 
@@ -961,11 +962,20 @@ private fun ActivitySidebarContent(
         @Composable
         (screen: Screen, key: String?, onNavEvent: (NavEvent) -> Unit) -> Unit,
     onDocumentSelected: () -> Unit = {},
+    selectActiveDocument: Boolean = false,
 ) {
     when (activity) {
         ActivityItem.EXPLORER -> {
             childContent(
-                TreeNavigatorScreen(),
+                if (selectActiveDocument) {
+                    TreeNavigatorScreen(
+                        initialRootId = state.activeRootId,
+                        activeRootId = state.activeRootId,
+                        activeDocId = state.activeDocId,
+                    )
+                } else {
+                    TreeNavigatorScreen()
+                },
                 null,
             ) { navEvent ->
                 val targetScreen = (navEvent as? NavEvent.GoTo)?.screen

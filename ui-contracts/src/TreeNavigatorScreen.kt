@@ -113,6 +113,8 @@ public data class TreeDropTarget(
 @CircuitSerializable(AppScope::class)
 public data class TreeNavigatorScreen(
     val initialRootId: String? = null,
+    val activeRootId: String? = null,
+    val activeDocId: String? = null,
 ) : Screen {
 
     public sealed interface Event : CircuitUiEvent {

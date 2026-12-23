@@ -835,6 +835,42 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             onNode(androidx.compose.ui.test.hasContentDescription("mock-tree-item")).assertDoesNotExist()
     }
 
+    composeUiTest("compact shell passes active document coordinates to TreeNavigatorScreen") {
+        var capturedTreeScreen: io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen? = null
+        setContent {
+            LavaTheme {
+                Box(modifier = Modifier.size(width = 420.dp, height = 800.dp)) {
+                    WorkbenchUi(
+                        state =
+                            WorkbenchScreen.State(
+                                activeRootId = "vault-1",
+                                activeDocId = "doc-active",
+                                activeDocumentTitle = "Active Doc",
+                            ),
+                        childContent = { screen, _, _ ->
+                            if (screen is io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen) {
+                                capturedTreeScreen = screen
+                                io.github.ptitjes.lava.ui.kit.LavaText("Tree")
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        onNode(hasContentDescription("Toggle Navigation Drawer")).performClick()
+        waitForIdle()
+
+        assertEquals(
+            io.github.ptitjes.lava.ui.contracts.TreeNavigatorScreen(
+                initialRootId = "vault-1",
+                activeRootId = "vault-1",
+                activeDocId = "doc-active",
+            ),
+            capturedTreeScreen,
+        )
+    }
+
     composeUiTest("compact shell keeps island toolbars visible when editor content fits viewport") {
         setContent {
             LavaTheme {
