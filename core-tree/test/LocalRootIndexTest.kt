@@ -4,6 +4,7 @@ import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.foundation.storage.read
+import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.foundation.toRootId
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -12,8 +13,10 @@ import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.store.InMemoryDurableStore
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 val LocalRootIndexTest by testSuite {
@@ -262,6 +265,43 @@ val LocalRootIndexTest by testSuite {
         } finally {
             phone.close()
             desktop.close()
+        }
+    }
+
+    test("blank root IDs are rejected and pruned from the local Root index.") {
+        val store = InMemoryDurableStore()
+        store.write(
+            DurableStoreKeys.localRootIndex(),
+            setOf(RootId(""), RootId.DEFAULT_PERSONAL),
+        )
+        store.write(
+            DurableStoreKeys.rootManifest(RootId("")),
+            RootManifest(rootId = RootId(""), name = "", createdAt = 0L, isShared = false),
+        )
+        store.write(
+            DurableStoreKeys.rootManifest(RootId.DEFAULT_PERSONAL),
+            RootManifest(rootId = RootId.DEFAULT_PERSONAL, name = "Personal", createdAt = 1000L),
+        )
+
+        val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-1"))
+        try {
+            assertNull(treeStore.getOrOpenRoot(RootId("")))
+            assertNull(treeStore.getOrOpenRoot(RootId("   ")))
+            assertFailsWith<IllegalArgumentException> {
+                treeStore.createRoot("Bogus", rootId = RootId(""))
+            }
+
+            var remoteCatalog = LWWMap.empty<String, RootManifest>()
+            val blankManifest = RootManifest(rootId = RootId(""), name = "", createdAt = 0L)
+            val patch = remoteCatalog.set(ReplicaId("peer-remote"), 1L, "", blankManifest)
+            remoteCatalog = remoteCatalog.piece(patch.delta)
+            treeStore.mergeRootCatalog(remoteCatalog)
+
+            treeStore.refreshRoots()
+            assertEquals(listOf(RootId.DEFAULT_PERSONAL), treeStore.roots.value.map { it.rootId })
+            assertEquals(setOf(RootId.DEFAULT_PERSONAL), store.readLocalRootIndex())
+        } finally {
+            treeStore.close()
         }
     }
 }

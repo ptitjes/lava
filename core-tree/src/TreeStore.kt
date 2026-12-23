@@ -368,6 +368,7 @@ public class LavaTreeStore(
     }
 
     public suspend fun getOrOpenRoot(rootId: RootId): LavaRoot? = rootsMutex.withLock {
+        if (rootId.value.isBlank()) return@withLock null
         openRootsRef.load()[rootId]?.let {
             return it
         }
@@ -443,11 +444,12 @@ public class LavaTreeStore(
     }
 
     private suspend fun recordLocalRootIds(newRootIds: Set<RootId>) = rootsMutex.withLock {
-        if (newRootIds.isEmpty()) return@withLock
+        val validRootIds = newRootIds.filter { it.value.isNotBlank() }.toSet()
+        if (validRootIds.isEmpty()) return@withLock
         val existing =
             runSuspendCatching { store.read(DurableStoreKeys.localRootIndex()) }.getOrNull()
                 ?: emptySet()
-        val merged = existing + newRootIds
+        val merged = (existing + validRootIds).filter { it.value.isNotBlank() }.toSet()
         if (merged != existing) {
             store.write(DurableStoreKeys.localRootIndex(), merged)
         }
@@ -492,14 +494,16 @@ public class LavaTreeStore(
                     ?: emptySet()
             val catalogRootIds = _rootCatalog.value.entries.values.map { it.rootId }.toSet()
             val openRootIds = openRootsRef.load().keys
-            val allKnownRootIds = localIndex + catalogRootIds + openRootIds
+            val allKnownRootIds =
+                (localIndex + catalogRootIds + openRootIds).filter { it.value.isNotBlank() }.toSet()
 
             if (allKnownRootIds != localIndex) {
                 rootsMutex.withLock {
                     val current =
                         runSuspendCatching { store.read(DurableStoreKeys.localRootIndex()) }
                             .getOrNull() ?: emptySet()
-                    val merged = current + allKnownRootIds
+                    val merged =
+                        (current + allKnownRootIds).filter { it.value.isNotBlank() }.toSet()
                     if (merged != current) {
                         store.write(DurableStoreKeys.localRootIndex(), merged)
                     }
@@ -634,6 +638,7 @@ public class LavaTreeStore(
         scope
             .async {
                 val effectiveRootId = rootId ?: RootId.random()
+                require(effectiveRootId.value.isNotBlank()) { "Root ID must not be blank." }
                 val existingManifest = runSuspendCatching {
                     store.read(DurableStoreKeys.rootManifest(effectiveRootId))
                 }
@@ -756,6 +761,7 @@ public class LavaTreeStore(
                     persistPersonalRootCatalog()
                     val manifestRootIds = mutableSetOf<RootId>()
                     for (manifest in _rootCatalog.value.entries.values) {
+                        if (manifest.rootId.value.isBlank()) continue
                         val manifestKey = DurableStoreKeys.rootManifest(manifest.rootId)
                         val openRoot = openRootsRef.load()[manifest.rootId]
                         val existingManifest =
