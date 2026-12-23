@@ -1920,6 +1920,42 @@ object LavaIcons {
             .build()
     }
 
+    public val arrowBack: ImageVector by lazy {
+        ImageVector.Builder(
+                name = "arrow_back",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            )
+            .apply {
+                path(
+                    fill = SolidColor(Color.Black),
+                    fillAlpha = 1f,
+                    stroke = null,
+                    strokeAlpha = 1f,
+                    strokeLineWidth = 1f,
+                    strokeLineCap = StrokeCap.Butt,
+                    strokeLineJoin = StrokeJoin.Bevel,
+                    strokeLineMiter = 1f,
+                    pathFillType = PathFillType.Companion.NonZero,
+                ) {
+                    moveTo(7.82f, 13f)
+                    horizontalLineTo(20f)
+                    verticalLineTo(11f)
+                    horizontalLineTo(7.82f)
+                    lineTo(13.42f, 5.4f)
+                    lineTo(12f, 4f)
+                    lineToRelative(-8f, 8f)
+                    lineToRelative(8f, 8f)
+                    lineTo(13.42f, 18.6f)
+                    lineTo(7.82f, 13f)
+                    close()
+                }
+            }
+            .build()
+    }
+
     public val arrowForward: ImageVector by lazy {
         ImageVector.Builder(
                 name = "arrow_forward",
