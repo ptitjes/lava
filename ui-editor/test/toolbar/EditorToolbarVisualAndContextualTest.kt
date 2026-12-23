@@ -658,10 +658,33 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
                 onNodeWithTag("toolbar_indent").performClick()
                 waitForIdle()
                 assertEquals(2, ctrl.rope.value.blockByIndex(1).attributes.wrappers.size)
+                assertEquals(
+                    "- First item\n    - Second item",
+                    MarkdownCodec.serialize(ctrl.rope.value),
+                )
 
                 onNodeWithTag("toolbar_outdent").performScrollTo().performClick()
                 waitForIdle()
                 assertEquals(1, ctrl.rope.value.blockByIndex(1).attributes.wrappers.size)
+                assertTrue(
+                    ctrl.rope.value.blockByIndex(0).attributes.wrappers.single().id !=
+                        ctrl.rope.value.blockByIndex(1).attributes.wrappers.single().id,
+                )
+                assertEquals(
+                    "- First item\n- Second item",
+                    MarkdownCodec.serialize(ctrl.rope.value),
+                )
+                onNodeWithTag("toolbar_indent").performScrollTo().assertIsEnabled()
+                onNodeWithTag("toolbar_outdent").performScrollTo().assertIsEnabled()
+
+                onNodeWithTag("toolbar_outdent").performScrollTo().performClick()
+                waitForIdle()
+                assertTrue(ctrl.rope.value.blockByIndex(1).attributes.wrappers.isEmpty())
+                assertEquals(
+                    "- First item\n\nSecond item",
+                    MarkdownCodec.serialize(ctrl.rope.value),
+                )
+                onNodeWithTag("toolbar_outdent").performScrollTo().assertIsNotEnabled()
             } finally {
                 ctrl.close()
             }

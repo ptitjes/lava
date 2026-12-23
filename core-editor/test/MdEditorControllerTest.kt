@@ -10,6 +10,7 @@ import io.github.ptitjes.lava.core.text.md.MdBlockWrapper
 import io.github.ptitjes.lava.core.text.md.MdCalloutKind
 import io.github.ptitjes.lava.core.text.md.MdListKind
 import io.github.ptitjes.lava.core.text.md.MdSpanStyle
+import io.github.ptitjes.lava.core.text.md.WrapperProjection
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
 import io.github.ptitjes.lava.core.editor.model.EditorMode
@@ -511,10 +512,11 @@ val MdEditorControllerTest by testSuite {
                 ctrl.setCollapsedCaret(b0.charRange.first)
                 assertFalse(ctrl.indentBlock())
 
-                // Second list item indents under first and outdents back
+                // Second list item indents under first and outdents back to a sibling list item
                 ctrl.setCollapsedCaret(b1.charRange.first)
                 assertTrue(ctrl.indentBlock())
                 assertEquals(2, ctrl.rope.value.blockByIndex(1).attributes.wrappers.size)
+                assertEquals("- First\n    - Second", MarkdownCodec.serialize(ctrl.rope.value))
 
                 // View mode rejects outdent
                 ctrl.setMode(EditorMode.View)
@@ -524,6 +526,166 @@ val MdEditorControllerTest by testSuite {
                 ctrl.setMode(EditorMode.Edit)
                 assertTrue(ctrl.outdentBlock())
                 assertEquals(1, ctrl.rope.value.blockByIndex(1).attributes.wrappers.size)
+                val projectedAfterFirstOutdent =
+                    WrapperProjection.project(ctrl.rope.value.blocks.map { it.attributes })
+                assertTrue(projectedAfterFirstOutdent[0].opensContainerAt(0))
+                assertTrue(projectedAfterFirstOutdent[1].opensContainerAt(0))
+                assertEquals("- First\n- Second", MarkdownCodec.serialize(ctrl.rope.value))
+
+                // Second outdent unwraps the top-level list item into a plain paragraph
+                assertTrue(ctrl.outdentBlock())
+                assertTrue(ctrl.rope.value.blockByIndex(1).attributes.wrappers.isEmpty())
+                assertEquals("- First\n\nSecond", MarkdownCodec.serialize(ctrl.rope.value))
+            } finally {
+                ctrl.close()
+            }
+        }
+
+        test("preserves nested list kind and task state across multi-level outdent.") {
+            val doc = MarkdownCodec.parse("peer-a", "- Parent\n    - [x] Child\n        1. Grandchild")
+            val ctrl = MdEditorController(document = doc)
+
+            try {
+                val grandchildOffset = ctrl.rope.value.blockByIndex(2).charRange.first
+                ctrl.setCollapsedCaret(grandchildOffset)
+
+                // Depth 2 -> Depth 1 (sibling ordered item under Parent)
+                assertTrue(ctrl.outdentBlock())
+                val atDepth1 = ctrl.rope.value.blockByIndex(2).attributes.wrappers
+                assertEquals(2, atDepth1.size)
+                assertEquals(MdListKind.Ordered, (atDepth1.last() as MdBlockWrapper.ListItem).kind)
+                assertEquals(
+                    "- Parent\n    - [x] Child\n    1. Grandchild",
+                    MarkdownCodec.serialize(ctrl.rope.value),
+                )
+
+                // Outdent task Child (depth 1 -> depth 0), keeping checked=true and reparenting Grandchild under Child
+                val childOffset = ctrl.rope.value.blockByIndex(1).charRange.first
+                ctrl.setCollapsedCaret(childOffset)
+                assertTrue(ctrl.outdentBlock())
+                val childWrapper =
+                    ctrl.rope.value.blockByIndex(1).attributes.wrappers.single() as MdBlockWrapper.ListItem
+                assertEquals(MdListKind.Task, childWrapper.kind)
+                assertEquals(true, childWrapper.checked)
+                assertEquals(
+                    "- Parent\n- [x] Child\n    1. Grandchild",
+                    MarkdownCodec.serialize(ctrl.rope.value),
+                )
+            } finally {
+                ctrl.close()
+            }
+        }
+
+        test("outdenting a nested item moves its continuation and children out and reparents trailing siblings atomically.") {
+            val doc = MarkdownCodec.parse("peer-a", "- Parent\n    - Child 1\n        - Grand\n    - Child 2")
+            val ctrl = MdEditorController(document = doc)
+
+            try {
+                // Insert a continuation paragraph inside Child 1
+                val child1End = ctrl.rope.value.blockByIndex(1).charRange.last + 1
+                ctrl.setCollapsedCaret(child1End)
+                ctrl.insertContinuationBlock()
+                ctrl.typeText("Cont of Child 1")
+
+                // Outdent Child 1 (block index 1)
+                val child1Start = ctrl.rope.value.blockByIndex(1).charRange.first
+                ctrl.setCollapsedCaret(child1Start)
+                assertTrue(ctrl.outdentBlock())
+
+                val proj = WrapperProjection.project(ctrl.rope.value.blocks.map { it.attributes })
+                assertTrue(proj[0].opensContainerAt(0)) // - Parent
+                assertTrue(proj[1].opensContainerAt(0)) // - Child 1
+                assertEquals(1, proj[1].steps.size)
+                assertTrue(proj[2].continuesContainerAt(0)) // Cont of Child 1
+                assertEquals(1, proj[2].steps.size)
+                assertTrue(proj[3].continuesContainerAt(0)) // - Grand under Child 1
+                assertTrue(proj[3].opensContainerAt(1))
+                assertTrue(proj[4].continuesContainerAt(0)) // - Child 2 under Child 1
+                assertTrue(proj[4].opensContainerAt(1))
+
+                assertEquals(
+                    "- Parent\n- Child 1\n\n    Cont of Child 1\n    - Grand\n    - Child 2",
+                    MarkdownCodec.serialize(ctrl.rope.value),
+                )
+
+                // Single undo restores the entire previous hierarchy
+                assertTrue(ctrl.undo())
+                assertEquals(2, ctrl.rope.value.blockByIndex(1).attributes.wrappers.size)
+                assertEquals(3, ctrl.rope.value.blockByIndex(3).attributes.wrappers.size)
+                assertEquals(
+                    ctrl.rope.value.blockByIndex(0).attributes.wrappers[0].id,
+                    ctrl.rope.value.blockByIndex(4).attributes.wrappers[0].id,
+                )
+            } finally {
+                ctrl.close()
+            }
+        }
+
+        test("outdenting a continuation block inside a nested list item moves it to parent continuation.") {
+            val doc = MarkdownCodec.parse("peer-a", "- Parent\n    - Child")
+            val ctrl = MdEditorController(document = doc)
+
+            try {
+                val childEnd = ctrl.rope.value.blockByIndex(1).charRange.last + 1
+                ctrl.setCollapsedCaret(childEnd)
+                ctrl.insertContinuationBlock()
+                ctrl.typeText("Nested cont")
+
+                // Outdent continuation block -> becomes continuation of Parent (depth 0, same WrapperId as Parent)
+                assertTrue(ctrl.outdentBlock())
+                val proj = WrapperProjection.project(ctrl.rope.value.blocks.map { it.attributes })
+                assertEquals(1, proj[2].steps.size)
+                assertTrue(proj[2].continuesContainerAt(0))
+                assertEquals(
+                    ctrl.rope.value.blockByIndex(0).attributes.wrappers[0].id,
+                    ctrl.rope.value.blockByIndex(2).attributes.wrappers[0].id,
+                )
+
+                // Second outdent unwraps it completely to a plain paragraph
+                assertTrue(ctrl.outdentBlock())
+                assertTrue(ctrl.rope.value.blockByIndex(2).attributes.wrappers.isEmpty())
+            } finally {
+                ctrl.close()
+            }
+        }
+
+        test("outdenting a top-level list item with nested children promotes children without double bullets.") {
+            val doc = MarkdownCodec.parse("peer-a", "- Item 1\n- Item 2\n    - Sub 2.1\n        - Sub 2.1.1\n    - Sub 2.2")
+            val ctrl = MdEditorController(document = doc)
+
+            try {
+                val item2Offset = ctrl.rope.value.blockByIndex(1).charRange.first
+                ctrl.setCollapsedCaret(item2Offset)
+                assertTrue(ctrl.outdentBlock())
+
+                assertEquals(
+                    "- Item 1\n\nItem 2\n\n- Sub 2.1\n    - Sub 2.1.1\n- Sub 2.2",
+                    MarkdownCodec.serialize(ctrl.rope.value),
+                )
+            } finally {
+                ctrl.close()
+            }
+        }
+
+        test("outdenting a nested list item inside a blockquote preserves the outer blockquote.") {
+            val doc = MarkdownCodec.parse("peer-a", "> - Parent\n>     - Child")
+            val ctrl = MdEditorController(document = doc)
+
+            try {
+                val childOffset = ctrl.rope.value.blockByIndex(1).charRange.first
+                ctrl.setCollapsedCaret(childOffset)
+
+                // Outdent Child: >     - Child -> > - Child
+                assertTrue(ctrl.outdentBlock())
+                assertEquals("> - Parent\n>\n> - Child", MarkdownCodec.serialize(ctrl.rope.value))
+
+                // Outdent again: > - Child -> > Child
+                assertTrue(ctrl.outdentBlock())
+                assertEquals("> - Parent\n>\n> Child", MarkdownCodec.serialize(ctrl.rope.value))
+
+                // Outdent a third time: > Child -> Child
+                assertTrue(ctrl.outdentBlock())
+                assertTrue(ctrl.rope.value.blockByIndex(1).attributes.wrappers.isEmpty())
             } finally {
                 ctrl.close()
             }
