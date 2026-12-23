@@ -123,13 +123,13 @@ internal fun BottomToolWindowActionBar(
     surfaceColor: Color = LavaTheme.colors.surfaceSidebar,
 ) {
     val capturedActions = headerActionsState.actions ?: return
+    val spacing = LavaTheme.spacing
 
     Row(
         modifier =
             Modifier.fillMaxWidth()
-                .height(60.dp)
                 .background(surfaceColor)
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = spacing.md, vertical = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
