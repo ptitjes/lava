@@ -87,5 +87,11 @@ val WorkbenchStateAndBootstrapperTest by testSuite {
         assertNotNull(resolvedCoords)
         assertEquals(RootId.DEFAULT_PERSONAL.value, resolvedCoords.rootId)
         assertEquals("doc-1", resolvedCoords.docId)
+
+        // Blank activeRootId falls back to the first real root instead of querying RootId("")
+        val blankFallbackCoords = bootstrapper.bootstrapIfNeeded("", "")
+        assertNotNull(blankFallbackCoords)
+        assertEquals(RootId.DEFAULT_PERSONAL.value, blankFallbackCoords.rootId)
+        assertEquals("doc-1", blankFallbackCoords.docId)
     }
 }

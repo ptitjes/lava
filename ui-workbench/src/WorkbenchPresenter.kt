@@ -170,7 +170,7 @@ public class WorkbenchPresenter(
             remember(navHistory.activeRootId, navHistory.activeDocId) {
                     val root = navHistory.activeRootId
                     val doc = navHistory.activeDocId
-                    if (root != null && doc != null) {
+                    if (!root.isNullOrBlank() && !doc.isNullOrBlank()) {
                         documentStore.observeDocument(doc.toDocId(), root.toRootId())
                     } else {
                         flowOf(null)
@@ -215,7 +215,7 @@ public class WorkbenchPresenter(
         val activeTreeNodes by
             remember(navHistory.activeRootId) {
                     val root = navHistory.activeRootId
-                    if (root != null) {
+                    if (!root.isNullOrBlank()) {
                         treeStore.observeTree(root.toRootId())
                     } else {
                         flowOf(emptyList())
@@ -345,10 +345,14 @@ public class WorkbenchPresenter(
                     is WorkbenchScreen.Event.NavigateTo -> {
                         val target = event.screen
                         if (target is DocumentEditorScreen) {
-                            navHistory.recordNavigation(
-                                rootId = target.rootId.value,
-                                docId = target.docId.value,
-                            )
+                            if (target.rootId.value.isBlank() || target.docId.value.isBlank()) {
+                                navHistory.clearActiveDocument()
+                            } else {
+                                navHistory.recordNavigation(
+                                    rootId = target.rootId.value,
+                                    docId = target.docId.value,
+                                )
+                            }
                         }
                     }
                     is WorkbenchScreen.Event.SelectDocument -> {
@@ -634,7 +638,7 @@ public class WorkbenchPresenter(
                     is WorkbenchScreen.Event.CreateNewDocument -> {
                         scope.launch {
                             val rootId =
-                                navHistory.activeRootId?.toRootId()
+                                navHistory.activeRootId?.takeIf { it.isNotBlank() }?.toRootId()
                                     ?: treeStore.roots.value.firstOrNull()?.rootId
                                     ?: treeStore
                                         .createRoot("Personal", rootId = RootId.DEFAULT_PERSONAL)
@@ -663,7 +667,7 @@ public class WorkbenchPresenter(
                     is WorkbenchScreen.Event.CreateDocument -> {
                         scope.launch {
                             val rootId =
-                                navHistory.activeRootId?.toRootId()
+                                navHistory.activeRootId?.takeIf { it.isNotBlank() }?.toRootId()
                                     ?: treeStore.roots.value.firstOrNull()?.rootId
                                     ?: treeStore
                                         .createRoot("Personal", rootId = RootId.DEFAULT_PERSONAL)

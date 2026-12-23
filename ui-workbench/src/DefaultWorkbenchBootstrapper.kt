@@ -38,13 +38,13 @@ public class DefaultWorkbenchBootstrapper(
                 treeStore.refreshRoots()
             }
             return null
-        } else if (activeRootId == null || activeDocId == null) {
+        } else if (activeRootId.isNullOrBlank() || activeDocId.isNullOrBlank()) {
             val firstRoot = roots.first()
-            val targetRootId = activeRootId ?: firstRoot.rootId.value
+            val targetRootId = activeRootId?.takeIf { it.isNotBlank() } ?: firstRoot.rootId.value
             treeStore.docIdsForRoot(targetRootId.toRootId())
             val treeNodes = treeStore.observeTree(targetRootId.toRootId()).value
             val firstDoc = treeNodes.filterIsInstance<TreeNodeItemState.DocRef>().firstOrNull()
-            val targetDocId = activeDocId ?: firstDoc?.docId?.value
+            val targetDocId = activeDocId?.takeIf { it.isNotBlank() } ?: firstDoc?.docId?.value
             if (targetDocId != null) {
                 return Coordinates(targetRootId, targetDocId)
             }

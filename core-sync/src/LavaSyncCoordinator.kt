@@ -726,6 +726,7 @@ public class LavaSyncCoordinator(
     private fun observeTreeEventsForKeyedQuilters() {
         scope.launch {
             treeStore.treeEvents.collect { event ->
+                if (event.rootId.value.isBlank()) return@collect
                 val bytes = treeStore.encodeTreeState(event.rootId) ?: return@collect
                 val isShared =
                     mutex.withLock { rootKeyedQuilters.containsKey(event.rootId.value) } ||
