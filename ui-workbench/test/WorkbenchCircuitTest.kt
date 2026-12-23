@@ -1938,6 +1938,9 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             )
         val events = mutableListOf<WorkbenchScreen.Event>()
         var toggledReadingView = false
+        var renamedCount = 0
+        var movedCount = 0
+        var exportedCount = 0
         var dismissedCount = 0
 
         setContent {
@@ -1953,6 +1956,9 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                     isReadingView = false,
                     onToggleReadingView = { toggledReadingView = true },
                     onDismiss = { dismissedCount++ },
+                    onRenameDocument = { renamedCount++ },
+                    onMoveDocument = { movedCount++ },
+                    onExportDocument = { exportedCount++ },
                 )
             }
         }
@@ -1969,8 +1975,61 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         assertTrue(toggledReadingView)
         assertEquals(1, dismissedCount)
 
+        onNode(androidx.compose.ui.test.hasText("Inspector")).performClick()
+        assertTrue(events.contains(WorkbenchScreen.Event.ToggleInspector))
+
         onNode(androidx.compose.ui.test.hasText("Pin")).performClick()
         assertTrue(events.contains(WorkbenchScreen.Event.PinTab(activeTab.id)))
+
+        onNode(androidx.compose.ui.test.hasText("Rename")).performClick()
+        assertEquals(1, renamedCount)
+
+        onNode(androidx.compose.ui.test.hasText("Move to...")).performClick()
+        assertEquals(1, movedCount)
+
+        onNode(androidx.compose.ui.test.hasText("Export")).performClick()
+        assertEquals(1, exportedCount)
+
+        onNode(androidx.compose.ui.test.hasText("Settings")).performClick()
+        assertTrue(events.contains(WorkbenchScreen.Event.OpenSettings))
+
+        onNode(androidx.compose.ui.test.hasText("Close")).performClick()
+        assertTrue(events.contains(WorkbenchScreen.Event.CloseTab(activeTab.id)))
+    }
+
+    composeUiTest("DocumentContextMenuSheet shows toggled labels when reading and pinned") {
+        val pinnedTab =
+            EditorTab(
+                id = "tab-1",
+                rootId = RootId("root-1"),
+                docId = DocId("doc-1"),
+                title = "Pinned.md",
+                isPinned = true,
+            )
+        val events = mutableListOf<WorkbenchScreen.Event>()
+
+        setContent {
+            LavaTheme {
+                DocumentContextMenuSheet(
+                    state =
+                        WorkbenchScreen.State(
+                            activeTabId = pinnedTab.id,
+                            activeDocumentTitle = pinnedTab.title,
+                            openTabs = listOf(pinnedTab),
+                            isInspectorVisible = true,
+                            eventSink = { events.add(it) },
+                        ),
+                    isReadingView = true,
+                    onToggleReadingView = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        waitForIdle()
+        onNode(androidx.compose.ui.test.hasText("Editing view")).assertExists()
+        onNode(androidx.compose.ui.test.hasText("Unpin")).performClick()
+        assertTrue(events.contains(WorkbenchScreen.Event.UnpinTab(pinnedTab.id)))
     }
 
     composeUiTest("CollaboratorPresenceSheet renders as a modal bottom sheet and dispatches controls") {

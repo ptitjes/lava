@@ -1,6 +1,5 @@
 package io.github.ptitjes.lava.ui.workbench
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,21 +10,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -40,12 +36,19 @@ import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
 import io.github.ptitjes.lava.ui.contracts.EditorTab
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
-import io.github.ptitjes.lava.ui.kit.LavaHorizontalDivider
+import io.github.ptitjes.lava.ui.icons.EditorIcons
+import io.github.ptitjes.lava.ui.icons.LavaIcons
+import io.github.ptitjes.lava.ui.icons.TreeIcons
+import io.github.ptitjes.lava.ui.kit.LavaBottomSheetActionRow
+import io.github.ptitjes.lava.ui.kit.LavaBottomSheetContent
+import io.github.ptitjes.lava.ui.kit.LavaBottomSheetDefaults
+import io.github.ptitjes.lava.ui.kit.LavaBottomSheetDivider
+import io.github.ptitjes.lava.ui.kit.LavaBottomSheetGroupCard
+import io.github.ptitjes.lava.ui.kit.LavaBottomSheetHeader
 import io.github.ptitjes.lava.ui.kit.LavaModalBottomSheet
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaSegment
 import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
-import io.github.ptitjes.lava.ui.kit.LavaSurface
 import io.github.ptitjes.lava.ui.kit.LavaSwitch
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.theme.CollaboratorThemeColors
@@ -83,7 +86,6 @@ private val CompactTopIslandDiameter: Dp = 40.dp
 private val FloatingAvatarDiameter: Dp = 36.dp
 private val FloatingAvatarOverlap: Dp = 12.dp
 private val SheetAvatarDiameter: Dp = 28.dp
-private val CompactSheetMaxWidth: Dp = 520.dp
 
 /**
  * Floating overlapping avatar stack displayed to the left of the compact top-right actions island.
@@ -181,7 +183,7 @@ private fun CompactAvatarBadge(
 
 /**
  * Bottom sheet context menu for the active document, opened from the compact top-right three-dots
- * island.
+ * island. Uses grouped rounded cards inspired by Obsidian mobile.
  */
 @Composable
 public fun DocumentContextMenuSheet(
@@ -194,187 +196,135 @@ public fun DocumentContextMenuSheet(
     onExportDocument: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
     val activeTab = state.openTabs.firstOrNull { it.id == state.activeTabId }
+    val groups =
+        documentMenuGroups(
+            activeTab = activeTab,
+            isReadingView = isReadingView,
+            isInspectorVisible = state.isInspectorVisible,
+            eventSink = state.eventSink,
+            onToggleReadingView = onToggleReadingView,
+            onRenameDocument = onRenameDocument,
+            onMoveDocument = onMoveDocument,
+            onExportDocument = onExportDocument,
+        )
 
     LavaModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = modifier.semantics { contentDescription = "Document Actions" },
     ) {
-        Column(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .widthIn(max = CompactSheetMaxWidth)
-                    .align(Alignment.CenterHorizontally)
-                    .navigationBarsPadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = spacing.lg)
-                    .padding(bottom = spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(spacing.sm),
-        ) {
-            LavaText(
-                text = state.activeDocumentTitle.ifBlank { "Untitled" },
-                style = typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            DocumentQuickActionsRow(
-                activeTab = activeTab,
-                isReadingView = isReadingView,
-                eventSink = state.eventSink,
-                onToggleReadingView = onToggleReadingView,
-                onDismiss = onDismiss,
-            )
-
-            LavaHorizontalDivider()
-
-            DocumentMenuRow(label = "Rename") {
-                onRenameDocument()
-                onDismiss()
-            }
-            DocumentMenuRow(label = "Move to...") {
-                onMoveDocument()
-                onDismiss()
-            }
-            DocumentMenuRow(label = "Export") {
-                onExportDocument()
-                onDismiss()
-            }
-
-            LavaHorizontalDivider()
-
-            DocumentMenuRow(label = "Inspector") {
-                state.eventSink(WorkbenchScreen.Event.ToggleInspector)
-                onDismiss()
-            }
-            DocumentMenuRow(label = "Settings") {
-                state.eventSink(WorkbenchScreen.Event.OpenSettings)
-                onDismiss()
+        LavaBottomSheetContent {
+            groups.forEachIndexed { index, items ->
+                if (index == 0) {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
+                        LavaBottomSheetHeader(
+                            title = state.activeDocumentTitle.ifBlank { "Untitled" },
+                        )
+                        DocumentMenuGroupCard(items = items, onDismiss = onDismiss)
+                    }
+                } else {
+                    DocumentMenuGroupCard(items = items, onDismiss = onDismiss)
+                }
             }
         }
     }
 }
 
-@Composable
-private fun DocumentQuickActionsRow(
+private fun documentMenuGroups(
     activeTab: EditorTab?,
     isReadingView: Boolean,
+    isInspectorVisible: Boolean,
     eventSink: (WorkbenchScreen.Event) -> Unit,
     onToggleReadingView: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val spacing = LavaTheme.spacing
+    onRenameDocument: () -> Unit,
+    onMoveDocument: () -> Unit,
+    onExportDocument: () -> Unit,
+): List<List<DocumentMenuItem>> {
     val isPinned = activeTab?.isPinned == true
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-    ) {
-        DocumentQuickActionButton(
-            label = "Close",
-            modifier = Modifier.weight(1f),
-            enabled = activeTab != null,
-            onClick = {
-                if (activeTab != null) eventSink(WorkbenchScreen.Event.CloseTab(activeTab.id))
-                onDismiss()
-            },
-        )
-        DocumentQuickActionButton(
-            label = if (isReadingView) "Editing view" else "Reading view",
-            modifier = Modifier.weight(1f),
-            highlighted = isReadingView,
-            onClick = {
-                onToggleReadingView()
-                onDismiss()
-            },
-        )
-        DocumentQuickActionButton(
-            label = if (isPinned) "Unpin" else "Pin",
-            modifier = Modifier.weight(1f),
-            enabled = activeTab != null,
-            highlighted = isPinned,
-            onClick = {
-                if (activeTab != null) {
-                    val event =
-                        if (isPinned) WorkbenchScreen.Event.UnpinTab(activeTab.id)
-                        else WorkbenchScreen.Event.PinTab(activeTab.id)
-                    eventSink(event)
-                }
-                onDismiss()
-            },
-        )
+    val pinAction: () -> Unit = {
+        activeTab?.let {
+            eventSink(
+                if (isPinned) WorkbenchScreen.Event.UnpinTab(it.id)
+                else WorkbenchScreen.Event.PinTab(it.id),
+            )
+        }
     }
+    return listOf(
+        listOf(
+            DocumentMenuItem(
+                label = "Close",
+                icon = LavaIcons.close,
+                enabled = activeTab != null,
+                onClick = { activeTab?.let { eventSink(WorkbenchScreen.Event.CloseTab(it.id)) } },
+            ),
+        ),
+        listOf(
+            DocumentMenuItem(
+                label = if (isReadingView) "Editing view" else "Reading view",
+                icon = if (isReadingView) EditorIcons.visibilityOff else EditorIcons.visibility,
+                highlighted = isReadingView,
+                onClick = onToggleReadingView,
+            ),
+            DocumentMenuItem(
+                label = "Inspector",
+                icon = LavaIcons.inspectorToggle,
+                highlighted = isInspectorVisible,
+                onClick = { eventSink(WorkbenchScreen.Event.ToggleInspector) },
+            ),
+        ),
+        listOf(
+            DocumentMenuItem(
+                label = if (isPinned) "Unpin" else "Pin",
+                icon = LavaIcons.pin,
+                enabled = activeTab != null,
+                highlighted = isPinned,
+                onClick = pinAction,
+            ),
+            DocumentMenuItem("Rename", EditorIcons.edit, onRenameDocument),
+            DocumentMenuItem("Move to...", LavaIcons.explorer, onMoveDocument),
+            DocumentMenuItem("Export", TreeIcons.share, onExportDocument),
+        ),
+        listOf(
+            DocumentMenuItem(
+                label = "Settings",
+                icon = LavaIcons.settings,
+                onClick = { eventSink(WorkbenchScreen.Event.OpenSettings) },
+            ),
+        ),
+    )
 }
 
+private data class DocumentMenuItem(
+    val label: String,
+    val icon: ImageVector,
+    val onClick: () -> Unit,
+    val enabled: Boolean = true,
+    val highlighted: Boolean = false,
+)
+
 @Composable
-private fun DocumentQuickActionButton(
-    label: String,
-    onClick: () -> Unit,
+private fun DocumentMenuGroupCard(
+    items: List<DocumentMenuItem>,
+    onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    highlighted: Boolean = false,
 ) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-    val bgColor =
-        when {
-            !enabled -> colors.surfaceContainer.copy(alpha = 0.5f)
-            highlighted -> colors.accentPrimary.copy(alpha = 0.16f)
-            else -> colors.surfaceContainer
+    LavaBottomSheetGroupCard(modifier = modifier) {
+        items.forEachIndexed { index, item ->
+            LavaBottomSheetActionRow(
+                label = item.label,
+                icon = item.icon,
+                onClick = {
+                    item.onClick()
+                    onDismiss()
+                },
+                enabled = item.enabled,
+                highlighted = item.highlighted,
+            )
+            if (index < items.lastIndex) {
+                LavaBottomSheetDivider()
+            }
         }
-    val borderColor = if (highlighted && enabled) colors.accentPrimary else colors.borderSubtle
-    val textColor =
-        when {
-            !enabled -> colors.textSecondary.copy(alpha = 0.5f)
-            highlighted -> colors.accentPrimary
-            else -> colors.textPrimary
-        }
-
-    Box(
-        modifier =
-            modifier
-                .height(44.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(bgColor)
-                .border(1.dp, borderColor, RoundedCornerShape(12.dp))
-                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-                .padding(horizontal = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        LavaText(
-            text = label,
-            style = typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-            color = textColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun DocumentMenuRow(
-    label: String,
-    onClick: () -> Unit,
-) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .height(44.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        LavaText(
-            text = label,
-            style = typography.bodyMedium,
-            color = colors.textPrimary,
-        )
     }
 }
 
@@ -404,59 +354,57 @@ public fun CollaboratorPresenceSheet(
         onDismissRequest = onDismiss,
         modifier = modifier.semantics { contentDescription = "Presence and Collaborators" },
     ) {
-        Column(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .widthIn(max = CompactSheetMaxWidth)
-                    .align(Alignment.CenterHorizontally)
-                    .navigationBarsPadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = spacing.lg)
-                    .padding(bottom = spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(spacing.sm),
-        ) {
-            LavaText(
-                text = "Presence & collaborators",
-                style = typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.textPrimary,
-            )
+        LavaBottomSheetContent {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
+                LavaBottomSheetHeader(title = "Presence & collaborators")
 
-            LocalPresenceToggleRow(
-                enabled = isLocalPresenceBroadcastEnabled,
-                onToggle = onToggleLocalPresenceBroadcast,
-            )
+                LavaBottomSheetGroupCard {
+                    LocalPresenceToggleRow(
+                        enabled = isLocalPresenceBroadcastEnabled,
+                        onToggle = onToggleLocalPresenceBroadcast,
+                    )
+                    LavaBottomSheetDivider()
+                    RemotePresenceDensitySelector(
+                        selectedDensity = remotePresenceDensity,
+                        onSelect = onSelectRemotePresenceDensity,
+                    )
+                }
+            }
 
-            RemotePresenceDensitySelector(
-                selectedDensity = remotePresenceDensity,
-                onSelect = onSelectRemotePresenceDensity,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
+                LavaBottomSheetHeader(title = "Collaborators")
 
-            LavaHorizontalDivider()
-
-            if (collaborators.isEmpty()) {
-                LavaText(
-                    text = "No other collaborators active on this document.",
-                    style = typography.bodySmall,
-                    color = colors.textSecondary,
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                    for (collaborator in collaborators) {
-                        CollaboratorPresenceRow(
-                            collaborator = collaborator,
-                            onRevealCursor = {
-                                onRevealCursor(collaborator.peerId)
-                                onDismiss()
-                            },
-                            onToggleFollow = {
-                                if (collaborator.isFollowed) {
-                                    onStopFollowingCollaborator()
-                                } else {
-                                    onFollowCollaborator(collaborator.peerId)
-                                }
-                                onDismiss()
-                            },
+                LavaBottomSheetGroupCard {
+                    if (collaborators.isEmpty()) {
+                        LavaText(
+                            text = "No other collaborators active on this document.",
+                            style = typography.bodyMedium,
+                            color = colors.textSecondary,
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .padding(horizontal = spacing.xl, vertical = spacing.lg),
                         )
+                    } else {
+                        collaborators.forEachIndexed { index, collaborator ->
+                            CollaboratorPresenceRow(
+                                collaborator = collaborator,
+                                onRevealCursor = {
+                                    onRevealCursor(collaborator.peerId)
+                                    onDismiss()
+                                },
+                                onToggleFollow = {
+                                    if (collaborator.isFollowed) {
+                                        onStopFollowingCollaborator()
+                                    } else {
+                                        onFollowCollaborator(collaborator.peerId)
+                                    }
+                                    onDismiss()
+                                },
+                            )
+                            if (index < collaborators.lastIndex) {
+                                LavaBottomSheetDivider()
+                            }
+                        }
                     }
                 }
             }
@@ -473,23 +421,26 @@ private fun LocalPresenceToggleRow(
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .heightIn(min = LavaBottomSheetDefaults.RowMinHeight)
+                .padding(horizontal = spacing.xl, vertical = spacing.md),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
             LavaText(
                 text = "Broadcast my presence",
-                style = typography.bodyMedium,
+                style = typography.bodyLarge,
                 color = colors.textPrimary,
             )
             LavaText(
                 text = if (enabled) "Others can see your cursor" else "Incognito mode enabled",
-                style = typography.labelSmall,
+                style = typography.bodySmall,
                 color = colors.textSecondary,
             )
         }
-        Spacer(modifier = Modifier.width(spacing.sm))
+        Spacer(modifier = Modifier.width(spacing.md))
         LavaSwitch(checked = enabled, onCheckedChange = onToggle)
     }
 }
@@ -508,7 +459,10 @@ private fun RemotePresenceDensitySelector(
             LavaSegment(value = PresenceDensity.SubtleGutter, label = "Subtle"),
             LavaSegment(value = PresenceDensity.DistractionFree, label = "Hidden"),
         )
-    Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.xl, vertical = spacing.md),
+        verticalArrangement = Arrangement.spacedBy(spacing.md),
+    ) {
         LavaText(
             text = "Remote presence",
             style = typography.labelMedium,
@@ -533,7 +487,6 @@ private fun CollaboratorPresenceRow(
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
     val color = CollaboratorThemeColors.colorForSlot(collaborator.colorSlot, colors.isDark)
-    val initials = collaborator.displayName.take(2).uppercase().ifEmpty { "P" }
     val statusLabel =
         when (collaborator.lifecycleState) {
             PresenceLifecycleState.Active -> "Active"
@@ -542,41 +495,41 @@ private fun CollaboratorPresenceRow(
             PresenceLifecycleState.Disconnected -> "Offline"
         }
 
-    LavaSurface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = colors.surfaceContainer,
-        border = if (collaborator.isFollowed) BorderStroke(1.dp, color) else null,
+    Row(
+        modifier =
+            Modifier.fillMaxWidth()
+                .heightIn(min = LavaBottomSheetDefaults.RowMinHeight)
+                .background(
+                    if (collaborator.isFollowed) color.copy(alpha = 0.08f)
+                    else colors.surface.copy(alpha = 0f),
+                )
+                .padding(horizontal = spacing.xl, vertical = spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-        ) {
-            CompactAvatarBadge(collaborator = collaborator)
-            Column(modifier = Modifier.weight(1f)) {
-                LavaText(
-                    text = collaborator.displayName,
-                    style = typography.bodyMedium,
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                LavaText(
-                    text = statusLabel,
-                    style = typography.labelSmall,
-                    color = colors.textSecondary,
-                )
-            }
-            LavaOutlinedButton(onClick = onRevealCursor) {
-                LavaText(text = "Reveal", style = typography.labelSmall)
-            }
-            LavaOutlinedButton(onClick = onToggleFollow) {
-                LavaText(
-                    text = if (collaborator.isFollowed) "Unfollow" else "Follow",
-                    style = typography.labelSmall,
-                )
-            }
+        CompactAvatarBadge(collaborator = collaborator)
+        Column(modifier = Modifier.weight(1f)) {
+            LavaText(
+                text = collaborator.displayName,
+                style = typography.bodyLarge,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            LavaText(
+                text = statusLabel,
+                style = typography.bodySmall,
+                color = colors.textSecondary,
+            )
+        }
+        LavaOutlinedButton(onClick = onRevealCursor, compact = true) {
+            LavaText(text = "Reveal", style = typography.labelSmall)
+        }
+        LavaOutlinedButton(onClick = onToggleFollow, compact = true) {
+            LavaText(
+                text = if (collaborator.isFollowed) "Unfollow" else "Follow",
+                style = typography.labelSmall,
+            )
         }
     }
 }

@@ -14,11 +14,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -44,7 +42,9 @@ import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.ui.contracts.DocumentStageAdapter
 import io.github.ptitjes.lava.ui.contracts.EditorTab
 import io.github.ptitjes.lava.ui.kit.LavaActionSheet
-import io.github.ptitjes.lava.ui.kit.LavaHorizontalDivider
+import io.github.ptitjes.lava.ui.kit.LavaBottomSheetContent
+import io.github.ptitjes.lava.ui.kit.LavaBottomSheetDefaults
+import io.github.ptitjes.lava.ui.kit.LavaBottomSheetGroupCard
 import io.github.ptitjes.lava.ui.kit.LavaIconButton
 import io.github.ptitjes.lava.ui.kit.LavaModalBottomSheet
 import io.github.ptitjes.lava.ui.kit.LavaText
@@ -95,7 +95,6 @@ public fun OpenedDocumentsOverviewSheet(
 ) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
-    val typography = LavaTheme.typography
 
     var expandedGroupId by remember { mutableStateOf<String?>(null) }
     var isNewDocSheetOpen by remember { mutableStateOf(false) }
@@ -135,13 +134,9 @@ public fun OpenedDocumentsOverviewSheet(
         onDismissRequest = onDismiss,
         modifier = modifier.semantics { contentDescription = "Opened Documents Overview" },
     ) {
-        Column(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .widthIn(max = 520.dp)
-                    .align(Alignment.CenterHorizontally)
-                    .navigationBarsPadding()
-                    .padding(bottom = spacing.md),
+        LavaBottomSheetContent(
+            scrollable = false,
+            verticalArrangement = Arrangement.spacedBy(spacing.md),
         ) {
             OverviewSheetHeader(
                 expandedGroup = expandedGroup,
@@ -166,11 +161,6 @@ public fun OpenedDocumentsOverviewSheet(
                         onNewDocument()
                     }
                 },
-            )
-
-            LavaHorizontalDivider(
-                color = colors.borderSubtle,
-                modifier = Modifier.padding(vertical = spacing.xs),
             )
 
             OverviewSheetContent(
@@ -215,17 +205,13 @@ public fun OpenedDocumentsOverviewSheet(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.lg),
                     ) {
                         adapter.RenderIcon(
                             tint = colors.accentPrimary,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(LavaBottomSheetDefaults.IconSize),
                         )
-                        LavaText(
-                            text = adapter.displayName,
-                            style = typography.bodyMedium,
-                            color = colors.textPrimary,
-                        )
+                        LavaText(text = adapter.displayName)
                     }
                 }
             }
@@ -332,7 +318,7 @@ private fun OverviewSheetHeader(
     val typography = LavaTheme.typography
 
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.md, vertical = spacing.xs),
+        modifier = Modifier.fillMaxWidth().padding(start = spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -346,15 +332,15 @@ private fun OverviewSheetHeader(
                     modifier = Modifier.size(36.dp).semantics { contentDescription = "Back" },
                 ) {
                     ChevronRightIcon(
-                        tint = colors.textPrimary,
+                        tint = colors.textSecondary,
                         size = 18.dp,
                         modifier = Modifier.rotate(180f),
                     )
                 }
                 LavaText(
                     text = "${expandedGroup.name} (${expandedGroup.tabIds.size})",
-                    style = typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.textPrimary,
+                    style = typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                    color = colors.textSecondary,
                 )
             }
             LavaIconButton(
@@ -369,8 +355,8 @@ private fun OverviewSheetHeader(
         } else {
             LavaText(
                 text = "Opened Documents ($totalTabCount)",
-                style = typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.textPrimary,
+                style = typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                color = colors.textSecondary,
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -382,7 +368,7 @@ private fun OverviewSheetHeader(
                     modifier = Modifier.size(40.dp).semantics { contentDescription = "New Group" },
                 ) {
                     TreeFolderIcon(
-                        tint = if (hasTabs) colors.textPrimary else colors.textMuted,
+                        tint = if (hasTabs) colors.textSecondary else colors.textMuted,
                         size = 20.dp,
                     )
                 }
@@ -392,7 +378,7 @@ private fun OverviewSheetHeader(
                     modifier = Modifier.size(40.dp).semantics { contentDescription = "Close All" },
                 ) {
                     TrashIcon(
-                        tint = if (hasTabs) colors.textPrimary else colors.textMuted,
+                        tint = if (hasTabs) colors.textSecondary else colors.textMuted,
                         size = 20.dp,
                     )
                 }
@@ -402,7 +388,7 @@ private fun OverviewSheetHeader(
                         Modifier.size(40.dp).semantics { contentDescription = "New Document" },
                 ) {
                     ToolWindowAddIcon(
-                        tint = colors.textPrimary,
+                        tint = colors.textSecondary,
                         size = 22.dp,
                     )
                 }
@@ -433,24 +419,26 @@ private fun OverviewSheetContent(
 
     when {
         effectiveTabs.isEmpty() -> {
-            Box(
-                modifier = Modifier.fillMaxWidth().padding(spacing.xl),
-                contentAlignment = Alignment.Center,
-            ) {
-                LavaText(
-                    text = "No open documents",
-                    style = typography.bodyMedium,
-                    color = colors.textMuted,
-                )
+            LavaBottomSheetGroupCard {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(spacing.xxl),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LavaText(
+                        text = "No open documents",
+                        style = typography.bodyMedium,
+                        color = colors.textSecondary,
+                    )
+                }
             }
         }
         expandedGroup != null -> {
             val groupTabs = expandedGroup.tabIds.mapNotNull { effectiveTabById[it] }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(spacing.md),
-                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                contentPadding = PaddingValues(0.dp),
+                horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                verticalArrangement = Arrangement.spacedBy(spacing.md),
                 modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
             ) {
                 items(groupTabs, key = { it.id }) { tab ->
@@ -469,9 +457,9 @@ private fun OverviewSheetContent(
         else -> {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(spacing.md),
-                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                contentPadding = PaddingValues(0.dp),
+                horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                verticalArrangement = Arrangement.spacedBy(spacing.md),
                 modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
             ) {
                 items(activeGroups, key = { "group:${it.id}" }) { group ->
@@ -513,16 +501,17 @@ private fun DocumentGroupCard(
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
-    val cardShape = RoundedCornerShape(14.dp)
+    val cardShape = RoundedCornerShape(LavaBottomSheetDefaults.CardCornerRadius)
     val headerColor = GroupHeaderColors[group.colorIndex % GroupHeaderColors.size]
-    val borderColor = if (containsActive) colors.accentPrimary else colors.borderIsland
+    val activeBorderModifier =
+        if (containsActive) Modifier.border(2.dp, colors.accentPrimary, cardShape) else Modifier
 
     Column(
         modifier =
             Modifier.fillMaxWidth()
                 .clip(cardShape)
-                .background(colors.surfaceElevated, cardShape)
-                .border(if (containsActive) 2.dp else 1.dp, borderColor, cardShape)
+                .background(LavaBottomSheetDefaults.cardColor, cardShape)
+                .then(activeBorderModifier)
                 .clickable(onClick = onOpenGroup),
     ) {
         // Colored group header bar (Firefox style)
@@ -606,17 +595,18 @@ private fun OpenedDocumentCard(
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
 
-    val cardShape = RoundedCornerShape(14.dp)
-    val borderColor = if (isActive) colors.accentPrimary else colors.borderIsland
+    val cardShape = RoundedCornerShape(LavaBottomSheetDefaults.CardCornerRadius)
+    val activeBorderModifier =
+        if (isActive) Modifier.border(2.dp, colors.accentPrimary, cardShape) else Modifier
 
     Column(
         modifier =
             Modifier.fillMaxWidth()
                 .clip(cardShape)
-                .background(colors.surfaceElevated, cardShape)
-                .border(if (isActive) 2.dp else 1.dp, borderColor, cardShape)
+                .background(LavaBottomSheetDefaults.cardColor, cardShape)
+                .then(activeBorderModifier)
                 .clickable(onClick = onSelect)
-                .padding(spacing.sm),
+                .padding(spacing.md),
         verticalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
         // Top header row: icon, title, close button
