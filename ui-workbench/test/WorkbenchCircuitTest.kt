@@ -2085,6 +2085,210 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             .performClick()
         assertEquals(false, broadcastEnabled)
     }
+
+    test("resolveSyncStatus maps hub, pending ops, and peer signals accurately.") {
+        assertEquals(SyncStatus.OFFLINE, resolveSyncStatus(null))
+        assertEquals(SyncStatus.OFFLINE, resolveSyncStatus(NetworkSyncState()))
+        assertEquals(
+            SyncStatus.OFFLINE,
+            resolveSyncStatus(
+                NetworkSyncState(
+                    isConnected = true,
+                    connectedPeerCount = 0,
+                    hubConnectionStatus = io.github.ptitjes.lava.core.sync.HubConnectionStatus.Unconfigured,
+                ),
+            ),
+        )
+        assertEquals(
+            SyncStatus.OFFLINE,
+            resolveSyncStatus(
+                NetworkSyncState(
+                    isConnected = true,
+                    connectedPeerCount = 0,
+                    hubConnectionStatus = io.github.ptitjes.lava.core.sync.HubConnectionStatus.Idle,
+                ),
+            ),
+        )
+        assertEquals(
+            SyncStatus.CONNECTING,
+            resolveSyncStatus(
+                NetworkSyncState(
+                    isConnected = true,
+                    hubConnectionStatus = io.github.ptitjes.lava.core.sync.HubConnectionStatus.Connecting,
+                ),
+            ),
+        )
+        assertEquals(
+            SyncStatus.CONNECTING,
+            resolveSyncStatus(
+                NetworkSyncState(
+                    isConnected = true,
+                    connectedPeerCount = 2,
+                    pendingSyncOperations = 3,
+                    hubConnectionStatus = io.github.ptitjes.lava.core.sync.HubConnectionStatus.Connected,
+                ),
+            ),
+        )
+        assertEquals(
+            SyncStatus.CONNECTED,
+            resolveSyncStatus(
+                NetworkSyncState(
+                    isConnected = true,
+                    connectedPeerCount = 0,
+                    hubConnectionStatus = io.github.ptitjes.lava.core.sync.HubConnectionStatus.Connected,
+                ),
+            ),
+        )
+        assertEquals(
+            SyncStatus.SYNCED,
+            resolveSyncStatus(
+                NetworkSyncState(
+                    isConnected = true,
+                    connectedPeerCount = 1,
+                    hubConnectionStatus = io.github.ptitjes.lava.core.sync.HubConnectionStatus.Connected,
+                ),
+            ),
+        )
+    }
+
+    test("WorkbenchPresenter exposes real localUsername from UserProfileSettings and real syncStatus.") {
+        val profileFlow =
+            MutableStateFlow(io.github.ptitjes.lava.core.settings.UserProfileSettings(displayName = "Alice"))
+        val profileSlice =
+            object : io.github.ptitjes.lava.core.settings.SettingsSlice<io.github.ptitjes.lava.core.settings.UserProfileSettings> {
+                override val state = profileFlow
+
+                override suspend fun update(
+                    transform:
+                        (io.github.ptitjes.lava.core.settings.UserProfileSettings) -> io.github.ptitjes.lava.core.settings.UserProfileSettings,
+                ) {
+                    profileFlow.value = transform(profileFlow.value)
+                }
+            }
+        val settingsStore =
+            mock<io.github.ptitjes.lava.core.settings.SettingsStore> {
+                every {
+                    slice(
+                        io.github.ptitjes.lava.core.settings.UserProfileSettings.Key,
+                        io.github.ptitjes.lava.core.settings.SettingsScope.User,
+                    )
+                } returns profileSlice
+            }
+        val syncStateFlow =
+            MutableStateFlow(
+                NetworkSyncState(
+                    isConnected = true,
+                    connectedPeerCount = 0,
+                    hubConnectionStatus = io.github.ptitjes.lava.core.sync.HubConnectionStatus.Unconfigured,
+                ),
+            )
+        val diagnosticsService =
+            mock<NetworkDiagnosticsService> {
+                every { syncState } returns syncStateFlow
+                every { peerMetrics } returns MutableStateFlow(emptyMap<ReplicaId, PeerMetricsState>())
+            }
+
+        val presenter =
+            WorkbenchPresenter(
+                treeStore = mockTreeStore(),
+                documentStore = mockDocumentStore(),
+                searchQueryService = mockSearchQueryService(),
+                networkDiagnosticsService = diagnosticsService,
+                settingsStore = settingsStore,
+                screen = WorkbenchScreen(),
+            )
+
+        presenter.test {
+            suspend fun awaitStateMatching(predicate: (WorkbenchScreen.State) -> Boolean): WorkbenchScreen.State {
+                var state = awaitItem()
+                while (!predicate(state)) {
+                    state = awaitItem()
+                }
+                return state
+            }
+
+            val initial = awaitItem()
+            assertEquals("Alice", initial.localUsername)
+            assertEquals(SyncStatus.OFFLINE, initial.syncStatus)
+
+            syncStateFlow.value =
+                NetworkSyncState(
+                    isConnected = true,
+                    connectedPeerCount = 0,
+                    hubConnectionStatus = io.github.ptitjes.lava.core.sync.HubConnectionStatus.Connecting,
+                )
+            assertEquals(SyncStatus.CONNECTING, awaitStateMatching { it.syncStatus == SyncStatus.CONNECTING }.syncStatus)
+
+            syncStateFlow.value =
+                NetworkSyncState(
+                    isConnected = true,
+                    connectedPeerCount = 0,
+                    hubConnectionStatus = io.github.ptitjes.lava.core.sync.HubConnectionStatus.Connected,
+                )
+            assertEquals(SyncStatus.CONNECTED, awaitStateMatching { it.syncStatus == SyncStatus.CONNECTED }.syncStatus)
+
+            syncStateFlow.value =
+                NetworkSyncState(
+                    isConnected = true,
+                    connectedPeerCount = 2,
+                    hubConnectionStatus = io.github.ptitjes.lava.core.sync.HubConnectionStatus.Connected,
+                )
+            assertEquals(SyncStatus.SYNCED, awaitStateMatching { it.syncStatus == SyncStatus.SYNCED }.syncStatus)
+
+            profileFlow.value = io.github.ptitjes.lava.core.settings.UserProfileSettings(displayName = "  Bob  ")
+            assertEquals("Bob", awaitStateMatching { it.localUsername == "Bob" }.localUsername)
+
+            profileFlow.value = io.github.ptitjes.lava.core.settings.UserProfileSettings(displayName = "   ")
+            assertEquals("Local User", awaitStateMatching { it.localUsername == "Local User" }.localUsername)
+
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    composeUiTest("desktop UserMenu shows real username and dropdown displays sync status text.") {
+        var openedDiagnostics = false
+        setContent {
+            LavaTheme {
+                WorkbenchTopBarLeading(
+                    state =
+                        WorkbenchScreen.State(
+                            localUsername = "Alice",
+                            syncStatus = SyncStatus.CONNECTED,
+                            eventSink = { event ->
+                                if (event is WorkbenchScreen.Event.ToggleDiagnosticsDrawer) {
+                                    openedDiagnostics = true
+                                }
+                            },
+                        ),
+                )
+            }
+        }
+
+        waitForIdle()
+        onNodeWithText("Alice").assertExists().performClick()
+        waitForIdle()
+        onNodeWithText("Connected").assertExists().performClick()
+        assertTrue(openedDiagnostics)
+    }
+
+    composeUiTest("mobile ProfileAndSettingsRow shows real username and sync status text.") {
+        var openedDevices = false
+        setContent {
+            LavaTheme {
+                ProfileAndSettingsRow(
+                    username = "Alice",
+                    syncStatus = SyncStatus.CONNECTING,
+                    onOpenSettings = {},
+                    onOpenDevices = { openedDevices = true },
+                )
+            }
+        }
+
+        waitForIdle()
+        onNodeWithText("Alice").assertExists().performClick()
+        onNodeWithText("Syncing…").assertExists()
+        assertTrue(openedDevices)
+    }
 }
 
 internal fun mockTreeStore(

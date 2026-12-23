@@ -23,6 +23,9 @@ import io.github.ptitjes.lava.core.foundation.toDocId
 import io.github.ptitjes.lava.core.foundation.toDocTypeId
 import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.core.identity.IdentityStore
+import io.github.ptitjes.lava.core.settings.SettingsScope
+import io.github.ptitjes.lava.core.settings.SettingsStore
+import io.github.ptitjes.lava.core.settings.UserProfileSettings
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.core.sync.NetworkTransportMode
 import io.github.ptitjes.lava.core.sync.SyncCoordinator
@@ -40,7 +43,6 @@ import io.github.ptitjes.lava.ui.contracts.DocumentStageRegistry
 import io.github.ptitjes.lava.ui.contracts.InMemoryWorkbenchWindowCoordinator
 import io.github.ptitjes.lava.ui.contracts.PersonaAnomalyBannerItem
 import io.github.ptitjes.lava.ui.contracts.SecondaryInspectorEvent
-import io.github.ptitjes.lava.ui.contracts.SyncStatus
 import io.github.ptitjes.lava.ui.contracts.WorkbenchOverlay
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.contracts.WorkbenchWindowCoordinator
@@ -61,6 +63,7 @@ public class WorkbenchPresenter(
     private val breadcrumbProducer: BreadcrumbStateProducer,
     private val defaultBootstrapper: DefaultWorkbenchBootstrapper,
     private val identityStore: IdentityStore? = null,
+    private val settingsStore: SettingsStore? = null,
     private val coordinator: WorkbenchWindowCoordinator,
     private val stageRegistry: DocumentStageRegistry = DocumentStageRegistry(),
     @Assisted private val screen: WorkbenchScreen,
@@ -84,6 +87,7 @@ public class WorkbenchPresenter(
                     CollaboratorPresenceStateProducer.State()
             },
         identityStore: IdentityStore? = null,
+        settingsStore: SettingsStore? = null,
         syncCoordinator: SyncCoordinator? = null,
         coordinator: WorkbenchWindowCoordinator? = null,
         stageRegistry: DocumentStageRegistry = DocumentStageRegistry(),
@@ -100,6 +104,7 @@ public class WorkbenchPresenter(
         breadcrumbProducer = BreadcrumbStateProducer(treeStore),
         defaultBootstrapper = DefaultWorkbenchBootstrapper(treeStore),
         identityStore = identityStore,
+        settingsStore = settingsStore,
         coordinator = coordinator ?: InMemoryWorkbenchWindowCoordinator(),
         stageRegistry = stageRegistry,
         screen = screen,
@@ -174,7 +179,22 @@ public class WorkbenchPresenter(
                 }
                 .collectAsRetainedState(initial = null)
 
-        val syncState by networkDiagnosticsService.syncState.collectAsRetainedState(initial = null)
+        val syncState by
+            networkDiagnosticsService.syncState.collectAsRetainedState(
+                initial = networkDiagnosticsService.syncState.value,
+            )
+        val userProfileSlice =
+            remember(settingsStore) {
+                settingsStore?.slice(UserProfileSettings.Key, SettingsScope.User)
+            }
+        val userProfile by
+            remember(userProfileSlice) {
+                    userProfileSlice?.state ?: flowOf(UserProfileSettings())
+                }
+                .collectAsRetainedState(
+                    initial = userProfileSlice?.state?.value ?: UserProfileSettings(),
+                )
+        val localUsername = userProfile.displayName.trim().ifBlank { "Local User" }
         val rawAnomalies by
             remember(identityStore) { identityStore?.personaAnomalies ?: flowOf(emptyList()) }
                 .collectAsRetainedState(initial = emptyList())
@@ -292,17 +312,16 @@ public class WorkbenchPresenter(
             isInspectorVisible = isInspectorVisible,
             inspectorWidthDp = inspectorWidthDp,
             overlay = overlay,
-            syncStatus =
-                if (syncState?.isConnected == true) SyncStatus.SYNCED else SyncStatus.OFFLINE,
+            syncStatus = resolveSyncStatus(syncState),
+            localUsername = localUsername,
             networkTopology =
-                when (syncState?.transportMode) {
+                when (syncState.transportMode) {
                     NetworkTransportMode.DirectP2P -> "Direct P2P Mesh"
                     NetworkTransportMode.Relay -> "Relay Fallback"
                     NetworkTransportMode.Offline -> "Offline"
-                    null -> "P2P Mesh"
                 },
             collaboratorCount =
-                maxOf(syncState?.connectedPeerCount ?: 0, inspectorState.collaborators.size),
+                maxOf(syncState.connectedPeerCount, inspectorState.collaborators.size),
             lamportEpoch = activeDocState?.lamportClock ?: 0L,
             cursorPosition = cursorPosition,
             wordCount = wordCount,
