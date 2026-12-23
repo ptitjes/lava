@@ -14,14 +14,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -45,13 +42,11 @@ import io.github.ptitjes.lava.ui.contracts.SyncStatus
 import io.github.ptitjes.lava.ui.kit.LavaIconButton
 import io.github.ptitjes.lava.ui.kit.LavaIndicatorLed
 import io.github.ptitjes.lava.ui.kit.LavaText
-import io.github.ptitjes.lava.ui.screens.tree.TreeDocumentIcon
 import io.github.ptitjes.lava.ui.screens.workbench.BacklinksIcon
-import io.github.ptitjes.lava.ui.screens.workbench.CloseIcon
 import io.github.ptitjes.lava.ui.screens.workbench.ExplorerIcon
 import io.github.ptitjes.lava.ui.screens.workbench.KeyringIcon
 import io.github.ptitjes.lava.ui.screens.workbench.LocalToolWindowActionButtonSize
-import io.github.ptitjes.lava.ui.screens.workbench.SearchIcon
+import io.github.ptitjes.lava.ui.screens.workbench.LocalToolWindowActionIconSize
 import io.github.ptitjes.lava.ui.screens.workbench.SettingsIcon
 import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowHeaderActionsState
 import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowOutlineIcon
@@ -125,13 +120,9 @@ internal fun ProfileAndSettingsRow(
 @Composable
 internal fun BottomToolWindowActionBar(
     headerActionsState: ToolWindowHeaderActionsState,
-    activeActivity: ActivityItem,
-    onOpenQuickSwitcher: () -> Unit,
-    onClose: () -> Unit,
     surfaceColor: Color = LavaTheme.colors.surfaceSidebar,
 ) {
-    val colors = LavaTheme.colors
-    val capturedActions = headerActionsState.actions
+    val capturedActions = headerActionsState.actions ?: return
 
     Row(
         modifier =
@@ -143,47 +134,10 @@ internal fun BottomToolWindowActionBar(
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
         CompositionLocalProvider(
-            LocalToolWindowActionButtonSize provides CompactTouchActionSize,
+            LocalToolWindowActionButtonSize provides CompactTopIslandButtonSize,
+            LocalToolWindowActionIconSize provides CompactIslandIconSize,
         ) {
-            if (capturedActions != null) {
-                capturedActions()
-            } else {
-                FallbackActivityActions(
-                    activeActivity = activeActivity,
-                    onOpenQuickSwitcher = onOpenQuickSwitcher,
-                )
-            }
-        }
-
-        LavaIconButton(
-            onClick = onClose,
-            modifier =
-                Modifier.size(CompactTouchActionSize).semantics {
-                    contentDescription = "Close sidebar"
-                },
-        ) {
-            CloseIcon(tint = colors.textMuted, size = 20.dp)
-        }
-    }
-}
-
-@Composable
-private fun RowScope.FallbackActivityActions(
-    activeActivity: ActivityItem,
-    onOpenQuickSwitcher: () -> Unit,
-) {
-    val colors = LavaTheme.colors
-    when (activeActivity) {
-        ActivityItem.SEARCH -> {
-            LavaIconButton(
-                onClick = onOpenQuickSwitcher,
-                modifier = Modifier.size(CompactTouchActionSize),
-            ) {
-                SearchIcon(tint = colors.textPrimary, size = 22.dp)
-            }
-        }
-        else -> {
-            Spacer(modifier = Modifier.width(8.dp))
+            capturedActions()
         }
     }
 }
@@ -212,14 +166,7 @@ internal fun LeftSidebarTabBar(
             modifier = Modifier.weight(1f),
         )
         SidebarTabItem(
-            label = "Search",
-            selected = active == ActivityItem.SEARCH,
-            onClick = { onSelect(ActivityItem.SEARCH) },
-            icon = { tint -> SearchIcon(tint = tint, size = 16.dp) },
-            modifier = Modifier.weight(1f),
-        )
-        SidebarTabItem(
-            label = "Peers",
+            label = "Contacts",
             selected = active == ActivityItem.KEYRING,
             onClick = { onSelect(ActivityItem.KEYRING) },
             icon = { tint -> KeyringIcon(tint = tint, size = 16.dp) },
@@ -242,13 +189,6 @@ internal fun RightSidebarTabBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
-        SidebarTabItem(
-            label = "Info",
-            selected = active == InspectorTab.METADATA,
-            onClick = { onSelect(InspectorTab.METADATA) },
-            icon = { tint -> TreeDocumentIcon(tint = tint, size = 14.dp) },
-            modifier = Modifier.weight(1f),
-        )
         SidebarTabItem(
             label = "Outline",
             selected = active == InspectorTab.OUTLINE,
