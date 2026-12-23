@@ -5,12 +5,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.text.AnnotatedString
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
@@ -275,6 +280,73 @@ val MdEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 onNodeWithTag("inline_paste").assertExists()
                 onNodeWithTag("inline_select_all").assertExists()
                 onNodeWithTag("inline_bold").assertDoesNotExist()
+            } finally {
+                ctrl.close()
+            }
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("Mod+C, Mod+X, and Mod+V preserve structured Markdown while Mod+Shift+V pastes plain text.") {
+            val doc = MarkdownCodec.parse("peer-a", "# Title\n\n**Bold** text")
+            val ctrl = MdEditorController(document = doc, inlineActionBarDebounceMs = 10L)
+            var clipboardText: AnnotatedString? = null
+            @Suppress("DEPRECATION")
+            val fakeClipboard =
+                object : ClipboardManager {
+                    override fun setText(annotatedString: AnnotatedString) {
+                        clipboardText = annotatedString
+                    }
+
+                    override fun getText(): AnnotatedString? = clipboardText
+
+                    override fun hasText(): Boolean = clipboardText != null
+                }
+
+            try {
+                setContent {
+                    @Suppress("DEPRECATION")
+                    CompositionLocalProvider(LocalClipboardManager provides fakeClipboard) {
+                        LavaTheme {
+                            MdEditorView(controller = ctrl)
+                        }
+                    }
+                }
+
+                waitForIdle()
+                ctrl.selectAll()
+                onNodeWithTag("md_editor_viewport").performKeyInput {
+                    withKeyDown(Key.CtrlLeft) {
+                        pressKey(Key.X)
+                    }
+                }
+                waitForIdle()
+                assertEquals("# Title\n\n**Bold** text", clipboardText?.text)
+                assertEquals("", ctrl.rope.value.text())
+
+                onNodeWithTag("md_editor_viewport").performKeyInput {
+                    withKeyDown(Key.CtrlLeft) {
+                        pressKey(Key.V)
+                    }
+                }
+                waitUntil(timeoutMillis = 3000) {
+                    ctrl.rope.value.blockCount == 2 &&
+                        ctrl.rope.value.spans.any { it.payload.style == MdSpanStyle.Bold }
+                }
+                assertEquals(MdBlockKind.Heading(1), ctrl.rope.value.blockByIndex(0).attributes.kind)
+                assertTrue(ctrl.rope.value.spans.any { it.payload.style == MdSpanStyle.Bold })
+
+                // Mod+Shift+V pastes raw Markdown as plain text
+                clipboardText = AnnotatedString("**plain**")
+                ctrl.setCollapsedCaret(ctrl.rope.value.length)
+                onNodeWithTag("md_editor_viewport").performKeyInput {
+                    withKeyDown(Key.CtrlLeft) {
+                        withKeyDown(Key.ShiftLeft) {
+                            pressKey(Key.V)
+                        }
+                    }
+                }
+                waitForIdle()
+                assertTrue(ctrl.rope.value.text().endsWith("**plain**"))
             } finally {
                 ctrl.close()
             }

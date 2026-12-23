@@ -792,7 +792,7 @@ private fun handleMdHardwareKeyEvent(
         return handleEditorHardwareKeyEvent(
             event = event,
             controller = controller,
-            onCopyToClipboard = { controller.copySelectionMarkdown()?.let(onCopyToClipboard) },
+            onCopyToClipboard = onCopyToClipboard,
             onReadFromClipboard = onReadFromClipboard,
         )
     }
@@ -867,11 +867,13 @@ private fun handleMdHardwareKeyEvent(
                 return true
             }
             Key.X -> {
+                flushPendingKeyDownTypedCodePoint(controller)
                 if (isShift) {
-                    flushPendingKeyDownTypedCodePoint(controller)
                     controller.toggleStyle(MdSpanStyle.Strikethrough)
-                    return true
+                } else {
+                    controller.cutSelectionMarkdown()?.let(onCopyToClipboard)
                 }
+                return true
             }
             Key.E -> {
                 flushPendingKeyDownTypedCodePoint(controller)
@@ -909,7 +911,7 @@ private fun handleMdHardwareKeyEvent(
     return handleEditorHardwareKeyEvent(
         event = event,
         controller = controller,
-        onCopyToClipboard = { controller.copySelectionMarkdown()?.let(onCopyToClipboard) },
+        onCopyToClipboard = onCopyToClipboard,
         onReadFromClipboard = onReadFromClipboard,
     )
 }
