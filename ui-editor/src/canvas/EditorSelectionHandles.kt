@@ -1,7 +1,10 @@
 package io.github.ptitjes.lava.ui.editor.canvas
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
@@ -22,7 +25,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
@@ -139,12 +144,13 @@ private fun SelectionHandleKind.offsetX(anchorRect: Rect, touchTargetPx: Float):
         SelectionHandleKind.End -> anchorRect.right.roundToInt()
     }
 
-private fun SelectionHandleKind.accessibilityLabel(): String =
-    when (this) {
-        SelectionHandleKind.Caret -> "Caret handle"
-        SelectionHandleKind.Start -> "Selection start handle"
-        SelectionHandleKind.End -> "Selection end handle"
-    }
+private val SelectionHandleKind.accessibilityLabel: String
+    get() =
+        when (this) {
+            SelectionHandleKind.Caret -> "Caret handle"
+            SelectionHandleKind.Start -> "Selection start handle"
+            SelectionHandleKind.End -> "Selection end handle"
+        }
 
 private fun SelectionHandleKind.dragOrigin(anchorRect: Rect): Offset =
     Offset(
@@ -188,10 +194,22 @@ private fun magnifierPositionForDrag(
         }
     } ?: targetPos
 
+private fun forwardHandleTap(
+    handleTopLeft: Offset,
+    lastChange: PointerInputChange?,
+    layoutRegistry: VisibleBlockLayoutRegistry,
+    controller: BaseEditorController<*, *, *, *>,
+) {
+    if (lastChange == null || lastChange.pressed || lastChange.isConsumed) return
+    val hit = layoutRegistry.hitTestInViewport(handleTopLeft + lastChange.position) ?: return
+    controller.setCollapsedCaret(hit.documentIndex)
+}
+
 @Composable
 private fun rememberSelectionHandleDragModifier(
     kind: SelectionHandleKind,
     anchorRect: Rect,
+    handleTopLeft: Offset,
     rope: TextRope<*>,
     controller: BaseEditorController<*, *, *, *>,
     layoutRegistry: VisibleBlockLayoutRegistry,
@@ -199,6 +217,7 @@ private fun rememberSelectionHandleDragModifier(
 ): Modifier {
     val hapticFeedback = LocalHapticFeedback.current
     val latestAnchorRect by rememberUpdatedState(anchorRect)
+    val latestHandleTopLeft by rememberUpdatedState(handleTopLeft)
     val latestRope by rememberUpdatedState(rope)
     val latestOnMagnifierSourceChange by rememberUpdatedState(onMagnifierSourceChange)
     var dragOriginViewport by remember { mutableStateOf(Offset.Zero) }
@@ -212,8 +231,38 @@ private fun rememberSelectionHandleDragModifier(
             }
         }
 
-        detectDragGestures(
-            onDragStart = {
+        fun applyDragDelta(dragAmount: Offset) {
+            dragAccumulated += dragAmount
+            val targetPos = dragOriginViewport + dragAccumulated
+            val hit = layoutRegistry.hitTestInViewport(targetPos)
+            val magnifierPos =
+                magnifierPositionForDrag(
+                    targetPos,
+                    hit?.documentIndex,
+                    latestRope,
+                    layoutRegistry,
+                )
+            latestOnMagnifierSourceChange(magnifierPos)
+            if (hit != null) {
+                updateSelectionFromHandleDrag(
+                    kind = kind,
+                    hitIndex = hit.documentIndex,
+                    fixedOppositeIndex = fixedOppositeIndex,
+                    controller = controller,
+                )
+            }
+        }
+
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = true)
+            var initialDragDelta: Offset? = null
+            val dragChange =
+                awaitTouchSlopOrCancellation(down.id) { change, over ->
+                    change.consume()
+                    initialDragDelta = over
+                }
+            val startDelta = initialDragDelta
+            if (dragChange != null && startDelta != null) {
                 hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 if (
                     kind != SelectionHandleKind.Caret &&
@@ -225,38 +274,21 @@ private fun rememberSelectionHandleDragModifier(
                 dragOriginViewport = kind.dragOrigin(latestAnchorRect)
                 dragAccumulated = Offset.Zero
                 latestOnMagnifierSourceChange(dragOriginViewport)
-            },
-            onDrag = { change, dragAmount ->
-                change.consume()
-                dragAccumulated += dragAmount
-                val targetPos = dragOriginViewport + dragAccumulated
-                val hit = layoutRegistry.hitTestInViewport(targetPos)
-                val magnifierPos =
-                    magnifierPositionForDrag(
-                        targetPos,
-                        hit?.documentIndex,
-                        latestRope,
-                        layoutRegistry,
-                    )
-                latestOnMagnifierSourceChange(magnifierPos)
-                if (hit != null) {
-                    updateSelectionFromHandleDrag(
-                        kind = kind,
-                        hitIndex = hit.documentIndex,
-                        fixedOppositeIndex = fixedOppositeIndex,
-                        controller = controller,
-                    )
+                applyDragDelta(startDelta)
+
+                drag(dragChange.id) { change ->
+                    val delta = change.positionChange()
+                    change.consume()
+                    applyDragDelta(delta)
                 }
-            },
-            onDragEnd = {
+
                 latestOnMagnifierSourceChange(Offset.Unspecified)
                 showInlineActionBarIfExpanded()
-            },
-            onDragCancel = {
-                latestOnMagnifierSourceChange(Offset.Unspecified)
-                showInlineActionBarIfExpanded()
-            },
-        )
+            } else if (startDelta == null) {
+                val lastChange = currentEvent.changes.firstOrNull { it.id == down.id }
+                forwardHandleTap(latestHandleTopLeft, lastChange, layoutRegistry, controller)
+            }
+        }
     }
 }
 
@@ -281,6 +313,7 @@ private fun SelectionHandle(
         rememberSelectionHandleDragModifier(
             kind = kind,
             anchorRect = anchorRect,
+            handleTopLeft = Offset(offsetX.toFloat(), offsetY.toFloat()),
             rope = rope,
             controller = controller,
             layoutRegistry = layoutRegistry,
@@ -291,7 +324,7 @@ private fun SelectionHandle(
         modifier =
             Modifier.offset { IntOffset(offsetX, offsetY) }
                 .size(touchTargetSize)
-                .semantics { contentDescription = kind.accessibilityLabel() }
+                .semantics { contentDescription = kind.accessibilityLabel }
                 .then(dragModifier),
     ) {
         TeardropHandleCanvas(kind = kind, handlePx = handlePx, color = color)
