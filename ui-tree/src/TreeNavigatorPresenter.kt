@@ -94,6 +94,7 @@ public class TreeNavigatorPresenter(
         var previewDocId by retain { mutableStateOf<String?>(null) }
         var dragState by retain { mutableStateOf<TreeNavigatorScreen.TreeDragState?>(null) }
         var searchQuery by retain { mutableStateOf("") }
+        var lastRevealedActiveDoc by retain { mutableStateOf<Pair<String?, String?>?>(null) }
 
         // Load persisted expansion on roots change
         LaunchedEffect(roots) {
@@ -107,6 +108,28 @@ public class TreeNavigatorPresenter(
             }
             if (updatedExpanded != expandedNodeIds) {
                 expandedNodeIds = updatedExpanded
+            }
+        }
+
+        // Expand ancestors and select the top-most matching node when an active document is passed
+        LaunchedEffect(roots, treeNodesByRoot, screen.activeRootId, screen.activeDocId) {
+            val targetDocId = screen.activeDocId ?: return@LaunchedEffect
+            val targetKey = screen.activeRootId to targetDocId
+            if (lastRevealedActiveDoc == targetKey) return@LaunchedEffect
+
+            val match =
+                findTopMostDocumentNode(
+                    roots = roots,
+                    nodesByRoot = treeNodesByRoot,
+                    docId = targetDocId,
+                    preferredRootId = screen.activeRootId,
+                )
+            if (match != null) {
+                if (!expandedNodeIds.containsAll(match.ancestorIdsToExpand)) {
+                    expandedNodeIds = expandedNodeIds + match.ancestorIdsToExpand
+                }
+                selectionState.selectNode(match.nodeId)
+                lastRevealedActiveDoc = targetKey
             }
         }
 
