@@ -98,6 +98,7 @@ import io.github.ptitjes.lava.ui.editor.toolbar.EditorToolbarInlineActions
 import io.github.ptitjes.lava.ui.editor.toolbar.InlineCodeIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.ItalicIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.LinkIcon
+import io.github.ptitjes.lava.ui.kit.LavaVerticallyScrollableContainer
 import io.github.ptitjes.lava.ui.kit.LocalCompactChromeState
 import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.kit.compactChromeScrollTransform
@@ -440,125 +441,132 @@ public fun MdLdEditorView(
                     PaddingValues(horizontal = spacing.xl, vertical = spacing.lg)
                 }
 
-            LazyColumn(
-                state = listState,
-                contentPadding = editorContentPadding,
-                modifier =
-                    Modifier.fillMaxSize()
-                        .editorPointerSelectionInput(
-                            controller = controller,
-                            layoutRegistry = layoutRegistry,
-                            listState = listState,
-                            onRequestFocus = onRequestFocus,
-                            onCustomClick = { hit, isModPressed ->
-                                // 1. Check if click hits a Semantic Pill
-                                val pillSpanId =
-                                    hit.hitSemanticPillSpanId
-                                        ?: rope
-                                            .spansAt(hit.documentIndex)
-                                            .firstOrNull { it.payload is MdLdSpan.Semantic }
-                                            ?.spanId
-                                if (pillSpanId != null) {
-                                    val semSpan =
-                                        rope.spanById(pillSpanId)?.payload as? MdLdSpan.Semantic
-                                    val targetIri = semSpan?.payload?.iri.orEmpty()
-                                    if (mode == EditorMode.View || isModPressed) {
-                                        if (targetIri.isNotEmpty()) {
-                                            dispatchSemanticNavigation(targetIri)
-                                        } else {
-                                            controller.openQuadInspectorForSpan(
-                                                pillSpanId,
-                                                forceReadOnly = true,
-                                            )
+            LavaVerticallyScrollableContainer(
+                scrollState = listState,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = editorContentPadding,
+                    modifier =
+                        Modifier.fillMaxSize()
+                            .editorPointerSelectionInput(
+                                controller = controller,
+                                layoutRegistry = layoutRegistry,
+                                listState = listState,
+                                onRequestFocus = onRequestFocus,
+                                onCustomClick = { hit, isModPressed ->
+                                    // 1. Check if click hits a Semantic Pill
+                                    val pillSpanId =
+                                        hit.hitSemanticPillSpanId
+                                            ?: rope
+                                                .spansAt(hit.documentIndex)
+                                                .firstOrNull { it.payload is MdLdSpan.Semantic }
+                                                ?.spanId
+                                    if (pillSpanId != null) {
+                                        val semSpan =
+                                            rope.spanById(pillSpanId)?.payload as? MdLdSpan.Semantic
+                                        val targetIri = semSpan?.payload?.iri.orEmpty()
+                                        if (mode == EditorMode.View || isModPressed) {
+                                            if (targetIri.isNotEmpty()) {
+                                                dispatchSemanticNavigation(targetIri)
+                                            } else {
+                                                controller.openQuadInspectorForSpan(
+                                                    pillSpanId,
+                                                    forceReadOnly = true,
+                                                )
+                                            }
+                                            return@editorPointerSelectionInput true
                                         }
+                                    }
+
+                                    // 2. Check if click hits a Markdown Link span
+                                    val linkUrl =
+                                        rope
+                                            .spansAt(hit.documentIndex)
+                                            .mapNotNull {
+                                                ((it.payload as? MdLdSpan.Formatting)?.style
+                                                        as? MdSpanStyle.Link)
+                                                    ?.url
+                                            }
+                                            .firstOrNull()
+                                    if (
+                                        linkUrl != null && (mode == EditorMode.View || isModPressed)
+                                    ) {
+                                        dispatchSemanticNavigation(linkUrl)
                                         return@editorPointerSelectionInput true
                                     }
-                                }
+                                    false
+                                },
+                            ),
+                ) {
+                    items(
+                        items = rope.blocks,
+                        key = { block: BlockRange<MdLdBlock> -> block.id.toString() },
+                    ) { block ->
+                        val blockText = rope.text(block.charRange)
+                        val styledRuns =
+                            remember(rope, block) {
+                                controller.styleProvider.provideStyledRuns(rope, block)
+                            }
+                        val blockIme =
+                            if (imeComposition?.blockId == block.id) {
+                                BlockImeOverlay(
+                                    offsetInBlock = imeComposition!!.offsetInBlock,
+                                    composingText = imeComposition!!.composingText,
+                                    compositionSelection = imeComposition!!.compositionSelection,
+                                )
+                            } else {
+                                null
+                            }
+                        val isBlockPulsed =
+                            pulsedBlockId == block.id &&
+                                pulsedSpanId == null &&
+                                pulseAlpha.value > 0.01f
 
-                                // 2. Check if click hits a Markdown Link span
-                                val linkUrl =
-                                    rope
-                                        .spansAt(hit.documentIndex)
-                                        .mapNotNull {
-                                            ((it.payload as? MdLdSpan.Formatting)?.style
-                                                    as? MdSpanStyle.Link)
-                                                ?.url
-                                        }
-                                        .firstOrNull()
-                                if (linkUrl != null && (mode == EditorMode.View || isModPressed)) {
-                                    dispatchSemanticNavigation(linkUrl)
-                                    return@editorPointerSelectionInput true
-                                }
-                                false
+                        RichBlockRow(
+                            blockId = block.id,
+                            blockIndex = block.blockIndex,
+                            charRange = block.charRange,
+                            blockText = blockText,
+                            styledRuns = styledRuns,
+                            selection = selection,
+                            editorMode = mode,
+                            imeOverlay = blockIme,
+                            layoutCache = controller.layoutCache,
+                            layoutRegistry = layoutRegistry,
+                            onToggleTaskChecked = { controller.toggleTaskChecked(it) },
+                            onOpenCodeLanguagePicker = { bId ->
+                                val lang =
+                                    (block.attributes.kind as? MdBlockKind.CodeBlock)
+                                        ?.language
+                                        .orEmpty()
+                                controller.openOverlay(
+                                    ActiveEditorOverlay.CodeLanguagePicker(
+                                        blockId = bId,
+                                        currentLanguage = lang,
+                                    ),
+                                )
                             },
-                        ),
-            ) {
-                items(
-                    items = rope.blocks,
-                    key = { block: BlockRange<MdLdBlock> -> block.id.toString() },
-                ) { block ->
-                    val blockText = rope.text(block.charRange)
-                    val styledRuns =
-                        remember(rope, block) {
-                            controller.styleProvider.provideStyledRuns(rope, block)
-                        }
-                    val blockIme =
-                        if (imeComposition?.blockId == block.id) {
-                            BlockImeOverlay(
-                                offsetInBlock = imeComposition!!.offsetInBlock,
-                                composingText = imeComposition!!.composingText,
-                                compositionSelection = imeComposition!!.compositionSelection,
-                            )
-                        } else {
-                            null
-                        }
-                    val isBlockPulsed =
-                        pulsedBlockId == block.id &&
-                            pulsedSpanId == null &&
-                            pulseAlpha.value > 0.01f
+                            onCopyCodeBlock = { code ->
+                                clipboardManager.setText(AnnotatedString(code))
+                            },
+                            onClickBlockLdBadge = { bId, _ ->
+                                controller.openQuadInspectorForBlock(
+                                    bId,
+                                    forceReadOnly = mode == EditorMode.View,
+                                )
+                            },
+                            highlightedSpanId = pulsedSpanId,
+                            highlightPulseAlpha = pulseAlpha.value,
+                            isBlockPulsed = isBlockPulsed,
+                            caretAlpha = caretAlpha,
+                        )
+                    }
 
-                    RichBlockRow(
-                        blockId = block.id,
-                        blockIndex = block.blockIndex,
-                        charRange = block.charRange,
-                        blockText = blockText,
-                        styledRuns = styledRuns,
-                        selection = selection,
-                        editorMode = mode,
-                        imeOverlay = blockIme,
-                        layoutCache = controller.layoutCache,
-                        layoutRegistry = layoutRegistry,
-                        onToggleTaskChecked = { controller.toggleTaskChecked(it) },
-                        onOpenCodeLanguagePicker = { bId ->
-                            val lang =
-                                (block.attributes.kind as? MdBlockKind.CodeBlock)
-                                    ?.language
-                                    .orEmpty()
-                            controller.openOverlay(
-                                ActiveEditorOverlay.CodeLanguagePicker(
-                                    blockId = bId,
-                                    currentLanguage = lang,
-                                ),
-                            )
-                        },
-                        onCopyCodeBlock = { code ->
-                            clipboardManager.setText(AnnotatedString(code))
-                        },
-                        onClickBlockLdBadge = { bId, _ ->
-                            controller.openQuadInspectorForBlock(
-                                bId,
-                                forceReadOnly = mode == EditorMode.View,
-                            )
-                        },
-                        highlightedSpanId = pulsedSpanId,
-                        highlightPulseAlpha = pulseAlpha.value,
-                        isBlockPulsed = isBlockPulsed,
-                        caretAlpha = caretAlpha,
-                    )
-                }
-
-                item(key = "editor-footer-spacing") {
-                    Box(modifier = Modifier.height(spacing.xxl))
+                    item(key = "editor-footer-spacing") {
+                        Box(modifier = Modifier.height(spacing.xxl))
+                    }
                 }
             }
 

@@ -8,7 +8,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.offset
@@ -77,6 +79,7 @@ import org.jetbrains.jewel.ui.component.TextArea
 import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.component.ToggleableIconButton
 import org.jetbrains.jewel.ui.component.Tooltip
+import org.jetbrains.jewel.ui.component.VerticallyScrollableContainer
 import org.jetbrains.jewel.ui.component.separator
 import org.jetbrains.jewel.ui.component.styling.ButtonColors
 import org.jetbrains.jewel.ui.component.styling.ButtonStyle
@@ -697,4 +700,23 @@ public actual fun LavaSwitch(
                     .background(Color.White.copy(alpha = if (enabled) 1f else 0.7f)),
         )
     }
+}
+
+@Composable
+public actual fun LavaVerticallyScrollableContainer(
+    scrollState: ScrollableState,
+    modifier: Modifier,
+    scrollbarModifier: Modifier,
+    reverseLayout: Boolean,
+    scrollbarEnabled: Boolean,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    VerticallyScrollableContainer(
+        scrollState = scrollState,
+        modifier = modifier,
+        scrollbarModifier = scrollbarModifier,
+        reverseLayout = reverseLayout,
+        scrollbarEnabled = scrollbarEnabled,
+        content = content,
+    )
 }

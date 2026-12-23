@@ -96,6 +96,7 @@ import io.github.ptitjes.lava.ui.editor.ime.editorTextInput
 import io.github.ptitjes.lava.ui.editor.toolbar.CompactEditorToolbarIsland
 import io.github.ptitjes.lava.ui.editor.toolbar.EditorActionToolbar
 import io.github.ptitjes.lava.ui.editor.toolbar.EditorInlineActionBar
+import io.github.ptitjes.lava.ui.kit.LavaVerticallyScrollableContainer
 import io.github.ptitjes.lava.ui.kit.LocalCompactChromeState
 import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 import io.github.ptitjes.lava.ui.kit.compactChromeScrollTransform
@@ -293,74 +294,79 @@ public fun TextEditorView(
                     PaddingValues(horizontal = spacing.xl, vertical = spacing.lg)
                 }
 
-            LazyColumn(
-                state = listState,
-                contentPadding = editorContentPadding,
-                modifier =
-                    Modifier.fillMaxSize()
-                        .editorPointerSelectionInput(
-                            controller = controller,
-                            layoutRegistry = layoutRegistry,
-                            listState = listState,
-                            onRequestFocus = onRequestFocus,
-                        ),
+            LavaVerticallyScrollableContainer(
+                scrollState = listState,
+                modifier = Modifier.fillMaxSize(),
             ) {
-                items(
-                    items = rope.blocks,
-                    key = { block: BlockRange<Unit> -> block.id.toString() },
-                ) { block ->
-                    val blockText = rope.text(block.charRange)
-                    val styledRuns =
-                        remember(rope, block) {
-                            controller.styleProvider.provideStyledRuns(rope, block)
-                        }
-                    val blockIme =
-                        if (imeComposition?.blockId == block.id) {
-                            BlockImeOverlay(
-                                offsetInBlock = imeComposition!!.offsetInBlock,
-                                composingText = imeComposition!!.composingText,
-                                compositionSelection = imeComposition!!.compositionSelection,
-                            )
-                        } else {
-                            null
-                        }
-                    val isPulsed = pulsedBlockId == block.id && pulseAlpha.value > 0.01f
-                    val pulseMod =
-                        if (isPulsed) {
-                            Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(spacing.xs))
-                                .background(
-                                    colors.accentPrimary.copy(alpha = 0.12f * pulseAlpha.value),
+                LazyColumn(
+                    state = listState,
+                    contentPadding = editorContentPadding,
+                    modifier =
+                        Modifier.fillMaxSize()
+                            .editorPointerSelectionInput(
+                                controller = controller,
+                                layoutRegistry = layoutRegistry,
+                                listState = listState,
+                                onRequestFocus = onRequestFocus,
+                            ),
+                ) {
+                    items(
+                        items = rope.blocks,
+                        key = { block: BlockRange<Unit> -> block.id.toString() },
+                    ) { block ->
+                        val blockText = rope.text(block.charRange)
+                        val styledRuns =
+                            remember(rope, block) {
+                                controller.styleProvider.provideStyledRuns(rope, block)
+                            }
+                        val blockIme =
+                            if (imeComposition?.blockId == block.id) {
+                                BlockImeOverlay(
+                                    offsetInBlock = imeComposition!!.offsetInBlock,
+                                    composingText = imeComposition!!.composingText,
+                                    compositionSelection = imeComposition!!.compositionSelection,
                                 )
-                                .border(
-                                    1.5.dp,
-                                    colors.accentPrimary.copy(alpha = 0.45f * pulseAlpha.value),
-                                    RoundedCornerShape(spacing.xs),
-                                )
-                                .padding(vertical = 2.dp)
-                        } else {
-                            Modifier.fillMaxWidth().padding(vertical = 2.dp)
-                        }
+                            } else {
+                                null
+                            }
+                        val isPulsed = pulsedBlockId == block.id && pulseAlpha.value > 0.01f
+                        val pulseMod =
+                            if (isPulsed) {
+                                Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(spacing.xs))
+                                    .background(
+                                        colors.accentPrimary.copy(alpha = 0.12f * pulseAlpha.value),
+                                    )
+                                    .border(
+                                        1.5.dp,
+                                        colors.accentPrimary.copy(alpha = 0.45f * pulseAlpha.value),
+                                        RoundedCornerShape(spacing.xs),
+                                    )
+                                    .padding(vertical = 2.dp)
+                            } else {
+                                Modifier.fillMaxWidth().padding(vertical = 2.dp)
+                            }
 
-                    BlockTextCanvas(
-                        blockId = block.id,
-                        blockIndex = block.blockIndex,
-                        charRange = block.charRange,
-                        blockText = blockText,
-                        styledRuns = styledRuns,
-                        textStyle = typography.bodyLarge,
-                        selection = selection,
-                        editorMode = mode,
-                        imeOverlay = blockIme,
-                        layoutCache = controller.layoutCache,
-                        layoutRegistry = layoutRegistry,
-                        modifier = pulseMod,
-                        caretAlpha = caretAlpha,
-                    )
-                }
+                        BlockTextCanvas(
+                            blockId = block.id,
+                            blockIndex = block.blockIndex,
+                            charRange = block.charRange,
+                            blockText = blockText,
+                            styledRuns = styledRuns,
+                            textStyle = typography.bodyLarge,
+                            selection = selection,
+                            editorMode = mode,
+                            imeOverlay = blockIme,
+                            layoutCache = controller.layoutCache,
+                            layoutRegistry = layoutRegistry,
+                            modifier = pulseMod,
+                            caretAlpha = caretAlpha,
+                        )
+                    }
 
-                item(key = "editor-footer-spacing") {
-                    Box(modifier = Modifier.height(spacing.xxl))
+                    item(key = "editor-footer-spacing") {
+                        Box(modifier = Modifier.height(spacing.xxl))
+                    }
                 }
             }
 
