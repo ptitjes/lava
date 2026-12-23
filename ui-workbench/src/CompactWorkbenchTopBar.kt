@@ -152,6 +152,8 @@ private fun SettingsButton(
     }
 }
 
+internal val CompactTopIslandButtonSize = 40.dp
+
 /**
  * Floating top overlay islands for compact (phone) viewports, inspired by Obsidian mobile:
  * - Top-left circular island: navigation drawer toggle
@@ -167,7 +169,7 @@ public fun CompactTopOverlayIslands(
 ) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
-    val islandButtonSize = 40.dp
+    val islandButtonSize = CompactTopIslandButtonSize
     val islandIconSize = 26.dp
     val hPad = spacing.compactIslandHorizontalPadding
     val visibleCollaborators =

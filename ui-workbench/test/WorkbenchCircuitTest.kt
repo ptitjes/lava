@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
@@ -2288,6 +2289,39 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         onNodeWithText("Alice").assertExists().performClick()
         onNodeWithText("Syncing…").assertExists()
         assertTrue(openedDevices)
+    }
+
+    composeUiTest("compact sidebar header Settings icon vertically aligns with top overlay island icon.") {
+        setContent {
+            LavaTheme {
+                val spacing = LavaTheme.spacing
+                Box {
+                    CompactTopOverlayIslands(
+                        state = WorkbenchScreen.State(localUsername = "Alice"),
+                        onToggleDrawer = {},
+                    )
+                    ProfileAndSettingsRow(
+                        username = "Alice",
+                        syncStatus = SyncStatus.CONNECTING,
+                        onOpenSettings = {},
+                        onOpenDevices = {},
+                        modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.xs),
+                    )
+                }
+            }
+        }
+
+        waitForIdle()
+        val islandBounds = onNode(hasContentDescription("Document menu")).getUnclippedBoundsInRoot()
+        val settingsBounds = onNode(hasContentDescription("Settings")).getUnclippedBoundsInRoot()
+        val islandCenterY = (islandBounds.top + islandBounds.bottom) / 2
+        val settingsCenterY = (settingsBounds.top + settingsBounds.bottom) / 2
+        val tolerance = 0.5.dp
+
+        assertTrue(
+            kotlin.math.abs((settingsCenterY - islandCenterY).value) <= tolerance.value,
+            "Expected Settings icon centerY ($settingsCenterY) to match island icon centerY ($islandCenterY)",
+        )
     }
 }
 
