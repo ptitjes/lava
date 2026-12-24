@@ -82,7 +82,7 @@ public class LavaHubLinkLoom(
             }
             trackSeam(innerSeam)
         } catch (e: Exception) {
-            if (e !is CancellationException) {
+            if (e !is CancellationException && !closed.load()) {
                 onStatusChange(classifyHubError(e))
             }
             throw e
