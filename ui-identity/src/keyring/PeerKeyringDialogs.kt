@@ -2,12 +2,15 @@ package io.github.ptitjes.lava.ui.identity.keyring
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,9 +31,7 @@ import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaDialog
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaText
-import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.kit.qr.LavaQrCode
-import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.util.createClipEntry
 import kotlinx.coroutines.CoroutineScope
@@ -41,54 +42,45 @@ import kotlinx.coroutines.launch
 internal fun ShareContactCardDialog(
     uri: String,
     fingerprint: String,
-    personaId: String = "",
     onDismiss: () -> Unit,
 ) {
-    val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
-    val typography = LavaTheme.typography
     val clipboard = LocalClipboard.current
     val coroutineScope = rememberCoroutineScope()
     var isCopied by remember { mutableStateOf(false) }
 
-    val uriState = rememberSyncedTextFieldState(value = uri, onValueChange = {})
-
     LavaDialog(
         onDismissRequest = onDismiss,
         title = "Your Contact Card",
-        subtitle = "Share this self-contained Persona card or QR code with collaborators.",
+        subtitle = "Scan the QR code or copy your contact link to share with collaborators.",
+        width = 400.dp,
     ) {
-        if (personaId.isNotBlank()) {
-            PersonaIdSection(personaId = personaId)
-            Spacer(modifier = Modifier.height(spacing.sm))
-        }
-
-        FingerprintSection(fingerprint = fingerprint)
-
         if (uri.isNotBlank()) {
-            Spacer(modifier = Modifier.height(spacing.md))
-            ContactCardQrBox(payload = uri, size = 136.dp)
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                LavaQrCode(
+                    data = uri,
+                    modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth().aspectRatio(1f),
+                    contentDescription = "Contact card QR code",
+                )
+            }
+            Spacer(modifier = Modifier.height(spacing.lg))
         }
 
-        Spacer(modifier = Modifier.height(spacing.md))
-        LavaText(
-            text = "Contact Card Link",
-            style =
-                typography.bodySmall.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textSecondary,
-                ),
+        FingerprintSection(
+            fingerprint = fingerprint,
+            modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(modifier = Modifier.height(spacing.xs))
-        LavaTextField(state = uriState, readOnly = true, modifier = Modifier.fillMaxWidth())
-        Spacer(modifier = Modifier.height(spacing.lg))
+
+        Spacer(modifier = Modifier.height(spacing.xxl))
 
         ShareDialogActions(
             isCopied = isCopied,
             onDismiss = onDismiss,
             onCopy = {
-                if (uri.isNotBlank()) copyTextAsync(clipboard, coroutineScope, uri)
-                isCopied = true
+                if (uri.isNotBlank()) {
+                    copyTextAsync(clipboard, coroutineScope, uri)
+                    isCopied = true
+                }
             },
         )
     }
@@ -142,28 +134,36 @@ internal fun PersonaIdSection(personaId: String) {
 }
 
 @Composable
-private fun FingerprintSection(fingerprint: String) {
+private fun FingerprintSection(
+    fingerprint: String,
+    modifier: Modifier = Modifier,
+) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
 
-    LavaText(
-        text = "Fingerprint",
-        style =
-            typography.bodySmall.copy(
-                fontWeight = FontWeight.SemiBold,
-                color = colors.textSecondary,
-            ),
-    )
-    Spacer(modifier = Modifier.height(2.dp))
-    LavaText(
-        text = fingerprint,
-        style =
-            typography.bodyMedium.copy(
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                color = colors.accentPrimary,
-            ),
-    )
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        LavaText(
+            text = "Fingerprint",
+            style =
+                typography.bodySmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textSecondary,
+                ),
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        LavaText(
+            text = fingerprint,
+            style =
+                typography.bodyMedium.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.accentPrimary,
+                ),
+        )
+    }
 }
 
 @Composable
@@ -191,7 +191,7 @@ private fun ShareDialogActions(
 
         LavaButton(onClick = onCopy) {
             LavaText(
-                text = if (isCopied) "Copied!" else "Copy Link",
+                text = if (isCopied) "Copied!" else "Copy Contact Link",
                 style = typography.bodyMedium.copy(color = colors.textOnAccent),
             )
         }

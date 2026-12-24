@@ -491,8 +491,13 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
             }
 
             onNodeWithText("Your Contact Card").assertExists()
-            onNodeWithText(sampleUri).assertExists()
-            onNodeWithText("Copy Link").performClick()
+            onNodeWithText("0102-0304-0506-0708").assertExists()
+            onNodeWithText("Persona ID").assertDoesNotExist()
+            onNodeWithText("persona:1").assertDoesNotExist()
+            onNodeWithText("Contact Card Link").assertDoesNotExist()
+            onNodeWithText(sampleUri).assertDoesNotExist()
+            onNodeWithContentDescription("Contact card QR code").assertExists()
+            onNodeWithText("Copy Contact Link").performClick()
             onNodeWithText("Copied!").assertExists()
         }
 

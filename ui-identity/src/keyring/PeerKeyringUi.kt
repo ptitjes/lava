@@ -149,7 +149,6 @@ private fun PeerKeyringDialogHost(state: PeerKeyringScreen.State) {
             ShareContactCardDialog(
                 uri = dialog.uri.ifEmpty { state.localContactCardUri },
                 fingerprint = dialog.fingerprint.ifEmpty { state.localFingerprint },
-                personaId = dialog.personaId.ifEmpty { state.localUser?.userId ?: "" },
                 onDismiss = { state.eventSink(PeerKeyringScreen.Event.DismissShareDialog) },
             )
         }
