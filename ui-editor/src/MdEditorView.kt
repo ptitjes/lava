@@ -119,6 +119,10 @@ public fun MdEditorView(
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
     @Suppress("DEPRECATION") val clipboardManager = LocalClipboardManager.current
+    val capabilities = LocalLavaUiCapabilities.current
+    val isTouchPlatform = capabilities.isTouchPlatform
+    val isCompact = capabilities.isCompact
+    val compactChromeState = LocalCompactChromeState.current
     val softwareKeyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
     val onRequestFocus: () -> Unit = {
@@ -126,14 +130,10 @@ public fun MdEditorView(
             focusRequester.requestFocus()
         } catch (_: Exception) {}
         if (controller.mode.value == EditorMode.Edit) {
+            compactChromeState?.showToolbars()
             softwareKeyboardController?.show()
         }
     }
-
-    val capabilities = LocalLavaUiCapabilities.current
-    val isTouchPlatform = capabilities.isTouchPlatform
-    val isCompact = capabilities.isCompact
-    val compactChromeState = LocalCompactChromeState.current
     var isEditorFocused by remember { mutableStateOf(false) }
 
     LaunchedEffect(controller, isTouchPlatform) {
