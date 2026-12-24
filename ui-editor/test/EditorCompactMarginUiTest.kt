@@ -1,6 +1,8 @@
 package io.github.ptitjes.lava.ui.editor
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -26,6 +28,7 @@ import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaSpacing
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.math.abs
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 val EditorCompactMarginUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
@@ -281,6 +284,100 @@ val EditorCompactMarginUiTest by testSuite(testConfig = TestConfig.composeUiTest
             } finally {
                 controller.close()
             }
+        }
+    }
+
+    testSuite("Editor bottom margin with keyboard insets") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest(
+            "uses half of the safe visible height above the navigation bar when keyboard is closed.",
+        ) {
+            val spacing = LavaSpacing()
+            var result: PaddingValues? = null
+
+            setContent {
+                result =
+                    editorContentPadding(
+                        isCompact = true,
+                        viewportHeight = 800.dp,
+                        spacing = spacing,
+                        statusBarInsets = WindowInsets(top = 40.dp),
+                        safeDrawingInsets = WindowInsets(top = 40.dp, bottom = 20.dp),
+                        imeInsets = WindowInsets(bottom = 0.dp),
+                    )
+            }
+
+            waitForIdle()
+            assertEquals(370.dp, requireNotNull(result).calculateBottomPadding())
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest(
+            "excludes keyboard height already removed by imePadding when keyboard is open.",
+        ) {
+            val spacing = LavaSpacing()
+            var result: PaddingValues? = null
+
+            setContent {
+                result =
+                    editorContentPadding(
+                        isCompact = true,
+                        viewportHeight = 500.dp,
+                        spacing = spacing,
+                        statusBarInsets = WindowInsets(top = 40.dp),
+                        safeDrawingInsets = WindowInsets(top = 40.dp, bottom = 300.dp),
+                        imeInsets = WindowInsets(bottom = 300.dp),
+                    )
+            }
+
+            waitForIdle()
+            assertEquals(230.dp, requireNotNull(result).calculateBottomPadding())
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest(
+            "preserves remaining navigation bar inset while keyboard is animating open.",
+        ) {
+            val spacing = LavaSpacing()
+            var result: PaddingValues? = null
+
+            setContent {
+                result =
+                    editorContentPadding(
+                        isCompact = true,
+                        viewportHeight = 790.dp,
+                        spacing = spacing,
+                        statusBarInsets = WindowInsets(top = 40.dp),
+                        safeDrawingInsets = WindowInsets(top = 40.dp, bottom = 20.dp),
+                        imeInsets = WindowInsets(bottom = 10.dp),
+                    )
+            }
+
+            waitForIdle()
+            assertEquals(370.dp, requireNotNull(result).calculateBottomPadding())
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest(
+            "keeps a positive bottom margin when keyboard height equals the remaining viewport.",
+        ) {
+            val spacing = LavaSpacing()
+            var result: PaddingValues? = null
+
+            setContent {
+                result =
+                    editorContentPadding(
+                        isCompact = true,
+                        viewportHeight = 320.dp,
+                        spacing = spacing,
+                        statusBarInsets = WindowInsets(top = 40.dp),
+                        safeDrawingInsets = WindowInsets(top = 40.dp, bottom = 320.dp),
+                        imeInsets = WindowInsets(bottom = 320.dp),
+                    )
+            }
+
+            waitForIdle()
+            assertEquals(140.dp, requireNotNull(result).calculateBottomPadding())
         }
     }
 }
