@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.ui.workbench
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.ui.contracts.EditorTab
@@ -20,6 +21,7 @@ private val sampleLeaf =
                     docId = DocId("doc-1"),
                     title = "README.md",
                     isPinned = true,
+                    docTypeId = DocTypeIds.MARKDOWN,
                 ),
                 EditorTab(
                     id = "tab-2",
@@ -27,6 +29,7 @@ private val sampleLeaf =
                     docId = DocId("doc-2"),
                     title = "Architecture.md",
                     isPinned = false,
+                    docTypeId = DocTypeIds.MARKDOWN,
                 ),
                 EditorTab(
                     id = "tab-3",
@@ -34,6 +37,7 @@ private val sampleLeaf =
                     docId = DocId("doc-3"),
                     title = "DraftNotes.md",
                     isPinned = false,
+                    docTypeId = DocTypeIds.MARKDOWN,
                 ),
             ),
         activeTabId = "tab-1",

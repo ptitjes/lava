@@ -21,6 +21,7 @@ val IntegratedTitleBarScreenshotTest by testSuite {
                         canGoBack = true,
                         canGoForward = false,
                         activeDocumentTitle = "ADR-0014.md",
+                        localUsername = "Local User",
                     ),
             )
         }
@@ -40,6 +41,7 @@ val IntegratedTitleBarScreenshotTest by testSuite {
                         canGoBack = true,
                         canGoForward = true,
                         activeDocumentTitle = "ADR-0014.md",
+                        localUsername = "Local User",
                     ),
             )
         }
@@ -60,6 +62,7 @@ val IntegratedTitleBarScreenshotTest by testSuite {
                         canGoBack = true,
                         canGoForward = false,
                         activeDocumentTitle = "ADR-0014.md",
+                        localUsername = "Local User",
                     ),
             )
         }
@@ -80,6 +83,7 @@ val IntegratedTitleBarScreenshotTest by testSuite {
                         canGoBack = true,
                         canGoForward = false,
                         activeDocumentTitle = "ADR-0014.md",
+                        localUsername = "Local User",
                     ),
             )
         }
