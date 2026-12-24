@@ -38,7 +38,7 @@ public fun PrimarySidebar(
         when (state.activeActivity) {
             ActivityItem.EXPLORER -> "EXPLORER"
             ActivityItem.SEARCH -> "SEARCH"
-            ActivityItem.KEYRING -> "KEYRING & PEERS"
+            ActivityItem.KEYRING -> "CONTACTS"
         }
 
     ToolWindow(

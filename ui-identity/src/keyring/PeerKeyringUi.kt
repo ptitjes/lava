@@ -18,6 +18,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,14 +35,18 @@ import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.ui.contracts.ContactCardItemState
 import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen
-import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaIconButton
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
-import io.github.ptitjes.lava.ui.screens.workbench.KeyringIcon
+import io.github.ptitjes.lava.ui.screens.workbench.LocalToolWindowActionIconSize
+import io.github.ptitjes.lava.ui.screens.workbench.LocalToolWindowHeaderActions
+import io.github.ptitjes.lava.ui.screens.workbench.QrCodeIcon
 import io.github.ptitjes.lava.ui.screens.workbench.ShieldCheckIcon
+import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowActionButton
+import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowAddIcon
+import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowHeaderActionsState
 import io.github.ptitjes.lava.ui.screens.workbench.TrashIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
@@ -52,26 +58,33 @@ public fun PeerKeyringUi(
 ) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
-    val typography = LavaTheme.typography
+
+    val headerActionsState = LocalToolWindowHeaderActions.current
+    val onOpenShareDialog = { state.eventSink(PeerKeyringScreen.Event.OpenShareDialog) }
+    val onOpenImportDialog = { state.eventSink(PeerKeyringScreen.Event.OpenImportDialog) }
+    if (headerActionsState != null) {
+        RegisterPeerKeyringHeaderActions(
+            headerActionsState = headerActionsState,
+            onOpenShareDialog = onOpenShareDialog,
+            onOpenImportDialog = onOpenImportDialog,
+        )
+    }
 
     Column(
-        modifier = modifier.fillMaxSize().background(colors.surface).padding(spacing.xl),
+        modifier = modifier.fillMaxSize().background(colors.surfaceSidebar).padding(spacing.sm),
     ) {
-        PeerKeyringHeader(
-            onOpenShareDialog = { state.eventSink(PeerKeyringScreen.Event.OpenShareDialog) },
-            onOpenImportDialog = { state.eventSink(PeerKeyringScreen.Event.OpenImportDialog) },
-        )
-
-        Spacer(modifier = Modifier.height(spacing.md))
-
-        state.localUser?.let { localUser ->
-            LocalUserIdentityCard(
-                userId = localUser.userId,
-                localFingerprint = state.localFingerprint,
-            )
+        if (headerActionsState == null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs, Alignment.End),
+            ) {
+                PeerKeyringHeaderActions(
+                    onOpenShareDialog = onOpenShareDialog,
+                    onOpenImportDialog = onOpenImportDialog,
+                )
+            }
         }
-
-        Spacer(modifier = Modifier.height(spacing.lg))
 
         SearchFilterBar(
             searchQuery = state.searchQuery,
@@ -80,18 +93,7 @@ public fun PeerKeyringUi(
             },
         )
 
-        Spacer(modifier = Modifier.height(spacing.md))
-
-        LavaText(
-            text = "Trusted Contacts (${state.filteredContacts.size})",
-            style =
-                typography.bodySmall.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textSecondary,
-                ),
-        )
-
-        Spacer(modifier = Modifier.height(spacing.xs))
+        Spacer(modifier = Modifier.height(spacing.sm))
 
         if (state.filteredContacts.isEmpty()) {
             ContactsEmptyState(
@@ -113,6 +115,51 @@ public fun PeerKeyringUi(
     }
 
     PeerKeyringDialogHost(state = state)
+}
+
+@Composable
+private fun RegisterPeerKeyringHeaderActions(
+    headerActionsState: ToolWindowHeaderActionsState,
+    onOpenShareDialog: () -> Unit,
+    onOpenImportDialog: () -> Unit,
+) {
+    SideEffect {
+        headerActionsState.actions = {
+            PeerKeyringHeaderActions(
+                onOpenShareDialog = onOpenShareDialog,
+                onOpenImportDialog = onOpenImportDialog,
+            )
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            headerActionsState.actions = null
+        }
+    }
+}
+
+@Composable
+private fun PeerKeyringHeaderActions(
+    onOpenShareDialog: () -> Unit,
+    onOpenImportDialog: () -> Unit,
+) {
+    val iconSize = LocalToolWindowActionIconSize.current ?: 16.dp
+
+    ToolWindowActionButton(
+        onClick = onOpenShareDialog,
+        modifier = Modifier.semantics { contentDescription = "My Card" },
+        tooltip = "My Card",
+    ) { tint ->
+        QrCodeIcon(tint = tint, size = iconSize)
+    }
+
+    ToolWindowActionButton(
+        onClick = onOpenImportDialog,
+        modifier = Modifier.semantics { contentDescription = "Import Contact" },
+        tooltip = "Import Contact",
+    ) { tint ->
+        ToolWindowAddIcon(tint = tint, size = iconSize)
+    }
 }
 
 @Composable
@@ -170,136 +217,6 @@ private fun PeerKeyringDialogHost(state: PeerKeyringScreen.State) {
             )
         }
         null -> {}
-    }
-}
-
-@Composable
-private fun PeerKeyringHeader(
-    onOpenShareDialog: () -> Unit,
-    onOpenImportDialog: () -> Unit,
-) {
-    val colors = LavaTheme.colors
-    val spacing = LavaTheme.spacing
-    val typography = LavaTheme.typography
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            KeyringIcon(tint = colors.accentPrimary, size = 22.dp)
-            Spacer(modifier = Modifier.width(spacing.sm))
-            LavaText(
-                text = "Peer Keyring",
-                style =
-                    typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary,
-                    ),
-            )
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
-            LavaButton(onClick = onOpenShareDialog) {
-                LavaText(
-                    text = "My Card",
-                    style = typography.bodySmall.copy(color = colors.textOnAccent),
-                )
-            }
-
-            LavaOutlinedButton(onClick = onOpenImportDialog) {
-                LavaText(
-                    text = "+ Import",
-                    style = typography.bodySmall.copy(color = colors.textPrimary),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun LocalUserIdentityCard(
-    userId: String,
-    localFingerprint: String,
-) {
-    val colors = LavaTheme.colors
-    val spacing = LavaTheme.spacing
-    val typography = LavaTheme.typography
-
-    Box(
-        modifier =
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.surfaceContainer)
-                .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
-                .padding(spacing.md),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier =
-                        Modifier.width(32.dp)
-                            .height(32.dp)
-                            .clip(CircleShape)
-                            .background(colors.accentSelected),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    LavaText(
-                        text = userId.take(2).uppercase(),
-                        style =
-                            typography.bodyMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = colors.accentPrimary,
-                            ),
-                    )
-                }
-                Spacer(modifier = Modifier.width(spacing.sm))
-                Column {
-                    LavaText(
-                        text = "This Device ($userId)",
-                        style =
-                            typography.bodyMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.textPrimary,
-                            ),
-                    )
-                    LavaText(
-                        text = localFingerprint,
-                        style =
-                            typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                color = colors.textSecondary,
-                                fontSize = 11.sp,
-                            ),
-                    )
-                }
-            }
-
-            ActiveProfileBadge()
-        }
-    }
-}
-
-@Composable
-private fun ActiveProfileBadge() {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-
-    Box(
-        modifier =
-            Modifier.clip(RoundedCornerShape(4.dp))
-                .background(colors.accentSelected)
-                .padding(horizontal = 8.dp, vertical = 2.dp),
-    ) {
-        LavaText(
-            text = "Active Profile",
-            style = typography.bodySmall.copy(color = colors.accentPrimary, fontSize = 11.sp),
-        )
     }
 }
 
