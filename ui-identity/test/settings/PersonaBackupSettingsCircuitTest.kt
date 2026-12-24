@@ -37,29 +37,14 @@ val PersonaBackupSettingsCircuitTest by testSuite(testConfig = TestConfig.compos
                 assertTrue(state.hasBundle)
                 assertEquals(persona.id.value, state.personaId)
                 assertEquals(expectedBundle.toJson(), state.bundleText)
-                assertEquals(expectedBundle.toQrString(), state.qrPayload)
                 assertEquals(
                     persona.id.value,
                     InceptionBundle.parse(state.bundleText).personaId,
-                )
-                assertEquals(
-                    persona.id.value,
-                    InceptionBundle.parse(state.qrPayload).personaId,
                 )
 
                 state.eventSink(PersonaBackupSettingsScreen.Event.CopyBundle)
                 val copiedBundle = awaitItem()
                 assertTrue(copiedBundle.isBundleCopied)
-
-                copiedBundle.eventSink(PersonaBackupSettingsScreen.Event.CopyQr)
-                val copiedQr = awaitItem()
-                assertTrue(copiedQr.isQrCopied)
-
-                copiedQr.eventSink(
-                    PersonaBackupSettingsScreen.Event.SavedFile("/tmp/persona-backup.json"),
-                )
-                val saved = awaitItem()
-                assertEquals("/tmp/persona-backup.json", saved.savedFilePath)
 
                 cancelAndIgnoreRemainingEvents()
             }
@@ -87,7 +72,7 @@ val PersonaBackupSettingsCircuitTest by testSuite(testConfig = TestConfig.compos
         }
     }
 
-    composeUiTest("PersonaBackupSettingsUi renders public Inception bundle and dispatches QR, file, and copy actions") {
+    composeUiTest("PersonaBackupSettingsUi omits bundle text field and dispatches Copy Bundle action") {
         val events = mutableListOf<PersonaBackupSettingsScreen.Event>()
         val bundleJson = """{"personaId":"persona:bob","wireHex":"deadbeef"}"""
 
@@ -99,31 +84,26 @@ val PersonaBackupSettingsCircuitTest by testSuite(testConfig = TestConfig.compos
                             isLoading = false,
                             personaId = "persona:bob",
                             bundleText = bundleJson,
-                            qrPayload = "lava-inception-v1:deadbeef",
                             eventSink = { events.add(it) },
                         ),
-                    onSaveFile = { suggestedName, content ->
-                        assertEquals("persona-bob.json", suggestedName)
-                        assertEquals(bundleJson, content)
-                        "/tmp/persona-bob.json"
-                    },
                 )
             }
         }
 
         onNodeWithText("Public Inception Backup").assertIsDisplayed()
         onNodeWithText("persona:bob").assertIsDisplayed()
+        onNodeWithText("Public Inception Bundle (JSON)").assertDoesNotExist()
+        onNodeWithText(bundleJson).assertDoesNotExist()
+        onNodeWithText("Copy QR").assertDoesNotExist()
+        onNodeWithText("Save File").assertDoesNotExist()
 
-        onNodeWithText("Copy QR").performClick()
-        onNodeWithText("Save File").performClick()
         onNodeWithText("Copy Bundle").performClick()
 
-        assertTrue(events.contains(PersonaBackupSettingsScreen.Event.CopyQr))
-        assertTrue(
-            events.contains(
-                PersonaBackupSettingsScreen.Event.SavedFile("/tmp/persona-bob.json"),
+        assertEquals(
+            listOf<PersonaBackupSettingsScreen.Event>(
+                PersonaBackupSettingsScreen.Event.CopyBundle,
             ),
+            events,
         )
-        assertTrue(events.contains(PersonaBackupSettingsScreen.Event.CopyBundle))
     }
 }

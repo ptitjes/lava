@@ -24,10 +24,7 @@ public class PersonaBackupSettingsPresenter(
         var isLoading by mutableStateOf(true)
         var personaId by mutableStateOf<String?>(null)
         var bundleText by mutableStateOf("")
-        var qrPayload by mutableStateOf("")
         var isBundleCopied by mutableStateOf(false)
-        var isQrCopied by mutableStateOf(false)
-        var savedFilePath by mutableStateOf<String?>(null)
         var errorMessage by mutableStateOf<String?>(null)
         var refreshTrigger by mutableStateOf(0L)
     }
@@ -52,11 +49,9 @@ public class PersonaBackupSettingsPresenter(
                     if (bundle != null) {
                         state.personaId = bundle.personaId
                         state.bundleText = bundle.toJson()
-                        state.qrPayload = bundle.toQrString()
                     } else {
                         state.personaId = null
                         state.bundleText = ""
-                        state.qrPayload = ""
                     }
                     state.isLoading = false
                 }
@@ -70,20 +65,13 @@ public class PersonaBackupSettingsPresenter(
             isLoading = state.isLoading,
             personaId = state.personaId,
             bundleText = state.bundleText,
-            qrPayload = state.qrPayload,
             isBundleCopied = state.isBundleCopied,
-            isQrCopied = state.isQrCopied,
-            savedFilePath = state.savedFilePath,
             errorMessage = state.errorMessage,
         ) { event ->
             when (event) {
                 PersonaBackupSettingsScreen.Event.CopyBundle -> state.isBundleCopied = true
-                PersonaBackupSettingsScreen.Event.CopyQr -> state.isQrCopied = true
-                is PersonaBackupSettingsScreen.Event.SavedFile -> state.savedFilePath = event.path
                 PersonaBackupSettingsScreen.Event.Refresh -> {
                     state.isBundleCopied = false
-                    state.isQrCopied = false
-                    state.savedFilePath = null
                     state.refreshTrigger++
                 }
             }

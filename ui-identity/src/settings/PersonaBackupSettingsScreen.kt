@@ -12,10 +12,7 @@ public data object PersonaBackupSettingsScreen : Screen {
         val isLoading: Boolean = true,
         val personaId: String? = null,
         val bundleText: String = "",
-        val qrPayload: String = "",
         val isBundleCopied: Boolean = false,
-        val isQrCopied: Boolean = false,
-        val savedFilePath: String? = null,
         val errorMessage: String? = null,
         val eventSink: (Event) -> Unit,
     ) : CircuitUiState {
@@ -25,10 +22,6 @@ public data object PersonaBackupSettingsScreen : Screen {
 
     public sealed interface Event : CircuitUiEvent {
         public data object CopyBundle : Event
-
-        public data object CopyQr : Event
-
-        public data class SavedFile(public val path: String?) : Event
 
         public data object Refresh : Event
     }
