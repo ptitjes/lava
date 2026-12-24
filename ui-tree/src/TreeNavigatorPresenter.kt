@@ -78,7 +78,10 @@ public class TreeNavigatorPresenter(
         }
 
         val selectionState = retain {
-            TreeSelectionStateHolder(initialSelectedNodeId = screen.initialRootId)
+            TreeSelectionStateHolder(
+                initialSelectedNodeId =
+                    if (screen.activeDocId == null) screen.initialRootId else null,
+            )
         }
 
         val joinRootDialogHolder = retain {
