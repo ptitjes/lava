@@ -202,6 +202,48 @@ val CompactChromeStateTest by testSuite {
             assertNull(state.settleTarget)
         }
 
+        test("schedules settle animation to 1f when showToolbars is called with animated = true.") {
+            val state = CompactChromeState()
+
+            state.feedScroll(stepDeltaPx = -12f, stepCount = 14, stepDurationMs = 16L, startTimeMs = 0L)
+            assertFalse(state.areToolbarsVisible)
+
+            state.showToolbars(animated = true)
+            assertEquals(0f, state.toolbarVisibility)
+            assertFalse(state.areToolbarsVisible)
+            assertEquals(1f, state.settleTarget)
+
+            state.applySettleFrame(0.5f)
+            assertEquals(0.5f, state.toolbarVisibility)
+            assertTrue(state.areToolbarsVisible)
+
+            state.completeSettle(1f)
+            assertEquals(1f, state.toolbarVisibility)
+            assertNull(state.settleTarget)
+        }
+
+        test("overrides a closing settle target when showToolbars is called with animated = true.") {
+            val state = CompactChromeState()
+
+            state.feedScroll(stepDeltaPx = -8f, stepCount = 6, stepDurationMs = 16L, startTimeMs = 0L)
+            state.onScrollFlingEnd(velocityY = -900f, density = 1f)
+            val midVisibility = state.toolbarVisibility
+            assertTrue(midVisibility > 0f && midVisibility < 1f)
+            assertEquals(0f, state.settleTarget)
+
+            state.showToolbars(animated = true)
+            assertEquals(midVisibility, state.toolbarVisibility)
+            assertEquals(1f, state.settleTarget)
+        }
+
+        test("does not schedule settle animation when already visible on animated showToolbars.") {
+            val state = CompactChromeState()
+
+            state.showToolbars(animated = true)
+            assertEquals(1f, state.toolbarVisibility)
+            assertNull(state.settleTarget)
+        }
+
         test("uses captured fling velocity for inertial scroll deltas.") {
             val state = CompactChromeState()
 

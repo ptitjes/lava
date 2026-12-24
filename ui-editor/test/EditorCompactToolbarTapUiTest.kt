@@ -28,7 +28,6 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 val EditorCompactToolbarTapUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
     fun CompactChromeState.hideByScroll() {
@@ -41,7 +40,7 @@ val EditorCompactToolbarTapUiTest by testSuite(testConfig = TestConfig.composeUi
 
     testSuite("TextEditorView") {
         @OptIn(ExperimentalTestApi::class)
-        composeUiTest("restores hidden island toolbars immediately when tapping text in Edit mode.") {
+        composeUiTest("schedules animated reveal for hidden island toolbars when tapping text in Edit mode.") {
             val doc = Text(replicaId = "peer-a")
             doc.edit(coalesce = false) { insert(0, "Tap to reveal toolbars") }
             val controller = TextEditorController(document = doc)
@@ -71,17 +70,19 @@ val EditorCompactToolbarTapUiTest by testSuite(testConfig = TestConfig.composeUi
                 onNodeWithText("Tap to reveal toolbars").performTouchInput { click() }
                 waitForIdle()
 
-                assertTrue(compactChromeState.areToolbarsVisible)
-                assertEquals(1f, compactChromeState.toolbarVisibility)
-                assertNull(compactChromeState.settleTarget)
+                assertEquals(1f, compactChromeState.settleTarget)
+                assertFalse(compactChromeState.areToolbarsVisible)
+                assertEquals(0f, compactChromeState.toolbarVisibility)
 
-                // Even when already focused, a subsequent scroll-hide + tap restores toolbars.
+                // Even when already focused, a subsequent scroll-hide + tap schedules the slide-in again.
+                compactChromeState.completeSettle(1f)
                 compactChromeState.hideByScroll()
                 onNodeWithText("Tap to reveal toolbars").performTouchInput { click() }
                 waitForIdle()
 
-                assertTrue(compactChromeState.areToolbarsVisible)
-                assertEquals(1f, compactChromeState.toolbarVisibility)
+                assertEquals(1f, compactChromeState.settleTarget)
+                assertFalse(compactChromeState.areToolbarsVisible)
+                assertEquals(0f, compactChromeState.toolbarVisibility)
             } finally {
                 controller.close()
             }
@@ -121,6 +122,7 @@ val EditorCompactToolbarTapUiTest by testSuite(testConfig = TestConfig.composeUi
 
                 assertFalse(compactChromeState.areToolbarsVisible)
                 assertEquals(0f, compactChromeState.toolbarVisibility)
+                assertNull(compactChromeState.settleTarget)
             } finally {
                 controller.close()
             }
@@ -129,7 +131,7 @@ val EditorCompactToolbarTapUiTest by testSuite(testConfig = TestConfig.composeUi
 
     testSuite("MdEditorView") {
         @OptIn(ExperimentalTestApi::class)
-        composeUiTest("restores hidden island toolbars immediately when tapping text in Edit mode.") {
+        composeUiTest("schedules animated reveal for hidden island toolbars when tapping text in Edit mode.") {
             val doc = MarkdownCodec.parse("peer-a", "Markdown tap target")
             val controller = MdEditorController(document = doc)
             val compactChromeState = CompactChromeState()
@@ -158,8 +160,9 @@ val EditorCompactToolbarTapUiTest by testSuite(testConfig = TestConfig.composeUi
                 onNodeWithText("Markdown tap target").performTouchInput { click() }
                 waitForIdle()
 
-                assertTrue(compactChromeState.areToolbarsVisible)
-                assertEquals(1f, compactChromeState.toolbarVisibility)
+                assertEquals(1f, compactChromeState.settleTarget)
+                assertFalse(compactChromeState.areToolbarsVisible)
+                assertEquals(0f, compactChromeState.toolbarVisibility)
             } finally {
                 controller.close()
             }
@@ -198,6 +201,7 @@ val EditorCompactToolbarTapUiTest by testSuite(testConfig = TestConfig.composeUi
 
                 assertFalse(compactChromeState.areToolbarsVisible)
                 assertEquals(0f, compactChromeState.toolbarVisibility)
+                assertNull(compactChromeState.settleTarget)
             } finally {
                 controller.close()
             }
@@ -206,7 +210,7 @@ val EditorCompactToolbarTapUiTest by testSuite(testConfig = TestConfig.composeUi
 
     testSuite("MdLdEditorView") {
         @OptIn(ExperimentalTestApi::class)
-        composeUiTest("restores hidden island toolbars immediately when tapping text in Edit mode.") {
+        composeUiTest("schedules animated reveal for hidden island toolbars when tapping text in Edit mode.") {
             val doc = MDLDCodec.parse("peer-a", "MDLD tap target")
             val controller = MdLdEditorController(document = doc)
             val compactChromeState = CompactChromeState()
@@ -235,8 +239,9 @@ val EditorCompactToolbarTapUiTest by testSuite(testConfig = TestConfig.composeUi
                 onNodeWithText("MDLD tap target").performTouchInput { click() }
                 waitForIdle()
 
-                assertTrue(compactChromeState.areToolbarsVisible)
-                assertEquals(1f, compactChromeState.toolbarVisibility)
+                assertEquals(1f, compactChromeState.settleTarget)
+                assertFalse(compactChromeState.areToolbarsVisible)
+                assertEquals(0f, compactChromeState.toolbarVisibility)
             } finally {
                 controller.close()
             }
@@ -275,6 +280,7 @@ val EditorCompactToolbarTapUiTest by testSuite(testConfig = TestConfig.composeUi
 
                 assertFalse(compactChromeState.areToolbarsVisible)
                 assertEquals(0f, compactChromeState.toolbarVisibility)
+                assertNull(compactChromeState.settleTarget)
             } finally {
                 controller.close()
             }

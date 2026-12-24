@@ -138,7 +138,7 @@ public fun TextEditorView(
             focusRequester.requestFocus()
         } catch (_: Exception) {}
         if (controller.mode.value == EditorMode.Edit) {
-            compactChromeState?.showToolbars()
+            compactChromeState?.showToolbars(animated = true)
             softwareKeyboardController?.show()
         }
     }
