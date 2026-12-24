@@ -2,8 +2,10 @@ package io.github.ptitjes.lava.ui.tree
 
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -649,6 +651,9 @@ val TreeNavigatorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
 
             presenter.test {
                 var state = awaitItem()
+                // Do not flash selection on the root row while resolving activeDocId
+                assertNull(state.selectedNodeId)
+                assertTrue(state.selectedNodeIds.isEmpty())
                 while (state.selectedNodeId != "d-sub") {
                     state = awaitItem()
                 }
@@ -1565,6 +1570,143 @@ val TreeNavigatorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
             onNodeWithTag("tree_context_menu", useUnmergedTree = true).assertExists()
             onNodeWithTag("action_share", useUnmergedTree = true).assertDoesNotExist()
             onNodeWithTag("action_new_document", useUnmergedTree = true).assertExists()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("does not scroll when selected item is already fully visible") {
+            val events = TestEventSink<TreeNavigatorScreen.Event>()
+            val items =
+                listOf(
+                    TreeItemRow.RootRow(
+                        id = "root-1",
+                        rootId = "root-1",
+                        name = "Personal",
+                        isShared = false,
+                        isExpanded = true,
+                        depth = 0,
+                        isPinned = false,
+                        isInheritedPin = false,
+                        activeGuidelineDepths = emptySet(),
+                        isLastSibling = true,
+                    ),
+                ) +
+                    (1..12).map { i ->
+                        TreeItemRow.DocRefRow(
+                            id = "doc-$i",
+                            rootId = "root-1",
+                            parentId = null,
+                            name = "Document $i",
+                            docId = "doc-$i",
+                            docTypeId = DocTypeIds.MARKDOWN,
+                            depth = 1,
+                            isPinned = false,
+                            isInheritedPin = false,
+                            activeGuidelineDepths = emptySet(),
+                            isLastSibling = i == 12,
+                        )
+                    }
+            val selectedNodeIdState = mutableStateOf<String?>(null)
+
+            setContent {
+                CompositionLocalProvider(
+                    LocalLavaUiCapabilities provides
+                        LavaUiCapabilities(
+                            widthClass = LavaWidthClass.Compact,
+                            isTouchPlatform = true,
+                        ),
+                ) {
+                    LavaTheme {
+                        TreeNavigatorUi(
+                            state =
+                                TreeNavigatorScreen.State(
+                                    roots = listOf(RootItemState(rootId = RootId("root-1"), name = "Personal")),
+                                    linearizedItems = items,
+                                    selectedNodeId = selectedNodeIdState.value,
+                                    selectedNodeIds = selectedNodeIdState.value?.let { setOf(it) } ?: emptySet(),
+                                    eventSink = events::invoke,
+                                ),
+                            modifier = Modifier.height(400.dp),
+                        )
+                    }
+                }
+            }
+
+            waitForIdle()
+            val initialRootTop = onNodeWithTag("tree_row_root-1").fetchSemanticsNode().positionInRoot.y
+
+            // Select an item that is already fully visible inside the 400dp viewport (44dp rows + 44dp header)
+            selectedNodeIdState.value = "doc-3"
+            waitForIdle()
+
+            val afterRootTop = onNodeWithTag("tree_row_root-1").fetchSemanticsNode().positionInRoot.y
+            assertEquals(initialRootTop, afterRootTop)
+            onNodeWithTag("tree_row_doc-3").assertIsDisplayed()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("scrolls when selected item is outside the viewport") {
+            val events = TestEventSink<TreeNavigatorScreen.Event>()
+            val items =
+                listOf(
+                    TreeItemRow.RootRow(
+                        id = "root-1",
+                        rootId = "root-1",
+                        name = "Personal",
+                        isShared = false,
+                        isExpanded = true,
+                        depth = 0,
+                        isPinned = false,
+                        isInheritedPin = false,
+                        activeGuidelineDepths = emptySet(),
+                        isLastSibling = true,
+                    ),
+                ) +
+                    (1..20).map { i ->
+                        TreeItemRow.DocRefRow(
+                            id = "doc-$i",
+                            rootId = "root-1",
+                            parentId = null,
+                            name = "Document $i",
+                            docId = "doc-$i",
+                            docTypeId = DocTypeIds.MARKDOWN,
+                            depth = 1,
+                            isPinned = false,
+                            isInheritedPin = false,
+                            activeGuidelineDepths = emptySet(),
+                            isLastSibling = i == 20,
+                        )
+                    }
+            val selectedNodeIdState = mutableStateOf<String?>(null)
+
+            setContent {
+                CompositionLocalProvider(
+                    LocalLavaUiCapabilities provides
+                        LavaUiCapabilities(
+                            widthClass = LavaWidthClass.Compact,
+                            isTouchPlatform = true,
+                        ),
+                ) {
+                    LavaTheme {
+                        TreeNavigatorUi(
+                            state =
+                                TreeNavigatorScreen.State(
+                                    roots = listOf(RootItemState(rootId = RootId("root-1"), name = "Personal")),
+                                    linearizedItems = items,
+                                    selectedNodeId = selectedNodeIdState.value,
+                                    selectedNodeIds = selectedNodeIdState.value?.let { setOf(it) } ?: emptySet(),
+                                    eventSink = events::invoke,
+                                ),
+                            modifier = Modifier.height(300.dp),
+                        )
+                    }
+                }
+            }
+
+            waitForIdle()
+            selectedNodeIdState.value = "doc-18"
+            waitForIdle()
+
+            onNodeWithTag("tree_row_doc-18").assertIsDisplayed()
         }
     }
 }

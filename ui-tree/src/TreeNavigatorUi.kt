@@ -4,6 +4,7 @@ package io.github.ptitjes.lava.ui.tree
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +84,7 @@ import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowExpandAllIcon
 import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowJoinRootIcon
 import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowRevealIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlinx.coroutines.flow.first
 
 @CircuitInject(TreeNavigatorScreen::class, AppScope::class)
 @Composable
@@ -139,12 +142,28 @@ public fun TreeNavigatorUi(
         }
     }
 
-    // Scroll selected item into view
+    // Scroll selected item into view only when it is not already fully visible
     LaunchedEffect(state.selectedNodeId) {
         val selectedId = state.selectedNodeId ?: return@LaunchedEffect
         val idx = state.linearizedItems.indexOfFirst { it.id == selectedId }
-        if (idx != -1) {
+        if (idx == -1) return@LaunchedEffect
+        if (lazyListState.layoutInfo.visibleItemsInfo.isEmpty()) {
+            snapshotFlow { lazyListState.layoutInfo.visibleItemsInfo.isNotEmpty() }.first { it }
+        }
+        val layoutInfo = lazyListState.layoutInfo
+        val visibleStart = layoutInfo.viewportStartOffset + layoutInfo.beforeContentPadding
+        val visibleEnd = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+        val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == idx }
+        if (visibleItem == null) {
             lazyListState.animateScrollToItem(idx)
+        } else {
+            val itemStart = visibleItem.offset
+            val itemEnd = visibleItem.offset + visibleItem.size
+            if (itemStart < visibleStart) {
+                lazyListState.animateScrollToItem(idx)
+            } else if (itemEnd > visibleEnd) {
+                lazyListState.animateScrollBy((itemEnd - visibleEnd).toFloat())
+            }
         }
     }
 
