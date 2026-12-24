@@ -2,6 +2,8 @@ package io.github.ptitjes.lava.ui.editor
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -155,6 +157,126 @@ val EditorCompactMarginUiTest by testSuite(testConfig = TestConfig.composeUiTest
                 assertTrue(
                     abs(rightMargin - expectedMarginPx) <= 1f,
                     "Expected right margin $expectedMarginPx px, got $rightMargin px",
+                )
+            } finally {
+                controller.close()
+            }
+        }
+    }
+
+    testSuite("Compact editor bottom margin") {
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest(
+            "TextEditorView sets LazyColumn bottom margin to half the safe viewport height on compact viewport.",
+        ) {
+            val doc = Text(replicaId = "peer-a")
+            doc.edit(coalesce = false) { insert(0, "Compact text block") }
+            val controller = TextEditorController(document = doc)
+            val spacing = LavaSpacing()
+            var listState: LazyListState? = null
+            var expectedBottomMarginPx = 0f
+
+            try {
+                setContent {
+                    val density = LocalDensity.current
+                    expectedBottomMarginPx = with(density) { (640.dp / 2f).toPx() }
+                    val state = rememberLazyListState()
+                    listState = state
+                    LavaTheme(spacing = spacing) {
+                        CompositionLocalProvider(
+                            LocalLavaUiCapabilities provides
+                                LavaUiCapabilities(widthClass = LavaWidthClass.Compact),
+                        ) {
+                            Box(modifier = Modifier.size(width = 360.dp, height = 640.dp)) {
+                                TextEditorView(controller = controller, listState = state)
+                            }
+                        }
+                    }
+                }
+
+                waitForIdle()
+                val actualBottomPadding = requireNotNull(listState).layoutInfo.afterContentPadding.toFloat()
+                assertTrue(
+                    abs(actualBottomPadding - expectedBottomMarginPx) <= 1f,
+                    "Expected bottom margin $expectedBottomMarginPx px, got $actualBottomPadding px",
+                )
+            } finally {
+                controller.close()
+            }
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest(
+            "MdEditorView sets LazyColumn bottom margin to half the safe viewport height on compact viewport.",
+        ) {
+            val doc = MarkdownCodec.parse("peer-a", "Compact markdown block")
+            val controller = MdEditorController(document = doc)
+            val spacing = LavaSpacing()
+            var listState: LazyListState? = null
+            var expectedBottomMarginPx = 0f
+
+            try {
+                setContent {
+                    val density = LocalDensity.current
+                    expectedBottomMarginPx = with(density) { (640.dp / 2f).toPx() }
+                    val state = rememberLazyListState()
+                    listState = state
+                    LavaTheme(spacing = spacing) {
+                        CompositionLocalProvider(
+                            LocalLavaUiCapabilities provides
+                                LavaUiCapabilities(widthClass = LavaWidthClass.Compact),
+                        ) {
+                            Box(modifier = Modifier.size(width = 360.dp, height = 640.dp)) {
+                                MdEditorView(controller = controller, listState = state)
+                            }
+                        }
+                    }
+                }
+
+                waitForIdle()
+                val actualBottomPadding = requireNotNull(listState).layoutInfo.afterContentPadding.toFloat()
+                assertTrue(
+                    abs(actualBottomPadding - expectedBottomMarginPx) <= 1f,
+                    "Expected bottom margin $expectedBottomMarginPx px, got $actualBottomPadding px",
+                )
+            } finally {
+                controller.close()
+            }
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest(
+            "MdLdEditorView sets LazyColumn bottom margin to half the safe viewport height on compact viewport.",
+        ) {
+            val doc = MDLDCodec.parse("peer-a", "Compact mdld block")
+            val controller = MdLdEditorController(document = doc, docId = "doc-compact")
+            val spacing = LavaSpacing()
+            var listState: LazyListState? = null
+            var expectedBottomMarginPx = 0f
+
+            try {
+                setContent {
+                    val density = LocalDensity.current
+                    expectedBottomMarginPx = with(density) { (640.dp / 2f).toPx() }
+                    val state = rememberLazyListState()
+                    listState = state
+                    LavaTheme(spacing = spacing) {
+                        CompositionLocalProvider(
+                            LocalLavaUiCapabilities provides
+                                LavaUiCapabilities(widthClass = LavaWidthClass.Compact),
+                        ) {
+                            Box(modifier = Modifier.size(width = 360.dp, height = 640.dp)) {
+                                MdLdEditorView(controller = controller, listState = state)
+                            }
+                        }
+                    }
+                }
+
+                waitForIdle()
+                val actualBottomPadding = requireNotNull(listState).layoutInfo.afterContentPadding.toFloat()
+                assertTrue(
+                    abs(actualBottomPadding - expectedBottomMarginPx) <= 1f,
+                    "Expected bottom margin $expectedBottomMarginPx px, got $actualBottomPadding px",
                 )
             } finally {
                 controller.close()
