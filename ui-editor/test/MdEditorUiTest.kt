@@ -33,6 +33,11 @@ import io.github.ptitjes.lava.ui.theme.LavaColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 val MdEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
@@ -328,10 +333,17 @@ val MdEditorUiTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                         pressKey(Key.V)
                     }
                 }
-                waitUntil(timeoutMillis = 3000) {
-                    ctrl.rope.value.blockCount == 2 &&
-                        ctrl.rope.value.spans.any { it.payload.style == MdSpanStyle.Bold }
+                // Suspend on Dispatchers.Default rather than ComposeUiTest.waitUntil, which loops
+                // synchronously and starves the single-threaded WasmJS event loop.
+                withContext(Dispatchers.Default) {
+                    withTimeout(3.seconds) {
+                        ctrl.rope.first { rope ->
+                            rope.blockCount == 2 &&
+                                rope.spans.any { it.payload.style == MdSpanStyle.Bold }
+                        }
+                    }
                 }
+                waitForIdle()
                 assertEquals(MdBlockKind.Heading(1), ctrl.rope.value.blockByIndex(0).attributes.kind)
                 assertTrue(ctrl.rope.value.spans.any { it.payload.style == MdSpanStyle.Bold })
 
