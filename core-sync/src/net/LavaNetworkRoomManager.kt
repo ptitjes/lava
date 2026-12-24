@@ -35,6 +35,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,6 +50,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import us.tractat.kuilt.core.CloseReason
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.MuxSeam
@@ -120,6 +122,7 @@ public class LavaNetworkRoomManager(
     private val roomFlows = AtomicReference<Map<String, MutableStateFlow<Room?>>>(emptyMap())
     private val roomSessionExits =
         AtomicReference<Map<String, CompletableDeferred<Unit>>>(emptyMap())
+    private val roomKeyFlows = AtomicReference<Map<String, MutableStateFlow<String?>>>(emptyMap())
     private val muxSeams = AtomicReference<Map<String, MuxSeam>>(emptyMap())
     private val channelRoomKeys = AtomicReference<Map<String, String>>(emptyMap())
     private val channelActAs = AtomicReference<Map<String, ActAs>>(emptyMap())
@@ -142,8 +145,8 @@ public class LavaNetworkRoomManager(
             old = current[channelId]
             if (roomKey != null) current + (channelId to roomKey) else current - channelId
         }
-        val shouldRestart = old != roomKey && roomSessionExits.load().containsKey(channelId)
-        if (shouldRestart) {
+        if (old != roomKey) {
+            roomKeyFlows.load()[channelId]?.value = roomKey
             roomSessionExits.load()[channelId]?.complete(Unit)
         }
     }
@@ -235,6 +238,7 @@ public class LavaNetworkRoomManager(
                 val flow = roomFlows.load()[channelId]
                 roomFlows.update { it - channelId }
                 roomSessionExits.update { it - channelId }
+                roomKeyFlows.update { it - channelId }
                 val activeRoom = flow?.value
                 val mux = muxSeams.load()[channelId]
                 muxSeams.update { it - channelId }
@@ -281,6 +285,9 @@ public class LavaNetworkRoomManager(
         val lostHostForSession = AtomicBoolean(false)
         var lastHandoffAt: TimeSource.Monotonic.ValueTimeMark? = null
         var currentSessionExit: CompletableDeferred<Unit>? = null
+        val roomKeyFlow = MutableStateFlow(channelRoomKeys.load()[channelId])
+        roomKeyFlows.update { it + (channelId to roomKeyFlow) }
+        roomKeyFlow.value = channelRoomKeys.load()[channelId]
 
         val fixedActAs = channelActAs.load()[channelId]
         val initialFallbackId =
@@ -509,12 +516,31 @@ public class LavaNetworkRoomManager(
                 var silentPeerBackoffMs: Long? = null
                 var silentPeerBackoffCount = 0
                 while (isActive) {
+                    val rKey = roomKeyFlow.value
                     if (justSteppedDown) {
-                        delay(150.milliseconds)
+                        val completed =
+                            runWithRoomKey(roomKeyFlow, rKey) { delay(150.milliseconds) }
+                        if (!completed) {
+                            justSteppedDown = false
+                            justFastReelect = false
+                            justLostHost = false
+                            silentPeerBackoffMs = null
+                            silentPeerBackoffCount = 0
+                            continue
+                        }
                     } else if (silentPeerBackoffMs != null) {
-                        delay(silentPeerBackoffMs.milliseconds)
+                        val delayMs = silentPeerBackoffMs
+                        val completed =
+                            runWithRoomKey(roomKeyFlow, rKey) { delay(delayMs.milliseconds) }
+                        if (!completed) {
+                            justSteppedDown = false
+                            justFastReelect = false
+                            justLostHost = false
+                            silentPeerBackoffMs = null
+                            silentPeerBackoffCount = 0
+                            continue
+                        }
                     }
-                    val rKey = channelRoomKeys.load()[channelId]
                     val pattern =
                         Pattern(
                             sessionName = sessionName,
@@ -561,173 +587,221 @@ public class LavaNetworkRoomManager(
                     // 1. First, attempt to join an already-hosted active room
                     var joinedRoom: Room? = null
                     var candidate: Room? = null
-                    try {
-                        candidate = roomFactory.join(tag, memberName = effectiveMemberName)
-                        val activeCandidate = candidate
-                        val admitted =
-                            withTimeoutOrNull(joinTimeout) {
-                                val firstEvent = CompletableDeferred<Boolean>()
-                                val job = launch {
-                                    activeCandidate.events.collect { event ->
-                                        when (event) {
-                                            is MembershipEvent.Joined,
-                                            is MembershipEvent.Resumed,
-                                            is MembershipEvent.Readmitted ->
-                                                firstEvent.complete(true)
-                                            is MembershipEvent.AdmissionFailed,
-                                            is MembershipEvent.HostLost ->
-                                                firstEvent.complete(false)
-                                            else -> {}
+                    val joinCompleted =
+                        runWithRoomKey(roomKeyFlow, rKey) {
+                            try {
+                                val activeCandidate =
+                                    roomFactory.join(tag, memberName = effectiveMemberName)
+                                candidate = activeCandidate
+                                val admitted =
+                                    withTimeoutOrNull(joinTimeout) {
+                                        val firstEvent = CompletableDeferred<Boolean>()
+                                        val job = launch {
+                                            activeCandidate.events.collect { event ->
+                                                when (event) {
+                                                    is MembershipEvent.Joined,
+                                                    is MembershipEvent.Resumed,
+                                                    is MembershipEvent.Readmitted ->
+                                                        firstEvent.complete(true)
+                                                    is MembershipEvent.AdmissionFailed,
+                                                    is MembershipEvent.HostLost ->
+                                                        firstEvent.complete(false)
+                                                    else -> {}
+                                                }
+                                            }
+                                        }
+                                        val rosterJob = launch {
+                                            activeCandidate.roster.first { it.isNotEmpty() }
+                                            firstEvent.complete(true)
+                                        }
+                                        val success = firstEvent.await()
+                                        job.cancel()
+                                        rosterJob.cancel()
+                                        success
+                                    } ?: false
+                                if (admitted) {
+                                    joinedRoom = candidate
+                                }
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                joinedRoom = null
+                            } finally {
+                                val unjoinedCandidate = candidate
+                                if (joinedRoom == null && unjoinedCandidate != null) {
+                                    withContext(NonCancellable) {
+                                        runSuspendCatching {
+                                            unjoinedCandidate.leave(LeaveReason.Normal)
                                         }
                                     }
                                 }
-                                val rosterJob = launch {
-                                    activeCandidate.roster.first { it.isNotEmpty() }
-                                    firstEvent.complete(true)
-                                }
-                                val success = firstEvent.await()
-                                job.cancel()
-                                rosterJob.cancel()
-                                success
-                            } ?: false
-                        if (admitted) {
-                            joinedRoom = candidate
-                        }
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        joinedRoom = null
-                    } finally {
-                        val unjoinedCandidate = candidate
-                        if (joinedRoom == null && unjoinedCandidate != null) {
-                            withContext(NonCancellable) {
-                                runSuspendCatching {
-                                    unjoinedCandidate.leave(LeaveReason.Normal)
-                                }
                             }
                         }
-                    }
 
-                    if (joinedRoom != null) {
+                    if (!joinCompleted || roomKeyFlow.value != rKey) {
+                        val staleJoined = joinedRoom
+                        joinedRoom = null
+                        if (staleJoined != null) {
+                            withContext(NonCancellable) {
+                                runSuspendCatching { staleJoined.leave(LeaveReason.Normal) }
+                            }
+                        }
                         silentPeerBackoffCount = 0
-                        runActiveRoomSession(joinedRoom, rKey)
-                        justSteppedDown = steppedDownForHandoff.exchange(false)
-                        justFastReelect = fastReelectForHandoff.exchange(false)
-                        justLostHost = lostHostForSession.exchange(false)
                         continue
                     }
 
-                    if (channelRoomKeys.load()[channelId] != rKey) {
+                    val activeJoined = joinedRoom
+                    if (activeJoined != null) {
+                        silentPeerBackoffCount = 0
+                        runActiveRoomSession(activeJoined, rKey)
+                        val steppedDown = steppedDownForHandoff.exchange(false)
+                        val fastReelect = fastReelectForHandoff.exchange(false)
+                        val lostHost = lostHostForSession.exchange(false)
+                        if (roomKeyFlow.value == rKey) {
+                            justSteppedDown = steppedDown
+                            justFastReelect = fastReelect
+                            justLostHost = lostHost
+                        }
                         continue
                     }
 
                     // 2. If no host exists, form room via electLobby
-                    val lobby =
-                        try {
-                            roomFactory.electLobby(pattern = pattern, priority = electionPriority)
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            delay(100.milliseconds)
-                            continue
-                        }
                     var adoptedRoom: Room? = null
-
-                    try {
-                        if (TransportRole.WifiLan in loom.capability().roles) {
-                            withTimeoutOrNull(600.milliseconds) {
-                                lobby.peers.first { it.size > 1 }
-                            }
-                        }
-                        delay(50.milliseconds)
-                        if (lobby.peers.value.size > 1) {
-                            withTimeoutOrNull(1500.milliseconds) {
-                                combine(lobby.peers, lobby.priorities) { peers, priorities ->
-                                        priorities.keys.containsAll(peers)
-                                    }
-                                    .first { it }
-                            }
-                        }
-                        val peersAfterSettle = lobby.peers.value
-                        val prioritiesAfterSettle = lobby.priorities.value
-                        if (
-                            peersAfterSettle.size > 1 &&
-                                !prioritiesAfterSettle.keys.containsAll(peersAfterSettle) &&
-                                silentPeerBackoffCount == 0
-                        ) {
-                            val minPeer = peersAfterSettle.minByOrNull { it.value }
-                            silentPeerBackoffMs = if (lobby.selfId == minPeer) 150L else 450L
-                            silentPeerBackoffCount++
-                            continue
-                        }
-                        val hostAdmission =
-                            if (isEphemeral) {
-                                HostAdmission(
-                                    policy = AdmissionPolicy.open(),
-                                    revocations = RevocationList.inMemory(),
-                                    personas =
-                                        PersonaCache.inMemory(
-                                            bound = 1024,
-                                            keys = deviceKeyStore,
-                                        ),
-                                )
-                            } else {
-                                roomAdmissionPolicy.createHostAdmission(channelId)
-                            }
-                        while (isActive && adoptedRoom == null) {
-                            if (lobby.host.value == lobby.selfId) {
+                    val lobbyCompleted =
+                        runWithRoomKey(roomKeyFlow, rKey) {
+                            val lobby =
                                 try {
-                                    adoptedRoom =
-                                        withTimeoutOrNull(
-                                            5000.milliseconds,
-                                        ) {
-                                            lobby.start(
-                                                memberName = effectiveMemberName,
-                                                admission = hostAdmission,
-                                            )
+                                    roomFactory.electLobby(
+                                        pattern = pattern,
+                                        priority = electionPriority,
+                                    )
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    delay(100.milliseconds)
+                                    return@runWithRoomKey
+                                }
+
+                            try {
+                                if (TransportRole.WifiLan in loom.capability().roles) {
+                                    withTimeoutOrNull(600.milliseconds) {
+                                        lobby.peers.first { it.size > 1 }
+                                    }
+                                }
+                                delay(50.milliseconds)
+                                if (lobby.peers.value.size > 1) {
+                                    withTimeoutOrNull(1500.milliseconds) {
+                                        combine(lobby.peers, lobby.priorities) { peers, priorities
+                                                ->
+                                                priorities.keys.containsAll(peers)
+                                            }
+                                            .first { it }
+                                    }
+                                }
+                                val peersAfterSettle = lobby.peers.value
+                                val prioritiesAfterSettle = lobby.priorities.value
+                                if (
+                                    peersAfterSettle.size > 1 &&
+                                        !prioritiesAfterSettle.keys.containsAll(peersAfterSettle) &&
+                                        silentPeerBackoffCount == 0
+                                ) {
+                                    val minPeer = peersAfterSettle.minByOrNull { it.value }
+                                    silentPeerBackoffMs =
+                                        if (lobby.selfId == minPeer) 150L else 450L
+                                    silentPeerBackoffCount++
+                                    return@runWithRoomKey
+                                }
+                                val hostAdmission =
+                                    if (isEphemeral) {
+                                        HostAdmission(
+                                            policy = AdmissionPolicy.open(),
+                                            revocations = RevocationList.inMemory(),
+                                            personas =
+                                                PersonaCache.inMemory(
+                                                    bound = 1024,
+                                                    keys = deviceKeyStore,
+                                                ),
+                                        )
+                                    } else {
+                                        roomAdmissionPolicy.createHostAdmission(channelId)
+                                    }
+                                var tryAsHost = lobby.host.value == lobby.selfId
+                                while (isActive && adoptedRoom == null) {
+                                    if (tryAsHost) {
+                                        try {
+                                            adoptedRoom =
+                                                withTimeoutOrNull(
+                                                    5000.milliseconds,
+                                                ) {
+                                                    lobby.start(
+                                                        memberName = effectiveMemberName,
+                                                        admission = hostAdmission,
+                                                    )
+                                                }
+                                            if (adoptedRoom == null) {
+                                                break
+                                            }
+                                        } catch (_: NotElectedHostException) {
+                                            tryAsHost = false
+                                            yield()
+                                            continue
+                                        } catch (_: LobbyTornException) {
+                                            break
                                         }
-                                    if (adoptedRoom == null) {
-                                        break
+                                    } else {
+                                        val outcome =
+                                            withTimeoutOrNull(
+                                                5000.milliseconds,
+                                            ) {
+                                                lobby.awaitRoom(memberName = effectiveMemberName)
+                                            } ?: ElectionOutcome.Torn(CloseReason.Normal)
+                                        when (outcome) {
+                                            is ElectionOutcome.Adopted -> {
+                                                adoptedRoom = outcome.room
+                                            }
+                                            is ElectionOutcome.BecameHost -> {
+                                                tryAsHost = true
+                                                continue
+                                            }
+                                            is ElectionOutcome.Torn -> {
+                                                break
+                                            }
+                                        }
                                     }
-                                } catch (_: NotElectedHostException) {
-                                    continue
-                                } catch (_: LobbyTornException) {
-                                    break
                                 }
-                            } else {
-                                val outcome =
-                                    withTimeoutOrNull(
-                                        5000.milliseconds,
-                                    ) {
-                                        lobby.awaitRoom(memberName = effectiveMemberName)
-                                    } ?: ElectionOutcome.Torn(CloseReason.Normal)
-                                when (outcome) {
-                                    is ElectionOutcome.Adopted -> {
-                                        adoptedRoom = outcome.room
-                                    }
-                                    is ElectionOutcome.BecameHost -> {
-                                        continue
-                                    }
-                                    is ElectionOutcome.Torn -> {
-                                        break
+                            } finally {
+                                if (adoptedRoom == null) {
+                                    withContext(NonCancellable) {
+                                        runSuspendCatching { lobby.leave() }
                                     }
                                 }
                             }
                         }
-                    } finally {
-                        if (adoptedRoom == null) {
+
+                    if (!lobbyCompleted || roomKeyFlow.value != rKey) {
+                        val staleAdopted = adoptedRoom
+                        adoptedRoom = null
+                        if (staleAdopted != null) {
                             withContext(NonCancellable) {
-                                runSuspendCatching { lobby.leave() }
+                                runSuspendCatching { staleAdopted.leave(LeaveReason.Normal) }
                             }
                         }
+                        silentPeerBackoffCount = 0
+                        continue
                     }
 
-                    if (adoptedRoom != null) {
+                    val activeAdopted = adoptedRoom
+                    if (activeAdopted != null) {
                         silentPeerBackoffCount = 0
-                        runActiveRoomSession(adoptedRoom, rKey)
-                        justSteppedDown = steppedDownForHandoff.exchange(false)
-                        justFastReelect = fastReelectForHandoff.exchange(false)
-                        justLostHost = lostHostForSession.exchange(false)
+                        runActiveRoomSession(activeAdopted, rKey)
+                        val steppedDown = steppedDownForHandoff.exchange(false)
+                        val fastReelect = fastReelectForHandoff.exchange(false)
+                        val lostHost = lostHostForSession.exchange(false)
+                        if (roomKeyFlow.value == rKey) {
+                            justSteppedDown = steppedDown
+                            justFastReelect = fastReelect
+                            justLostHost = lostHost
+                        }
                     }
                 }
             } finally {
@@ -749,6 +823,7 @@ public class LavaNetworkRoomManager(
             val rts = roomRuntimes.exchange(emptyMap()).values.toList()
             val rooms = roomFlows.exchange(emptyMap()).values.mapNotNull { it.value }
             roomSessionExits.exchange(emptyMap()).values.forEach { it.complete(Unit) }
+            roomKeyFlows.store(emptyMap())
             for (job in jobs) {
                 job.cancel()
             }
@@ -790,6 +865,7 @@ public class LavaNetworkRoomManager(
         val roomList = roomFlows.exchange(emptyMap()).values.mapNotNull { it.value }
         roomJobs.store(emptyMap())
         roomSessionExits.store(emptyMap())
+        roomKeyFlows.store(emptyMap())
         channelActAs.store(emptyMap())
         channelRoomKeys.store(emptyMap())
         updateActiveRoomsState()
@@ -802,6 +878,28 @@ public class LavaNetworkRoomManager(
         }
         for (rt in runtimeList) {
             cleanupScope.launch { runSuspendCatching { rt.proxy.close(CloseReason.Normal) } }
+        }
+    }
+
+    private suspend fun runWithRoomKey(
+        roomKeyFlow: StateFlow<String?>,
+        expectedKey: String?,
+        block: suspend CoroutineScope.() -> Unit,
+    ): Boolean {
+        if (roomKeyFlow.value != expectedKey) return false
+        return coroutineScope {
+            val workJob = launch(block = block)
+            val keyWatcher =
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    roomKeyFlow.first { it != expectedKey }
+                    workJob.cancel()
+                }
+            try {
+                workJob.join()
+            } finally {
+                keyWatcher.cancel()
+            }
+            !workJob.isCancelled && roomKeyFlow.value == expectedKey
         }
     }
 
