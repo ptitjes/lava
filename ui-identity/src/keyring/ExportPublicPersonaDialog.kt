@@ -116,7 +116,7 @@ internal fun ExportPersonaBundleBody(
 
     Column {
         if (qrPayload.isNotBlank()) {
-            ContactCardQrBox(payload = qrPayload, size = 144.dp)
+            ContactCardQrBox(payload = qrPayload)
             Spacer(modifier = Modifier.height(spacing.md))
         }
 

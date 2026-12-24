@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
@@ -56,13 +55,7 @@ internal fun ShareContactCardDialog(
         width = 400.dp,
     ) {
         if (uri.isNotBlank()) {
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                LavaQrCode(
-                    data = uri,
-                    modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth().aspectRatio(1f),
-                    contentDescription = "Contact card QR code",
-                )
-            }
+            ContactCardQrBox(payload = uri)
             Spacer(modifier = Modifier.height(spacing.lg))
         }
 
@@ -86,12 +79,14 @@ internal fun ShareContactCardDialog(
     }
 }
 
+internal val StandardQrCodeMaxSize: Dp = 300.dp
+
 @Composable
-internal fun ContactCardQrBox(payload: String, size: Dp) {
+internal fun ContactCardQrBox(payload: String, maxSize: Dp = StandardQrCodeMaxSize) {
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         LavaQrCode(
             data = payload,
-            modifier = Modifier.size(size),
+            modifier = Modifier.widthIn(max = maxSize).fillMaxWidth().aspectRatio(1f),
             contentDescription = "Contact card QR code",
         )
     }

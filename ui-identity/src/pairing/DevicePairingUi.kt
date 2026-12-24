@@ -88,8 +88,8 @@ public fun DevicePairingUi(
             modifier =
                 modifier
                     .devicePairingContainer(state)
-                    .background(colors.surface)
-                    .padding(if (state.showModeHeader) spacing.xl else 0.dp),
+                    .then(if (state.scrollable) Modifier.background(colors.surface) else Modifier)
+                    .padding(if (state.scrollable && state.showModeHeader) spacing.xl else 0.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (showDeviceNameCard) {
