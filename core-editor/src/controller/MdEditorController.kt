@@ -28,6 +28,7 @@ import io.github.ptitjes.lava.core.text.md.MdBlock
 import io.github.ptitjes.lava.core.text.md.MdBlockKind
 import io.github.ptitjes.lava.core.text.md.MdBlockWrapper
 import io.github.ptitjes.lava.core.text.md.MdCalloutKind
+import io.github.ptitjes.lava.core.text.md.MdHighlightColor
 import io.github.ptitjes.lava.core.text.md.MdListKind
 import io.github.ptitjes.lava.core.text.md.MdSpan
 import io.github.ptitjes.lava.core.text.md.MdSpanStyle
@@ -35,8 +36,10 @@ import io.github.ptitjes.lava.core.text.md.WrapperId
 import io.github.ptitjes.lava.core.text.md.clearFormatting
 import io.github.ptitjes.lava.core.text.md.indentBlock
 import io.github.ptitjes.lava.core.text.md.outdentBlock
+import io.github.ptitjes.lava.core.text.md.removeHighlight
 import io.github.ptitjes.lava.core.text.md.removeLink
 import io.github.ptitjes.lava.core.text.md.setBlockKind
+import io.github.ptitjes.lava.core.text.md.setHighlight
 import io.github.ptitjes.lava.core.text.md.setLink
 import io.github.ptitjes.lava.core.text.md.toggleHeading
 import io.github.ptitjes.lava.core.text.md.toggleListItem
@@ -1015,6 +1018,28 @@ public class MdEditorController(
         performLocalEdit {
             document.edit(coalesce = false) {
                 toggleStyle(sel.range, style)
+            }
+        }
+    }
+
+    public fun setHighlight(color: MdHighlightColor) {
+        if (_mode.value != EditorMode.Edit) return
+        val sel = _selection.value
+        if (sel.isCollapsed) return
+        performLocalEdit {
+            document.edit(coalesce = false) {
+                setHighlight(sel.range, color)
+            }
+        }
+    }
+
+    public fun removeHighlight() {
+        if (_mode.value != EditorMode.Edit) return
+        val sel = _selection.value
+        if (sel.isCollapsed) return
+        performLocalEdit {
+            document.edit(coalesce = false) {
+                removeHighlight(sel.range)
             }
         }
     }

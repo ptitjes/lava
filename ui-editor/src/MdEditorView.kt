@@ -82,6 +82,7 @@ import io.github.ptitjes.lava.ui.editor.toolbar.BoldIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.ClearFormattingIcon
 import io.github.ptitjes.lava.ui.editor.toolbar.CompactEditorToolbarIsland
 import io.github.ptitjes.lava.ui.editor.toolbar.EditorActionToolbar
+import io.github.ptitjes.lava.ui.editor.toolbar.EditorHighlightPickerButton
 import io.github.ptitjes.lava.ui.editor.toolbar.EditorInlineActionBar
 import io.github.ptitjes.lava.ui.editor.toolbar.EditorToolbarBlockActions
 import io.github.ptitjes.lava.ui.editor.toolbar.EditorToolbarButton
@@ -273,6 +274,10 @@ public fun MdEditorView(
                             onOpenLink = { controller.openLinkPopover() },
                             onClearFormatting = {
                                 controller.clearFormatting()
+                                onRequestFocus()
+                            },
+                            onRemoveHighlight = {
+                                controller.removeHighlight()
                                 onRequestFocus()
                             },
                         )
@@ -516,6 +521,10 @@ public fun MdEditorView(
                                     onRequestFocus()
                                 },
                                 showShortcuts = false,
+                                onRemoveHighlight = {
+                                    controller.removeHighlight()
+                                    onRequestFocus()
+                                },
                             )
                             EditorToolbarBlockActions(
                                 blockKind = activeBlock.attributes.kind,
@@ -649,6 +658,23 @@ public fun MdEditorView(
                                         controller.toggleStyle(MdSpanStyle.Strikethrough)
                                         onRequestFocus()
                                     },
+                                )
+                                EditorHighlightPickerButton(
+                                    activeHighlightColor =
+                                        activeStyles
+                                            .filterIsInstance<MdSpanStyle.Highlight>()
+                                            .firstOrNull()
+                                            ?.color,
+                                    onSelectHighlight = { color ->
+                                        controller.toggleStyle(MdSpanStyle.Highlight(color))
+                                        onRequestFocus()
+                                    },
+                                    onRemoveHighlight = {
+                                        controller.removeHighlight()
+                                        onRequestFocus()
+                                    },
+                                    tooltip = "Highlight",
+                                    testTag = "inline_highlight",
                                 )
                                 EditorToolbarButton(
                                     icon = { InlineCodeIcon() },

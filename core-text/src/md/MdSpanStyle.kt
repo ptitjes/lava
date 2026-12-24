@@ -3,6 +3,17 @@ package io.github.ptitjes.lava.core.text.md
 import io.github.ptitjes.lava.core.text.base.ExpandBehavior
 import kotlinx.serialization.Serializable
 
+/** Named background highlight colors for [MdSpanStyle.Highlight]. */
+@Serializable
+public enum class MdHighlightColor {
+    Yellow,
+    Green,
+    Blue,
+    Pink,
+    Purple,
+    Orange,
+}
+
 /** Inline formatting style mark for Stage 2 and Stage 3 Markdown documents. */
 @Serializable
 public sealed interface MdSpanStyle {
@@ -13,6 +24,11 @@ public sealed interface MdSpanStyle {
     @Serializable public data object Underline : MdSpanStyle
 
     @Serializable public data object Strikethrough : MdSpanStyle
+
+    @Serializable
+    public data class Highlight(
+        public val color: MdHighlightColor = MdHighlightColor.Yellow,
+    ) : MdSpanStyle
 
     @Serializable public data object InlineCode : MdSpanStyle
 
@@ -28,7 +44,8 @@ public sealed interface MdSpanStyle {
                 Bold,
                 Italic,
                 Underline,
-                Strikethrough -> ExpandBehavior.Both
+                Strikethrough,
+                is Highlight -> ExpandBehavior.Both
                 InlineCode,
                 is Link -> ExpandBehavior.None
             }

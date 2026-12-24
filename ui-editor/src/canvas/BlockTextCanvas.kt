@@ -56,6 +56,7 @@ import io.github.ptitjes.lava.core.editor.syntax.SyntaxTokenCategory
 import io.github.ptitjes.lava.core.sync.PresenceCaret
 import io.github.ptitjes.lava.core.text.base.BlockId
 import io.github.ptitjes.lava.core.text.base.SpanId
+import io.github.ptitjes.lava.core.text.md.MdHighlightColor
 import io.github.ptitjes.lava.core.text.mdld.MdLdSemanticRole
 import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayout
 import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry
@@ -676,7 +677,9 @@ public fun buildBlockAnnotatedString(
                         run.linkUrl != null -> colors.accentPrimary
                         else -> Color.Unspecified
                     }
-                val bgColor = if (run.inlineCode) colors.surfaceContainer else Color.Unspecified
+                val bgColor =
+                    run.highlightColor?.toBackgroundColor(colors)
+                        ?: if (run.inlineCode) colors.surfaceContainer else Color.Unspecified
                 val weight =
                     when {
                         run.bold -> if (isHeading) FontWeight.Black else FontWeight.Bold
@@ -719,6 +722,16 @@ public fun buildBlockAnnotatedString(
         }
     }
 }
+
+public fun MdHighlightColor.toBackgroundColor(colors: LavaColors): Color =
+    when (this) {
+        MdHighlightColor.Yellow -> colors.highlightYellow
+        MdHighlightColor.Green -> colors.highlightGreen
+        MdHighlightColor.Blue -> colors.highlightBlue
+        MdHighlightColor.Pink -> colors.highlightPink
+        MdHighlightColor.Purple -> colors.highlightPurple
+        MdHighlightColor.Orange -> colors.highlightOrange
+    }
 
 private fun syntaxTokenSpanStyle(category: SyntaxTokenCategory, colors: LavaColors): SpanStyle =
     when (category) {

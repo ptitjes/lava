@@ -2377,4 +2377,52 @@ object EditorIcons {
             }
             .build()
     }
+
+    public val formatHighlight: ImageVector by lazy {
+        ImageVector.Builder(
+                name = "ink_highlighter",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            )
+            .apply {
+                path(
+                    fill = SolidColor(Color.Black),
+                    fillAlpha = 1f,
+                    stroke = null,
+                    strokeAlpha = 1f,
+                    strokeLineWidth = 1f,
+                    strokeLineCap = StrokeCap.Butt,
+                    strokeLineJoin = StrokeJoin.Bevel,
+                    strokeLineMiter = 1f,
+                    pathFillType = PathFillType.Companion.NonZero,
+                ) {
+                    moveTo(6f, 17f)
+                    lineTo(13.5f, 9.5f)
+                    lineTo(17.5f, 13.5f)
+                    lineTo(10f, 21f)
+                    horizontalLineTo(6f)
+                    verticalLineTo(17f)
+                    close()
+                    moveTo(14.9f, 8.1f)
+                    lineTo(16.3f, 6.7f)
+                    quadTo(16.7f, 6.3f, 17.3f, 6.3f)
+                    reflectiveQuadTo(18.3f, 6.7f)
+                    lineTo(20.3f, 8.7f)
+                    quadTo(20.7f, 9.1f, 20.7f, 9.7f)
+                    reflectiveQuadTo(20.3f, 10.7f)
+                    lineTo(18.9f, 12.1f)
+                    lineTo(14.9f, 8.1f)
+                    close()
+                    moveTo(4f, 19f)
+                    horizontalLineTo(3f)
+                    lineTo(5f, 17f)
+                    verticalLineTo(19f)
+                    horizontalLineTo(4f)
+                    close()
+                }
+            }
+            .build()
+    }
 }

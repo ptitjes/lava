@@ -109,6 +109,13 @@ public object MarkdownStyleProvider : BlockStyleProvider<MdRichTextRope, BlockRa
                     spanId = spanId,
                     strikethrough = true,
                 )
+            is MdSpanStyle.Highlight ->
+                InlineStyleRun(
+                    localRange = localRange,
+                    docRange = docRange,
+                    spanId = spanId,
+                    highlightColor = style.color,
+                )
             MdSpanStyle.InlineCode ->
                 InlineStyleRun(
                     localRange = localRange,

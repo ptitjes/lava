@@ -14,6 +14,7 @@ import io.github.ptitjes.lava.core.text.md.MdBlock
 import io.github.ptitjes.lava.core.text.md.MdBlockKind
 import io.github.ptitjes.lava.core.text.md.MdBlockWrapper
 import io.github.ptitjes.lava.core.text.md.MdCalloutKind
+import io.github.ptitjes.lava.core.text.md.MdHighlightColor
 import io.github.ptitjes.lava.core.text.md.MdListKind
 import io.github.ptitjes.lava.core.text.md.MdSpan
 import io.github.ptitjes.lava.core.text.md.MdSpanStyle
@@ -64,6 +65,7 @@ import us.tractat.kuilt.crdt.ReplicaId
 /** Custom `org.jetbrains:markdown` AST element types for Lava's Stage 2 Markdown flavour. */
 internal object LavaMarkdownElementTypes {
     val UNDERLINE: IElementType = MarkdownElementType("UNDERLINE")
+    val HIGHLIGHT: IElementType = MarkdownElementType("HIGHLIGHT")
 }
 
 /**
@@ -179,6 +181,79 @@ internal class UnderlineTagParser : SequentialParser {
 }
 
 /**
+ * Sequential inline parser matching `<mark>...</mark>` and `<mark data-color="...">...</mark>` HTML
+ * tag pairs and delegating the interior range to subsequent sequential parsers.
+ */
+internal class HighlightTagParser : SequentialParser {
+    override fun parse(
+        tokens: TokensCache,
+        rangesToGlue: List<IntRange>,
+    ): SequentialParser.ParsingResult {
+        val result = SequentialParser.ParsingResultBuilder()
+        val delegateIndices = RangesListBuilder()
+        var iterator: TokensCache.Iterator = tokens.RangesListIterator(rangesToGlue)
+
+        while (iterator.type != null) {
+            if (
+                iterator.type == MarkdownTokenTypes.HTML_TAG && isHighlightOpenTag(tokens, iterator)
+            ) {
+                val innerDelegate = RangesListBuilder()
+                var probe = iterator.advance()
+                var foundClose: TokensCache.Iterator? = null
+                while (probe.type != null) {
+                    if (
+                        probe.type == MarkdownTokenTypes.HTML_TAG &&
+                            isHighlightCloseTag(tokens, probe)
+                    ) {
+                        foundClose = probe
+                        break
+                    }
+                    innerDelegate.put(probe.index)
+                    probe = probe.advance()
+                }
+                if (foundClose != null) {
+                    result.withNode(
+                        SequentialParser.Node(
+                            iterator.index..foundClose.index + 1,
+                            LavaMarkdownElementTypes.HIGHLIGHT,
+                        ),
+                    )
+                    result.withFurtherProcessing(innerDelegate.get())
+                    iterator = foundClose.advance()
+                    continue
+                }
+            }
+            delegateIndices.put(iterator.index)
+            iterator = iterator.advance()
+        }
+
+        return result.withFurtherProcessing(delegateIndices.get())
+    }
+
+    private fun isHighlightOpenTag(tokens: TokensCache, it: TokensCache.Iterator): Boolean =
+        OPEN_TAG_REGEX.matches(tokens.originalText.subSequence(it.start, it.end))
+
+    private fun isHighlightCloseTag(tokens: TokensCache, it: TokensCache.Iterator): Boolean =
+        tokens.originalText
+            .subSequence(it.start, it.end)
+            .contentEquals("</mark>", ignoreCase = true)
+
+    companion object {
+        private val OPEN_TAG_REGEX =
+            Regex("""^<mark(?:\s+data-color="([a-zA-Z]+)")?\s*>$""", RegexOption.IGNORE_CASE)
+
+        fun parseColorFromOpenTag(tagText: CharSequence): MdHighlightColor {
+            val match = OPEN_TAG_REGEX.matchEntire(tagText) ?: return MdHighlightColor.Yellow
+            val colorName = match.groupValues.getOrNull(1).orEmpty()
+            if (colorName.isEmpty()) return MdHighlightColor.Yellow
+            return MdHighlightColor.entries.firstOrNull {
+                it.name.equals(colorName, ignoreCase = true)
+            } ?: MdHighlightColor.Yellow
+        }
+    }
+}
+
+/**
  * Marker processor for Lava's CommonMark + GFM flavour with extended callout kinds and task
  * checkboxes.
  */
@@ -257,6 +332,7 @@ internal open class LavaGfmFlavourDescriptor : GFMFlavourDescriptor() {
                     AutolinkParser(listOf(MarkdownTokenTypes.AUTOLINK, GFMTokenTypes.GFM_AUTOLINK)),
                     BacktickParser(),
                     UnderlineTagParser(),
+                    HighlightTagParser(),
                     ImageParser(),
                     InlineLinkParser(),
                     EmphasisLikeParser(EmphStrongDelimiterParser(), StrikeThroughDelimiterParser()),
@@ -274,6 +350,7 @@ internal val MdSpanStyle.priority: Int
             MdSpanStyle.Italic -> 3
             MdSpanStyle.Strikethrough -> 4
             MdSpanStyle.Underline -> 5
+            is MdSpanStyle.Highlight -> 5
             MdSpanStyle.InlineCode -> 6
         }
 
@@ -283,6 +360,12 @@ internal fun MdSpanStyle.openDelimiter(): String =
         MdSpanStyle.Italic -> "*"
         MdSpanStyle.Strikethrough -> "~~"
         MdSpanStyle.Underline -> "<u>"
+        is MdSpanStyle.Highlight ->
+            if (color == MdHighlightColor.Yellow) {
+                "<mark>"
+            } else {
+                "<mark data-color=\"${color.name.lowercase()}\">"
+            }
         MdSpanStyle.InlineCode -> "`"
         is MdSpanStyle.Link -> "["
     }
@@ -293,6 +376,7 @@ internal fun MdSpanStyle.closeDelimiter(): String =
         MdSpanStyle.Italic -> "*"
         MdSpanStyle.Strikethrough -> "~~"
         MdSpanStyle.Underline -> "</u>"
+        is MdSpanStyle.Highlight -> "</mark>"
         MdSpanStyle.InlineCode -> "`"
         is MdSpanStyle.Link ->
             if (title.isNotEmpty()) {
@@ -741,6 +825,7 @@ public object MarkdownCodec {
             MarkdownElementTypes.EMPH,
             GFMElementTypes.STRIKETHROUGH,
             LavaMarkdownElementTypes.UNDERLINE,
+            LavaMarkdownElementTypes.HIGHLIGHT,
             MarkdownElementTypes.CODE_SPAN,
             MarkdownElementTypes.INLINE_LINK,
         )
@@ -782,31 +867,56 @@ public object MarkdownCodec {
                 MdSpanStyle.Underline
             }
 
+            LavaMarkdownElementTypes.HIGHLIGHT ->
+                extractHighlightStyle(child, sourceText, walkInner)
+
             MarkdownElementTypes.CODE_SPAN -> {
                 appendPlain(extractCodeSpanContent(child, sourceText))
                 MdSpanStyle.InlineCode
             }
 
-            else -> {
-                val linkTextNode = child.findChildOfType(MarkdownElementTypes.LINK_TEXT)
-                val url =
-                    child
-                        .findChildOfType(MarkdownElementTypes.LINK_DESTINATION)
-                        ?.getTextInNode(sourceText)
-                        ?.let { LinkMap.normalizeDestination(it, false).toString() }
-                        .orEmpty()
-                val title =
-                    child
-                        .findChildOfType(MarkdownElementTypes.LINK_TITLE)
-                        ?.getTextInNode(sourceText)
-                        ?.let { LinkMap.normalizeTitle(it).toString() }
-                        .orEmpty()
-                if (linkTextNode != null && linkTextNode.children.size >= 2) {
-                    walkInner(linkTextNode.children.subList(1, linkTextNode.children.size - 1))
-                }
-                MdSpanStyle.Link(url, title)
-            }
+            else -> extractInlineLinkStyle(child, sourceText, walkInner)
         }
+
+    private fun extractHighlightStyle(
+        child: ASTNode,
+        sourceText: String,
+        walkInner: (List<ASTNode>) -> Unit,
+    ): MdSpanStyle.Highlight {
+        val color =
+            child.children
+                .firstOrNull()
+                ?.getTextInNode(sourceText)
+                ?.let(HighlightTagParser::parseColorFromOpenTag) ?: MdHighlightColor.Yellow
+        if (child.children.size >= 2) {
+            walkInner(child.children.subList(1, child.children.size - 1))
+        }
+        return MdSpanStyle.Highlight(color)
+    }
+
+    private fun extractInlineLinkStyle(
+        child: ASTNode,
+        sourceText: String,
+        walkInner: (List<ASTNode>) -> Unit,
+    ): MdSpanStyle.Link {
+        val linkTextNode = child.findChildOfType(MarkdownElementTypes.LINK_TEXT)
+        val url =
+            child
+                .findChildOfType(MarkdownElementTypes.LINK_DESTINATION)
+                ?.getTextInNode(sourceText)
+                ?.let { LinkMap.normalizeDestination(it, false).toString() }
+                .orEmpty()
+        val title =
+            child
+                .findChildOfType(MarkdownElementTypes.LINK_TITLE)
+                ?.getTextInNode(sourceText)
+                ?.let { LinkMap.normalizeTitle(it).toString() }
+                .orEmpty()
+        if (linkTextNode != null && linkTextNode.children.size >= 2) {
+            walkInner(linkTextNode.children.subList(1, linkTextNode.children.size - 1))
+        }
+        return MdSpanStyle.Link(url, title)
+    }
 
     private fun extractRawInlineText(children: List<ASTNode>, sourceText: String): String {
         val sb = StringBuilder()

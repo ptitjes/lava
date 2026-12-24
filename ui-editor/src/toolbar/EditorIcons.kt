@@ -349,6 +349,20 @@ public fun StrikethroughIcon(
 }
 
 @Composable
+public fun HighlightIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = lavaContentColor(),
+    size: Dp = LocalEditorIconSize.current,
+) {
+    LavaIcon(
+        imageVector = EditorIcons.formatHighlight,
+        contentDescription = null,
+        modifier = modifier.size(size),
+        tint = tint,
+    )
+}
+
+@Composable
 public fun InlineCodeIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
