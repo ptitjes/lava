@@ -1,7 +1,12 @@
 package io.github.ptitjes.lava.keyring
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -52,6 +57,8 @@ import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringPresenter
 import io.github.ptitjes.lava.ui.identity.keyring.PeerKeyringUi
 import io.github.ptitjes.lava.ui.identity.keyring.isContactCardPayload
 import io.github.ptitjes.lava.ui.kit.qr.LocalCameraQrScanningSupported
+import io.github.ptitjes.lava.ui.screens.workbench.LocalToolWindowHeaderActions
+import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowHeaderActionsState
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
@@ -434,10 +441,10 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
                 }
             }
 
-            onNodeWithText("My Card").performClick()
+            onNodeWithContentDescription("My Card").performClick()
             events.assertEvent(OpenShareDialog)
 
-            onNodeWithText("+ Import").performClick()
+            onNodeWithContentDescription("Import Contact").performClick()
             events.assertEvents(
                 OpenShareDialog,
                 OpenImportDialog,
@@ -596,6 +603,52 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
             onNodeWithText("QR Copied!").assertExists()
             onNodeWithText("Close").performClick()
             events.assertEvent(DismissExportPublicPersonaDialog)
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("provides My Card and Import actions to tool window header and omits redundant chrome.") {
+            val events = TestEventSink<PeerKeyringScreen.Event>()
+            val contact = ContactCardItemState(
+                personaId = "persona:alice",
+                displayName = "Alice",
+                formattedFingerprint = "0102-0304-0506-0708",
+            )
+            val state = PeerKeyringScreen.State(
+                localUser = UserIdentityState(userId = "persona:me"),
+                localFingerprint = "AAAA-BBBB-CCCC-DDDD",
+                contactItems = listOf(contact),
+                filteredContacts = listOf(contact),
+                eventSink = events::invoke,
+            )
+
+            setContent {
+                val headerActionsState = remember { ToolWindowHeaderActionsState() }
+                LavaTheme {
+                    Column {
+                        Row {
+                            headerActionsState.actions?.invoke(this)
+                        }
+                        Box(modifier = Modifier.weight(1f)) {
+                            CompositionLocalProvider(LocalToolWindowHeaderActions provides headerActionsState) {
+                                PeerKeyringUi(state = state)
+                            }
+                        }
+                    }
+                }
+            }
+
+            onNodeWithText("Peer Keyring").assertDoesNotExist()
+            onNodeWithText("This Device (persona:me)").assertDoesNotExist()
+            onNodeWithText("Active Profile").assertDoesNotExist()
+            onNodeWithText("Filter contacts by name or fingerprint...").assertExists()
+            onNodeWithText("Alice").assertExists()
+
+            onNodeWithContentDescription("My Card").performClick()
+            onNodeWithContentDescription("Import Contact").performClick()
+            events.assertEvents(
+                OpenShareDialog,
+                OpenImportDialog,
+            )
         }
     }
 }
