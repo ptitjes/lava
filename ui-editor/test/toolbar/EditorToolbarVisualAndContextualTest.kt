@@ -25,7 +25,9 @@ import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.text.md.MdBlockKind
 import io.github.ptitjes.lava.core.text.md.MdBlockWrapper
 import io.github.ptitjes.lava.core.text.md.MdCalloutKind
+import io.github.ptitjes.lava.core.text.md.MdHighlightColor
 import io.github.ptitjes.lava.core.text.md.MdListKind
+import io.github.ptitjes.lava.core.text.md.MdSpanStyle
 import io.github.ptitjes.lava.core.text.md.WrapperId
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.controller.MdLdEditorController
@@ -234,6 +236,7 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
                 onNodeWithTag("toolbar_italic").assertDoesNotExist()
                 onNodeWithTag("toolbar_underline").assertDoesNotExist()
                 onNodeWithTag("toolbar_strikethrough").assertDoesNotExist()
+                onNodeWithTag("toolbar_highlight").assertDoesNotExist()
                 onNodeWithTag("toolbar_inline_code").assertDoesNotExist()
                 onNodeWithTag("toolbar_link").assertDoesNotExist()
 
@@ -250,6 +253,7 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
                 onNodeWithTag("toolbar_italic").assertIsDisplayed()
                 onNodeWithTag("toolbar_underline").assertIsDisplayed()
                 onNodeWithTag("toolbar_strikethrough").assertIsDisplayed()
+                onNodeWithTag("toolbar_highlight").assertIsDisplayed()
                 onNodeWithTag("toolbar_inline_code").assertIsDisplayed()
                 onNodeWithTag("toolbar_link").assertIsDisplayed()
                 onNodeWithTag("toolbar_clear").assertIsDisplayed()
@@ -620,6 +624,66 @@ val EditorToolbarVisualAndContextualTest by testSuite(testConfig = TestConfig.co
 
                 val wrappers = ctrl.rope.value.blockByIndex(0).attributes.wrappers
                 assertTrue(wrappers.any { it is MdBlockWrapper.Callout && it.kind == MdCalloutKind.Warning })
+            } finally {
+                ctrl.close()
+            }
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        composeUiTest("highlight picker menu applies, switches, and removes highlight colors.") {
+            val doc = MarkdownCodec.parse("peer-a", "Highlightable sentence")
+            val ctrl = MdEditorController(document = doc)
+
+            try {
+                setContent {
+                    LavaTheme {
+                        CompositionLocalProvider(
+                            LocalLavaUiCapabilities provides
+                                LavaUiCapabilities(
+                                    widthClass = LavaWidthClass.Compact,
+                                    isTouchPlatform = true,
+                                ),
+                        ) {
+                            MdEditorView(controller = ctrl)
+                        }
+                    }
+                }
+
+                ctrl.setSelection(0, 13, triggerInlineBarSettle = false)
+                waitForIdle()
+
+                onNodeWithTag("toolbar_highlight").performScrollTo().performClick()
+                waitForIdle()
+
+                onNodeWithText("Yellow").assertIsDisplayed()
+                onNodeWithText("Green").assertIsDisplayed()
+                onNodeWithText("Blue").assertIsDisplayed()
+                onNodeWithText("Pink").assertIsDisplayed()
+                onNodeWithText("Purple").assertIsDisplayed()
+                onNodeWithText("Orange").assertIsDisplayed()
+                onNodeWithText("Remove highlight").assertDoesNotExist()
+
+                onNodeWithText("Green").performClick()
+                waitForIdle()
+                assertEquals(
+                    MdSpanStyle.Highlight(MdHighlightColor.Green),
+                    ctrl.rope.value.spans.single().payload.style,
+                )
+
+                onNodeWithTag("toolbar_highlight").performScrollTo().assertIsSelected().performClick()
+                waitForIdle()
+                onNodeWithText("Pink").performClick()
+                waitForIdle()
+                assertEquals(
+                    MdSpanStyle.Highlight(MdHighlightColor.Pink),
+                    ctrl.rope.value.spans.single().payload.style,
+                )
+
+                onNodeWithTag("toolbar_highlight").performScrollTo().performClick()
+                waitForIdle()
+                onNodeWithText("Remove highlight").assertIsDisplayed().performClick()
+                waitForIdle()
+                assertTrue(ctrl.rope.value.spans.isEmpty())
             } finally {
                 ctrl.close()
             }

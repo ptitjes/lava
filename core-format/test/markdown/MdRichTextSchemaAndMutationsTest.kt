@@ -12,6 +12,7 @@ import io.github.ptitjes.lava.core.text.md.MdBlock
 import io.github.ptitjes.lava.core.text.md.MdBlockKind
 import io.github.ptitjes.lava.core.text.md.MdBlockWrapper
 import io.github.ptitjes.lava.core.text.md.MdCalloutKind
+import io.github.ptitjes.lava.core.text.md.MdHighlightColor
 import io.github.ptitjes.lava.core.text.md.MdListKind
 import io.github.ptitjes.lava.core.text.md.MdSpan
 import io.github.ptitjes.lava.core.text.md.MdSpanStyle
@@ -19,8 +20,10 @@ import io.github.ptitjes.lava.core.text.md.WrapperId
 import io.github.ptitjes.lava.core.text.md.WrapperProjection
 import io.github.ptitjes.lava.core.text.md.clearFormatting
 import io.github.ptitjes.lava.core.text.md.outdentBlock
+import io.github.ptitjes.lava.core.text.md.removeHighlight
 import io.github.ptitjes.lava.core.text.md.removeLink
 import io.github.ptitjes.lava.core.text.md.setBlockKind
+import io.github.ptitjes.lava.core.text.md.setHighlight
 import io.github.ptitjes.lava.core.text.md.setLink
 import io.github.ptitjes.lava.core.text.md.toggleHeading
 import io.github.ptitjes.lava.core.text.md.toggleListItem
@@ -43,6 +46,7 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
             assertEquals(ExpandBehavior.Both, MdSpanStyle.Italic.defaultExpandBehavior)
             assertEquals(ExpandBehavior.Both, MdSpanStyle.Underline.defaultExpandBehavior)
             assertEquals(ExpandBehavior.Both, MdSpanStyle.Strikethrough.defaultExpandBehavior)
+            assertEquals(ExpandBehavior.Both, MdSpanStyle.Highlight(MdHighlightColor.Yellow).defaultExpandBehavior)
             assertEquals(ExpandBehavior.None, MdSpanStyle.InlineCode.defaultExpandBehavior)
             assertEquals(ExpandBehavior.None, MdSpanStyle.Link("https://example.org").defaultExpandBehavior)
         }
@@ -140,6 +144,57 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
                 removeLink(linkSpanId)
             }
             assertEquals(null, doc.currentView.spanById(linkSpanId))
+        }
+
+        test("toggleStyle switches highlight colors in place, unformats same color, and removeHighlight trims overlaps.") {
+            val doc = MdRichText("peer-a")
+            doc.edit(coalesce = false) {
+                insert(0, "Highlight me please")
+            }
+
+            // Apply Yellow to "Highlight me" (0..<12)
+            doc.edit(coalesce = false) {
+                toggleStyle(0..<12, MdSpanStyle.Highlight(MdHighlightColor.Yellow))
+            }
+            assertEquals(
+                MdSpanStyle.Highlight(MdHighlightColor.Yellow),
+                doc.currentView.spans.single().payload.style,
+            )
+
+            // Switching middle "me" (10..<12) to Green replaces color and trims Yellow to 0..<10
+            doc.edit(coalesce = false) {
+                toggleStyle(10..<12, MdSpanStyle.Highlight(MdHighlightColor.Green))
+            }
+            val afterSwitch = doc.currentView.spans.sortedBy { it.start }
+            assertEquals(2, afterSwitch.size)
+            assertEquals(0..<10, afterSwitch[0].start..<afterSwitch[0].end)
+            assertEquals(MdSpanStyle.Highlight(MdHighlightColor.Yellow), afterSwitch[0].payload.style)
+            assertEquals(10..<12, afterSwitch[1].start..<afterSwitch[1].end)
+            assertEquals(MdSpanStyle.Highlight(MdHighlightColor.Green), afterSwitch[1].payload.style)
+
+            // Toggling the same color (Green) on 10..<12 removes it
+            doc.edit(coalesce = false) {
+                toggleStyle(10..<12, MdSpanStyle.Highlight(MdHighlightColor.Green))
+            }
+            val afterToggleOff = doc.currentView.spans.sortedBy { it.start }
+            assertEquals(1, afterToggleOff.size)
+            assertEquals(0..<10, afterToggleOff[0].start..<afterToggleOff[0].end)
+            assertEquals(MdSpanStyle.Highlight(MdHighlightColor.Yellow), afterToggleOff[0].payload.style)
+
+            // setHighlight merges adjacent same-color span
+            doc.edit(coalesce = false) {
+                setHighlight(10..<12, MdHighlightColor.Yellow)
+            }
+            assertEquals(1, doc.currentView.spans.size)
+            assertEquals(0..<12, doc.currentView.spans[0].start..<doc.currentView.spans[0].end)
+
+            // removeHighlight trims partial overlap
+            doc.edit(coalesce = false) {
+                removeHighlight(5..<12)
+            }
+            val afterRemove = doc.currentView.spans.single()
+            assertEquals(0..<5, afterRemove.start..<afterRemove.end)
+            assertEquals(MdSpanStyle.Highlight(MdHighlightColor.Yellow), afterRemove.payload.style)
         }
     }
 

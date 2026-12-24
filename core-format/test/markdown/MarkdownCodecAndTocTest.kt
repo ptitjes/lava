@@ -91,6 +91,37 @@ val MarkdownCodecAndTocTest by testSuite {
             assertEquals(rope.spans.map { it.start to (it.end to it.payload.style) }, reparsed.currentView.spans.map { it.start to (it.end to it.payload.style) })
         }
 
+        test("round-trips default and colored <mark> highlight spans.") {
+            val md = "Plain <mark>yellow</mark> and <mark data-color=\"green\">green</mark> and <mark data-color=\"pink\">**bold pink**</mark>."
+            val doc = MarkdownCodec.parse("peer-a", md)
+            val rope = doc.currentView
+
+            val highlights =
+                rope.spans
+                    .mapNotNull { span ->
+                        (span.payload.style as? MdSpanStyle.Highlight)?.let {
+                            rope.text(span.start..<span.end) to it.color
+                        }
+                    }
+            assertEquals(
+                listOf(
+                    "yellow" to io.github.ptitjes.lava.core.text.md.MdHighlightColor.Yellow,
+                    "green" to io.github.ptitjes.lava.core.text.md.MdHighlightColor.Green,
+                    "bold pink" to io.github.ptitjes.lava.core.text.md.MdHighlightColor.Pink,
+                ),
+                highlights,
+            )
+            assertTrue(rope.spans.any { it.payload.style == MdSpanStyle.Bold && rope.text(it.start..<it.end) == "bold pink" })
+
+            val serialized = MarkdownCodec.serialize(rope)
+            val reparsed = MarkdownCodec.parse("peer-b", serialized)
+            assertEquals(rope.text(), reparsed.currentView.text())
+            assertEquals(
+                rope.spans.map { it.start to (it.end to it.payload.style) }.toSet(),
+                reparsed.currentView.spans.map { it.start to (it.end to it.payload.style) }.toSet(),
+            )
+        }
+
         test("round-trips multi-paragraph and multi-block list items sharing WrapperId equivalence classes.") {
             val md = """
                 - First bullet paragraph 1

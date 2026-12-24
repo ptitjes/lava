@@ -57,6 +57,12 @@ public data class LavaColors(
     val syntaxPunctuation: Color = textSecondary,
     val highlightBackground: Color = if (isDark) Color(0xFF2E436E) else Color(0xFFDCE7FD),
     val highlightForeground: Color = if (isDark) Color(0xFFDFE1E5) else Color(0xFF1E1F22),
+    val highlightYellow: Color = if (isDark) Color(0xFF5A4E1A) else Color(0xFFFFF3A3),
+    val highlightGreen: Color = if (isDark) Color(0xFF1F4E35) else Color(0xFFC8F7DC),
+    val highlightBlue: Color = if (isDark) Color(0xFF1E3E66) else Color(0xFFCDE7FF),
+    val highlightPink: Color = if (isDark) Color(0xFF5E2440) else Color(0xFFFFD6E7),
+    val highlightPurple: Color = if (isDark) Color(0xFF3E2B66) else Color(0xFFE6DAFF),
+    val highlightOrange: Color = if (isDark) Color(0xFF5E3818) else Color(0xFFFFE2C2),
 ) {
     public companion object {
         public val Dark: LavaColors =

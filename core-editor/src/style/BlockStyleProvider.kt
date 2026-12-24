@@ -6,6 +6,7 @@ import io.github.ptitjes.lava.core.text.base.BlockRange
 import io.github.ptitjes.lava.core.text.base.SpanId
 import io.github.ptitjes.lava.core.text.md.BlockWrapperProjection
 import io.github.ptitjes.lava.core.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.text.md.MdHighlightColor
 import io.github.ptitjes.lava.core.text.mdld.MdLdPayload
 import io.github.ptitjes.lava.core.text.mdld.MdLdSemanticRole
 import kotlinx.serialization.Serializable
@@ -25,6 +26,7 @@ public data class InlineStyleRun(
     public val underline: Boolean = false,
     public val strikethrough: Boolean = false,
     public val inlineCode: Boolean = false,
+    public val highlightColor: MdHighlightColor? = null,
     public val linkUrl: String? = null,
     public val linkTitle: String = "",
     public val semanticRole: MdLdSemanticRole? = null,

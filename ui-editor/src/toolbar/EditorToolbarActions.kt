@@ -35,7 +35,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 private const val IME_HIDE_TIMEOUT_MS = 450L
 
 @Stable
-private class PickerSheetState {
+internal class PickerSheetState {
     var pendingOpen: Boolean by mutableStateOf(false)
         private set
 
@@ -61,7 +61,7 @@ private class PickerSheetState {
 }
 
 @Composable
-private fun rememberPickerSheetState(): PickerSheetState {
+internal fun rememberPickerSheetState(): PickerSheetState {
     val isTouchPlatform = LocalLavaUiCapabilities.current.isTouchPlatform
     val softwareKeyboardController = LocalSoftwareKeyboardController.current
     val density = LocalDensity.current
@@ -311,8 +311,8 @@ private fun KeepEditorOverlayActive(active: Boolean) {
 }
 
 /**
- * Shared inline formatting actions (Bold, Italic, Underline, Strikethrough, Inline Code, Link,
- * Clear Formatting) used across top and compact editor toolbars.
+ * Shared inline formatting actions (Bold, Italic, Underline, Strikethrough, Highlight, Inline Code,
+ * Link, Clear Formatting) used across top and compact editor toolbars.
  */
 @Composable
 public fun RowScope.EditorToolbarInlineActions(
@@ -321,6 +321,7 @@ public fun RowScope.EditorToolbarInlineActions(
     onOpenLink: () -> Unit,
     onClearFormatting: () -> Unit,
     showShortcuts: Boolean = true,
+    onRemoveHighlight: (() -> Unit)? = null,
 ) {
     EditorToolbarButton(
         icon = { BoldIcon() },
@@ -350,6 +351,11 @@ public fun RowScope.EditorToolbarInlineActions(
         isActive = MdSpanStyle.Strikethrough in activeStyles,
         testTag = "toolbar_strikethrough",
         onClick = { onToggleStyle(MdSpanStyle.Strikethrough) },
+    )
+    EditorHighlightInlineAction(
+        activeStyles = activeStyles,
+        onToggleStyle = onToggleStyle,
+        onRemoveHighlight = onRemoveHighlight,
     )
     EditorToolbarButton(
         icon = { InlineCodeIcon() },

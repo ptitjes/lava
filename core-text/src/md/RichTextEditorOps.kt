@@ -53,6 +53,10 @@ public fun <B : MarkdownBlock<B>, S : MarkdownSpan<S>> RichTextEditor<B, S>.togg
     style: MdSpanStyle,
 ) {
     if (range.isEmpty()) return
+    if (style is MdSpanStyle.Highlight) {
+        toggleHighlight(range, style.color)
+        return
+    }
     val rangeEndExclusive = range.last + 1
     // Include adjacent spans by querying (range.first - 1)..rangeEndExclusive clamped to 0..length
     val queryStart = (range.first - 1).coerceAtLeast(0)
@@ -93,6 +97,88 @@ public fun <B : MarkdownBlock<B>, S : MarkdownSpan<S>> RichTextEditor<B, S>.togg
             attributes = spanAttr,
             expand = style.defaultExpandBehavior,
         )
+    }
+}
+
+private fun <B : MarkdownBlock<B>, S : MarkdownSpan<S>> RichTextEditor<B, S>.toggleHighlight(
+    range: IntRange,
+    color: MdHighlightColor,
+) {
+    val style = MdSpanStyle.Highlight(color)
+    val overlapping = spansIn(range).filter { it.payload.style is MdSpanStyle.Highlight }
+    val shouldUnformat =
+        overlapping.all { it.payload.style == style } &&
+            isRangeFullyCoveredBySpans(range, overlapping)
+    if (shouldUnformat) {
+        removeHighlight(range)
+    } else {
+        setHighlight(range, color)
+    }
+}
+
+/**
+ * Apply [MdSpanStyle.Highlight] with [color] over [range], replacing/trimming any existing
+ * highlight spans overlapping [range] and coalescing adjacent spans of the same [color].
+ */
+@Suppress("UNCHECKED_CAST")
+public fun <B : MarkdownBlock<B>, S : MarkdownSpan<S>> RichTextEditor<B, S>.setHighlight(
+    range: IntRange,
+    color: MdHighlightColor,
+) {
+    if (range.isEmpty()) return
+    val rangeEndExclusive = range.last + 1
+    val queryStart = (range.first - 1).coerceAtLeast(0)
+    val queryEnd = rangeEndExclusive.coerceAtMost(length)
+    val candidates =
+        spansIn(queryStart..<queryEnd).filter { it.payload.style is MdSpanStyle.Highlight }
+
+    var unionStart = range.first
+    var unionEnd = rangeEndExclusive
+    for (s in candidates) {
+        val existingColor = (s.payload.style as MdSpanStyle.Highlight).color
+        val overlaps = s.end > range.first && s.start < rangeEndExclusive
+        val adjacentSameColor =
+            existingColor == color && s.end >= range.first && s.start <= rangeEndExclusive
+        if (!overlaps && !adjacentSameColor) continue
+
+        removeSpan(s.spanId)
+        if (existingColor == color) {
+            if (s.start < unionStart) unionStart = s.start
+            if (s.end > unionEnd) unionEnd = s.end
+        } else {
+            if (s.start < range.first) {
+                addSpan(s.start..<range.first, s.payload, s.expand)
+            }
+            if (s.end > rangeEndExclusive) {
+                addSpan(rangeEndExclusive..<s.end, s.payload, s.expand)
+            }
+        }
+    }
+    val style = MdSpanStyle.Highlight(color)
+    val spanAttr = blockByIndex(0).attributes.formattingSpan(MdSpan(style)) as S
+    addSpan(
+        range = unionStart..<unionEnd,
+        attributes = spanAttr,
+        expand = style.defaultExpandBehavior,
+    )
+}
+
+/**
+ * Remove all [MdSpanStyle.Highlight] spans overlapping [range], trimming partial overlaps outside
+ * [range].
+ */
+public fun <B, S : MarkdownSpan<S>> RichTextEditor<B, S>.removeHighlight(range: IntRange) {
+    if (range.isEmpty()) return
+    val rangeEndExclusive = range.last + 1
+    val highlights = spansIn(range).filter { it.payload.style is MdSpanStyle.Highlight }
+    for (s in highlights) {
+        removeSpan(s.spanId)
+        if (s.start < range.first) {
+            addSpan(s.start..<range.first, s.payload, s.expand)
+        }
+        if (s.end > rangeEndExclusive) {
+            addSpan(rangeEndExclusive..<s.end, s.payload, s.expand)
+        }
     }
 }
 
