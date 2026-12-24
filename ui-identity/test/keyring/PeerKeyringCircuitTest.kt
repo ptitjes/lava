@@ -465,7 +465,7 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
                 RemoveContact("persona:alice"),
             )
 
-            onNodeWithText("Filter contacts by name or fingerprint...").performTextInput("bob")
+            onNodeWithText("Filter contacts...").performTextInput("bob")
             waitForIdle()
             events.assertEvents(
                 OpenShareDialog,
@@ -640,7 +640,7 @@ val PeerKeyringCircuitTest by testSuite(testConfig = TestConfig.composeUiTest())
             onNodeWithText("Peer Keyring").assertDoesNotExist()
             onNodeWithText("This Device (persona:me)").assertDoesNotExist()
             onNodeWithText("Active Profile").assertDoesNotExist()
-            onNodeWithText("Filter contacts by name or fingerprint...").assertExists()
+            onNodeWithText("Filter contacts...").assertExists()
             onNodeWithText("Alice").assertExists()
 
             onNodeWithContentDescription("My Card").performClick()
