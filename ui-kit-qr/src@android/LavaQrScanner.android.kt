@@ -12,10 +12,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -98,16 +97,18 @@ public actual fun LavaQrScanner(
     var hasScanned by remember { mutableStateOf(false) }
 
     Column(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val shape = RoundedCornerShape(16.dp)
         Box(
             modifier =
                 Modifier
-                    .size(260.dp)
+                    .widthIn(max = 300.dp)
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
                     .clip(shape)
-                    .background(Color(0xFF1E1E1E))
+                    .background(colors.surface)
                     .border(2.dp, colors.accentPrimary.copy(alpha = 0.8f), shape),
             contentAlignment = Alignment.Center,
         ) {
@@ -136,7 +137,7 @@ public actual fun LavaQrScanner(
             QrScannerViewfinderOverlay()
         }
 
-        Spacer(modifier = Modifier.height(spacing.sm))
+        Spacer(modifier = Modifier.height(spacing.md))
 
         QrScannerControlBar(
             statusText = statusText,

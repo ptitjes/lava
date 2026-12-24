@@ -54,10 +54,11 @@ internal fun ImportContactCardDialog(
         title = "Import Contact Card",
         subtitle =
             if (selectedTab == ImportContactCardTab.SCAN_QR) {
-                "Scan a collaborator's Contact Card QR code with your camera."
+                "Scan a collaborator's Contact Card QR code."
             } else {
-                "Paste a 'lava:user?...' contact link or JSON payload to verify its Inception and device keys."
+                "Paste a 'lava:user?...' contact link or JSON payload."
             },
+        width = 400.dp,
     ) {
         if (isCameraQrScanningSupported) {
             ImportContactCardTabSelector(
@@ -101,7 +102,7 @@ private fun ImportContactCardScannerContent(
         filter = { isContactCardPayload(it) },
         onScanSuccess = { payload -> onImport(payload) },
         onFallbackToManual = onFallbackToManual,
-        modifier = Modifier.padding(vertical = spacing.sm),
+        modifier = Modifier.fillMaxWidth(),
     )
 
     if (!errorMessage.isNullOrBlank()) {
@@ -149,7 +150,7 @@ private fun ImportContactCardPasteContent(
         state = importState,
         placeholder = {
             LavaText(
-                "lava:user?p=persona:...&i=...&n=...",
+                "lava:user?...",
                 style = typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
             )
         },
@@ -200,7 +201,7 @@ private fun ImportContactCardTabSelector(
             ),
         selected = selectedTab,
         onSelect = onSelectTab,
-        modifier = Modifier.padding(vertical = spacing.xs),
+        modifier = Modifier.fillMaxWidth().padding(vertical = spacing.xs),
     )
 }
 
