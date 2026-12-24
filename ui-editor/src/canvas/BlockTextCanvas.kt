@@ -1,19 +1,17 @@
 package io.github.ptitjes.lava.ui.editor.canvas
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -65,6 +63,7 @@ import io.github.ptitjes.lava.ui.theme.CollaboratorThemeColors
 import io.github.ptitjes.lava.ui.theme.LavaColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.math.max
+import kotlinx.coroutines.delay
 
 public data class ResolvedRemoteCaret(
     public val caret: PresenceCaret,
@@ -83,6 +82,7 @@ public val LocalRemoteCarets:
 internal const val DEFAULT_CARET_WIDTH_DP: Float = 2f
 internal const val DEFAULT_CARET_MIN_HEIGHT_DP: Float = 16f
 internal const val CARET_TOP_ANCHOR_RADIUS_DP: Float = 3f
+internal const val CARET_BLINK_INTERVAL_MS: Long = 500L
 
 internal data class CaretLineGeometry(
     val x: Float,
@@ -115,32 +115,27 @@ internal fun computeCaretLineGeometry(
 /**
  * Hoisted caret blink animation state shared across all visible blocks in the editor viewport.
  *
- * Maintains a continuous 1000ms blink cycle (500ms on, 500ms off) synchronized across block
- * boundaries so moving the cursor does not reset the blink phase to 0ms. Returns 0f when [enabled]
- * is `false` (e.g., in [EditorMode.View] mode).
+ * Immediately shows the caret (`1f`) whenever enabled or when [resetKey] changes (e.g., on caret
+ * movement or IME composition changes), then alternates on a 1000ms blink cycle (500ms on, 500ms
+ * off) while idle. Returns `0f` when [enabled] is `false` (e.g., in [EditorMode.View] mode or when
+ * a range is selected).
  */
 @Composable
-public fun rememberCaretBlinkAlpha(enabled: Boolean = true): Float {
+public fun rememberCaretBlinkAlpha(
+    enabled: Boolean = true,
+    resetKey: Any? = null,
+): Float {
     if (!enabled) return 0f
-    val infiniteTransition = rememberInfiniteTransition(label = "editor_caret_blink")
-    val caretAlpha by
-        infiniteTransition.animateFloat(
-            initialValue = 1f,
-            targetValue = 0f,
-            animationSpec =
-                infiniteRepeatable(
-                    animation =
-                        keyframes {
-                            durationMillis = 1000
-                            1f at 0
-                            1f at 499
-                            0f at 500
-                            0f at 1000
-                        },
-                    repeatMode = RepeatMode.Restart,
-                ),
-            label = "caret_alpha",
-        )
+    var caretAlpha by remember(resetKey) { mutableFloatStateOf(1f) }
+    LaunchedEffect(resetKey) {
+        caretAlpha = 1f
+        while (true) {
+            delay(CARET_BLINK_INTERVAL_MS)
+            caretAlpha = 0f
+            delay(CARET_BLINK_INTERVAL_MS)
+            caretAlpha = 1f
+        }
+    }
     return caretAlpha
 }
 
