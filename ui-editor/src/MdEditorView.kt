@@ -12,18 +12,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -60,7 +58,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
 import io.github.ptitjes.lava.core.editor.model.BlockImeOverlay
@@ -333,7 +330,7 @@ public fun MdEditorView(
             )
         }
 
-        Box(
+        BoxWithConstraints(
             modifier =
                 Modifier.weight(1f)
                     .fillMaxWidth()
@@ -361,21 +358,12 @@ public fun MdEditorView(
         ) {
             val caretAlpha = rememberCaretBlinkAlpha(enabled = mode == EditorMode.Edit)
 
-            val statusBarTopPadding =
-                WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             val editorContentPadding =
-                if (isCompact) {
-                    val compactHorizontalPadding =
-                        spacing.compactIslandHorizontalPadding + spacing.md
-                    PaddingValues(
-                        start = compactHorizontalPadding,
-                        end = compactHorizontalPadding,
-                        top = statusBarTopPadding + 72.dp,
-                        bottom = 96.dp,
-                    )
-                } else {
-                    PaddingValues(horizontal = spacing.xl, vertical = spacing.lg)
-                }
+                editorContentPadding(
+                    isCompact = isCompact,
+                    viewportHeight = maxHeight,
+                    spacing = spacing,
+                )
 
             LavaVerticallyScrollableContainer(
                 scrollState = listState,
