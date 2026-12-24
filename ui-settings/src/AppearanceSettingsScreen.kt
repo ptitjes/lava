@@ -19,10 +19,13 @@ import io.github.ptitjes.lava.ui.contracts.SettingsPanelId
 public data object AppearanceSettingsScreen : Screen {
     public sealed interface Event : CircuitUiEvent {
         public data class SelectThemeMode(val themeMode: ThemeMode) : Event
+
+        public data class SetCodeLigatures(val enabled: Boolean) : Event
     }
 
     public data class State(
         val themeMode: ThemeMode,
+        val codeLigatures: Boolean = true,
         val eventSink: (Event) -> Unit,
     ) : CircuitUiState
 }

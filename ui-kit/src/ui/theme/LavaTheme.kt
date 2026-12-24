@@ -32,7 +32,8 @@ public object LavaTheme {
 public fun LavaTheme(
     themeMode: ThemeMode,
     spacing: LavaSpacing = LavaSpacing(),
-    typography: LavaTypography = defaultLavaTypography(),
+    codeLigatures: Boolean = true,
+    typography: LavaTypography = defaultLavaTypography(codeLigatures = codeLigatures),
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -45,6 +46,7 @@ public fun LavaTheme(
     LavaTheme(
         isDark = isDark,
         spacing = spacing,
+        codeLigatures = codeLigatures,
         typography = typography,
         content = content,
     )
@@ -54,7 +56,8 @@ public fun LavaTheme(
 public fun LavaTheme(
     isDark: Boolean = isSystemInDarkTheme(),
     spacing: LavaSpacing = LavaSpacing(),
-    typography: LavaTypography = defaultLavaTypography(),
+    codeLigatures: Boolean = true,
+    typography: LavaTypography = defaultLavaTypography(codeLigatures = codeLigatures),
     content: @Composable () -> Unit,
 ) {
     val colors = if (isDark) LavaColors.Dark else LavaColors.Light

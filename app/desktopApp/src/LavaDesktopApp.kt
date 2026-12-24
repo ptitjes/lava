@@ -125,7 +125,10 @@ public fun NucleusApplicationScope.LavaDesktopApp(
 
     val dialogHost = remember(this) { DesktopLavaDialogHost(this) { geometry.mainWindowBounds } }
 
-    LavaTheme(isDark = isDark) {
+    LavaTheme(
+        isDark = isDark,
+        codeLigatures = appearanceSettings.codeLigatures,
+    ) {
         CompositionLocalProvider(LocalLavaDialogHost provides dialogHost) {
             DesktopLaunchContent(
                 launchState = launchState,
