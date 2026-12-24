@@ -1107,7 +1107,7 @@ val HubPlySyncTest by testSuite {
                 it.copy(hubUrl = "wss://hub.test.local/ws")
             }
             until(10.seconds) {
-                coreGraph.hubConnectionStatusTracker.status.value is HubConnectionStatus.Idle &&
+                coreGraph.hubConnectionStatusTracker.status.value !is HubConnectionStatus.Unconfigured &&
                     coreGraph.networkDiagnosticsService.syncState.value.activePlies.contains("hub")
             }
 

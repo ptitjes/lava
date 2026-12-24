@@ -6,6 +6,8 @@ import io.github.ptitjes.lava.core.settings.SettingsStore
 import io.github.ptitjes.lava.core.sync.HubConnectionStatus
 import io.github.ptitjes.lava.core.sync.HubConnectionStatusTracker
 import io.ktor.client.HttpClient
+import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +30,7 @@ import us.tractat.kuilt.core.composite.CompositeLoom
  * down stale [LavaHubLinkLoom] instances, swaps the `hub` ply in [pliesFlow], and reports live
  * [HubConnectionStatus].
  */
+@OptIn(ExperimentalAtomicApi::class)
 public class HubPlyController(
     private val basePlies: List<Pair<PlyId, Loom>>,
     private val selfPeerId: PeerId,
@@ -50,6 +53,7 @@ public class HubPlyController(
     private var currentEndpoint: HubEndpoint? = null
     private var lastStatus: HubConnectionStatus = HubConnectionStatus.Unconfigured
     private var initialized = false
+    private val closed = AtomicBoolean(false)
 
     public fun attachStatusTracker(tracker: HubConnectionStatusTracker) {
         statusTracker = tracker
@@ -63,6 +67,7 @@ public class HubPlyController(
     }
 
     private fun updateStatus(status: HubConnectionStatus) {
+        if (closed.load()) return
         lastStatus = status
         statusTracker?.update(status)
     }
@@ -77,6 +82,7 @@ public class HubPlyController(
 
     @Suppress("TooGenericExceptionCaught")
     public fun start() {
+        if (closed.load()) return
         val activeSettingsStore = settingsStore ?: return
         collectorJob?.cancel()
         collectorJob = scope.launch {
@@ -126,12 +132,14 @@ public class HubPlyController(
     }
 
     override fun close() {
+        closed.store(true)
         scope.cancel()
         currentHubLoom?.let { old ->
             val _ = runCatching { old.close() }
         }
         currentHubLoom = null
-        updateStatus(HubConnectionStatus.Unconfigured)
+        lastStatus = HubConnectionStatus.Unconfigured
+        statusTracker?.update(HubConnectionStatus.Unconfigured)
     }
 }
 
