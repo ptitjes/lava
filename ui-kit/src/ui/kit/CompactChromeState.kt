@@ -191,9 +191,18 @@ public class CompactChromeState(
         }
     }
 
-    public fun showToolbars() {
-        toolbarVisibility = 1f
-        settleTarget = null
+    /**
+     * Reveals the overlay toolbars and resets gesture tracking. When [animated] is `true` and the
+     * toolbars are not already fully visible, schedules a settle animation to `1f` instead of
+     * snapping immediately.
+     */
+    public fun showToolbars(animated: Boolean = false) {
+        if (animated && toolbarVisibility < 1f) {
+            settleTarget = 1f
+        } else {
+            toolbarVisibility = 1f
+            settleTarget = null
+        }
         resetGestureTracking()
     }
 
