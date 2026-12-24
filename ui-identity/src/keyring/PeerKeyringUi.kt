@@ -235,7 +235,7 @@ private fun SearchFilterBar(
     LavaTextField(
         state = searchState,
         placeholder = {
-            LavaText("Filter contacts by name or fingerprint...", style = typography.bodyMedium)
+            LavaText("Filter contacts...", style = typography.bodyMedium)
         },
         modifier = Modifier.fillMaxWidth(),
     )
