@@ -1,6 +1,9 @@
 package io.github.ptitjes.lava.ui.settings
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.slack.circuit.test.test
@@ -64,6 +67,7 @@ val AppearanceSettingsCircuitTest by testSuite(testConfig = TestConfig.composeUi
             presenter.test {
                 val initial = awaitItem()
                 assertEquals(ThemeMode.SYSTEM, initial.themeMode)
+                assertEquals(true, initial.codeLigatures)
 
                 // User selects Dark theme
                 initial.eventSink(AppearanceSettingsScreen.Event.SelectThemeMode(ThemeMode.DARK))
@@ -71,10 +75,18 @@ val AppearanceSettingsCircuitTest by testSuite(testConfig = TestConfig.composeUi
                 assertEquals(ThemeMode.DARK, updated.themeMode)
                 assertEquals(ThemeMode.DARK, stateFlow.value.themeMode)
 
+                // User disables code ligatures
+                updated.eventSink(AppearanceSettingsScreen.Event.SetCodeLigatures(false))
+                val ligaturesUpdated = awaitItem()
+                assertEquals(false, ligaturesUpdated.codeLigatures)
+                assertEquals(false, stateFlow.value.codeLigatures)
+
                 // Replicated update arrives from another device
-                stateFlow.value = AppearanceSettings(themeMode = ThemeMode.LIGHT)
+                stateFlow.value =
+                    AppearanceSettings(themeMode = ThemeMode.LIGHT, codeLigatures = true)
                 val replicated = awaitItem()
                 assertEquals(ThemeMode.LIGHT, replicated.themeMode)
+                assertEquals(true, replicated.codeLigatures)
 
                 cancelAndIgnoreRemainingEvents()
             }
@@ -82,31 +94,39 @@ val AppearanceSettingsCircuitTest by testSuite(testConfig = TestConfig.composeUi
     }
 
     testSuite("AppearanceSettingsUi Compose rendering") {
-        composeUiTest("renders SectionCard, SettingBox, and triggers SelectThemeMode event") {
+        composeUiTest("renders SectionCard, SettingBox, and triggers SelectThemeMode and SetCodeLigatures events") {
             var selectedMode: ThemeMode? = null
+            var codeLigaturesEvent: Boolean? = null
             val state =
                 AppearanceSettingsScreen.State(
                     themeMode = ThemeMode.SYSTEM,
+                    codeLigatures = true,
                     eventSink = { event ->
-                        if (event is AppearanceSettingsScreen.Event.SelectThemeMode) {
-                            selectedMode = event.themeMode
+                        when (event) {
+                            is AppearanceSettingsScreen.Event.SelectThemeMode ->
+                                selectedMode = event.themeMode
+                            is AppearanceSettingsScreen.Event.SetCodeLigatures ->
+                                codeLigaturesEvent = event.enabled
                         }
                     },
                 )
 
-            
-                setContent {
-                    LavaTheme {
-                        AppearanceSettingsUi(state)
-                    }
+            setContent {
+                LavaTheme {
+                    AppearanceSettingsUi(state)
                 }
+            }
 
-                onNodeWithText("Appearance").assertExists()
-                onNodeWithText("Theme").assertExists()
-                onNodeWithText("Dark").assertExists()
-                onNodeWithText("Dark").performClick()
-                assertEquals(ThemeMode.DARK, selectedMode)
-            
+            onNodeWithText("Appearance").assertExists()
+            onNodeWithText("Theme").assertExists()
+            onNodeWithText("Dark").assertExists()
+            onNodeWithText("Dark").performClick()
+            assertEquals(ThemeMode.DARK, selectedMode)
+
+            onNodeWithText("Code ligatures").assertExists()
+            onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+                .performClick()
+            assertEquals(false, codeLigaturesEvent)
         }
     }
 }

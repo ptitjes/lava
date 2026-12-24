@@ -176,18 +176,30 @@ public fun BlockTextCanvas(
     textMeasurer: TextMeasurer = rememberTextMeasurer(),
 ) {
     val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    val codeMonoFontFamily = typography.codeMono.fontFamily
+    val codeFontFeatureSettings = typography.codeMono.fontFeatureSettings
     val isDark = colors.isDark
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val remoteCarets = LocalRemoteCarets.current
 
     val annotatedText =
-        remember(blockText, styledRuns, imeOverlay, colors) {
+        remember(
+            blockText,
+            styledRuns,
+            imeOverlay,
+            colors,
+            codeMonoFontFamily,
+            codeFontFeatureSettings,
+        ) {
             buildBlockAnnotatedString(
                 rawBlockText = blockText,
                 styledRuns = styledRuns,
                 imeOverlay = imeOverlay,
                 colors = colors,
+                codeMonoFontFamily = codeMonoFontFamily,
+                codeFontFeatureSettings = codeFontFeatureSettings,
             )
         }
 
@@ -226,6 +238,8 @@ public fun BlockTextCanvas(
                 imeOverlay,
                 textStyle,
                 colors,
+                codeMonoFontFamily,
+                codeFontFeatureSettings,
                 maxWidthPx,
                 density,
                 layoutDirection,
@@ -239,6 +253,8 @@ public fun BlockTextCanvas(
                     maxWidthPx = maxWidthPx,
                     density = density,
                     layoutDirection = layoutDirection,
+                    codeMonoFontFamily = codeMonoFontFamily,
+                    codeFontFeatureSettings = codeFontFeatureSettings,
                 )
             }
 
@@ -605,6 +621,8 @@ public fun buildBlockAnnotatedString(
     styledRuns: BlockStyledRuns,
     imeOverlay: BlockImeOverlay?,
     colors: LavaColors,
+    codeMonoFontFamily: FontFamily? = FontFamily.Monospace,
+    codeFontFeatureSettings: String? = null,
 ): AnnotatedString {
     val isHeading = styledRuns.blockKind is io.github.ptitjes.lava.core.text.md.MdBlockKind.Heading
 
@@ -672,7 +690,8 @@ public fun buildBlockAnnotatedString(
                         background = bgColor,
                         fontWeight = weight,
                         fontStyle = if (run.italic) FontStyle.Italic else null,
-                        fontFamily = if (run.inlineCode) FontFamily.Monospace else null,
+                        fontFamily = if (run.inlineCode) codeMonoFontFamily else null,
+                        fontFeatureSettings = if (run.inlineCode) codeFontFeatureSettings else null,
                         textDecoration = combinedDecoration,
                         letterSpacing = letterSpacing,
                     ),

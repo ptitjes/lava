@@ -28,12 +28,21 @@ public class AppearanceSettingsPresenter(
 
         return AppearanceSettingsScreen.State(
             themeMode = appearanceSettings.themeMode,
+            codeLigatures = appearanceSettings.codeLigatures,
             eventSink = { event ->
                 when (event) {
                     is AppearanceSettingsScreen.Event.SelectThemeMode -> {
                         scope.launch {
                             this@AppearanceSettingsPresenter.appearanceSettings.update { current ->
                                 current.copy(themeMode = event.themeMode)
+                            }
+                        }
+                    }
+
+                    is AppearanceSettingsScreen.Event.SetCodeLigatures -> {
+                        scope.launch {
+                            this@AppearanceSettingsPresenter.appearanceSettings.update { current ->
+                                current.copy(codeLigatures = event.enabled)
                             }
                         }
                     }

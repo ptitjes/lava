@@ -53,11 +53,15 @@ public fun jetbrainsMonoFontFamily(): FontFamily =
         Font(Res.font.jetbrains_mono_bold_italic, FontWeight.Bold, FontStyle.Italic),
     )
 
+public const val FONT_FEATURE_LIGATURES_ON: String = "'liga' 1, 'calt' 1"
+public const val FONT_FEATURE_LIGATURES_OFF: String = "'liga' 0, 'calt' 0"
+
 @Suppress("LongMethod")
 @Composable
 public fun defaultLavaTypography(
     defaultFontFamily: FontFamily = interFontFamily(),
     monoFontFamily: FontFamily = jetbrainsMonoFontFamily(),
+    codeLigatures: Boolean = true,
 ): LavaTypography =
     LavaTypography(
         titleLarge =
@@ -129,6 +133,8 @@ public fun defaultLavaTypography(
                 fontWeight = FontWeight.Normal,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
+                fontFeatureSettings =
+                    if (codeLigatures) FONT_FEATURE_LIGATURES_ON else FONT_FEATURE_LIGATURES_OFF,
             ),
     )
 
@@ -203,6 +209,7 @@ public data class LavaTypography(
             fontWeight = FontWeight.Normal,
             fontSize = 12.sp,
             lineHeight = 16.sp,
+            fontFeatureSettings = FONT_FEATURE_LIGATURES_ON,
         ),
 )
 

@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
                     circuit = ready.appGraph.circuit,
                     initialScreen = ready.initialScreen,
                     themeMode = appearanceSettings.themeMode,
+                    codeLigatures = appearanceSettings.codeLigatures,
                 )
             }
         }

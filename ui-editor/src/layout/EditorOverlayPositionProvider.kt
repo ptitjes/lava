@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.ui.editor.layout
 
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -25,6 +26,8 @@ public data class BlockLayoutKey(
     public val maxWidthPx: Int,
     public val density: Density,
     public val layoutDirection: LayoutDirection,
+    public val codeMonoFontFamily: FontFamily? = null,
+    public val codeFontFeatureSettings: String? = null,
 )
 
 /** Preferred placement mode for anchored editor popups. */

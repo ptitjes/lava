@@ -48,9 +48,10 @@ public fun App(
     circuit: Circuit,
     initialScreen: Screen,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
+    codeLigatures: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    LavaTheme(themeMode = themeMode) {
+    LavaTheme(themeMode = themeMode, codeLigatures = codeLigatures) {
         CircuitCompositionLocals(circuit = circuit) {
             ContentWithOverlays(modifier = modifier) {
                 val backStack = rememberSaveableBackStack(root = initialScreen)

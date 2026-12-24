@@ -12,6 +12,7 @@ import io.github.ptitjes.lava.ui.components.SectionCard
 import io.github.ptitjes.lava.ui.components.SettingBox
 import io.github.ptitjes.lava.ui.kit.LavaSegment
 import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
+import io.github.ptitjes.lava.ui.kit.LavaSwitch
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @CircuitInject(AppearanceSettingsScreen::class, AppScope::class)
@@ -52,6 +53,19 @@ public fun AppearanceSettingsUi(
                     onSelect = { mode ->
                         state.eventSink(
                             AppearanceSettingsScreen.Event.SelectThemeMode(mode),
+                        )
+                    },
+                )
+            }
+            SettingBox(
+                labelKey = "Code ligatures",
+                descriptionKey = "Enable programming ligatures in code blocks and inline code",
+            ) {
+                LavaSwitch(
+                    checked = state.codeLigatures,
+                    onCheckedChange = { enabled ->
+                        state.eventSink(
+                            AppearanceSettingsScreen.Event.SetCodeLigatures(enabled),
                         )
                     },
                 )

@@ -9,6 +9,7 @@ public typealias ThemeMode = io.github.ptitjes.lava.core.foundation.ThemeMode
 @Serializable
 public data class AppearanceSettings(
     public val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    public val codeLigatures: Boolean = true,
 ) {
     public companion object {
         public val Key: SettingsKey<AppearanceSettings> =
