@@ -11,8 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboard
 import io.github.ptitjes.lava.ui.identity.keyring.ExportPersonaBundleBody
 import io.github.ptitjes.lava.ui.identity.keyring.PersonaIdSection
-import io.github.ptitjes.lava.ui.identity.keyring.copyTextAsync
 import io.github.ptitjes.lava.ui.identity.keyring.exportBundleFileName
+import io.github.ptitjes.lava.ui.identity.qr.copyTextAsync
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaText

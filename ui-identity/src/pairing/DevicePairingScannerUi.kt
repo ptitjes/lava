@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -28,107 +27,199 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
+import io.github.ptitjes.lava.ui.identity.qr.QrDialogActionRow
+import io.github.ptitjes.lava.ui.identity.qr.QrImportTab
+import io.github.ptitjes.lava.ui.identity.qr.QrImportTabSelector
+import io.github.ptitjes.lava.ui.identity.qr.QrPasteContent
+import io.github.ptitjes.lava.ui.identity.qr.QrScannerContent
+import io.github.ptitjes.lava.ui.identity.qr.readClipboardText
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaText
-import io.github.ptitjes.lava.ui.kit.qr.LavaQrScanner
 import io.github.ptitjes.lava.ui.kit.qr.LocalCameraQrScanningSupported
 import io.github.ptitjes.lava.ui.screens.workbench.DeviceLaptopIcon
 import io.github.ptitjes.lava.ui.screens.workbench.ShieldCheckIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import io.github.ptitjes.lava.ui.util.readClipEntryText
 import kotlinx.coroutines.launch
 
 @Composable
 internal fun ScannerAuthorizationPanel(
     state: DevicePairingScreen.State.ScannerAuthorize,
 ) {
-    val typography = LavaTheme.typography
-    val spacing = LavaTheme.spacing
+    val onDismiss = LocalPairingDialogDismiss.current
     var pasteError by remember { mutableStateOf<String?>(null) }
+    val displayedError = state.errorMessage ?: pasteError
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (state.scannedPayload == null) {
-            if (LocalCameraQrScanningSupported.current) {
-                LavaQrScanner(
-                    filter = { it.trim().startsWith("lava:pair?") },
-                    onScanSuccess = { uri ->
-                        pasteError = null
-                        state.eventSink(DevicePairingScreen.Event.ScanQrPayload(uri))
-                    },
-                    onFallbackToManual = {},
-                    modifier = Modifier.padding(vertical = spacing.sm),
-                )
-                Spacer(modifier = Modifier.height(spacing.md))
-            }
-
-            PasteQrUriButton(
-                onPasteValidUri = { uri ->
+            ScannerInputSection(
+                displayedError = displayedError,
+                onDismiss = onDismiss,
+                onClearPasteError = { pasteError = null },
+                onPasteError = { pasteError = it },
+                onSubmitValidUri = { uri ->
                     pasteError = null
                     state.eventSink(DevicePairingScreen.Event.ScanQrPayload(uri))
                 },
-                onPasteError = { pasteError = it },
             )
         } else {
-            AuthorizationConfirmationSection(state = state)
-        }
-
-        if (state.isPairingSuccessful) {
-            Spacer(modifier = Modifier.height(spacing.md))
-            SuccessDelegationBanner()
-        }
-        val displayedError = state.errorMessage ?: pasteError
-        displayedError?.let { err ->
-            Spacer(modifier = Modifier.height(spacing.xs))
-            LavaText(
-                text = err,
-                style =
-                    typography.bodySmall.copy(
-                        color = Color(0xFFD32F2F),
-                        textAlign = TextAlign.Center,
-                    ),
+            ScannerConfirmationSection(
+                state = state,
+                displayedError = displayedError,
+                onDismiss = onDismiss,
             )
         }
     }
 }
 
+@Composable
+private fun ScannerInputSection(
+    displayedError: String?,
+    onDismiss: (() -> Unit)?,
+    onClearPasteError: () -> Unit,
+    onPasteError: (String) -> Unit,
+    onSubmitValidUri: (String) -> Unit,
+) {
+    val spacing = LavaTheme.spacing
+    val isCameraQrScanningSupported = LocalCameraQrScanningSupported.current
+    var pasteInput by remember { mutableStateOf("") }
+    var selectedTab by
+        remember(isCameraQrScanningSupported) {
+            mutableStateOf(
+                if (isCameraQrScanningSupported) QrImportTab.SCAN_QR else QrImportTab.PASTE_LINK,
+            )
+        }
+
+    if (isCameraQrScanningSupported) {
+        QrImportTabSelector(
+            selectedTab = selectedTab,
+            onSelectTab = { selectedTab = it },
+        )
+        Spacer(modifier = Modifier.height(spacing.md))
+    }
+
+    if (isCameraQrScanningSupported && selectedTab == QrImportTab.SCAN_QR) {
+        QrScannerContent(
+            filter = { it.trim().startsWith("lava:pair?") },
+            onScanSuccess = onSubmitValidUri,
+            onFallbackToManual = { selectedTab = QrImportTab.PASTE_LINK },
+            errorMessage = displayedError,
+        )
+        if (onDismiss != null) {
+            Spacer(modifier = Modifier.height(spacing.lg))
+            QrDialogActionRow(
+                dismissLabel = "Close",
+                onDismiss = onDismiss,
+            )
+        }
+    } else {
+        QrPasteContent(
+            inputText = pasteInput,
+            onInputChange = {
+                pasteInput = it
+                onClearPasteError()
+            },
+            placeholderText = "lava:pair?...",
+            errorMessage = displayedError,
+        )
+        Spacer(modifier = Modifier.height(spacing.lg))
+        PastePairingLinkActions(
+            inputText = pasteInput,
+            onDismiss = onDismiss,
+            onSubmitValidUri = onSubmitValidUri,
+            onError = onPasteError,
+        )
+    }
+}
+
+@Composable
+private fun ScannerConfirmationSection(
+    state: DevicePairingScreen.State.ScannerAuthorize,
+    displayedError: String?,
+    onDismiss: (() -> Unit)?,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    val spacing = LavaTheme.spacing
+
+    AuthorizationConfirmationSection(state = state)
+    if (state.isPairingSuccessful) {
+        Spacer(modifier = Modifier.height(spacing.md))
+        SuccessDelegationBanner()
+    }
+    displayedError?.let { err ->
+        Spacer(modifier = Modifier.height(spacing.xs))
+        LavaText(
+            text = err,
+            style =
+                typography.bodySmall.copy(
+                    color = colors.error,
+                    textAlign = TextAlign.Center,
+                ),
+        )
+    }
+    if (onDismiss != null) {
+        Spacer(modifier = Modifier.height(spacing.md))
+        QrDialogActionRow(
+            dismissLabel = "Close",
+            onDismiss = onDismiss,
+        )
+    }
+}
+
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun PasteQrUriButton(
-    onPasteValidUri: (String) -> Unit,
-    onPasteError: (String) -> Unit,
+private fun PastePairingLinkActions(
+    inputText: String,
+    onDismiss: (() -> Unit)?,
+    onSubmitValidUri: (String) -> Unit,
+    onError: (String) -> Unit,
 ) {
+    val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val clipboard = LocalClipboard.current
     val coroutineScope = rememberCoroutineScope()
 
-    LavaButton(
-        onClick = {
-            coroutineScope.launch {
-                val clipText = runSuspendCatching {
-                    clipboard.getClipEntry()?.let { readClipEntryText(it) }
-                }
-                    .getOrNull()
-                    ?.trim()
-                if (!clipText.isNullOrBlank() && clipText.startsWith("lava:pair?")) {
-                    onPasteValidUri(clipText)
-                } else {
-                    onPasteError("Clipboard does not contain a pairing QR URI")
-                }
+    QrDialogActionRow(
+        dismissLabel = "Close",
+        onDismiss = onDismiss,
+        primaryAction = {
+            LavaButton(
+                onClick = {
+                    val trimmed = inputText.trim()
+                    if (trimmed.isNotEmpty()) {
+                        if (trimmed.startsWith("lava:pair?")) {
+                            onSubmitValidUri(trimmed)
+                        } else {
+                            onError("Input does not contain a pairing QR URI")
+                        }
+                    } else {
+                        coroutineScope.launch {
+                            val clipText = readClipboardText(clipboard)
+                            if (!clipText.isNullOrBlank() && clipText.startsWith("lava:pair?")) {
+                                onSubmitValidUri(clipText)
+                            } else {
+                                onError("Clipboard does not contain a pairing QR URI")
+                            }
+                        }
+                    }
+                },
+            ) {
+                LavaText(
+                    text = "Paste QR URI",
+                    style =
+                        typography.bodyMedium.copy(
+                            color = colors.textOnAccent,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                )
             }
         },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        LavaText(
-            text = "Paste QR URI",
-            style = typography.bodySmall.copy(color = Color.White, fontWeight = FontWeight.Medium),
-        )
-    }
+    )
 }
 
 @Composable

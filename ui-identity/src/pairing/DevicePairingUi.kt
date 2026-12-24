@@ -15,10 +15,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -32,6 +34,7 @@ import io.github.ptitjes.lava.ui.components.SettingBox
 import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
 import io.github.ptitjes.lava.ui.identity.onboarding.OnboardingWizardShell
 import io.github.ptitjes.lava.ui.identity.onboarding.WizardNavigationRow
+import io.github.ptitjes.lava.ui.identity.qr.QrDialogWidth
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaDialog
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
@@ -249,14 +252,14 @@ private fun DevicePairingModeContent(
     }
 }
 
+internal val LocalPairingDialogDismiss =
+    staticCompositionLocalOf<(() -> Unit)?>(defaultFactory = { null })
+
 @Composable
 private fun DevicePairingWorkflowDialog(
     mode: DevicePairingScreen.Mode,
     onDismiss: () -> Unit,
 ) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-    val spacing = LavaTheme.spacing
     val isHostEnroll = mode == DevicePairingScreen.Mode.HOST_ENROLL
 
     LavaDialog(
@@ -264,39 +267,27 @@ private fun DevicePairingWorkflowDialog(
         title = if (isHostEnroll) "Pair New Device" else "Authorize Device",
         subtitle =
             if (isHostEnroll) {
-                "Scan the QR code or copy the pairing link from an existing device, then verify the code."
+                "Scan the QR code or copy the pairing link to enroll a new device."
             } else {
-                "Scan a pairing QR code or paste a pairing link, then verify the code before authorizing."
+                "Scan a pairing QR code or paste a pairing link."
             },
-        width = 520.dp,
+        width = QrDialogWidth,
     ) {
         Box(
             modifier =
                 Modifier.fillMaxWidth()
-                    .heightIn(max = 520.dp)
+                    .heightIn(max = 560.dp)
                     .verticalScroll(rememberScrollState()),
         ) {
-            CircuitContent(
-                screen =
-                    DevicePairingScreen(
-                        initialMode = mode,
-                        showModeHeader = false,
-                        scrollable = false,
-                    ),
-                key = mode.name,
-            )
-        }
-
-        Spacer(modifier = Modifier.height(spacing.md))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-        ) {
-            LavaOutlinedButton(onClick = onDismiss) {
-                LavaText(
-                    text = "Close",
-                    style = typography.bodyMedium.copy(color = colors.textPrimary),
+            CompositionLocalProvider(LocalPairingDialogDismiss provides onDismiss) {
+                CircuitContent(
+                    screen =
+                        DevicePairingScreen(
+                            initialMode = mode,
+                            showModeHeader = false,
+                            scrollable = false,
+                        ),
+                    key = mode.name,
                 )
             }
         }

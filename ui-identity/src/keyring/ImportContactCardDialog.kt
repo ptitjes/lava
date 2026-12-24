@@ -1,33 +1,24 @@
 package io.github.ptitjes.lava.ui.identity.keyring
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.identity.ContactCard
+import io.github.ptitjes.lava.ui.identity.qr.QrDialogActionRow
+import io.github.ptitjes.lava.ui.identity.qr.QrDialogWidth
+import io.github.ptitjes.lava.ui.identity.qr.QrImportTab
+import io.github.ptitjes.lava.ui.identity.qr.QrImportTabSelector
+import io.github.ptitjes.lava.ui.identity.qr.QrPasteContent
+import io.github.ptitjes.lava.ui.identity.qr.QrScannerContent
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaDialog
-import io.github.ptitjes.lava.ui.kit.LavaInputOutline
-import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
-import io.github.ptitjes.lava.ui.kit.LavaSegment
-import io.github.ptitjes.lava.ui.kit.LavaSegmentedControl
 import io.github.ptitjes.lava.ui.kit.LavaText
-import io.github.ptitjes.lava.ui.kit.LavaTextArea
-import io.github.ptitjes.lava.ui.kit.qr.LavaQrScanner
 import io.github.ptitjes.lava.ui.kit.qr.LocalCameraQrScanningSupported
-import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
@@ -44,8 +35,7 @@ internal fun ImportContactCardDialog(
     var selectedTab by
         remember(isCameraQrScanningSupported) {
             mutableStateOf(
-                if (isCameraQrScanningSupported) ImportContactCardTab.SCAN_QR
-                else ImportContactCardTab.PASTE_LINK,
+                if (isCameraQrScanningSupported) QrImportTab.SCAN_QR else QrImportTab.PASTE_LINK,
             )
         }
 
@@ -53,156 +43,48 @@ internal fun ImportContactCardDialog(
         onDismissRequest = onDismiss,
         title = "Import Contact Card",
         subtitle =
-            if (selectedTab == ImportContactCardTab.SCAN_QR) {
+            if (selectedTab == QrImportTab.SCAN_QR) {
                 "Scan a collaborator's Contact Card QR code."
             } else {
                 "Paste a 'lava:user?...' contact link or JSON payload."
             },
-        width = 400.dp,
+        width = QrDialogWidth,
     ) {
         if (isCameraQrScanningSupported) {
-            ImportContactCardTabSelector(
+            QrImportTabSelector(
                 selectedTab = selectedTab,
                 onSelectTab = { selectedTab = it },
             )
             Spacer(modifier = Modifier.height(spacing.md))
         }
 
-        if (isCameraQrScanningSupported && selectedTab == ImportContactCardTab.SCAN_QR) {
-            ImportContactCardScannerContent(
+        if (isCameraQrScanningSupported && selectedTab == QrImportTab.SCAN_QR) {
+            QrScannerContent(
+                filter = { isContactCardPayload(it) },
+                onScanSuccess = { payload -> onImport(payload) },
+                onFallbackToManual = { selectedTab = QrImportTab.PASTE_LINK },
                 errorMessage = errorMessage,
-                onImport = onImport,
-                onFallbackToManual = { selectedTab = ImportContactCardTab.PASTE_LINK },
+            )
+            Spacer(modifier = Modifier.height(spacing.lg))
+            QrDialogActionRow(
+                dismissLabel = "Cancel",
                 onDismiss = onDismiss,
             )
         } else {
-            ImportContactCardPasteContent(
+            QrPasteContent(
                 inputText = inputText,
-                errorMessage = errorMessage,
                 onInputChange = onInputChange,
-                onImport = onImport,
+                placeholderText = "lava:user?...",
+                errorMessage = errorMessage,
+            )
+            Spacer(modifier = Modifier.height(spacing.lg))
+            ImportDialogActions(
+                canImport = inputText.isNotBlank(),
                 onDismiss = onDismiss,
+                onImport = { onImport(inputText) },
             )
         }
     }
-}
-
-@Composable
-private fun ImportContactCardScannerContent(
-    errorMessage: String?,
-    onImport: (String) -> Unit,
-    onFallbackToManual: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val colors = LavaTheme.colors
-    val spacing = LavaTheme.spacing
-    val typography = LavaTheme.typography
-
-    LavaQrScanner(
-        filter = { isContactCardPayload(it) },
-        onScanSuccess = { payload -> onImport(payload) },
-        onFallbackToManual = onFallbackToManual,
-        modifier = Modifier.fillMaxWidth(),
-    )
-
-    if (!errorMessage.isNullOrBlank()) {
-        Spacer(modifier = Modifier.height(spacing.xs))
-        LavaText(
-            text = errorMessage,
-            style = typography.bodySmall.copy(color = colors.error, fontSize = 11.sp),
-        )
-    }
-
-    Spacer(modifier = Modifier.height(spacing.lg))
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End,
-    ) {
-        LavaOutlinedButton(onClick = onDismiss) {
-            LavaText(
-                text = "Cancel",
-                style = typography.bodyMedium.copy(color = colors.textPrimary),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ImportContactCardPasteContent(
-    inputText: String,
-    errorMessage: String?,
-    onInputChange: (String) -> Unit,
-    onImport: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val colors = LavaTheme.colors
-    val spacing = LavaTheme.spacing
-    val typography = LavaTheme.typography
-
-    val importState =
-        rememberSyncedTextFieldState(
-            value = inputText,
-            onValueChange = onInputChange,
-        )
-
-    LavaTextArea(
-        state = importState,
-        placeholder = {
-            LavaText(
-                "lava:user?...",
-                style = typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-            )
-        },
-        outline =
-            if (!errorMessage.isNullOrBlank()) LavaInputOutline.Error else LavaInputOutline.Normal,
-        modifier = Modifier.fillMaxWidth().height(96.dp),
-    )
-
-    if (!errorMessage.isNullOrBlank()) {
-        Spacer(modifier = Modifier.height(spacing.xs))
-        LavaText(
-            text = errorMessage,
-            style = typography.bodySmall.copy(color = colors.error, fontSize = 11.sp),
-        )
-    }
-
-    Spacer(modifier = Modifier.height(spacing.lg))
-
-    ImportDialogActions(
-        canImport = inputText.isNotBlank(),
-        onDismiss = onDismiss,
-        onImport = { onImport(inputText) },
-    )
-}
-
-internal enum class ImportContactCardTab {
-    SCAN_QR,
-    PASTE_LINK,
-}
-
-@Composable
-private fun ImportContactCardTabSelector(
-    selectedTab: ImportContactCardTab,
-    onSelectTab: (ImportContactCardTab) -> Unit,
-) {
-    val spacing = LavaTheme.spacing
-    LavaSegmentedControl(
-        segments =
-            listOf(
-                LavaSegment(
-                    value = ImportContactCardTab.SCAN_QR,
-                    label = "Scan QR",
-                ),
-                LavaSegment(
-                    value = ImportContactCardTab.PASTE_LINK,
-                    label = "Paste Link",
-                ),
-            ),
-        selected = selectedTab,
-        onSelect = onSelectTab,
-        modifier = Modifier.fillMaxWidth().padding(vertical = spacing.xs),
-    )
 }
 
 internal fun isContactCardPayload(payload: String): Boolean {
@@ -220,30 +102,21 @@ private fun ImportDialogActions(
     onImport: () -> Unit,
 ) {
     val colors = LavaTheme.colors
-    val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End,
-    ) {
-        LavaOutlinedButton(onClick = onDismiss) {
-            LavaText(
-                text = "Cancel",
-                style = typography.bodyMedium.copy(color = colors.textPrimary),
-            )
-        }
-
-        Spacer(modifier = Modifier.width(spacing.sm))
-
-        LavaButton(
-            onClick = onImport,
-            enabled = canImport,
-        ) {
-            LavaText(
-                text = "Import & Verify",
-                style = typography.bodyMedium.copy(color = colors.textOnAccent),
-            )
-        }
-    }
+    QrDialogActionRow(
+        dismissLabel = "Cancel",
+        onDismiss = onDismiss,
+        primaryAction = {
+            LavaButton(
+                onClick = onImport,
+                enabled = canImport,
+            ) {
+                LavaText(
+                    text = "Import & Verify",
+                    style = typography.bodyMedium.copy(color = colors.textOnAccent),
+                )
+            }
+        },
+    )
 }

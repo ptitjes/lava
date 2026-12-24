@@ -1202,7 +1202,8 @@ val DevicePairingCircuitTest by testSuite(testConfig = TestConfig.composeUiTest(
                     }
                 }
 
-                onNodeWithText(sampleUri).assertExists()
+                onNodeWithContentDescription("Device pairing QR code").assertExists()
+                onNodeWithText(sampleUri).assertDoesNotExist()
                 onNodeWithText("Copy Pairing URI").performClick()
                 onNodeWithText("Copied Pairing URI!").assertExists()
             
