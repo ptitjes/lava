@@ -275,7 +275,11 @@ public fun TextEditorView(
                     }
                     .testTag("text_editor_viewport"),
         ) {
-            val caretAlpha = rememberCaretBlinkAlpha(enabled = mode == EditorMode.Edit)
+            val caretAlpha =
+                rememberCaretBlinkAlpha(
+                    enabled = mode == EditorMode.Edit && selection.isCollapsed,
+                    resetKey = selection.focus.index to imeComposition,
+                )
 
             val editorContentPadding =
                 editorContentPadding(
