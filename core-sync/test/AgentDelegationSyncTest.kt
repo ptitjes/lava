@@ -200,6 +200,7 @@ val AgentDelegationSyncTest by testSuite {
             wrongRootJoin.cancel()
             personalJoin.cancel()
             wsEditAgent.networkRoomManager.closeRoom(personalChannelId)
+            wsEditAgent.networkRoomManager.closeRoom(root2ChannelId)
 
             // Revoke EditAgent -> PublishedRevocations + Key Epoch 2 rotation
             val ratchet = wsOwner.accessPolicyStore.revokeAgentDelegation(root1, identEditAgent.userId)
