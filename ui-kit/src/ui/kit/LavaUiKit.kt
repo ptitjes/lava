@@ -675,7 +675,12 @@ internal fun <T> MaterialLavaSegmentedControl(
                         if (segment.content != null) {
                             segment.content.invoke()
                         } else if (segment.label != null) {
-                            Text(segment.label)
+                            Text(
+                                text = segment.label,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                     if (segment.tooltip != null) {

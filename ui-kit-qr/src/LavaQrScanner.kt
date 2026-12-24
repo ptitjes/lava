@@ -218,7 +218,7 @@ internal fun QrScannerControlBar(
                     textAlign = TextAlign.Center,
                 ),
         )
-        Spacer(modifier = Modifier.height(spacing.xs))
+        Spacer(modifier = Modifier.height(spacing.sm))
         Row(
             horizontalArrangement = Arrangement.spacedBy(spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
