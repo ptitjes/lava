@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.ui.contracts.PeerKeyringScreen
+import io.github.ptitjes.lava.ui.identity.qr.copyTextAsync
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaDialog
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton

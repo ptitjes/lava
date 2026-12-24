@@ -1,6 +1,5 @@
 package io.github.ptitjes.lava.ui.identity.pairing
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -8,12 +7,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,33 +24,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
+import io.github.ptitjes.lava.ui.identity.qr.QrCodeDisplay
+import io.github.ptitjes.lava.ui.identity.qr.QrDialogActionRow
+import io.github.ptitjes.lava.ui.identity.qr.copyTextAsync
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaText
-import io.github.ptitjes.lava.ui.kit.LavaTextField
-import io.github.ptitjes.lava.ui.kit.qr.LavaQrCode
-import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import io.github.ptitjes.lava.ui.util.createClipEntry
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun HostEnrollmentPanel(
     state: DevicePairingScreen.State.HostEnroll,
 ) {
+    val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
@@ -73,7 +64,7 @@ internal fun HostEnrollmentPanel(
                 text = err,
                 style =
                     typography.bodySmall.copy(
-                        color = Color(0xFFD32F2F),
+                        color = colors.error,
                         textAlign = TextAlign.Center,
                     ),
             )
@@ -89,144 +80,97 @@ private fun PairingQrWithCountdown(
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
+    val onDismiss = LocalPairingDialogDismiss.current
     val pairingUri = state.pairingPayload?.pairingUri ?: ""
-    val ringColor =
+    val statusColor =
         when {
             state.remainingSeconds > 60 -> Color(0xFF388E3C)
             state.remainingSeconds > 20 -> Color(0xFFF57C00)
-            else -> Color(0xFFD32F2F)
+            else -> colors.error
         }
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(contentAlignment = Alignment.Center) {
-            CircularCountdownRing(state.countdownProgress, state.remainingSeconds)
-            LavaQrCode(
-                data = state.pairingPayload?.pairingUri ?: "lava:pair?k=ephemeral",
-                modifier = Modifier.sizeIn(maxWidth = 256.dp, maxHeight = 256.dp).fillMaxSize(.85f),
-                contentDescription = "Device pairing QR code",
-            )
-        }
+        QrCodeDisplay(
+            data = state.pairingPayload?.pairingUri ?: "lava:pair?k=ephemeral",
+            contentDescription = "Device pairing QR code",
+        )
 
-        Spacer(modifier = Modifier.height(spacing.md))
+        Spacer(modifier = Modifier.height(spacing.lg))
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(ringColor))
-            Spacer(modifier = Modifier.width(6.dp))
+            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(statusColor))
+            Spacer(modifier = Modifier.width(spacing.xs))
             LavaText(
                 text = if (state.isExpired) "Expired" else "${state.remainingSeconds}s remaining",
                 style =
-                    typography.bodySmall.copy(color = ringColor, fontWeight = FontWeight.SemiBold),
+                    typography.bodySmall.copy(
+                        color = statusColor,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
             )
         }
 
-        Spacer(modifier = Modifier.height(spacing.xs))
-        LavaText(
-            text = "Scan this QR code from an authorizing device to enroll.",
-            style =
-                typography.bodySmall.copy(
-                    color = colors.textSecondary,
-                    textAlign = TextAlign.Center,
-                ),
-        )
+        Spacer(modifier = Modifier.height(spacing.xxl))
 
-        QrCopySection(
+        PairingQrActions(
             isExpired = state.isExpired,
             pairingUri = pairingUri,
             onRefresh = { state.eventSink(DevicePairingScreen.Event.RefreshPairingPayload) },
+            onDismiss = onDismiss,
         )
     }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun QrCopySection(
+private fun PairingQrActions(
     isExpired: Boolean,
     pairingUri: String,
     onRefresh: () -> Unit,
+    onDismiss: (() -> Unit)?,
 ) {
+    val colors = LavaTheme.colors
     val typography = LavaTheme.typography
-    val spacing = LavaTheme.spacing
     val clipboard = LocalClipboard.current
     val coroutineScope = rememberCoroutineScope()
     var copied by remember { mutableStateOf(false) }
 
-    if (isExpired) {
-        Spacer(modifier = Modifier.height(spacing.xs))
-        LavaButton(onClick = onRefresh) {
-            LavaText("Generate New Code", style = typography.bodySmall.copy(color = Color.White))
-        }
-    } else if (pairingUri.isNotEmpty()) {
-        Spacer(modifier = Modifier.height(spacing.md))
-        val pairingUriState = rememberSyncedTextFieldState(value = pairingUri, onValueChange = {})
-        LavaTextField(
-            state = pairingUriState,
-            readOnly = true,
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(modifier = Modifier.height(spacing.xs))
-        LavaButton(
-            onClick = {
-                if (pairingUri.isNotBlank()) {
-                    coroutineScope.launch {
-                        val _ = runSuspendCatching {
-                            clipboard.setClipEntry(createClipEntry(pairingUri))
+    QrDialogActionRow(
+        dismissLabel = "Close",
+        onDismiss = onDismiss,
+        primaryAction =
+            when {
+                isExpired -> {
+                    {
+                        LavaButton(onClick = onRefresh) {
+                            LavaText(
+                                text = "Generate New Code",
+                                style = typography.bodyMedium.copy(color = colors.textOnAccent),
+                            )
                         }
                     }
                 }
-                copied = true
+                pairingUri.isNotEmpty() -> {
+                    {
+                        LavaButton(
+                            onClick = {
+                                copyTextAsync(clipboard, coroutineScope, pairingUri)
+                                copied = true
+                            },
+                        ) {
+                            LavaText(
+                                text = if (copied) "Copied Pairing URI!" else "Copy Pairing URI",
+                                style = typography.bodyMedium.copy(color = colors.textOnAccent),
+                            )
+                        }
+                    }
+                }
+                else -> null
             },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            LavaText(
-                text = if (copied) "Copied Pairing URI!" else "Copy Pairing URI",
-                style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-            )
-        }
-    }
-}
-
-@Composable
-private fun CircularCountdownRing(
-    progress: Float,
-    remainingSeconds: Int,
-    modifier: Modifier = Modifier,
-) {
-    val ringColor =
-        when {
-            remainingSeconds > 60 -> Color(0xFF388E3C)
-            remainingSeconds > 20 -> Color(0xFFF57C00)
-            else -> Color(0xFFD32F2F)
-        }
-
-    Canvas(modifier = modifier) {
-        val strokeWidth = 5.dp.toPx()
-        val radius = (this.size.minDimension - strokeWidth) / 2
-        val center = Offset(this.size.width / 2, this.size.height / 2)
-
-        // Background track
-        drawCircle(
-            color = Color.LightGray.copy(alpha = 0.25f),
-            radius = radius,
-            center = center,
-            style = Stroke(width = strokeWidth),
-        )
-
-        // Active progress arc (sweep 360 * progress)
-        val sweepAngle = 360f * progress
-        drawArc(
-            color = ringColor,
-            startAngle = -90f,
-            sweepAngle = sweepAngle,
-            useCenter = false,
-            topLeft = Offset(center.x - radius, center.y - radius),
-            size = Size(radius * 2, radius * 2),
-            style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-        )
-    }
+    )
 }
 
 @Composable
@@ -282,12 +226,29 @@ private fun HostSasVerificationView(
                 ),
         )
 
-        if (!state.isPairingSuccessful) {
-            Spacer(modifier = Modifier.height(spacing.lg))
-            HostCancelPairingButton(
-                onCancel = { state.eventSink(DevicePairingScreen.Event.CancelPairing) },
-            )
-        }
+        HostSasActions(
+            isPairingSuccessful = state.isPairingSuccessful,
+            onCancel = { state.eventSink(DevicePairingScreen.Event.CancelPairing) },
+        )
+    }
+}
+
+@Composable
+private fun HostSasActions(
+    isPairingSuccessful: Boolean,
+    onCancel: () -> Unit,
+) {
+    val spacing = LavaTheme.spacing
+    if (!isPairingSuccessful) {
+        Spacer(modifier = Modifier.height(spacing.lg))
+        HostCancelPairingButton(onCancel = onCancel)
+    }
+    LocalPairingDialogDismiss.current?.let { onDismiss ->
+        Spacer(modifier = Modifier.height(spacing.md))
+        QrDialogActionRow(
+            dismissLabel = "Close",
+            onDismiss = onDismiss,
+        )
     }
 }
 

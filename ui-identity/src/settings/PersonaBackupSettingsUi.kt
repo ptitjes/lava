@@ -17,9 +17,9 @@ import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.ui.components.SectionCard
 import io.github.ptitjes.lava.ui.identity.keyring.ExportPersonaBundleBody
 import io.github.ptitjes.lava.ui.identity.keyring.PersonaIdSection
-import io.github.ptitjes.lava.ui.identity.keyring.copyTextAsync
 import io.github.ptitjes.lava.ui.identity.keyring.exportBundleFileName
 import io.github.ptitjes.lava.ui.identity.keyring.savePublicPersonaFile
+import io.github.ptitjes.lava.ui.identity.qr.copyTextAsync
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaText
