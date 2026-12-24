@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.identity.EnrolledDeviceState
@@ -364,12 +365,14 @@ private fun EnrolledDeviceRow(
         } else {
             DevicePhoneIcon(tint = colors.textSecondary, size = 22.dp)
         }
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             EnrolledDeviceHeader(device = device, hasAnomaly = hasAnomaly, hasFork = hasFork)
             Spacer(modifier = Modifier.height(2.dp))
             LavaText(
-                text = "ID: ${device.deviceId}",
+                text = device.deviceId,
                 style = typography.codeMono.copy(fontSize = 11.sp, color = colors.textSecondary),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
