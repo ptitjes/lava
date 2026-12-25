@@ -100,8 +100,11 @@ jobs:
           restore-keys: |
             pnpm-build-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Cache build outputs
-        uses: actions/cache@v6
+      # Outputs of the last main build, used as a starting point. They are not cached for iOS: at ~1.3 GB per commit they
+      # push the much more valuable Kotlin/Native compiler caches out of the 10 GB repository quota.
+      - name: Restore build outputs
+        if: runner.os != 'macOS'
+        uses: actions/cache/restore@v6
         with:
           path: |
             build
@@ -131,6 +134,39 @@ jobs:
             echo "::endgroup::"
             [ "$rc" -eq 0 ] || exit "$rc"
           done
+
+      - name: Save build outputs
+        if: github.event_name == 'push' && runner.os != 'macOS'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            build
+            !build/logs
+            !build/temp
+            !build/reports
+          key: build-${{ inputs.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-${{ github.sha }}
+
+      # Artifacts do not count towards the cache quota. The pax format keeps the sub-second mtimes that the incremental
+      # cache relies on.
+      - name: Pack build outputs
+        if: inputs.test-args != '' || inputs.package-args != ''
+        env:
+          COPYFILE_DISABLE: 1
+        run: |
+          set -euo pipefail
+          tar --format=pax --exclude=build/logs --exclude=build/temp --exclude=build/reports -cf - build \
+            | zstd -q -T0 -o "$RUNNER_TEMP/build-outputs.tar.zst"
+
+      - name: Upload build outputs
+        if: inputs.test-args != '' || inputs.package-args != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.platform }}-build-outputs
+          path: ${{ runner.temp }}/build-outputs.tar.zst
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: error
 
   test:
     name: Test
@@ -210,17 +246,16 @@ jobs:
             test-web-${{ runner.os }}-${{ runner.arch }}-
             pnpm-build-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Restore build outputs
-        uses: actions/cache/restore@v6
+      - name: Download build outputs
+        uses: actions/download-artifact@v4
         with:
-          path: |
-            build
-            !build/logs
-            !build/temp
-            !build/reports
-          key: build-${{ inputs.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-${{ github.sha }}
-          restore-keys: |
-            build-${{ inputs.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-
+          name: ${{ inputs.platform }}-build-outputs
+          path: ${{ runner.temp }}
+
+      - name: Unpack build outputs
+        run: |
+          set -euo pipefail
+          zstd -q -dc "$RUNNER_TEMP/build-outputs.tar.zst" | tar -xpf -
 
       - name: Run tests
         run: ./kotlin test ${{ inputs.test-args }}
@@ -291,17 +326,16 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Restore build outputs
-        uses: actions/cache/restore@v6
+      - name: Download build outputs
+        uses: actions/download-artifact@v4
         with:
-          path: |
-            build
-            !build/logs
-            !build/temp
-            !build/reports
-          key: build-${{ inputs.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-${{ github.sha }}
-          restore-keys: |
-            build-${{ inputs.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-
+          name: ${{ inputs.platform }}-build-outputs
+          path: ${{ runner.temp }}
+
+      - name: Unpack build outputs
+        run: |
+          set -euo pipefail
+          zstd -q -dc "$RUNNER_TEMP/build-outputs.tar.zst" | tar -xpf -
 
       - name: Package project
         id: package

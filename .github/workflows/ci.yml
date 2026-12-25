@@ -32,7 +32,8 @@ jobs:
             cache-konan: false
           - platform: iosArm64
             runs-on: macos-latest
-            build-args: -p iosArm64
+            # Tests never run on devices, so only build the app to avoid compiling and linking every test binary
+            build-args: -p iosArm64 -m iosApp
             cache-konan: true
           - platform: iosSimulatorArm64
             runs-on: macos-latest
