@@ -100,7 +100,7 @@ private val GroupHeaderColors: List<Color> =
     )
 
 private val CardContentBorderWidth = 4.dp
-private val ActiveCardBorderWidth = 1.dp
+private val ActiveCardBorderWidth = 2.dp
 private val CardHeaderHeight = 32.dp
 private val CardInnerTopCornerRadius = 4.dp
 private val CardInnerBottomCornerRadius =
@@ -1061,7 +1061,13 @@ private fun DocumentGroupCard(
                         ) {
                             if (tab != null) {
                                 Column(
-                                    modifier = Modifier.fillMaxSize().padding(spacing.xs),
+                                    modifier =
+                                        Modifier.fillMaxSize()
+                                            .padding(
+                                                start = spacing.xs,
+                                                top = spacing.xs,
+                                                end = spacing.xs,
+                                            ),
                                     verticalArrangement = Arrangement.spacedBy(spacing.xxs),
                                 ) {
                                     LavaText(
@@ -1186,7 +1192,9 @@ private fun OpenedDocumentCard(
                 previewText = previewText,
                 isPreview = tab.isPreview,
                 compact = false,
-                modifier = Modifier.fillMaxSize().padding(spacing.sm),
+                modifier =
+                    Modifier.fillMaxSize()
+                        .padding(start = spacing.sm, top = spacing.sm, end = spacing.sm),
             )
 
             if (isDropTarget) {
