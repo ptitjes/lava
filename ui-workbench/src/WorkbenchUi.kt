@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +64,8 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.slack.circuit.codegen.annotations.CircuitInject
@@ -97,11 +100,48 @@ import io.github.ptitjes.lava.ui.workbench.diagnostics.NetworkDiagnosticsScreen
 import io.github.ptitjes.lava.ui.workbench.search.OmnisearchScreen
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+
+private data class ThumbnailWarmRequest(
+    val docId: String,
+    val previewText: String,
+    val docTypeId: String?,
+    val existingParsed: ParsedThumbnailDocument? = null,
+)
+
+private suspend fun warmThumbnailRequests(
+    requests: List<ThumbnailWarmRequest>,
+    colors: io.github.ptitjes.lava.ui.theme.LavaColors,
+    typography: io.github.ptitjes.lava.ui.theme.LavaTypography,
+    thumbnailCache: ThumbnailDocumentCache,
+    dispatcher: CoroutineDispatcher,
+): Boolean {
+    if (requests.isEmpty()) return false
+    val preparedEntries =
+        withContext(dispatcher) {
+            requests.map { request ->
+                ensureActive()
+                request.docId to
+                    prepareThumbnailDocument(
+                        previewText = request.previewText,
+                        docTypeId = request.docTypeId,
+                        colors = colors,
+                        typography = typography,
+                        existingParsed = request.existingParsed,
+                    )
+            }
+        }
+    if (!kotlin.coroutines.coroutineContext.isActive) return false
+    for ((docId, prepared) in preparedEntries) {
+        thumbnailCache.putPrepared(docId, prepared)
+    }
+    return preparedEntries.isNotEmpty()
+}
 
 private const val COMPACT_TOOLBAR_SETTLE_BASE_MS = 220f
 private const val COMPACT_TOOLBAR_SETTLE_MIN_MS = 100
@@ -426,6 +466,7 @@ private fun ExpandedWorkbenchShell(
 private fun CompactWorkbenchShell(
     state: WorkbenchScreen.State,
     shellHost: WorkbenchShellHost,
+    thumbnailWarmDispatcher: CoroutineDispatcher = Dispatchers.Default,
     childContent:
         @Composable
         (screen: Screen, key: String?, onNavEvent: (NavEvent) -> Unit) -> Unit,
@@ -442,6 +483,9 @@ private fun CompactWorkbenchShell(
     var overviewItemOrder by remember { mutableStateOf<List<String>>(emptyList()) }
     val compactChromeState = remember { CompactChromeState() }
     val thumbnailCache = remember { ThumbnailDocumentCache() }
+    val thumbnailTextMeasurer =
+        rememberTextMeasurer(cacheSize = DEFAULT_THUMBNAIL_TEXT_MEASURER_CACHE_SIZE)
+    var preparedThumbnailVersion by remember { mutableIntStateOf(0) }
 
     LavaBackHandler(
         enabled =
@@ -468,8 +512,18 @@ private fun CompactWorkbenchShell(
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
     val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
 
-    LaunchedEffect(state.tabContentPreviews, state.openTabs, colors, typography, thumbnailCache) {
+    LaunchedEffect(
+        state.tabContentPreviews,
+        state.openTabs,
+        state.activeDocId,
+        state.activeDocTypeId,
+        colors,
+        typography,
+        thumbnailCache,
+        thumbnailWarmDispatcher,
+    ) {
         val previews = state.tabContentPreviews
         val docTypeById = state.openTabs.associate { it.docId.value to it.docTypeId }
         val openDocIds = buildSet {
@@ -479,9 +533,8 @@ private fun CompactWorkbenchShell(
         }
         thumbnailCache.retainOnly(openDocIds)
 
-        val immediateRequests =
-            ArrayList<Pair<Triple<String, String, String?>, ParsedThumbnailDocument?>>()
-        val debouncedRequests = ArrayList<Triple<String, String, String?>>()
+        val immediateRequests = ArrayList<ThumbnailWarmRequest>()
+        val debouncedRequests = ArrayList<ThumbnailWarmRequest>()
         for ((docId, previewText) in previews) {
             if (previewText.isBlank()) continue
             val docTypeId =
@@ -494,60 +547,108 @@ private fun CompactWorkbenchShell(
                 thumbnailCache.getEntry(docId)?.parsed?.takeIf {
                     it.matches(previewText = previewText, docTypeId = docTypeId)
                 }
+            val request =
+                ThumbnailWarmRequest(
+                    docId = docId,
+                    previewText = previewText,
+                    docTypeId = docTypeId,
+                    existingParsed = existingParsed,
+                )
             if (!thumbnailCache.hasParsedDocument(docId) || existingParsed != null) {
-                immediateRequests.add(Triple(docId, previewText, docTypeId) to existingParsed)
+                immediateRequests.add(request)
             } else {
-                debouncedRequests.add(Triple(docId, previewText, docTypeId))
+                debouncedRequests.add(request)
             }
         }
 
-        if (immediateRequests.isNotEmpty()) {
-            val preparedImmediate =
-                withContext(Dispatchers.Default) {
-                    immediateRequests.map { (request, existingParsed) ->
-                        ensureActive()
-                        val (docId, previewText, docTypeId) = request
-                        docId to
-                            prepareThumbnailDocument(
-                                previewText = previewText,
-                                docTypeId = docTypeId,
-                                colors = colors,
-                                typography = typography,
-                                existingParsed = existingParsed,
-                            )
-                    }
-                }
-            if (isActive) {
-                for ((docId, prepared) in preparedImmediate) {
-                    thumbnailCache.putPrepared(docId, prepared)
-                }
-            }
+        if (
+            warmThumbnailRequests(
+                requests = immediateRequests,
+                colors = colors,
+                typography = typography,
+                thumbnailCache = thumbnailCache,
+                dispatcher = thumbnailWarmDispatcher,
+            )
+        ) {
+            preparedThumbnailVersion++
         }
 
         if (debouncedRequests.isNotEmpty()) {
             delay(THUMBNAIL_WARM_DEBOUNCE_MS)
-            val stillStale = debouncedRequests.filter { (docId, previewText, docTypeId) ->
-                thumbnailCache.needsWarm(docId, previewText, docTypeId, colors, typography)
+            val stillStale = debouncedRequests.filter { request ->
+                thumbnailCache.needsWarm(
+                    docId = request.docId,
+                    previewText = request.previewText,
+                    docTypeId = request.docTypeId,
+                    colors = colors,
+                    typography = typography,
+                )
             }
-            if (stillStale.isNotEmpty()) {
-                val preparedStale =
-                    withContext(Dispatchers.Default) {
-                        stillStale.map { (docId, previewText, docTypeId) ->
-                            ensureActive()
-                            docId to
-                                prepareThumbnailDocument(
-                                    previewText = previewText,
-                                    docTypeId = docTypeId,
-                                    colors = colors,
-                                    typography = typography,
-                                )
-                        }
-                    }
-                if (isActive) {
-                    for ((docId, prepared) in preparedStale) {
-                        thumbnailCache.putPrepared(docId, prepared)
-                    }
-                }
+            if (
+                warmThumbnailRequests(
+                    requests = stillStale,
+                    colors = colors,
+                    typography = typography,
+                    thumbnailCache = thumbnailCache,
+                    dispatcher = thumbnailWarmDispatcher,
+                )
+            ) {
+                preparedThumbnailVersion++
+            }
+        }
+    }
+
+    LaunchedEffect(
+        isOpenedDocumentsOverviewOpen,
+        state.openTabs,
+        state.activeDocId,
+        colors,
+        typography,
+        density,
+        layoutDirection,
+        thumbnailCache,
+        thumbnailTextMeasurer,
+        preparedThumbnailVersion,
+    ) {
+        if (isOpenedDocumentsOverviewOpen) return@LaunchedEffect
+        val openDocIds = buildSet {
+            state.openTabs.forEach { add(it.docId.value) }
+            state.activeDocId?.takeIf { it.isNotBlank() }?.let(::add)
+        }
+        if (openDocIds.isEmpty()) return@LaunchedEffect
+        val attempted = HashSet<ThumbnailBitmapKey>()
+        for (compact in listOf(false, true)) {
+            val cardSize = thumbnailCache.bitmapCache.getLastCardSize(compact) ?: continue
+            val palette =
+                thumbnailCache.getStylePalette(
+                    colors = colors,
+                    typography = typography,
+                    compact = compact,
+                )
+            while (isActive) {
+                val key =
+                    thumbnailCache.findNextUnwarmedBitmap(
+                        docIds = openDocIds,
+                        cardSize = cardSize,
+                        density = density,
+                        layoutDirection = layoutDirection,
+                        compact = compact,
+                        attempted = attempted,
+                    ) ?: break
+                attempted.add(key)
+                withFrameNanos {}
+                ensureActive()
+                val rendered =
+                    renderThumbnailBitmap(
+                        blocks = key.prepared.blocks,
+                        palette = palette,
+                        textMeasurer = thumbnailTextMeasurer,
+                        widthPx = key.widthPx,
+                        heightPx = key.heightPx,
+                        density = density,
+                        layoutDirection = layoutDirection,
+                    )
+                thumbnailCache.bitmapCache.put(key, rendered.bitmap)
             }
         }
     }
@@ -874,7 +975,10 @@ private fun CompactWorkbenchShell(
             }
 
             if (isOpenedDocumentsOverviewOpen) {
-                CompositionLocalProvider(LocalThumbnailCache provides thumbnailCache) {
+                CompositionLocalProvider(
+                    LocalThumbnailCache provides thumbnailCache,
+                    LocalThumbnailTextMeasurer provides thumbnailTextMeasurer,
+                ) {
                     OpenedDocumentsOverviewSheet(
                         tabs = state.openTabs,
                         activeTabId = state.activeTabId,
