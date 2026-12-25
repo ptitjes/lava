@@ -31,7 +31,7 @@ jobs:
     name: Build
     runs-on: ${{ inputs.runs-on }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -55,7 +55,7 @@ jobs:
       - name: Cache Android SDK
         id: android-sdk-cache
         if: inputs.platform == 'android'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.ANDROID_HOME }}
           key: android-sdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'app/androidApp/module.yaml', 'config/*.yaml') }}
@@ -84,7 +84,7 @@ jobs:
 
       - name: Cache Gradle
         if: inputs.platform == 'android'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.gradle/caches
           key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'libs.versions.toml', 'project.yaml', 'config/*.yaml', '**/module.yaml') }}
@@ -93,7 +93,7 @@ jobs:
 
       - name: Cache pnpm
         if: inputs.platform == 'wasmJs'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.local/share/pnpm
           key: pnpm-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'libs.versions.toml', 'project.yaml', 'config/*.yaml', '**/module.yaml') }}
@@ -101,7 +101,7 @@ jobs:
             pnpm-build-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Cache build outputs
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             build
@@ -138,7 +138,7 @@ jobs:
     runs-on: ${{ inputs.runs-on }}
     if: inputs.test-args != ''
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -162,7 +162,7 @@ jobs:
       - name: Restore Android SDK
         id: android-sdk-cache
         if: inputs.platform == 'android'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.ANDROID_HOME }}
           key: android-sdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'app/androidApp/module.yaml', 'config/*.yaml') }}
@@ -191,7 +191,7 @@ jobs:
 
       - name: Restore Gradle
         if: inputs.platform == 'android'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ~/.gradle/caches
           key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'libs.versions.toml', 'project.yaml', 'config/*.yaml', '**/module.yaml') }}
@@ -200,7 +200,7 @@ jobs:
 
       - name: Cache Playwright browsers and pnpm
         if: inputs.platform == 'wasmJs'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cache/ms-playwright
@@ -211,7 +211,7 @@ jobs:
             pnpm-build-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Restore build outputs
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             build
@@ -231,7 +231,7 @@ jobs:
     runs-on: ${{ inputs.runs-on }}
     if: ${{ !cancelled() && needs.build.result == 'success' && (needs.test.result == 'success' || needs.test.result == 'skipped') && inputs.package-args != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -255,7 +255,7 @@ jobs:
       - name: Restore Android SDK
         id: android-sdk-cache
         if: inputs.platform == 'android'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.ANDROID_HOME }}
           key: android-sdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'app/androidApp/module.yaml', 'config/*.yaml') }}
@@ -284,7 +284,7 @@ jobs:
 
       - name: Restore Gradle
         if: inputs.platform == 'android'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ~/.gradle/caches
           key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'libs.versions.toml', 'project.yaml', 'config/*.yaml', '**/module.yaml') }}
@@ -292,7 +292,7 @@ jobs:
             gradle-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Restore build outputs
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             build
