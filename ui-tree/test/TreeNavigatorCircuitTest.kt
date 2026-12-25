@@ -100,6 +100,7 @@ private class FakeStageAdapter(
     @Composable
     override fun RenderStage(
         stageController: StageEditorController,
+        listState: androidx.compose.foundation.lazy.LazyListState,
         layoutRegistry: VisibleBlockLayoutRegistry,
         viewportOverlayContent: @Composable BoxScope.() -> Unit,
         trailingToolbarActions: @Composable RowScope.() -> Unit,
