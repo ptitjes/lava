@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -35,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,7 +58,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -68,33 +70,19 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import io.github.ptitjes.lava.core.document.DocTypeIds
-import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
-import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
-import io.github.ptitjes.lava.core.text.md.BlockWrapperProjection
-import io.github.ptitjes.lava.core.text.md.MdBlock
 import io.github.ptitjes.lava.core.text.md.MdBlockKind
-import io.github.ptitjes.lava.core.text.md.MdBlockWrapper
 import io.github.ptitjes.lava.core.text.md.MdCalloutKind
-import io.github.ptitjes.lava.core.text.md.MdHighlightColor
-import io.github.ptitjes.lava.core.text.md.MdListKind
-import io.github.ptitjes.lava.core.text.md.MdSpanStyle
-import io.github.ptitjes.lava.core.text.md.WrapperProjection
-import io.github.ptitjes.lava.core.text.md.WrapperStepProjection
-import io.github.ptitjes.lava.core.text.mdld.MdLdSemanticRole
-import io.github.ptitjes.lava.core.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.ui.contracts.DocumentStageAdapter
 import io.github.ptitjes.lava.ui.contracts.EditorTab
 import io.github.ptitjes.lava.ui.kit.LavaActionSheet
@@ -118,9 +106,7 @@ import io.github.ptitjes.lava.ui.screens.workbench.CloseIcon
 import io.github.ptitjes.lava.ui.screens.workbench.PinIcon
 import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowAddIcon
 import io.github.ptitjes.lava.ui.screens.workbench.TrashIcon
-import io.github.ptitjes.lava.ui.theme.LavaColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import io.github.ptitjes.lava.ui.theme.LavaTypography
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -141,6 +127,7 @@ private val CardHeaderHeight = 32.dp
 private val CardInnerTopCornerRadius = 4.dp
 private val CardInnerBottomCornerRadius =
     (LavaBottomSheetDefaults.CardCornerRadius - CardContentBorderWidth).coerceAtLeast(0.dp)
+private val CardShape = RoundedCornerShape(LavaBottomSheetDefaults.CardCornerRadius)
 private val CardThumbnailShape =
     RoundedCornerShape(
         topStart = CardInnerTopCornerRadius,
@@ -151,6 +138,10 @@ private val CardThumbnailShape =
 private val GroupTileSpacing = 1.dp
 private val PinButtonSize = 24.dp
 private val PinButtonCornerRadius = 6.dp
+private val PinButtonShape = RoundedCornerShape(PinButtonCornerRadius)
+private val RemoveButtonShape = RoundedCornerShape(6.dp)
+private val CompactSkeletonFractions = floatArrayOf(0.8f, 0.55f)
+private val RegularSkeletonFractions = floatArrayOf(0.55f, 0.92f, 0.84f, 0.70f)
 private val PinIconSize = 16.dp
 private val DropTargetBorderWidth = 2.dp
 private val InsertionBarWidth = 2.dp
@@ -230,6 +221,7 @@ public fun OpenedDocumentsOverviewSheet(
 ) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
+    val thumbnailCache = rememberThumbnailCache()
 
     var expandedGroupId by remember { mutableStateOf<String?>(null) }
     var isNewDocSheetOpen by remember { mutableStateOf(false) }
@@ -294,88 +286,90 @@ public fun OpenedDocumentsOverviewSheet(
         sheetGesturesEnabled = !isDraggingCard,
         modifier = modifier.semantics { contentDescription = "Opened Documents Overview" },
     ) {
-        LavaBottomSheetContent(
-            scrollable = false,
-            verticalArrangement = Arrangement.spacedBy(spacing.md),
-        ) {
-            OverviewSheetHeader(
-                expandedGroup = expandedGroup,
-                totalTabCount = effectiveTabs.size,
-                hasTabs = effectiveTabs.isNotEmpty(),
-                onBack = { expandedGroupId = null },
-                onUngroup = { groupId ->
-                    onTabGroupsChange(tabGroups.filterNot { it.id == groupId })
-                    if (expandedGroupId == groupId) expandedGroupId = null
-                },
-                onCreateGroup = {
-                    val seedTab = currentActiveTab ?: ungroupedTabs.firstOrNull()
-                    if (seedTab != null) {
-                        onTabGroupsChange(createGroupForTab(tabGroups, seedTab.id))
-                    }
-                },
-                onCloseAll = onCloseAllTabs,
-                onNewDocument = {
-                    if (stageAdapters.isNotEmpty()) {
-                        isNewDocSheetOpen = true
-                    } else {
-                        onNewDocument()
-                    }
-                },
-            )
+        CompositionLocalProvider(LocalThumbnailCache provides thumbnailCache) {
+            LavaBottomSheetContent(
+                scrollable = false,
+                verticalArrangement = Arrangement.spacedBy(spacing.md),
+            ) {
+                OverviewSheetHeader(
+                    expandedGroup = expandedGroup,
+                    totalTabCount = effectiveTabs.size,
+                    hasTabs = effectiveTabs.isNotEmpty(),
+                    onBack = { expandedGroupId = null },
+                    onUngroup = { groupId ->
+                        onTabGroupsChange(tabGroups.filterNot { it.id == groupId })
+                        if (expandedGroupId == groupId) expandedGroupId = null
+                    },
+                    onCreateGroup = {
+                        val seedTab = currentActiveTab ?: ungroupedTabs.firstOrNull()
+                        if (seedTab != null) {
+                            onTabGroupsChange(createGroupForTab(tabGroups, seedTab.id))
+                        }
+                    },
+                    onCloseAll = onCloseAllTabs,
+                    onNewDocument = {
+                        if (stageAdapters.isNotEmpty()) {
+                            isNewDocSheetOpen = true
+                        } else {
+                            onNewDocument()
+                        }
+                    },
+                )
 
-            OverviewSheetContent(
-                effectiveTabs = effectiveTabs,
-                effectiveTabById = effectiveTabById,
-                orderedItems = orderedItems,
-                expandedGroup = expandedGroup,
-                currentActiveTabId = currentActiveTab?.id,
-                documentPreviews = documentPreviews,
-                onSelectTab = onSelectTab,
-                onCloseTab = onCloseTab,
-                onCloseGroup = { group, groupTabs ->
-                    onTabGroupsChange(tabGroups.filterNot { it.id == group.id })
-                    if (expandedGroupId == group.id) expandedGroupId = null
-                    groupTabs.forEach(onCloseTab)
-                },
-                onTogglePinTab = onTogglePinTab,
-                onOpenGroup = { expandedGroupId = it },
-                onRequestCreateGroup = { targetTab, draggedTab ->
-                    pendingGroupPair = targetTab to draggedTab
-                },
-                onAddTabToGroup = { groupId, tabId ->
-                    onTabGroupsChange(addTabToGroup(tabGroups, groupId, tabId))
-                    val nextOrder =
-                        orderedItems.map { it.key }.filterNot { it == tabGridKey(tabId) }
-                    updateItemOrder(nextOrder)
-                },
-                onReorderItem = { sourceKey, insertIndex ->
-                    val currentKeys = orderedItems.map { it.key }
-                    val fromIndex = currentKeys.indexOf(sourceKey)
-                    val updatedOrder = moveItemToSlot(currentKeys, fromIndex, insertIndex)
-                    if (updatedOrder != currentKeys) {
-                        updateItemOrder(updatedOrder)
-                    }
-                },
-                onReorderGroupTab = { groupId, sourceTabId, insertIndex ->
-                    val updated =
-                        reorderGroupTabList(
-                            tabGroups = tabGroups,
-                            effectiveTabById = effectiveTabById,
-                            groupId = groupId,
-                            sourceTabId = sourceTabId,
-                            insertIndex = insertIndex,
-                        )
-                    if (updated != null) {
+                OverviewSheetContent(
+                    effectiveTabs = effectiveTabs,
+                    effectiveTabById = effectiveTabById,
+                    orderedItems = orderedItems,
+                    expandedGroup = expandedGroup,
+                    currentActiveTabId = currentActiveTab?.id,
+                    documentPreviews = documentPreviews,
+                    onSelectTab = onSelectTab,
+                    onCloseTab = onCloseTab,
+                    onCloseGroup = { group, groupTabs ->
+                        onTabGroupsChange(tabGroups.filterNot { it.id == group.id })
+                        if (expandedGroupId == group.id) expandedGroupId = null
+                        groupTabs.forEach(onCloseTab)
+                    },
+                    onTogglePinTab = onTogglePinTab,
+                    onOpenGroup = { expandedGroupId = it },
+                    onRequestCreateGroup = { targetTab, draggedTab ->
+                        pendingGroupPair = targetTab to draggedTab
+                    },
+                    onAddTabToGroup = { groupId, tabId ->
+                        onTabGroupsChange(addTabToGroup(tabGroups, groupId, tabId))
+                        val nextOrder =
+                            orderedItems.map { it.key }.filterNot { it == tabGridKey(tabId) }
+                        updateItemOrder(nextOrder)
+                    },
+                    onReorderItem = { sourceKey, insertIndex ->
+                        val currentKeys = orderedItems.map { it.key }
+                        val fromIndex = currentKeys.indexOf(sourceKey)
+                        val updatedOrder = moveItemToSlot(currentKeys, fromIndex, insertIndex)
+                        if (updatedOrder != currentKeys) {
+                            updateItemOrder(updatedOrder)
+                        }
+                    },
+                    onReorderGroupTab = { groupId, sourceTabId, insertIndex ->
+                        val updated =
+                            reorderGroupTabList(
+                                tabGroups = tabGroups,
+                                effectiveTabById = effectiveTabById,
+                                groupId = groupId,
+                                sourceTabId = sourceTabId,
+                                insertIndex = insertIndex,
+                            )
+                        if (updated != null) {
+                            onTabGroupsChange(updated)
+                        }
+                    },
+                    onRemoveTabFromGroup = { groupId, tabId ->
+                        val updated = removeTabFromGroupList(tabGroups, groupId, tabId)
                         onTabGroupsChange(updated)
-                    }
-                },
-                onRemoveTabFromGroup = { groupId, tabId ->
-                    val updated = removeTabFromGroupList(tabGroups, groupId, tabId)
-                    onTabGroupsChange(updated)
-                    if (updated.none { it.id == groupId }) expandedGroupId = null
-                },
-                onDraggingChange = { isDraggingCard = it },
-            )
+                        if (updated.none { it.id == groupId }) expandedGroupId = null
+                    },
+                    onDraggingChange = { isDraggingCard = it },
+                )
+            }
         }
     }
 
@@ -1532,7 +1526,6 @@ private fun SwipeToDismissCard(
     val spacing = LavaTheme.spacing
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val cardShape = RoundedCornerShape(LavaBottomSheetDefaults.CardCornerRadius)
     val offsetX = remember(key) { Animatable(0f) }
     var cardWidthPx by remember(key) { mutableFloatStateOf(0f) }
     val latestOnDismiss by rememberUpdatedState(onDismiss)
@@ -1560,8 +1553,8 @@ private fun SwipeToDismissCard(
             Box(
                 modifier =
                     Modifier.matchParentSize()
-                        .clip(cardShape)
-                        .background(colors.error.copy(alpha = 0.14f + 0.18f * progress), cardShape)
+                        .clip(CardShape)
+                        .background(colors.error.copy(alpha = 0.14f + 0.18f * progress), CardShape)
                         .padding(horizontal = spacing.lg),
                 contentAlignment = iconAlignment,
             ) {
@@ -1660,13 +1653,12 @@ private fun DocumentGroupCard(
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
-    val cardShape = RoundedCornerShape(LavaBottomSheetDefaults.CardCornerRadius)
     val headerColor = GroupHeaderColors[group.colorIndex % GroupHeaderColors.size]
     val borderModifier =
         when {
-            isDropTarget -> Modifier.border(DropTargetBorderWidth, colors.accentPrimary, cardShape)
+            isDropTarget -> Modifier.border(DropTargetBorderWidth, colors.accentPrimary, CardShape)
             containsActive ->
-                Modifier.border(ActiveCardBorderWidth, colors.accentPrimary, cardShape)
+                Modifier.border(ActiveCardBorderWidth, colors.accentPrimary, CardShape)
             else -> Modifier
         }
 
@@ -1674,8 +1666,8 @@ private fun DocumentGroupCard(
         modifier =
             modifier
                 .fillMaxWidth()
-                .clip(cardShape)
-                .background(LavaBottomSheetDefaults.cardColor, cardShape)
+                .clip(CardShape)
+                .background(LavaBottomSheetDefaults.cardColor, CardShape)
                 .then(borderModifier)
                 .clickable(onClick = onOpenGroup),
     ) {
@@ -1757,6 +1749,7 @@ private fun DocumentGroupCard(
                                         )
                                         DocumentContentThumbnail(
                                             previewText = documentPreviews[tab.docId.value],
+                                            docId = tab.docId.value,
                                             docTypeId = tab.docTypeId,
                                             isPreview = tab.isPreview,
                                             compact = true,
@@ -1796,11 +1789,10 @@ private fun OpenedDocumentCard(
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
 
-    val cardShape = RoundedCornerShape(LavaBottomSheetDefaults.CardCornerRadius)
     val borderModifier =
         when {
-            isDropTarget -> Modifier.border(DropTargetBorderWidth, colors.accentPrimary, cardShape)
-            isActive -> Modifier.border(ActiveCardBorderWidth, colors.accentPrimary, cardShape)
+            isDropTarget -> Modifier.border(DropTargetBorderWidth, colors.accentPrimary, CardShape)
+            isActive -> Modifier.border(ActiveCardBorderWidth, colors.accentPrimary, CardShape)
             else -> Modifier
         }
 
@@ -1808,8 +1800,8 @@ private fun OpenedDocumentCard(
         modifier =
             modifier
                 .fillMaxWidth()
-                .clip(cardShape)
-                .background(LavaBottomSheetDefaults.cardColor, cardShape)
+                .clip(CardShape)
+                .background(LavaBottomSheetDefaults.cardColor, CardShape)
                 .then(borderModifier)
                 .clickable(onClick = onSelect),
     ) {
@@ -1837,7 +1829,7 @@ private fun OpenedDocumentCard(
             Box(
                 modifier =
                     Modifier.size(PinButtonSize)
-                        .clip(RoundedCornerShape(PinButtonCornerRadius))
+                        .clip(PinButtonShape)
                         .background(
                             if (tab.isPinned) colors.accentPrimary.copy(alpha = 0.14f)
                             else Color.Transparent,
@@ -1872,6 +1864,7 @@ private fun OpenedDocumentCard(
         ) {
             DocumentContentThumbnail(
                 previewText = previewText,
+                docId = tab.docId.value,
                 docTypeId = tab.docTypeId,
                 isPreview = tab.isPreview,
                 compact = false,
@@ -1893,9 +1886,9 @@ private fun OpenedDocumentCard(
                     modifier =
                         Modifier.align(Alignment.BottomEnd)
                             .padding(spacing.xs)
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RemoveButtonShape)
                             .background(colors.surfaceElevated.copy(alpha = 0.92f))
-                            .border(1.dp, colors.borderSubtle, RoundedCornerShape(6.dp))
+                            .border(1.dp, colors.borderSubtle, RemoveButtonShape)
                             .clickable(onClick = onRemoveFromGroup)
                             .padding(horizontal = spacing.xs, vertical = spacing.xxs),
                 ) {
@@ -1910,180 +1903,9 @@ private fun OpenedDocumentCard(
     }
 }
 
-private data class ThumbnailInlineSpan(
-    val start: Int,
-    val end: Int,
-    val style: MdSpanStyle? = null,
-    val semanticRole: MdLdSemanticRole? = null,
-)
-
-private data class ThumbnailBlock(
-    val kind: MdBlockKind,
-    val projection: BlockWrapperProjection,
-    val plainText: String,
-    val inlineSpans: List<ThumbnailInlineSpan>,
-)
-
-private fun parseThumbnailBlocks(
-    previewText: String,
-    docTypeId: String?,
-): List<ThumbnailBlock> {
-    if (docTypeId == DocTypeIds.TEXT) {
-        val block = MdBlock(kind = MdBlockKind.Paragraph)
-        val projection = WrapperProjection.project(listOf(block)).first()
-        return listOf(
-            ThumbnailBlock(
-                kind = MdBlockKind.Paragraph,
-                projection = projection,
-                plainText = previewText,
-                inlineSpans = emptyList(),
-            ),
-        )
-    }
-
-    if (docTypeId == DocTypeIds.MARKDOWN_LD) {
-        val parsed = MDLDCodec.parseMdLdBlocks(previewText)
-        if (parsed.isEmpty()) return emptyList()
-        val projections = WrapperProjection.project(parsed.map { it.block.markdown })
-        return parsed.zip(projections).map { (entry, projection) ->
-            val spans =
-                entry.inlineSpans.map { span ->
-                    when (val attr = span.attributes) {
-                        is MdLdSpan.Formatting ->
-                            ThumbnailInlineSpan(
-                                start = span.start,
-                                end = span.end,
-                                style = attr.style,
-                            )
-                        is MdLdSpan.Semantic ->
-                            ThumbnailInlineSpan(
-                                start = span.start,
-                                end = span.end,
-                                semanticRole = attr.payload.semanticRole,
-                            )
-                    }
-                }
-            ThumbnailBlock(
-                kind = entry.block.markdown.kind,
-                projection = projection,
-                plainText = entry.plainText,
-                inlineSpans = spans,
-            )
-        }
-    }
-
-    val parsed = MarkdownCodec.parseBlocks(previewText)
-    if (parsed.isEmpty()) return emptyList()
-    val projections = WrapperProjection.project(parsed.map { it.block })
-    return parsed.zip(projections).map { (entry, projection) ->
-        ThumbnailBlock(
-            kind = entry.block.kind,
-            projection = projection,
-            plainText = entry.plainText,
-            inlineSpans =
-                entry.inlineSpans.map { span ->
-                    ThumbnailInlineSpan(
-                        start = span.start,
-                        end = span.end,
-                        style = span.attributes.style,
-                    )
-                },
-        )
-    }
-}
-
-private fun buildThumbnailAnnotatedString(
-    plainText: String,
-    inlineSpans: List<ThumbnailInlineSpan>,
-    colors: LavaColors,
-    typography: LavaTypography,
-    isHeading: Boolean,
-): AnnotatedString = buildAnnotatedString {
-    append(plainText)
-    val sortedSpans = inlineSpans.sortedBy { span ->
-        if (span.style is MdSpanStyle.Highlight) 1 else 0
-    }
-    for (span in sortedSpans) {
-        val start = span.start.coerceIn(0, plainText.length)
-        val end = span.end.coerceIn(start, plainText.length)
-        if (start >= end) continue
-
-        val spanStyle = resolveThumbnailSpanStyle(span, colors, typography, isHeading)
-        if (spanStyle != null) {
-            addStyle(spanStyle, start, end)
-        }
-    }
-}
-
-private fun resolveThumbnailSpanStyle(
-    span: ThumbnailInlineSpan,
-    colors: LavaColors,
-    typography: LavaTypography,
-    isHeading: Boolean,
-): SpanStyle? =
-    span.semanticRole?.let { role -> resolveSemanticSpanStyle(role, colors) }
-        ?: span.style?.let { style ->
-            resolveMdSpanStyle(style, colors, typography, isHeading)
-        }
-
-private fun resolveSemanticSpanStyle(
-    role: MdLdSemanticRole,
-    colors: LavaColors,
-): SpanStyle {
-    val fgColor =
-        when (role) {
-            MdLdSemanticRole.Subject -> colors.pillSubjectForeground
-            MdLdSemanticRole.Predicate -> colors.pillPredicateForeground
-            MdLdSemanticRole.ClassAnnotation -> colors.pillClassForeground
-        }
-    return SpanStyle(color = fgColor, fontWeight = FontWeight.Medium)
-}
-
-private fun resolveMdSpanStyle(
-    style: MdSpanStyle,
-    colors: LavaColors,
-    typography: LavaTypography,
-    isHeading: Boolean,
-): SpanStyle =
-    when (style) {
-        MdSpanStyle.Bold ->
-            SpanStyle(fontWeight = if (isHeading) FontWeight.Black else FontWeight.Bold)
-        MdSpanStyle.Italic -> SpanStyle(fontStyle = FontStyle.Italic)
-        MdSpanStyle.Underline -> SpanStyle(textDecoration = TextDecoration.Underline)
-        MdSpanStyle.Strikethrough -> SpanStyle(textDecoration = TextDecoration.LineThrough)
-        is MdSpanStyle.Highlight ->
-            SpanStyle(background = style.color.toThumbnailBackgroundColor(colors))
-        MdSpanStyle.InlineCode ->
-            SpanStyle(
-                fontFamily = typography.codeMono.fontFamily,
-                fontFeatureSettings = typography.codeMono.fontFeatureSettings,
-                background = colors.surfaceElevated,
-            )
-        is MdSpanStyle.Link ->
-            SpanStyle(
-                color = colors.accentPrimary,
-                textDecoration = TextDecoration.Underline,
-            )
-    }
-
-private fun MdHighlightColor.toThumbnailBackgroundColor(colors: LavaColors): Color =
-    when (this) {
-        MdHighlightColor.Yellow -> colors.highlightYellow
-        MdHighlightColor.Green -> colors.highlightGreen
-        MdHighlightColor.Blue -> colors.highlightBlue
-        MdHighlightColor.Pink -> colors.highlightPink
-        MdHighlightColor.Purple -> colors.highlightPurple
-        MdHighlightColor.Orange -> colors.highlightOrange
-    }
-
-private fun thumbnailCalloutAccentColor(kind: MdCalloutKind, colors: LavaColors): Color =
-    when (kind) {
-        MdCalloutKind.Note -> colors.accentPrimary
-        MdCalloutKind.Tip -> colors.syncSynced
-        MdCalloutKind.Info -> colors.pillSubjectForeground
-        MdCalloutKind.Warning -> colors.syncConnecting
-        MdCalloutKind.Danger -> colors.error
-    }
+@Composable
+private fun rememberThumbnailCache(): ThumbnailDocumentCache =
+    LocalThumbnailCache.current ?: remember { ThumbnailDocumentCache() }
 
 @Composable
 private fun DocumentContentThumbnail(
@@ -2091,21 +1913,37 @@ private fun DocumentContentThumbnail(
     isPreview: Boolean,
     compact: Boolean,
     modifier: Modifier = Modifier,
+    docId: String? = null,
     docTypeId: String? = null,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
+    val thumbnailCache = rememberThumbnailCache()
+    val palette =
+        remember(thumbnailCache, colors, typography, compact) {
+            thumbnailCache.getStylePalette(
+                colors = colors,
+                typography = typography,
+                compact = compact,
+            )
+        }
 
-    val blocks =
-        remember(previewText, docTypeId) {
+    val preparedBlocks =
+        remember(thumbnailCache, docId, previewText, docTypeId, colors, typography) {
             if (previewText.isNullOrBlank()) {
                 emptyList()
             } else {
-                parseThumbnailBlocks(previewText = previewText, docTypeId = docTypeId)
+                thumbnailCache.getOrCompute(
+                    docId = docId,
+                    previewText = previewText,
+                    docTypeId = docTypeId,
+                    colors = colors,
+                    typography = typography,
+                )
             }
         }
 
-    if (blocks.isEmpty()) {
+    if (preparedBlocks.isEmpty()) {
         if (isPreview && !compact) {
             LavaText(
                 text = "Preview",
@@ -2116,105 +1954,142 @@ private fun DocumentContentThumbnail(
                 modifier = modifier,
             )
         } else {
-            ThumbnailSkeletonLines(compact = compact, modifier = modifier)
+            ThumbnailSkeletonLines(palette = palette, modifier = modifier)
         }
         return
     }
 
-    Column(
-        modifier = modifier.wrapContentHeight(align = Alignment.Top, unbounded = true),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 2.dp),
+    ThumbnailClippedColumn(
+        blockSpacing = palette.blockSpacing,
+        modifier = modifier,
     ) {
-        for (block in blocks) {
-            ThumbnailBlockItem(block = block, compact = compact)
+        for (prepared in preparedBlocks) {
+            ThumbnailBlockItem(prepared = prepared, palette = palette)
+        }
+    }
+}
+
+/**
+ * Vertical thumbnail layout that stops measuring and placing blocks once the clipped card height is
+ * filled, avoiding off-screen text shaping and drawing while keeping composed blocks intact.
+ */
+@Composable
+private fun ThumbnailClippedColumn(
+    blockSpacing: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Layout(
+        content = content,
+        modifier = modifier.clipToBounds(),
+    ) { measurables, constraints ->
+        val maxWidth = constraints.maxWidth
+        val maxHeight = constraints.maxHeight
+        val hasBoundedHeight = constraints.hasBoundedHeight
+        val spacingPx = blockSpacing.roundToPx()
+        val childConstraints = Constraints(maxWidth = maxWidth)
+
+        val placeables = ArrayList<Placeable>(minOf(measurables.size, 32))
+        var y = 0
+        var maxChildWidth = 0
+        for (i in measurables.indices) {
+            if (hasBoundedHeight && y >= maxHeight) break
+            val placeable = measurables[i].measure(childConstraints)
+            placeables.add(placeable)
+            if (placeable.width > maxChildWidth) {
+                maxChildWidth = placeable.width
+            }
+            y += placeable.height + spacingPx
+        }
+
+        val layoutWidth = if (constraints.hasBoundedWidth) maxWidth else maxChildWidth
+        val layoutHeight = if (hasBoundedHeight) maxHeight else (y - spacingPx).coerceAtLeast(0)
+        layout(layoutWidth, layoutHeight) {
+            var offsetY = 0
+            for (placeable in placeables) {
+                placeable.placeRelative(0, offsetY)
+                offsetY += placeable.height + spacingPx
+            }
         }
     }
 }
 
 @Composable
 private fun ThumbnailBlockItem(
-    block: ThumbnailBlock,
-    compact: Boolean,
+    prepared: PreparedThumbnailBlock,
+    palette: ThumbnailStylePalette,
 ) {
-    val colors = LavaTheme.colors
-    val scale = if (compact) 0.42f else 0.58f
-    val steps = block.projection.steps
+    val block = prepared.block
+    if (!block.hasWrappers) {
+        ThumbnailBlockLeafContent(prepared = prepared, palette = palette)
+        return
+    }
 
-    val openedCallout =
-        steps.firstOrNull { it.wrapper is MdBlockWrapper.Callout && it.opensNewContainer }?.wrapper
-            as? MdBlockWrapper.Callout
-    val activeCallout =
-        steps.lastOrNull { it.wrapper is MdBlockWrapper.Callout }?.wrapper
-            as? MdBlockWrapper.Callout
-    val calloutAccent = activeCallout?.kind?.let { thumbnailCalloutAccentColor(it, colors) }
-    val blockquoteSteps = steps.filter { it.wrapper is MdBlockWrapper.Blockquote }
-    val quoteStepWidth = if (compact) 4.dp else 6.dp
     val containerModifier =
         thumbnailBlockContainerModifier(
-            calloutAccent = calloutAccent,
-            blockquoteSteps = blockquoteSteps,
-            quoteBarColor = colors.accentPrimary.copy(alpha = 0.6f),
-            quoteStepWidth = quoteStepWidth,
-            compact = compact,
+            activeCallout = block.activeCallout,
+            blockquoteDepths = block.blockquoteDepths,
+            palette = palette,
         )
+    val openedCallout = block.openedCallout
 
     Row(
         modifier = containerModifier,
         verticalAlignment = Alignment.Top,
     ) {
-        ThumbnailWrapperGutters(
-            steps = steps,
-            quoteStepWidth = quoteStepWidth,
-            compact = compact,
-            scale = scale,
-        )
+        if (block.gutters.isNotEmpty()) {
+            ThumbnailWrapperGutters(gutters = block.gutters, palette = palette)
+        }
 
-        Column(modifier = Modifier.weight(1f)) {
-            if (openedCallout != null) {
-                ThumbnailCalloutHeader(kind = openedCallout.kind, scale = scale)
+        if (openedCallout != null) {
+            Column(modifier = Modifier.weight(1f)) {
+                ThumbnailCalloutHeader(kind = openedCallout, palette = palette)
+                ThumbnailBlockLeafContent(prepared = prepared, palette = palette)
             }
+        } else {
             ThumbnailBlockLeafContent(
-                block = block,
-                compact = compact,
-                scale = scale,
-                isQuoteOnly = blockquoteSteps.isNotEmpty() && calloutAccent == null,
+                prepared = prepared,
+                palette = palette,
+                modifier = Modifier.weight(1f),
             )
         }
     }
 }
 
 private fun thumbnailBlockContainerModifier(
-    calloutAccent: Color?,
-    blockquoteSteps: List<WrapperStepProjection>,
-    quoteBarColor: Color,
-    quoteStepWidth: Dp,
-    compact: Boolean,
+    activeCallout: MdCalloutKind?,
+    blockquoteDepths: List<Int>,
+    palette: ThumbnailStylePalette,
 ): Modifier {
     val base = Modifier.fillMaxWidth()
     return when {
-        calloutAccent != null -> {
-            val corner = RoundedCornerShape(if (compact) 2.dp else 3.dp)
+        activeCallout != null -> {
+            val bgColor = palette.calloutBackgroundColors.getValue(activeCallout)
+            val borderColor = palette.calloutBorderColors.getValue(activeCallout)
             base
-                .clip(corner)
-                .background(calloutAccent.copy(alpha = 0.08f))
+                .clip(palette.calloutShape)
+                .background(bgColor)
                 .border(
-                    width = if (compact) 0.5.dp else 1.dp,
-                    color = calloutAccent.copy(alpha = 0.3f),
-                    shape = corner,
+                    width = palette.calloutBorderWidth,
+                    color = borderColor,
+                    shape = palette.calloutShape,
                 )
-                .padding(if (compact) 2.dp else 3.dp)
+                .padding(palette.calloutPadding)
         }
-        blockquoteSteps.isNotEmpty() -> {
-            val quoteBarWidth = if (compact) 1.dp else 2.dp
+        blockquoteDepths.isNotEmpty() -> {
+            val quoteBarWidth = palette.quoteBarWidth
+            val quoteStepWidth = palette.quoteStepWidth
+            val quoteBarColor = palette.quoteBarColor
             base.drawBehind {
                 val barW = quoteBarWidth.toPx()
                 val stepW = quoteStepWidth.toPx()
-                for (step in blockquoteSteps) {
+                val cornerRadius = CornerRadius(barW / 2f)
+                for (depth in blockquoteDepths) {
                     drawRoundRect(
                         color = quoteBarColor,
-                        topLeft = Offset(step.depth * stepW, 0f),
+                        topLeft = Offset(depth * stepW, 0f),
                         size = Size(barW, size.height),
-                        cornerRadius = CornerRadius(barW / 2f),
+                        cornerRadius = cornerRadius,
                     )
                 }
             }
@@ -2225,26 +2100,22 @@ private fun thumbnailBlockContainerModifier(
 
 @Composable
 private fun ThumbnailWrapperGutters(
-    steps: List<WrapperStepProjection>,
-    quoteStepWidth: Dp,
-    compact: Boolean,
-    scale: Float,
+    gutters: List<ThumbnailGutter>,
+    palette: ThumbnailStylePalette,
 ) {
-    for (step in steps) {
-        when (val w = step.wrapper) {
-            is MdBlockWrapper.Blockquote -> Spacer(modifier = Modifier.width(quoteStepWidth))
-            is MdBlockWrapper.Callout -> Unit
-            is MdBlockWrapper.ListItem -> {
-                if (step.depth > 0) {
-                    Spacer(modifier = Modifier.width(quoteStepWidth * step.depth))
-                }
-                ThumbnailListMarker(
-                    wrapper = w,
-                    opensNewContainer = step.opensNewContainer,
-                    compact = compact,
-                    scale = scale,
-                )
-            }
+    for (gutter in gutters) {
+        when (gutter) {
+            ThumbnailGutter.BlockquoteSpacer ->
+                Spacer(modifier = Modifier.width(palette.quoteStepWidth))
+            is ThumbnailGutter.ListIndentSpacer ->
+                Spacer(modifier = Modifier.width(palette.quoteStepWidth * gutter.depth))
+            ThumbnailGutter.ListContinuationSpacer ->
+                Spacer(modifier = Modifier.width(palette.continuationSpacerWidth))
+            ThumbnailGutter.BulletMarker -> ThumbnailBulletMarker(palette = palette)
+            is ThumbnailGutter.OrderedMarker ->
+                ThumbnailOrderedMarker(ordinal = gutter.ordinal, palette = palette)
+            is ThumbnailGutter.TaskMarker ->
+                ThumbnailTaskMarker(isChecked = gutter.isChecked, palette = palette)
         }
     }
 }
@@ -2252,268 +2123,160 @@ private fun ThumbnailWrapperGutters(
 @Composable
 private fun ThumbnailCalloutHeader(
     kind: MdCalloutKind,
-    scale: Float,
+    palette: ThumbnailStylePalette,
 ) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-    val fontSize = typography.labelSmall.fontSize * scale * 0.85f
     BasicText(
         text = kind.name.uppercase(),
-        style =
-            typography.labelSmall.copy(
-                fontSize = fontSize,
-                lineHeight = fontSize * 1.2f,
-                fontWeight = FontWeight.Bold,
-                color = thumbnailCalloutAccentColor(kind, colors),
-            ),
+        style = palette.calloutHeaderStyles.getValue(kind),
     )
 }
 
 @Composable
 private fun ThumbnailBlockLeafContent(
-    block: ThumbnailBlock,
-    compact: Boolean,
-    scale: Float,
-    isQuoteOnly: Boolean,
+    prepared: PreparedThumbnailBlock,
+    palette: ThumbnailStylePalette,
+    modifier: Modifier = Modifier,
 ) {
+    val block = prepared.block
     when (val kind = block.kind) {
-        is MdBlockKind.HorizontalRule -> ThumbnailHorizontalRule(compact = compact)
+        is MdBlockKind.HorizontalRule ->
+            ThumbnailHorizontalRule(palette = palette, modifier = modifier)
         is MdBlockKind.CodeBlock ->
-            ThumbnailCodeBlock(text = block.plainText, compact = compact, scale = scale)
+            ThumbnailCodeBlock(text = block.plainText, palette = palette, modifier = modifier)
         is MdBlockKind.Heading ->
-            ThumbnailHeadingBlock(block = block, level = kind.level, scale = scale)
-        else -> ThumbnailParagraphBlock(block = block, scale = scale, isQuoteOnly = isQuoteOnly)
+            ThumbnailStyledText(
+                plainText = block.plainText,
+                annotated = prepared.annotated,
+                style = palette.headingStyle(kind.level),
+                modifier = modifier,
+            )
+        else ->
+            ThumbnailStyledText(
+                plainText = block.plainText,
+                annotated = prepared.annotated,
+                style =
+                    if (block.isQuoteOnly) palette.quoteParagraphStyle else palette.paragraphStyle,
+                modifier = modifier,
+            )
     }
 }
 
 @Composable
-private fun ThumbnailHorizontalRule(compact: Boolean) {
+private fun ThumbnailStyledText(
+    plainText: String,
+    annotated: AnnotatedString?,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+) {
+    if (annotated != null) {
+        BasicText(text = annotated, style = style, modifier = modifier)
+    } else {
+        BasicText(text = plainText, style = style, modifier = modifier)
+    }
+}
+
+@Composable
+private fun ThumbnailHorizontalRule(
+    palette: ThumbnailStylePalette,
+    modifier: Modifier = Modifier,
+) {
     Box(
         modifier =
-            Modifier.fillMaxWidth()
-                .padding(vertical = if (compact) 2.dp else 3.dp)
-                .height(if (compact) 0.5.dp else 1.dp)
-                .background(LavaTheme.colors.borderDefault),
+            modifier
+                .fillMaxWidth()
+                .padding(vertical = palette.hrPaddingVertical)
+                .height(palette.hrHeight)
+                .background(palette.hrColor),
     )
 }
 
 @Composable
 private fun ThumbnailCodeBlock(
     text: String,
-    compact: Boolean,
-    scale: Float,
+    palette: ThumbnailStylePalette,
+    modifier: Modifier = Modifier,
 ) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-    val fontSize = typography.labelSmall.fontSize * scale * 0.92f
     Box(
         modifier =
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(2.dp))
-                .background(colors.surfaceElevated)
+            modifier
+                .fillMaxWidth()
+                .clip(palette.codeShape)
+                .background(palette.codeBackgroundColor)
                 .padding(
-                    horizontal = if (compact) 2.dp else 3.dp,
-                    vertical = if (compact) 1.dp else 2.dp,
+                    horizontal = palette.codeHorizontalPadding,
+                    vertical = palette.codeVerticalPadding,
                 ),
     ) {
         BasicText(
             text = text,
-            style =
-                typography.codeMono.copy(
-                    fontSize = fontSize,
-                    lineHeight = fontSize * 1.3f,
-                    color = colors.textSecondary,
-                ),
+            style = palette.codeStyle,
         )
     }
 }
 
 @Composable
-private fun ThumbnailHeadingBlock(
-    block: ThumbnailBlock,
-    level: Int,
-    scale: Float,
-) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-    val headingFactor =
-        when (level) {
-            1 -> 1.25f
-            2 -> 1.15f
-            3 -> 1.08f
-            else -> 1.0f
-        }
-    val fontSize = typography.labelSmall.fontSize * scale * headingFactor
-    val annotated =
-        remember(block.plainText, block.inlineSpans, colors, typography) {
-            buildThumbnailAnnotatedString(
-                plainText = block.plainText,
-                inlineSpans = block.inlineSpans,
-                colors = colors,
-                typography = typography,
-                isHeading = true,
-            )
-        }
-    BasicText(
-        text = annotated,
-        style =
-            typography.labelSmall.copy(
-                fontSize = fontSize,
-                lineHeight = fontSize * 1.25f,
-                fontWeight = FontWeight.Bold,
-                color = colors.textPrimary,
-            ),
-    )
-}
-
-@Composable
-private fun ThumbnailParagraphBlock(
-    block: ThumbnailBlock,
-    scale: Float,
-    isQuoteOnly: Boolean,
-) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-    val fontSize = typography.labelSmall.fontSize * scale
-    val annotated =
-        remember(block.plainText, block.inlineSpans, colors, typography) {
-            buildThumbnailAnnotatedString(
-                plainText = block.plainText,
-                inlineSpans = block.inlineSpans,
-                colors = colors,
-                typography = typography,
-                isHeading = false,
-            )
-        }
-    BasicText(
-        text = annotated,
-        style =
-            typography.labelSmall.copy(
-                fontSize = fontSize,
-                lineHeight = fontSize * 1.25f,
-                fontStyle = if (isQuoteOnly) FontStyle.Italic else FontStyle.Normal,
-                color =
-                    if (isQuoteOnly) colors.textSecondary
-                    else colors.textPrimary.copy(alpha = 0.78f),
-            ),
-    )
-}
-
-@Composable
-private fun ThumbnailListMarker(
-    wrapper: MdBlockWrapper.ListItem,
-    opensNewContainer: Boolean,
-    compact: Boolean,
-    scale: Float,
-) {
-    val markerGap = if (compact) 2.dp else 3.dp
-    if (!opensNewContainer) {
-        Spacer(modifier = Modifier.width(if (compact) 4.dp else 6.dp))
-        return
-    }
-
-    when (wrapper.kind) {
-        MdListKind.Bullet -> ThumbnailBulletMarker(compact = compact, markerGap = markerGap)
-        MdListKind.Ordered ->
-            ThumbnailOrderedMarker(
-                ordinal = wrapper.ordinal ?: 1,
-                scale = scale,
-                markerGap = markerGap,
-            )
-        MdListKind.Task ->
-            ThumbnailTaskMarker(
-                isChecked = wrapper.checked == true,
-                compact = compact,
-                markerGap = markerGap,
-            )
-    }
-}
-
-@Composable
 private fun ThumbnailBulletMarker(
-    compact: Boolean,
-    markerGap: Dp,
+    palette: ThumbnailStylePalette,
 ) {
-    val dotSize = if (compact) 2.dp else 3.dp
     Box(
         modifier =
-            Modifier.padding(
-                    top = if (compact) 2.dp else 3.dp,
-                    end = markerGap,
-                )
-                .size(dotSize)
+            Modifier.padding(top = palette.bulletTopPadding, end = palette.markerGap)
+                .size(palette.bulletDotSize)
                 .clip(CircleShape)
-                .background(LavaTheme.colors.textMuted),
+                .background(palette.bulletColor),
     )
 }
 
 @Composable
 private fun ThumbnailOrderedMarker(
     ordinal: Int,
-    scale: Float,
-    markerGap: Dp,
+    palette: ThumbnailStylePalette,
 ) {
-    val typography = LavaTheme.typography
-    val fontSize = typography.labelSmall.fontSize * scale
     BasicText(
         text = "$ordinal.",
-        style =
-            typography.labelSmall.copy(
-                fontSize = fontSize,
-                lineHeight = fontSize * 1.25f,
-                fontWeight = FontWeight.Medium,
-                color = LavaTheme.colors.textMuted,
-            ),
-        modifier = Modifier.padding(end = markerGap),
+        style = palette.orderedMarkerStyle,
+        modifier = Modifier.padding(end = palette.markerGap),
     )
 }
 
 @Composable
 private fun ThumbnailTaskMarker(
     isChecked: Boolean,
-    compact: Boolean,
-    markerGap: Dp,
+    palette: ThumbnailStylePalette,
 ) {
-    val colors = LavaTheme.colors
-    val boxSize = if (compact) 3.dp else 5.dp
-    val accent = if (isChecked) colors.accentPrimary else colors.textMuted
+    val accent = if (isChecked) palette.taskCheckedColor else palette.taskUncheckedColor
     Box(
         modifier =
-            Modifier.padding(
-                    top = if (compact) 1.5.dp else 2.dp,
-                    end = markerGap,
-                )
-                .size(boxSize)
-                .clip(RoundedCornerShape(1.dp))
-                .background(if (isChecked) colors.accentPrimary else Color.Transparent)
+            Modifier.padding(top = palette.taskTopPadding, end = palette.markerGap)
+                .size(palette.taskBoxSize)
+                .clip(palette.taskShape)
+                .background(if (isChecked) palette.taskCheckedColor else Color.Transparent)
                 .border(
-                    width = if (compact) 0.5.dp else 0.75.dp,
+                    width = palette.taskBorderWidth,
                     color = accent,
-                    shape = RoundedCornerShape(1.dp),
+                    shape = palette.taskShape,
                 ),
     )
 }
 
 @Composable
 private fun ThumbnailSkeletonLines(
-    compact: Boolean,
+    palette: ThumbnailStylePalette,
     modifier: Modifier = Modifier,
 ) {
-    val barColor = LavaTheme.colors.borderSubtle.copy(alpha = 0.75f)
-    val barHeight = if (compact) 3.dp else 5.dp
-    val fractions = if (compact) listOf(0.8f, 0.55f) else listOf(0.55f, 0.92f, 0.84f, 0.70f)
+    val fractions = if (palette.compact) CompactSkeletonFractions else RegularSkeletonFractions
 
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp),
+        verticalArrangement = Arrangement.spacedBy(palette.skeletonSpacing),
     ) {
         for (fraction in fractions) {
             Box(
                 modifier =
                     Modifier.fillMaxWidth(fraction)
-                        .height(barHeight)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(barColor),
+                        .height(palette.skeletonBarHeight)
+                        .clip(palette.skeletonShape)
+                        .background(palette.skeletonBarColor),
             )
         }
     }
