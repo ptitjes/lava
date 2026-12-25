@@ -1932,6 +1932,70 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         assertEquals(listOf("tab-3", "tab-1", "tab-2"), groups.single().tabIds)
     }
 
+    composeUiTest("OpenedDocumentsOverviewSheet locks bottom sheet while dragging a document card") {
+        val tab1 = EditorTab(id = "tab-1", rootId = RootId("root-1"), docId = DocId("doc-1"), title = "One.md")
+        val tab2 = EditorTab(id = "tab-2", rootId = RootId("root-1"), docId = DocId("doc-2"), title = "Two.md")
+        val tab3 = EditorTab(id = "tab-3", rootId = RootId("root-1"), docId = DocId("doc-3"), title = "Three.md")
+        var dismissed = false
+
+        setContent {
+            LavaTheme {
+                OpenedDocumentsOverviewSheet(
+                    tabs = listOf(tab1, tab2, tab3),
+                    activeTabId = "tab-1",
+                    onSelectTab = {},
+                    onCloseTab = {},
+                    onTogglePinTab = {},
+                    onCloseAllTabs = {},
+                    onNewDocument = {},
+                    onDismiss = { dismissed = true },
+                )
+            }
+        }
+
+        waitForIdle()
+        val initialHeaderBounds = onNode(androidx.compose.ui.test.hasText("Opened Documents (3)")).getUnclippedBoundsInRoot()
+
+        // Start a long-press drag on One.md and move it around (including far downward).
+        onNode(androidx.compose.ui.test.hasText("One.md")).performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100L)
+            moveBy(androidx.compose.ui.geometry.Offset(0f, 300f))
+        }
+        waitForIdle()
+
+        // While dragging a card with pointer 0, attempting to drag the sheet header down with
+        // pointer 1 must neither move nor dismiss it.
+        onNode(androidx.compose.ui.test.hasText("Opened Documents (3)")).performTouchInput {
+            down(pointerId = 1, position = center)
+            moveTo(pointerId = 1, position = androidx.compose.ui.geometry.Offset(center.x, center.y + 150f))
+            moveTo(pointerId = 1, position = androidx.compose.ui.geometry.Offset(center.x, center.y + 300f))
+            moveTo(pointerId = 1, position = androidx.compose.ui.geometry.Offset(center.x, center.y + 400f))
+            up(pointerId = 1)
+        }
+        waitForIdle()
+
+        val duringDragHeaderBounds = onNode(androidx.compose.ui.test.hasText("Opened Documents (3)")).getUnclippedBoundsInRoot()
+        assertEquals(
+            initialHeaderBounds.top.value,
+            duringDragHeaderBounds.top.value,
+            0.5f,
+            "Bottom sheet must not move while dragging a document card",
+        )
+        assertTrue(!dismissed, "Bottom sheet must not dismiss while dragging a document card")
+
+        // Release the dragged card; sheet gestures should be unlocked again.
+        onNode(androidx.compose.ui.test.hasText("One.md")).performTouchInput { up() }
+        waitForIdle()
+
+        onNode(androidx.compose.ui.test.hasText("Opened Documents (3)")).performTouchInput {
+            swipeDown(startY = center.y, endY = center.y + 500f)
+        }
+        waitForIdle()
+
+        assertTrue(dismissed, "Bottom sheet should dismiss via swipe down after card drag ends")
+    }
+
     test("WorkbenchPresenter populates tabContentPreviews for open documents") {
         val coordinator = InMemoryWorkbenchWindowCoordinator()
         coordinator.openTab(RootId("root-1"), DocId("doc-1"), "Document 1.md")
