@@ -1555,7 +1555,7 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                     documentPreviews = mapOf(
                         "doc-1" to "# Overview\nFirst grouped note",
                         "doc-2" to "API contract details",
-                        "doc-3" to "# Architecture\n- Event sourcing\nBody summary line",
+                        "doc-3" to "# Architecture\n- Event sourcing\n\nBody summary line",
                     ),
                     tabGroups = listOf(group),
                     onSelectTab = {},
@@ -2092,6 +2092,143 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             assertEquals("# Doc One\n- Updated item", state.tabContentPreviews["doc-1"])
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    test("WorkbenchPresenter preserves full preview content beyond 600 characters") {
+        val longDoc = (1..40).joinToString("\n\n") { i ->
+            "Paragraph $i with <mark data-color=\"pink\">important detail number $i</mark> for thumbnail."
+        }
+        assertTrue(longDoc.length > 600, "Fixture must exceed the old 600-character preview cap")
+        val coordinator = InMemoryWorkbenchWindowCoordinator()
+        coordinator.openTab(RootId("root-1"), DocId("doc-long"), "Long.md")
+
+        val presenter = WorkbenchPresenter(
+            treeStore = mockTreeStore(initialRoots = listOf(RootItemState(RootId("root-1"), "Personal"))),
+            documentStore = mockDocumentStore(
+                documentTexts = mapOf(DocId("doc-long") to longDoc),
+            ),
+            searchQueryService = mockSearchQueryService(),
+            networkDiagnosticsService = mockNetworkDiagnosticsService(),
+            coordinator = coordinator,
+            screen = WorkbenchScreen(initialRootId = "root-1", initialDocId = "doc-long"),
+        )
+
+        presenter.test {
+            var state = awaitItem()
+            while ("doc-long" !in state.tabContentPreviews) {
+                state = awaitItem()
+            }
+            assertEquals(longDoc, state.tabContentPreviews["doc-long"])
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    composeUiTest("OpenedDocumentsOverviewSheet thumbnails render all content, color highlights, and wrapped text") {
+        val tab1 = EditorTab(
+            id = "tab-1",
+            rootId = RootId("root-1"),
+            docId = DocId("doc-1"),
+            title = "Highlights.md",
+            docTypeId = io.github.ptitjes.lava.core.document.DocTypeIds.MARKDOWN,
+        )
+        val tab2 = EditorTab(
+            id = "tab-2",
+            rootId = RootId("root-1"),
+            docId = DocId("doc-2"),
+            title = "GroupedLong.md",
+            docTypeId = io.github.ptitjes.lava.core.document.DocTypeIds.MARKDOWN,
+        )
+        val group = DocumentTabGroup(id = "group-1", name = "Notes", tabIds = listOf("tab-2"))
+
+        val longWrappedParagraph =
+            "This is a deliberately long paragraph that should wrap across multiple lines inside the square thumbnail card instead of being truncated with an ellipsis."
+        val highlightedLine =
+            "Highlights: <mark data-color=\"yellow\">Urgent</mark> and <mark data-color=\"green\">Done</mark> and <mark data-color=\"blue\">Info</mark>"
+        val trailingLines = (1..20).joinToString("\n\n") { "Section line $it" }
+        val doc1Content = "# Full Note\n\n$longWrappedParagraph\n\n$highlightedLine\n\n$trailingLines"
+        val doc2Content = (1..12).joinToString("\n\n") { "Mini tile line $it" }
+        lateinit var themeColors: io.github.ptitjes.lava.ui.theme.LavaColors
+
+        setContent {
+            LavaTheme {
+                themeColors = LavaTheme.colors
+                OpenedDocumentsOverviewSheet(
+                    tabs = listOf(tab1, tab2),
+                    activeTabId = "tab-1",
+                    documentPreviews = mapOf(
+                        "doc-1" to doc1Content,
+                        "doc-2" to doc2Content,
+                    ),
+                    tabGroups = listOf(group),
+                    onSelectTab = {},
+                    onCloseTab = {},
+                    onTogglePinTab = {},
+                    onCloseAllTabs = {},
+                    onNewDocument = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        waitForIdle()
+
+        // Raw <mark> tags must be parsed out rather than displayed verbatim
+        onNode(androidx.compose.ui.test.hasText("<mark", substring = true)).assertDoesNotExist()
+
+        // All lines beyond the previous 16-line / 8-line limits are rendered
+        onNode(androidx.compose.ui.test.hasText("Section line 20"), useUnmergedTree = true).assertExists()
+        onNode(androidx.compose.ui.test.hasText("Mini tile line 12"), useUnmergedTree = true).assertExists()
+
+        // Color highlights are applied as AnnotatedString SpanStyle backgrounds
+        val highlightLayouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        val highlightNode = onNode(
+            androidx.compose.ui.test.hasText("Highlights:", substring = true),
+            useUnmergedTree = true,
+        ).fetchSemanticsNode()
+        assertTrue(
+            highlightNode.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(highlightLayouts) == true,
+            "Expected GetTextLayoutResult action to succeed for highlighted line",
+        )
+        val highlightResult = highlightLayouts.firstOrNull()
+        assertNotNull(highlightResult, "Expected TextLayoutResult for highlighted line")
+        val renderedText = highlightResult.layoutInput.text
+        assertEquals("Highlights: Urgent and Done and Info", renderedText.text)
+        val spanBackgrounds = renderedText.spanStyles.map { span ->
+            renderedText.text.substring(span.start, span.end) to span.item.background
+        }
+        assertTrue(
+            ("Urgent" to themeColors.highlightYellow) in spanBackgrounds,
+            "Expected yellow highlight on 'Urgent', got $spanBackgrounds",
+        )
+        assertTrue(
+            ("Done" to themeColors.highlightGreen) in spanBackgrounds,
+            "Expected green highlight on 'Done', got $spanBackgrounds",
+        )
+        assertTrue(
+            ("Info" to themeColors.highlightBlue) in spanBackgrounds,
+            "Expected blue highlight on 'Info', got $spanBackgrounds",
+        )
+
+        // Long paragraph wraps onto multiple lines instead of single-line ellipsis
+        val wrapLayouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        val wrapNode = onNode(
+            androidx.compose.ui.test.hasText(longWrappedParagraph),
+            useUnmergedTree = true,
+        ).fetchSemanticsNode()
+        assertTrue(
+            wrapNode.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(wrapLayouts) == true,
+            "Expected GetTextLayoutResult action to succeed for wrapped paragraph",
+        )
+        val wrapResult = wrapLayouts.firstOrNull()
+        assertNotNull(wrapResult, "Expected TextLayoutResult for wrapped paragraph")
+        assertTrue(
+            wrapResult.lineCount > 1,
+            "Expected long thumbnail paragraph to wrap across multiple lines, got ${wrapResult.lineCount}",
+        )
+        assertFalse(
+            wrapResult.isLineEllipsized(0),
+            "Expected thumbnail paragraph not to be ellipsized",
+        )
     }
 
     composeUiTest("OpenedDocumentsOverviewSheet shows activeDocumentTitle fallback instead of raw docId and opens New Document picker sheet") {
