@@ -21,16 +21,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -54,11 +57,13 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.core.foundation.DocId
@@ -88,6 +93,7 @@ import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowAddIcon
 import io.github.ptitjes.lava.ui.screens.workbench.TrashIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 private val GroupHeaderColors: List<Color> =
@@ -118,6 +124,8 @@ private val PinButtonSize = 24.dp
 private val PinButtonCornerRadius = 6.dp
 private val PinIconSize = 16.dp
 private val DropTargetBorderWidth = 2.dp
+private val InsertionBarWidth = 2.dp
+private const val EDGE_DROP_FRACTION = 0.2f
 private const val SWIPE_DISMISS_THRESHOLD_FRACTION = 0.4f
 private val MinSwipeDismissDp = 72.dp
 private const val SWIPE_DISMISS_ANIM_DURATION_MS = 180
@@ -127,10 +135,48 @@ private const val THUMBNAIL_ASPECT_RATIO = 1f
 private const val THUMBNAIL_MAX_LINES = 16
 private const val MINI_THUMBNAIL_MAX_LINES = 8
 
+private sealed interface OverviewGridItem {
+    val key: String
+
+    data class Group(
+        val group: DocumentTabGroup,
+        val tabs: List<EditorTab>,
+    ) : OverviewGridItem {
+        override val key: String = groupGridKey(group.id)
+    }
+
+    data class Document(val tab: EditorTab) : OverviewGridItem {
+        override val key: String = tabGridKey(tab.id)
+    }
+}
+
+private enum class InsertionSide {
+    LEFT,
+    RIGHT,
+}
+
+private sealed interface OverviewDropTarget {
+    data class OnDocument(val targetKey: String, val targetTab: EditorTab) : OverviewDropTarget
+
+    data class OnGroup(val targetKey: String, val targetGroup: DocumentTabGroup) :
+        OverviewDropTarget
+
+    data class Between(
+        val anchorKey: String,
+        val side: InsertionSide,
+        val insertIndex: Int,
+        val barRectInRoot: Rect,
+    ) : OverviewDropTarget
+}
+
+private fun groupGridKey(groupId: String): String = "group:$groupId"
+
+private fun tabGridKey(tabId: String): String = "tab:$tabId"
+
 /**
  * Modal bottom sheet presenting a 2-column grid overview of all opened documents with
- * Firefox-for-Android-style document grouping, content thumbnails, long-press drag-to-group, and
- * swipe-to-close gestures.
+ * Firefox-for-Android-style document grouping, content thumbnails, long-press drag-to-group and
+ * drag-to-reorder gestures, and swipe-to-close gestures.
  */
 @Composable
 public fun OpenedDocumentsOverviewSheet(
@@ -152,6 +198,8 @@ public fun OpenedDocumentsOverviewSheet(
     onCreateDocument: (title: String, docTypeId: String) -> Unit = { _, _ -> onNewDocument() },
     tabGroups: List<DocumentTabGroup> = emptyList(),
     onTabGroupsChange: (List<DocumentTabGroup>) -> Unit = {},
+    itemOrder: List<String>? = null,
+    onItemOrderChange: ((List<String>) -> Unit)? = null,
 ) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
@@ -159,6 +207,12 @@ public fun OpenedDocumentsOverviewSheet(
     var expandedGroupId by remember { mutableStateOf<String?>(null) }
     var isNewDocSheetOpen by remember { mutableStateOf(false) }
     var pendingGroupPair by remember { mutableStateOf<Pair<EditorTab, EditorTab>?>(null) }
+    var localItemOrder by remember { mutableStateOf<List<String>>(emptyList()) }
+    val effectiveItemOrder = itemOrder ?: localItemOrder
+    val updateItemOrder: (List<String>) -> Unit = { updated ->
+        localItemOrder = updated
+        onItemOrderChange?.invoke(updated)
+    }
 
     val effectiveTabs =
         remember(tabs, activeDocId, activeRootId, activeDocTypeId, activeDocumentTitle) {
@@ -188,6 +242,16 @@ public fun OpenedDocumentsOverviewSheet(
     val ungroupedTabs =
         remember(effectiveTabs, groupedTabIds) {
             effectiveTabs.filter { it.id !in groupedTabIds }.sortedByDescending { it.isPinned }
+        }
+
+    val orderedItems =
+        remember(activeGroups, effectiveTabById, ungroupedTabs, effectiveItemOrder) {
+            resolveOrderedGridItems(
+                activeGroups = activeGroups,
+                effectiveTabById = effectiveTabById,
+                ungroupedTabs = ungroupedTabs,
+                savedOrder = effectiveItemOrder,
+            )
         }
 
     val currentActiveTab =
@@ -233,8 +297,7 @@ public fun OpenedDocumentsOverviewSheet(
             OverviewSheetContent(
                 effectiveTabs = effectiveTabs,
                 effectiveTabById = effectiveTabById,
-                activeGroups = activeGroups,
-                ungroupedTabs = ungroupedTabs,
+                orderedItems = orderedItems,
                 expandedGroup = expandedGroup,
                 currentActiveTabId = currentActiveTab?.id,
                 documentPreviews = documentPreviews,
@@ -250,6 +313,33 @@ public fun OpenedDocumentsOverviewSheet(
                 onRequestCreateGroup = { targetTab, draggedTab ->
                     pendingGroupPair = targetTab to draggedTab
                 },
+                onAddTabToGroup = { groupId, tabId ->
+                    onTabGroupsChange(addTabToGroup(tabGroups, groupId, tabId))
+                    val nextOrder =
+                        orderedItems.map { it.key }.filterNot { it == tabGridKey(tabId) }
+                    updateItemOrder(nextOrder)
+                },
+                onReorderItem = { sourceKey, insertIndex ->
+                    val currentKeys = orderedItems.map { it.key }
+                    val fromIndex = currentKeys.indexOf(sourceKey)
+                    val updatedOrder = moveItemToSlot(currentKeys, fromIndex, insertIndex)
+                    if (updatedOrder != currentKeys) {
+                        updateItemOrder(updatedOrder)
+                    }
+                },
+                onReorderGroupTab = { groupId, sourceTabId, insertIndex ->
+                    val updated =
+                        reorderGroupTabList(
+                            tabGroups = tabGroups,
+                            effectiveTabById = effectiveTabById,
+                            groupId = groupId,
+                            sourceTabId = sourceTabId,
+                            insertIndex = insertIndex,
+                        )
+                    if (updated != null) {
+                        onTabGroupsChange(updated)
+                    }
+                },
                 onRemoveTabFromGroup = { groupId, tabId ->
                     val updated = removeTabFromGroupList(tabGroups, groupId, tabId)
                     onTabGroupsChange(updated)
@@ -259,22 +349,30 @@ public fun OpenedDocumentsOverviewSheet(
         }
     }
 
-    val groupPair = pendingGroupPair
-    if (groupPair != null) {
-        val (targetTab, draggedTab) = groupPair
+    pendingGroupPair?.let { (targetTab, draggedTab) ->
         CreateGroupNameDialog(
             defaultName = "Group ${activeGroups.size + 1}",
             firstTabTitle = targetTab.title,
             secondTabTitle = draggedTab.title,
             onDismiss = { pendingGroupPair = null },
             onConfirm = { name ->
-                onTabGroupsChange(
+                val updatedGroups =
                     createGroupForTabs(
                         tabGroups = tabGroups,
                         tabIds = listOf(targetTab.id, draggedTab.id),
                         name = name,
-                    ),
-                )
+                    )
+                onTabGroupsChange(updatedGroups)
+                updatedGroups.lastOrNull()?.let { createdGroup ->
+                    updateItemOrder(
+                        replaceTabWithGroupInOrder(
+                            currentOrder = orderedItems.map { it.key },
+                            targetTabId = targetTab.id,
+                            draggedTabId = draggedTab.id,
+                            newGroupId = createdGroup.id,
+                        ),
+                    )
+                }
                 pendingGroupPair = null
             },
         )
@@ -352,6 +450,294 @@ private fun removeTabFromGroupList(
             if (g.id == groupId) g.copy(tabIds = g.tabIds.filterNot { it == tabId }) else g
         }
         .filter { it.tabIds.isNotEmpty() }
+
+private fun addTabToGroup(
+    tabGroups: List<DocumentTabGroup>,
+    groupId: String,
+    tabId: String,
+): List<DocumentTabGroup> =
+    tabGroups
+        .map { group ->
+            when {
+                group.id == groupId ->
+                    if (tabId in group.tabIds) group else group.copy(tabIds = group.tabIds + tabId)
+                tabId in group.tabIds -> group.copy(tabIds = group.tabIds.filterNot { it == tabId })
+                else -> group
+            }
+        }
+        .filter { it.tabIds.isNotEmpty() }
+
+private fun resolveOrderedGridItems(
+    activeGroups: List<DocumentTabGroup>,
+    effectiveTabById: Map<String, EditorTab>,
+    ungroupedTabs: List<EditorTab>,
+    savedOrder: List<String>,
+): List<OverviewGridItem> {
+    val available = LinkedHashMap<String, OverviewGridItem>()
+    for (group in activeGroups) {
+        val groupTabs = group.tabIds.mapNotNull { effectiveTabById[it] }
+        val item = OverviewGridItem.Group(group = group, tabs = groupTabs)
+        available[item.key] = item
+    }
+    for (tab in ungroupedTabs) {
+        val item = OverviewGridItem.Document(tab = tab)
+        available[item.key] = item
+    }
+    if (savedOrder.isEmpty()) return available.values.toList()
+
+    val ordered = ArrayList<OverviewGridItem>(available.size)
+    for (key in savedOrder) {
+        val item = available.remove(key) ?: continue
+        ordered.add(item)
+    }
+    ordered.addAll(available.values)
+    return ordered
+}
+
+private fun <T> moveItemToSlot(
+    items: List<T>,
+    fromIndex: Int,
+    insertIndex: Int,
+): List<T> {
+    if (fromIndex !in items.indices) return items
+    val targetIndex = insertIndex.coerceIn(0, items.size)
+    if (targetIndex == fromIndex || targetIndex == fromIndex + 1) return items
+    val mutable = items.toMutableList()
+    val item = mutable.removeAt(fromIndex)
+    val adjustedIndex = if (targetIndex > fromIndex) targetIndex - 1 else targetIndex
+    mutable.add(adjustedIndex, item)
+    return mutable
+}
+
+private fun replaceTabWithGroupInOrder(
+    currentOrder: List<String>,
+    targetTabId: String,
+    draggedTabId: String,
+    newGroupId: String,
+): List<String> {
+    val targetKey = tabGridKey(targetTabId)
+    val draggedKey = tabGridKey(draggedTabId)
+    val newGroupKey = groupGridKey(newGroupId)
+    var inserted = false
+    val result = ArrayList<String>(currentOrder.size)
+    for (key in currentOrder) {
+        when (key) {
+            targetKey -> {
+                result.add(newGroupKey)
+                inserted = true
+            }
+            draggedKey -> Unit
+            else -> result.add(key)
+        }
+    }
+    if (!inserted) {
+        result.add(newGroupKey)
+    }
+    return result
+}
+
+private fun computeInsertionBarRectInRoot(
+    anchorRect: Rect,
+    side: InsertionSide,
+    spacingPx: Float,
+    barWidthPx: Float,
+    containerBounds: Rect?,
+): Rect {
+    val barCenterX =
+        when (side) {
+            InsertionSide.LEFT -> anchorRect.left - spacingPx / 2f
+            InsertionSide.RIGHT -> anchorRect.right + spacingPx / 2f
+        }
+    val halfBar = barWidthPx / 2f
+    val top =
+        if (containerBounds != null) maxOf(anchorRect.top, containerBounds.top) else anchorRect.top
+    val bottom =
+        if (containerBounds != null) minOf(anchorRect.bottom, containerBounds.bottom)
+        else anchorRect.bottom
+    return Rect(
+        left = barCenterX - halfBar,
+        top = top,
+        right = barCenterX + halfBar,
+        bottom = maxOf(top, bottom),
+    )
+}
+
+private fun reorderGroupTabList(
+    tabGroups: List<DocumentTabGroup>,
+    effectiveTabById: Map<String, EditorTab>,
+    groupId: String,
+    sourceTabId: String,
+    insertIndex: Int,
+): List<DocumentTabGroup>? {
+    val group = tabGroups.firstOrNull { it.id == groupId } ?: return null
+    val currentTabIds = group.tabIds.filter { it in effectiveTabById }
+    val fromIndex = currentTabIds.indexOf(sourceTabId)
+    val updatedTabIds = moveItemToSlot(currentTabIds, fromIndex, insertIndex)
+    if (updatedTabIds == currentTabIds) return null
+    return tabGroups.map { existing ->
+        if (existing.id == groupId) existing.copy(tabIds = updatedTabIds) else existing
+    }
+}
+
+private fun resolveOverviewDropTarget(
+    pointerInRoot: Offset,
+    items: List<OverviewGridItem>,
+    draggedKey: String,
+    cardBounds: Map<String, Rect>,
+    spacingPx: Float,
+    barWidthPx: Float,
+    containerBounds: Rect?,
+    allowDropOnCards: Boolean,
+): OverviewDropTarget? {
+    val draggedIndex = items.indexOfFirst { it.key == draggedKey }
+    if (draggedIndex < 0) return null
+
+    if (allowDropOnCards) {
+        val centerTarget = findCenterDropTarget(pointerInRoot, items, draggedKey, cardBounds)
+        if (centerTarget != null) return centerTarget
+    }
+
+    return findBetweenDropTarget(
+        pointerInRoot = pointerInRoot,
+        items = items,
+        draggedIndex = draggedIndex,
+        cardBounds = cardBounds,
+        spacingPx = spacingPx,
+        barWidthPx = barWidthPx,
+        containerBounds = containerBounds,
+    )
+}
+
+private fun findCenterDropTarget(
+    pointerInRoot: Offset,
+    items: List<OverviewGridItem>,
+    draggedKey: String,
+    cardBounds: Map<String, Rect>,
+): OverviewDropTarget? {
+    for (item in items) {
+        if (item.key == draggedKey) continue
+        val rect = cardBounds[item.key] ?: continue
+        val edgeWidth = rect.width * EDGE_DROP_FRACTION
+        val inCenter =
+            rect.contains(pointerInRoot) &&
+                pointerInRoot.x >= rect.left + edgeWidth &&
+                pointerInRoot.x <= rect.right - edgeWidth
+        if (inCenter) {
+            return when (item) {
+                is OverviewGridItem.Document ->
+                    OverviewDropTarget.OnDocument(targetKey = item.key, targetTab = item.tab)
+                is OverviewGridItem.Group ->
+                    OverviewDropTarget.OnGroup(targetKey = item.key, targetGroup = item.group)
+            }
+        }
+    }
+    return null
+}
+
+private fun findBetweenDropTarget(
+    pointerInRoot: Offset,
+    items: List<OverviewGridItem>,
+    draggedIndex: Int,
+    cardBounds: Map<String, Rect>,
+    spacingPx: Float,
+    barWidthPx: Float,
+    containerBounds: Rect?,
+): OverviewDropTarget.Between? =
+    items
+        .mapIndexedNotNull { index, item ->
+            resolveBetweenCandidateForItem(
+                pointerInRoot = pointerInRoot,
+                index = index,
+                item = item,
+                items = items,
+                draggedIndex = draggedIndex,
+                cardBounds = cardBounds,
+                spacingPx = spacingPx,
+                barWidthPx = barWidthPx,
+                containerBounds = containerBounds,
+            )
+        }
+        .minByOrNull { abs(pointerInRoot.x - it.barRectInRoot.center.x) }
+
+private fun resolveBetweenCandidateForItem(
+    pointerInRoot: Offset,
+    index: Int,
+    item: OverviewGridItem,
+    items: List<OverviewGridItem>,
+    draggedIndex: Int,
+    cardBounds: Map<String, Rect>,
+    spacingPx: Float,
+    barWidthPx: Float,
+    containerBounds: Rect?,
+): OverviewDropTarget.Between? {
+    val rect = cardBounds[item.key] ?: return null
+    if (pointerInRoot.y < rect.top || pointerInRoot.y > rect.bottom) return null
+
+    val hasRightSibling = hasCardToRightOnRow(item.key, rect, items, cardBounds)
+    val leftBound = rect.left - spacingPx
+    val rightBound =
+        if (!hasRightSibling && pointerInRoot.x > rect.right + spacingPx) {
+            pointerInRoot.x
+        } else {
+            rect.right + spacingPx
+        }
+    if (pointerInRoot.x < leftBound || pointerInRoot.x > rightBound) return null
+
+    val side =
+        if (pointerInRoot.x <= (rect.left + rect.right) / 2f) InsertionSide.LEFT
+        else InsertionSide.RIGHT
+    val insertIndex = if (side == InsertionSide.LEFT) index else index + 1
+    if (insertIndex == draggedIndex || insertIndex == draggedIndex + 1) return null
+
+    return OverviewDropTarget.Between(
+        anchorKey = item.key,
+        side = side,
+        insertIndex = insertIndex,
+        barRectInRoot =
+            computeInsertionBarRectInRoot(
+                anchorRect = rect,
+                side = side,
+                spacingPx = spacingPx,
+                barWidthPx = barWidthPx,
+                containerBounds = containerBounds,
+            ),
+    )
+}
+
+private fun hasCardToRightOnRow(
+    itemKey: String,
+    rect: Rect,
+    items: List<OverviewGridItem>,
+    cardBounds: Map<String, Rect>,
+): Boolean = items.any { other ->
+    val otherRect = cardBounds[other.key]
+    other.key != itemKey &&
+        otherRect != null &&
+        otherRect.top < rect.bottom &&
+        otherRect.bottom > rect.top &&
+        otherRect.left >= rect.right - 1f
+}
+
+private fun dispatchOverviewDrop(
+    source: EditorTab?,
+    sourceKey: String,
+    target: OverviewDropTarget?,
+    onRequestCreateGroup: (targetTab: EditorTab, draggedTab: EditorTab) -> Unit,
+    onAddTabToGroup: (groupId: String, tabId: String) -> Unit,
+    onReorderItem: (sourceKey: String, insertIndex: Int) -> Unit,
+) {
+    if (source == null) return
+    when (target) {
+        is OverviewDropTarget.OnDocument -> {
+            if (target.targetTab.id != source.id) {
+                onRequestCreateGroup(target.targetTab, source)
+            }
+        }
+        is OverviewDropTarget.OnGroup -> onAddTabToGroup(target.targetGroup.id, source.id)
+        is OverviewDropTarget.Between -> onReorderItem(sourceKey, target.insertIndex)
+        null -> Unit
+    }
+}
 
 private fun createGroupForTab(
     tabGroups: List<DocumentTabGroup>,
@@ -539,8 +925,7 @@ private fun OverviewSheetHeader(
 private fun OverviewSheetContent(
     effectiveTabs: List<EditorTab>,
     effectiveTabById: Map<String, EditorTab>,
-    activeGroups: List<DocumentTabGroup>,
-    ungroupedTabs: List<EditorTab>,
+    orderedItems: List<OverviewGridItem>,
     expandedGroup: DocumentTabGroup?,
     currentActiveTabId: String?,
     documentPreviews: Map<String, String>,
@@ -550,6 +935,9 @@ private fun OverviewSheetContent(
     onTogglePinTab: (EditorTab) -> Unit,
     onOpenGroup: (String) -> Unit,
     onRequestCreateGroup: (targetTab: EditorTab, draggedTab: EditorTab) -> Unit,
+    onAddTabToGroup: (groupId: String, tabId: String) -> Unit,
+    onReorderItem: (sourceKey: String, insertIndex: Int) -> Unit,
+    onReorderGroupTab: (groupId: String, sourceTabId: String, insertIndex: Int) -> Unit,
     onRemoveTabFromGroup: (groupId: String, tabId: String) -> Unit,
 ) {
     val colors = LavaTheme.colors
@@ -572,37 +960,29 @@ private fun OverviewSheetContent(
             }
         }
         expandedGroup != null -> {
-            val groupTabs = expandedGroup.tabIds.mapNotNull { effectiveTabById[it] }
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(0.dp),
-                horizontalArrangement = Arrangement.spacedBy(spacing.md),
-                verticalArrangement = Arrangement.spacedBy(spacing.md),
-                modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
-            ) {
-                items(groupTabs, key = { it.id }) { tab ->
-                    SwipeToDismissCard(
-                        key = tab.id,
-                        enabled = true,
-                        onDismiss = { onCloseTab(tab) },
-                    ) {
-                        OpenedDocumentCard(
-                            tab = tab,
-                            previewText = documentPreviews[tab.docId.value],
-                            isActive = tab.id == currentActiveTabId,
-                            onSelect = { onSelectTab(tab) },
-                            onTogglePin = { onTogglePinTab(tab) },
-                            onRemoveFromGroup = { onRemoveTabFromGroup(expandedGroup.id, tab.id) },
-                        )
+            val groupItems =
+                remember(expandedGroup.tabIds, effectiveTabById) {
+                    expandedGroup.tabIds.mapNotNull { tabId ->
+                        effectiveTabById[tabId]?.let { OverviewGridItem.Document(it) }
                     }
                 }
-            }
+            ExpandedGroupGrid(
+                groupId = expandedGroup.id,
+                items = groupItems,
+                currentActiveTabId = currentActiveTabId,
+                documentPreviews = documentPreviews,
+                onSelectTab = onSelectTab,
+                onCloseTab = onCloseTab,
+                onTogglePinTab = onTogglePinTab,
+                onReorderGroupTab = { sourceTabId, insertIndex ->
+                    onReorderGroupTab(expandedGroup.id, sourceTabId, insertIndex)
+                },
+                onRemoveTabFromGroup = { tabId -> onRemoveTabFromGroup(expandedGroup.id, tabId) },
+            )
         }
         else -> {
             MainOverviewGrid(
-                effectiveTabById = effectiveTabById,
-                activeGroups = activeGroups,
-                ungroupedTabs = ungroupedTabs,
+                items = orderedItems,
                 currentActiveTabId = currentActiveTabId,
                 documentPreviews = documentPreviews,
                 onSelectTab = onSelectTab,
@@ -611,36 +991,48 @@ private fun OverviewSheetContent(
                 onTogglePinTab = onTogglePinTab,
                 onOpenGroup = onOpenGroup,
                 onRequestCreateGroup = onRequestCreateGroup,
+                onAddTabToGroup = onAddTabToGroup,
+                onReorderItem = onReorderItem,
             )
         }
     }
 }
 
 @Composable
-private fun MainOverviewGrid(
-    effectiveTabById: Map<String, EditorTab>,
-    activeGroups: List<DocumentTabGroup>,
-    ungroupedTabs: List<EditorTab>,
+private fun ExpandedGroupGrid(
+    groupId: String,
+    items: List<OverviewGridItem.Document>,
     currentActiveTabId: String?,
     documentPreviews: Map<String, String>,
     onSelectTab: (EditorTab) -> Unit,
     onCloseTab: (EditorTab) -> Unit,
-    onCloseGroup: (DocumentTabGroup, List<EditorTab>) -> Unit,
     onTogglePinTab: (EditorTab) -> Unit,
-    onOpenGroup: (String) -> Unit,
-    onRequestCreateGroup: (targetTab: EditorTab, draggedTab: EditorTab) -> Unit,
+    onReorderGroupTab: (sourceTabId: String, insertIndex: Int) -> Unit,
+    onRemoveTabFromGroup: (tabId: String) -> Unit,
 ) {
     val spacing = LavaTheme.spacing
-    var containerCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val cardBounds = remember { mutableStateMapOf<String, Rect>() }
-    val cardSizes = remember { mutableStateMapOf<String, IntSize>() }
-    var draggedTab by remember { mutableStateOf<EditorTab?>(null) }
-    var dragPointerInRoot by remember { mutableStateOf(Offset.Zero) }
-    var dragGrabOffset by remember { mutableStateOf(Offset.Zero) }
-    var hoveredTargetTabId by remember { mutableStateOf<String?>(null) }
+    val density = LocalDensity.current
+    val spacingPx = with(density) { spacing.xl.toPx() }
+    val barWidthPx = with(density) { InsertionBarWidth.toPx() }
 
-    val latestUngroupedTabs by rememberUpdatedState(ungroupedTabs)
-    val latestOnRequestCreateGroup by rememberUpdatedState(onRequestCreateGroup)
+    val gridState = rememberLazyGridState()
+    var pendingScrollRestore by remember(groupId) { mutableStateOf<Pair<Int, Int>?>(null) }
+    LaunchedEffect(items) {
+        val restore = pendingScrollRestore ?: return@LaunchedEffect
+        pendingScrollRestore = null
+        gridState.scrollToItem(restore.first, restore.second)
+    }
+
+    var containerCoordinates by remember(groupId) { mutableStateOf<LayoutCoordinates?>(null) }
+    val cardBounds = remember(groupId) { mutableStateMapOf<String, Rect>() }
+    val cardSizes = remember(groupId) { mutableStateMapOf<String, IntSize>() }
+    var draggedTab by remember(groupId) { mutableStateOf<EditorTab?>(null) }
+    var dragPointerInRoot by remember(groupId) { mutableStateOf(Offset.Zero) }
+    var dragGrabOffset by remember(groupId) { mutableStateOf(Offset.Zero) }
+    var dropTarget by remember(groupId) { mutableStateOf<OverviewDropTarget?>(null) }
+
+    val latestItems by rememberUpdatedState(items)
+    val latestOnReorderGroupTab by rememberUpdatedState(onReorderGroupTab)
     val isDraggingAny = draggedTab != null
 
     Box(
@@ -650,80 +1042,83 @@ private fun MainOverviewGrid(
             },
     ) {
         LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Fixed(2),
             contentPadding = PaddingValues(0.dp),
-            horizontalArrangement = Arrangement.spacedBy(spacing.md),
-            verticalArrangement = Arrangement.spacedBy(spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(spacing.xl),
             modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
         ) {
-            items(activeGroups, key = { "group:${it.id}" }) { group ->
-                val groupTabs = group.tabIds.mapNotNull { effectiveTabById[it] }
-                val containsActive = group.tabIds.contains(currentActiveTabId)
-                SwipeToDismissCard(
-                    key = "group:${group.id}",
-                    enabled = !isDraggingAny,
-                    onDismiss = { onCloseGroup(group, groupTabs) },
-                ) {
-                    DocumentGroupCard(
-                        group = group,
-                        tabs = groupTabs,
-                        documentPreviews = documentPreviews,
-                        containsActive = containsActive,
-                        onOpenGroup = { onOpenGroup(group.id) },
-                    )
-                }
-            }
-
-            items(ungroupedTabs, key = { it.id }) { tab ->
+            items(items, key = { it.key }) { item ->
+                val tab = item.tab
                 DraggableDocumentGridItem(
+                    itemKey = item.key,
                     tab = tab,
                     previewText = documentPreviews[tab.docId.value],
                     isActive = tab.id == currentActiveTabId,
                     isDraggedSource = draggedTab?.id == tab.id,
-                    isDropTarget = hoveredTargetTabId == tab.id,
+                    isDropTarget = false,
                     isDraggingAny = isDraggingAny,
                     cardBounds = cardBounds,
                     cardSizes = cardSizes,
                     onSelect = { onSelectTab(tab) },
                     onClose = { onCloseTab(tab) },
                     onTogglePin = { onTogglePinTab(tab) },
+                    onRemoveFromGroup = { onRemoveTabFromGroup(tab.id) },
                     onDragStart = { startOffset, rootPos ->
                         draggedTab = tab
                         dragGrabOffset = startOffset
                         dragPointerInRoot = rootPos
-                        hoveredTargetTabId = null
+                        dropTarget = null
                     },
                     onDragMove = { rootPos ->
                         dragPointerInRoot = rootPos
-                        hoveredTargetTabId =
-                            cardBounds.entries
-                                .firstOrNull { (id, rect) ->
-                                    id != tab.id && rect.contains(rootPos)
-                                }
-                                ?.key
+                        val containerBounds =
+                            containerCoordinates?.takeIf { it.isAttached }?.boundsInRoot()
+                        dropTarget =
+                            resolveOverviewDropTarget(
+                                pointerInRoot = rootPos,
+                                items = latestItems,
+                                draggedKey = item.key,
+                                cardBounds = cardBounds,
+                                spacingPx = spacingPx,
+                                barWidthPx = barWidthPx,
+                                containerBounds = containerBounds,
+                                allowDropOnCards = false,
+                            )
                     },
                     onDragEnd = {
                         val source = draggedTab
-                        val targetId = hoveredTargetTabId
-                        val target = targetId?.let { id ->
-                            latestUngroupedTabs.firstOrNull { it.id == id }
-                        }
+                        val target = dropTarget
                         draggedTab = null
-                        hoveredTargetTabId = null
-                        if (source != null && target != null && target.id != source.id) {
-                            latestOnRequestCreateGroup(target, source)
+                        dropTarget = null
+                        if (source != null && target is OverviewDropTarget.Between) {
+                            pendingScrollRestore =
+                                gridState.firstVisibleItemIndex to
+                                    gridState.firstVisibleItemScrollOffset
+                            latestOnReorderGroupTab(source.id, target.insertIndex)
                         }
                     },
                     onDragCancel = {
                         draggedTab = null
-                        hoveredTargetTabId = null
+                        dropTarget = null
                     },
                 )
             }
         }
 
-        val activeDragTab = draggedTab
         val rootContainerCoords = containerCoordinates
+        val betweenTarget = dropTarget as? OverviewDropTarget.Between
+        if (
+            betweenTarget != null && rootContainerCoords != null && rootContainerCoords.isAttached
+        ) {
+            InsertionBarOverlay(
+                containerCoordinates = rootContainerCoords,
+                barRectInRoot = betweenTarget.barRectInRoot,
+            )
+        }
+
+        val activeDragTab = draggedTab
         if (
             activeDragTab != null && rootContainerCoords != null && rootContainerCoords.isAttached
         ) {
@@ -733,14 +1128,224 @@ private fun MainOverviewGrid(
                 containerCoordinates = rootContainerCoords,
                 dragPointerInRoot = dragPointerInRoot,
                 dragGrabOffset = dragGrabOffset,
-                cardSize = cardSizes[activeDragTab.id],
+                cardSize = cardSizes[tabGridKey(activeDragTab.id)],
             )
         }
     }
 }
 
 @Composable
+private fun MainOverviewGrid(
+    items: List<OverviewGridItem>,
+    currentActiveTabId: String?,
+    documentPreviews: Map<String, String>,
+    onSelectTab: (EditorTab) -> Unit,
+    onCloseTab: (EditorTab) -> Unit,
+    onCloseGroup: (DocumentTabGroup, List<EditorTab>) -> Unit,
+    onTogglePinTab: (EditorTab) -> Unit,
+    onOpenGroup: (String) -> Unit,
+    onRequestCreateGroup: (targetTab: EditorTab, draggedTab: EditorTab) -> Unit,
+    onAddTabToGroup: (groupId: String, tabId: String) -> Unit,
+    onReorderItem: (sourceKey: String, insertIndex: Int) -> Unit,
+) {
+    val spacing = LavaTheme.spacing
+    val density = LocalDensity.current
+    val spacingPx = with(density) { spacing.xl.toPx() }
+    val barWidthPx = with(density) { InsertionBarWidth.toPx() }
+
+    val gridState = rememberLazyGridState()
+    var pendingScrollRestore by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    LaunchedEffect(items) {
+        val restore = pendingScrollRestore ?: return@LaunchedEffect
+        pendingScrollRestore = null
+        gridState.scrollToItem(restore.first, restore.second)
+    }
+
+    var containerCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val cardBounds = remember { mutableStateMapOf<String, Rect>() }
+    val cardSizes = remember { mutableStateMapOf<String, IntSize>() }
+    var draggedTab by remember { mutableStateOf<EditorTab?>(null) }
+    var dragPointerInRoot by remember { mutableStateOf(Offset.Zero) }
+    var dragGrabOffset by remember { mutableStateOf(Offset.Zero) }
+    var dropTarget by remember { mutableStateOf<OverviewDropTarget?>(null) }
+
+    val latestItems by rememberUpdatedState(items)
+    val latestOnRequestCreateGroup by rememberUpdatedState(onRequestCreateGroup)
+    val latestOnAddTabToGroup by rememberUpdatedState(onAddTabToGroup)
+    val latestOnReorderItem by rememberUpdatedState(onReorderItem)
+    val isDraggingAny = draggedTab != null
+
+    Box(
+        modifier =
+            Modifier.fillMaxWidth().onGloballyPositioned { coords ->
+                containerCoordinates = coords
+            },
+    ) {
+        LazyVerticalGrid(
+            state = gridState,
+            columns = GridCells.Fixed(2),
+            contentPadding = PaddingValues(0.dp),
+            horizontalArrangement = Arrangement.spacedBy(spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(spacing.xl),
+            modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
+        ) {
+            items(items, key = { it.key }) { item ->
+                when (item) {
+                    is OverviewGridItem.Group -> {
+                        val group = item.group
+                        val groupTabs = item.tabs
+                        val containsActive = group.tabIds.contains(currentActiveTabId)
+                        val isGroupDropTarget =
+                            (dropTarget as? OverviewDropTarget.OnGroup)?.targetKey == item.key
+                        DisposableEffect(item.key) {
+                            onDispose {
+                                cardBounds.remove(item.key)
+                                cardSizes.remove(item.key)
+                            }
+                        }
+                        SwipeToDismissCard(
+                            key = item.key,
+                            enabled = !isDraggingAny,
+                            onDismiss = { onCloseGroup(group, groupTabs) },
+                        ) {
+                            DocumentGroupCard(
+                                group = group,
+                                tabs = groupTabs,
+                                documentPreviews = documentPreviews,
+                                containsActive = containsActive,
+                                isDropTarget = isGroupDropTarget,
+                                onOpenGroup = { onOpenGroup(group.id) },
+                                modifier =
+                                    Modifier.onGloballyPositioned { coords ->
+                                        if (coords.isAttached) {
+                                            cardBounds[item.key] = coords.boundsInRoot()
+                                            cardSizes[item.key] = coords.size
+                                        }
+                                    },
+                            )
+                        }
+                    }
+                    is OverviewGridItem.Document -> {
+                        val tab = item.tab
+                        val isDocDropTarget =
+                            (dropTarget as? OverviewDropTarget.OnDocument)?.targetKey == item.key
+                        DraggableDocumentGridItem(
+                            itemKey = item.key,
+                            tab = tab,
+                            previewText = documentPreviews[tab.docId.value],
+                            isActive = tab.id == currentActiveTabId,
+                            isDraggedSource = draggedTab?.id == tab.id,
+                            isDropTarget = isDocDropTarget,
+                            isDraggingAny = isDraggingAny,
+                            cardBounds = cardBounds,
+                            cardSizes = cardSizes,
+                            onSelect = { onSelectTab(tab) },
+                            onClose = { onCloseTab(tab) },
+                            onTogglePin = { onTogglePinTab(tab) },
+                            onDragStart = { startOffset, rootPos ->
+                                draggedTab = tab
+                                dragGrabOffset = startOffset
+                                dragPointerInRoot = rootPos
+                                dropTarget = null
+                            },
+                            onDragMove = { rootPos ->
+                                dragPointerInRoot = rootPos
+                                val containerBounds =
+                                    containerCoordinates?.takeIf { it.isAttached }?.boundsInRoot()
+                                dropTarget =
+                                    resolveOverviewDropTarget(
+                                        pointerInRoot = rootPos,
+                                        items = latestItems,
+                                        draggedKey = item.key,
+                                        cardBounds = cardBounds,
+                                        spacingPx = spacingPx,
+                                        barWidthPx = barWidthPx,
+                                        containerBounds = containerBounds,
+                                        allowDropOnCards = true,
+                                    )
+                            },
+                            onDragEnd = {
+                                val source = draggedTab
+                                val target = dropTarget
+                                draggedTab = null
+                                dropTarget = null
+                                dispatchOverviewDrop(
+                                    source = source,
+                                    sourceKey = item.key,
+                                    target = target,
+                                    onRequestCreateGroup = latestOnRequestCreateGroup,
+                                    onAddTabToGroup = latestOnAddTabToGroup,
+                                    onReorderItem = { sourceKey, insertIndex ->
+                                        pendingScrollRestore =
+                                            gridState.firstVisibleItemIndex to
+                                                gridState.firstVisibleItemScrollOffset
+                                        latestOnReorderItem(sourceKey, insertIndex)
+                                    },
+                                )
+                            },
+                            onDragCancel = {
+                                draggedTab = null
+                                dropTarget = null
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        val rootContainerCoords = containerCoordinates
+        val betweenTarget = dropTarget as? OverviewDropTarget.Between
+        if (
+            betweenTarget != null && rootContainerCoords != null && rootContainerCoords.isAttached
+        ) {
+            InsertionBarOverlay(
+                containerCoordinates = rootContainerCoords,
+                barRectInRoot = betweenTarget.barRectInRoot,
+            )
+        }
+
+        val activeDragTab = draggedTab
+        if (
+            activeDragTab != null && rootContainerCoords != null && rootContainerCoords.isAttached
+        ) {
+            DragOverlayCard(
+                tab = activeDragTab,
+                previewText = documentPreviews[activeDragTab.docId.value],
+                containerCoordinates = rootContainerCoords,
+                dragPointerInRoot = dragPointerInRoot,
+                dragGrabOffset = dragGrabOffset,
+                cardSize = cardSizes[tabGridKey(activeDragTab.id)],
+            )
+        }
+    }
+}
+
+@Composable
+private fun InsertionBarOverlay(
+    containerCoordinates: LayoutCoordinates,
+    barRectInRoot: Rect,
+) {
+    val colors = LavaTheme.colors
+    val density = LocalDensity.current
+    val containerOrigin = containerCoordinates.localToRoot(Offset.Zero)
+    val leftPx = barRectInRoot.left - containerOrigin.x
+    val topPx = barRectInRoot.top - containerOrigin.y
+    val widthDp = with(density) { barRectInRoot.width.toDp() }
+    val heightDp = with(density) { barRectInRoot.height.toDp() }
+
+    Box(
+        modifier =
+            Modifier.offset { IntOffset(leftPx.roundToInt(), topPx.roundToInt()) }
+                .size(width = widthDp, height = heightDp)
+                .clip(RoundedCornerShape(InsertionBarWidth / 2))
+                .background(colors.accentPrimary)
+                .semantics { contentDescription = "Insertion bar" },
+    )
+}
+
+@Composable
 private fun DraggableDocumentGridItem(
+    itemKey: String,
     tab: EditorTab,
     previewText: String?,
     isActive: Boolean,
@@ -756,11 +1361,12 @@ private fun DraggableDocumentGridItem(
     onDragMove: (rootPos: Offset) -> Unit,
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit,
+    onRemoveFromGroup: (() -> Unit)? = null,
 ) {
-    DisposableEffect(tab.id) {
+    DisposableEffect(itemKey) {
         onDispose {
-            cardBounds.remove(tab.id)
-            cardSizes.remove(tab.id)
+            cardBounds.remove(itemKey)
+            cardSizes.remove(itemKey)
         }
     }
     var itemCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -770,7 +1376,7 @@ private fun DraggableDocumentGridItem(
     val latestOnDragCancel by rememberUpdatedState(onDragCancel)
 
     SwipeToDismissCard(
-        key = tab.id,
+        key = itemKey,
         enabled = !isDraggingAny,
         onDismiss = onClose,
     ) {
@@ -781,16 +1387,17 @@ private fun DraggableDocumentGridItem(
             isDropTarget = isDropTarget,
             onSelect = onSelect,
             onTogglePin = onTogglePin,
+            onRemoveFromGroup = onRemoveFromGroup,
             modifier =
                 Modifier.onGloballyPositioned { coords ->
                         itemCoordinates = coords
                         if (coords.isAttached) {
-                            cardBounds[tab.id] = coords.boundsInRoot()
-                            cardSizes[tab.id] = coords.size
+                            cardBounds[itemKey] = coords.boundsInRoot()
+                            cardSizes[itemKey] = coords.size
                         }
                     }
                     .graphicsLayer { alpha = if (isDraggedSource) DRAGGED_SOURCE_ALPHA else 1f }
-                    .pointerInput(tab.id) {
+                    .pointerInput(itemKey) {
                         detectDragGesturesAfterLongPress(
                             onDragStart = { startOffset ->
                                 val coords = itemCoordinates
@@ -838,13 +1445,15 @@ private fun DragOverlayCard(
 
     Box(
         modifier =
-            sizeModifier.graphicsLayer {
-                translationX = overlayOffset.x
-                translationY = overlayOffset.y
-                scaleX = DRAG_PREVIEW_SCALE
-                scaleY = DRAG_PREVIEW_SCALE
-                alpha = 0.94f
-            },
+            sizeModifier
+                .graphicsLayer {
+                    translationX = overlayOffset.x
+                    translationY = overlayOffset.y
+                    scaleX = DRAG_PREVIEW_SCALE
+                    scaleY = DRAG_PREVIEW_SCALE
+                    alpha = 0.94f
+                }
+                .clearAndSetSemantics {},
     ) {
         OpenedDocumentCard(
             tab = tab,
@@ -991,6 +1600,7 @@ private fun DocumentGroupCard(
     containsActive: Boolean,
     onOpenGroup: () -> Unit,
     modifier: Modifier = Modifier,
+    isDropTarget: Boolean = false,
 ) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
@@ -998,10 +1608,11 @@ private fun DocumentGroupCard(
     val cardShape = RoundedCornerShape(LavaBottomSheetDefaults.CardCornerRadius)
     val headerColor = GroupHeaderColors[group.colorIndex % GroupHeaderColors.size]
     val borderModifier =
-        if (containsActive) {
-            Modifier.border(ActiveCardBorderWidth, colors.accentPrimary, cardShape)
-        } else {
-            Modifier
+        when {
+            isDropTarget -> Modifier.border(DropTargetBorderWidth, colors.accentPrimary, cardShape)
+            containsActive ->
+                Modifier.border(ActiveCardBorderWidth, colors.accentPrimary, cardShape)
+            else -> Modifier
         }
 
     Column(
@@ -1033,7 +1644,7 @@ private fun DocumentGroupCard(
         }
 
         // 2x2 mini-preview grid of documents in the group with 4dp outer left/bottom/right borders
-        Column(
+        Box(
             modifier =
                 Modifier.fillMaxWidth()
                     .padding(
@@ -1043,57 +1654,71 @@ private fun DocumentGroupCard(
                     )
                     .aspectRatio(THUMBNAIL_ASPECT_RATIO)
                     .clip(CardThumbnailShape),
-            verticalArrangement = Arrangement.spacedBy(GroupTileSpacing),
         ) {
-            val previewTabs = tabs.take(4)
-            for (rowIndex in 0..1) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(GroupTileSpacing),
-                ) {
-                    for (colIndex in 0..1) {
-                        val tab = previewTabs.getOrNull(rowIndex * 2 + colIndex)
-                        Box(
-                            modifier =
-                                Modifier.weight(1f)
-                                    .fillMaxHeight()
-                                    .background(colors.surfaceContainer),
-                            contentAlignment = Alignment.TopStart,
-                        ) {
-                            if (tab != null) {
-                                Column(
-                                    modifier =
-                                        Modifier.fillMaxSize()
-                                            .padding(
-                                                start = spacing.xs,
-                                                top = spacing.xs,
-                                                end = spacing.xs,
-                                            ),
-                                    verticalArrangement = Arrangement.spacedBy(spacing.xxs),
-                                ) {
-                                    LavaText(
-                                        text = tab.title,
-                                        style =
-                                            typography.labelSmall.copy(
-                                                fontSize = typography.labelSmall.fontSize * 0.68f,
-                                                lineHeight = typography.labelSmall.fontSize * 0.8f,
-                                                fontWeight = FontWeight.SemiBold,
-                                            ),
-                                        color = colors.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    DocumentContentThumbnail(
-                                        previewText = documentPreviews[tab.docId.value],
-                                        isPreview = tab.isPreview,
-                                        compact = true,
-                                        modifier = Modifier.fillMaxWidth().weight(1f),
-                                    )
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(GroupTileSpacing),
+            ) {
+                val previewTabs = tabs.take(4)
+                for (rowIndex in 0..1) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(GroupTileSpacing),
+                    ) {
+                        for (colIndex in 0..1) {
+                            val tab = previewTabs.getOrNull(rowIndex * 2 + colIndex)
+                            Box(
+                                modifier =
+                                    Modifier.weight(1f)
+                                        .fillMaxHeight()
+                                        .background(colors.surfaceContainer),
+                                contentAlignment = Alignment.TopStart,
+                            ) {
+                                if (tab != null) {
+                                    Column(
+                                        modifier =
+                                            Modifier.fillMaxSize()
+                                                .padding(
+                                                    start = spacing.xs,
+                                                    top = spacing.xs,
+                                                    end = spacing.xs,
+                                                ),
+                                        verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+                                    ) {
+                                        LavaText(
+                                            text = tab.title,
+                                            style =
+                                                typography.labelSmall.copy(
+                                                    fontSize =
+                                                        typography.labelSmall.fontSize * 0.68f,
+                                                    lineHeight =
+                                                        typography.labelSmall.fontSize * 0.8f,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                ),
+                                            color = colors.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        DocumentContentThumbnail(
+                                            previewText = documentPreviews[tab.docId.value],
+                                            isPreview = tab.isPreview,
+                                            compact = true,
+                                            modifier = Modifier.fillMaxWidth().weight(1f),
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
+            }
+
+            if (isDropTarget) {
+                Box(
+                    modifier =
+                        Modifier.matchParentSize()
+                            .background(colors.accentPrimary.copy(alpha = 0.14f)),
+                )
             }
         }
     }
