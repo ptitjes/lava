@@ -312,27 +312,49 @@ public class WorkbenchPresenter(
                     .distinct()
             }
         var loadedPreviews by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+        var activeDocPreview by remember { mutableStateOf<Pair<String, String?>?>(null) }
         LaunchedEffect(openDocIds) {
             val next = LinkedHashMap<String, String>()
             for (docId in openDocIds) {
-                val hotText =
-                    (documentStore.peekDocument(docId)?.currentView as? TextRope<*>)?.text()
-                val text =
-                    hotText
-                        ?: runSuspendCatching { documentStore.readDocumentText(docId) }.getOrNull()
+                val text = runSuspendCatching { documentStore.readDocumentText(docId) }.getOrNull()
                 if (!text.isNullOrBlank()) {
                     next[docId.value] = text.take(MAX_TAB_PREVIEW_LENGTH)
                 }
             }
             loadedPreviews = next
         }
+        LaunchedEffect(navHistory.activeDocId, activeDocState?.lamportClock, activeDocState?.text) {
+            val activeId =
+                navHistory.activeDocId?.takeIf { it.isNotBlank() }
+                    ?: run {
+                        activeDocPreview = null
+                        return@LaunchedEffect
+                    }
+            if (activeDocPreview?.first != activeId) {
+                activeDocPreview = null
+            }
+            val state = activeDocState ?: return@LaunchedEffect
+            if (state.docId.value != activeId) return@LaunchedEffect
+            val text =
+                runSuspendCatching { documentStore.readDocumentText(activeId.toDocId()) }
+                    .getOrNull() ?: return@LaunchedEffect
+            val preview = text.takeIf { it.isNotBlank() }?.take(MAX_TAB_PREVIEW_LENGTH)
+            activeDocPreview = activeId to preview
+            loadedPreviews =
+                if (preview != null) {
+                    loadedPreviews + (activeId to preview)
+                } else {
+                    loadedPreviews - activeId
+                }
+        }
         val tabContentPreviews =
-            remember(loadedPreviews, navHistory.activeDocId, activeDocState?.text) {
+            remember(loadedPreviews, navHistory.activeDocId, activeDocPreview) {
                 val activeId = navHistory.activeDocId
-                val activeText = activeDocState?.text
-                if (!activeId.isNullOrBlank() && activeText != null) {
-                    if (activeText.isNotBlank()) {
-                        loadedPreviews + (activeId to activeText.take(MAX_TAB_PREVIEW_LENGTH))
+                val override = activeDocPreview
+                if (!activeId.isNullOrBlank() && override != null && override.first == activeId) {
+                    val preview = override.second
+                    if (preview != null) {
+                        loadedPreviews + (activeId to preview)
                     } else {
                         loadedPreviews - activeId
                     }

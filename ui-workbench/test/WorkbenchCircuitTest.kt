@@ -1962,6 +1962,74 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         }
     }
 
+    test("WorkbenchPresenter uses serialized markdown for selected and hot open documents") {
+        val doc1 = DocId("doc-1")
+        val doc2 = DocId("doc-2")
+        val root1 = RootId("root-1")
+        val hotDoc1 = io.github.ptitjes.lava.core.text.MdRichText(replicaId = "peer-a").apply {
+            io.github.ptitjes.lava.core.format.markdown.MarkdownCodec.parse("peer-a", "# Doc One\n- Item one").also {
+                piece(it.currentState)
+            }
+        }
+        val hotDoc2 = io.github.ptitjes.lava.core.text.MdRichText(replicaId = "peer-a").apply {
+            io.github.ptitjes.lava.core.format.markdown.MarkdownCodec.parse("peer-a", "# Doc Two\n- Item two").also {
+                piece(it.currentState)
+            }
+        }
+        val doc1Serialized = MutableStateFlow("# Doc One\n- Item one")
+        val doc1State = MutableStateFlow(
+            io.github.ptitjes.lava.core.document.DocumentState(
+                docId = doc1,
+                rootId = root1,
+                title = "Document 1.md",
+                text = "Doc One\nItem one",
+                lamportClock = 1L,
+                isLoaded = true,
+            ),
+        )
+        val documentStore = mock<DocumentStore> {
+            every { observeDocument(doc1, any()) } returns doc1State
+            every { observeDocument(doc2, any()) } returns emptyFlow()
+            every { peekDocument(doc1) } returns hotDoc1
+            every { peekDocument(doc2) } returns hotDoc2
+            everySuspend { readDocumentText(doc1) } calls { doc1Serialized.value }
+            everySuspend { readDocumentText(doc2) } returns "# Doc Two\n- Item two"
+        }
+        val coordinator = InMemoryWorkbenchWindowCoordinator()
+        coordinator.openTab(root1, doc1, "Document 1.md")
+        coordinator.openTab(root1, doc2, "Document 2.md")
+
+        val presenter = WorkbenchPresenter(
+            treeStore = mockTreeStore(initialRoots = listOf(RootItemState(root1, "Personal"))),
+            documentStore = documentStore,
+            searchQueryService = mockSearchQueryService(),
+            networkDiagnosticsService = mockNetworkDiagnosticsService(),
+            coordinator = coordinator,
+            screen = WorkbenchScreen(initialRootId = root1.value, initialDocId = doc1.value),
+        )
+
+        presenter.test {
+            var state = awaitItem()
+            while (state.tabContentPreviews.size < 2) {
+                state = awaitItem()
+            }
+            assertEquals("# Doc One\n- Item one", state.tabContentPreviews["doc-1"])
+            assertEquals("# Doc Two\n- Item two", state.tabContentPreviews["doc-2"])
+
+            // Editing the selected document refreshes its preview with serialized markdown
+            doc1Serialized.value = "# Doc One\n- Updated item"
+            doc1State.value = doc1State.value.copy(
+                text = "Doc One\nUpdated item",
+                lamportClock = 2L,
+            )
+            while (state.tabContentPreviews["doc-1"] != "# Doc One\n- Updated item") {
+                state = awaitItem()
+            }
+            assertEquals("# Doc One\n- Updated item", state.tabContentPreviews["doc-1"])
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     composeUiTest("OpenedDocumentsOverviewSheet shows activeDocumentTitle fallback instead of raw docId and opens New Document picker sheet") {
         val fakeAdapter = object : io.github.ptitjes.lava.ui.contracts.DocumentStageAdapter {
             override val docTypeId: String = "lava.doc.markdown"
