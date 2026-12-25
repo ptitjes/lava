@@ -23,6 +23,7 @@ import io.github.ptitjes.lava.core.foundation.isDefaultPersonal
 import io.github.ptitjes.lava.core.foundation.toDocId
 import io.github.ptitjes.lava.core.foundation.toDocTypeId
 import io.github.ptitjes.lava.core.foundation.toRootId
+import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.settings.SettingsScope
 import io.github.ptitjes.lava.core.settings.SettingsStore
@@ -302,6 +303,44 @@ public class WorkbenchPresenter(
             if (openTabs.isNotEmpty()) openTabs.size
             else (if (navHistory.activeDocId != null) 1 else 0)
 
+        val openDocIds =
+            remember(openTabs, navHistory.activeDocId) {
+                (openTabs.map { it.docId } +
+                        listOfNotNull(
+                            navHistory.activeDocId?.takeIf { it.isNotBlank() }?.toDocId(),
+                        ))
+                    .distinct()
+            }
+        var loadedPreviews by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+        LaunchedEffect(openDocIds) {
+            val next = LinkedHashMap<String, String>()
+            for (docId in openDocIds) {
+                val hotText =
+                    (documentStore.peekDocument(docId)?.currentView as? TextRope<*>)?.text()
+                val text =
+                    hotText
+                        ?: runSuspendCatching { documentStore.readDocumentText(docId) }.getOrNull()
+                if (!text.isNullOrBlank()) {
+                    next[docId.value] = text.take(MAX_TAB_PREVIEW_LENGTH)
+                }
+            }
+            loadedPreviews = next
+        }
+        val tabContentPreviews =
+            remember(loadedPreviews, navHistory.activeDocId, activeDocState?.text) {
+                val activeId = navHistory.activeDocId
+                val activeText = activeDocState?.text
+                if (!activeId.isNullOrBlank() && activeText != null) {
+                    if (activeText.isNotBlank()) {
+                        loadedPreviews + (activeId to activeText.take(MAX_TAB_PREVIEW_LENGTH))
+                    } else {
+                        loadedPreviews - activeId
+                    }
+                } else {
+                    loadedPreviews
+                }
+            }
+
         return WorkbenchScreen.State(
             activeRootId = navHistory.activeRootId,
             activeDocId = navHistory.activeDocId,
@@ -311,6 +350,7 @@ public class WorkbenchPresenter(
             openDocumentCount = openDocumentCount,
             openTabs = openTabs,
             activeTabId = activeTabId,
+            tabContentPreviews = tabContentPreviews,
             stageAdapters = stageRegistry.all,
             activeHeading = effectiveActiveHeading,
             breadcrumbSegments = breadcrumbSegments,
@@ -757,6 +797,8 @@ public fun WorkbenchPresenter(
         modeRegistry = modeRegistry,
         screen = screen,
     )
+
+private const val MAX_TAB_PREVIEW_LENGTH = 600
 
 private fun resolveOpenTabs(
     rawTabs: List<EditorTab>,

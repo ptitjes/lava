@@ -23,9 +23,13 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import com.slack.circuit.retained.collectAsRetainedState
 import com.slack.circuit.runtime.presenter.Presenter
@@ -1513,6 +1517,11 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         onNode(androidx.compose.ui.test.hasContentDescription("New Document")).performClick()
         assertTrue(newDocumentCalled)
 
+        // Pin button is in place of the removed close button; Group button is removed
+        onNode(androidx.compose.ui.test.hasText("Group")).assertDoesNotExist()
+        onNode(androidx.compose.ui.test.hasContentDescription("Close Document 1.md")).assertDoesNotExist()
+        onNode(androidx.compose.ui.test.hasContentDescription("Close Document 2.md")).assertDoesNotExist()
+
         // Test Pin/Unpin action buttons
         onNode(androidx.compose.ui.test.hasContentDescription("Unpin Document 1.md")).performClick()
         assertEquals("tab-1", toggledPinTab?.id)
@@ -1529,6 +1538,172 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         // Test row selection
         onNode(androidx.compose.ui.test.hasText("Document 2.md")).performClick()
         assertEquals("tab-2", selectedTab?.id)
+    }
+
+    composeUiTest("OpenedDocumentsOverviewSheet renders document content thumbnails and omits group close button") {
+        val tab1 = EditorTab(id = "tab-1", rootId = RootId("root-1"), docId = DocId("doc-1"), title = "Notes.md")
+        val tab2 = EditorTab(id = "tab-2", rootId = RootId("root-1"), docId = DocId("doc-2"), title = "Specs.md")
+        val tab3 = EditorTab(id = "tab-3", rootId = RootId("root-1"), docId = DocId("doc-3"), title = "Loose.md")
+        val group = DocumentTabGroup(id = "group-1", name = "Research", tabIds = listOf("tab-1", "tab-2"))
+
+        setContent {
+            LavaTheme {
+                OpenedDocumentsOverviewSheet(
+                    tabs = listOf(tab1, tab2, tab3),
+                    activeTabId = "tab-3",
+                    documentPreviews = mapOf(
+                        "doc-1" to "# Overview\nFirst grouped note",
+                        "doc-2" to "API contract details",
+                        "doc-3" to "# Architecture\n- Event sourcing\nBody summary line",
+                    ),
+                    tabGroups = listOf(group),
+                    onSelectTab = {},
+                    onCloseTab = {},
+                    onTogglePinTab = {},
+                    onCloseAllTabs = {},
+                    onNewDocument = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        waitForIdle()
+        onNode(androidx.compose.ui.test.hasText("Research")).assertExists()
+        onNode(androidx.compose.ui.test.hasContentDescription("Ungroup Research")).assertDoesNotExist()
+        onNode(androidx.compose.ui.test.hasText("Architecture")).assertExists()
+        onNode(androidx.compose.ui.test.hasText("Event sourcing")).assertExists()
+        onNode(androidx.compose.ui.test.hasText("Body summary line")).assertExists()
+        onNode(androidx.compose.ui.test.hasText("First grouped note")).assertExists()
+    }
+
+    composeUiTest("OpenedDocumentsOverviewSheet removes documents and groups when swiped left or right") {
+        val tab1 = EditorTab(id = "tab-1", rootId = RootId("root-1"), docId = DocId("doc-1"), title = "Alpha.md")
+        val tab2 = EditorTab(id = "tab-2", rootId = RootId("root-1"), docId = DocId("doc-2"), title = "Beta.md")
+        val tab3 = EditorTab(id = "tab-3", rootId = RootId("root-1"), docId = DocId("doc-3"), title = "Gamma.md")
+        val closedIds = mutableListOf<String>()
+
+        var tabs by mutableStateOf(listOf(tab1, tab2, tab3))
+        var groups by mutableStateOf(listOf(DocumentTabGroup(id = "group-1", name = "Sprint", tabIds = listOf("tab-1"))))
+
+        setContent {
+            LavaTheme {
+                OpenedDocumentsOverviewSheet(
+                    tabs = tabs,
+                    activeTabId = "tab-2",
+                    tabGroups = groups,
+                    onTabGroupsChange = { groups = it },
+                    onSelectTab = {},
+                    onCloseTab = { tab ->
+                        closedIds.add(tab.id)
+                        tabs = tabs.filterNot { it.id == tab.id }
+                    },
+                    onTogglePinTab = {},
+                    onCloseAllTabs = {},
+                    onNewDocument = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        waitForIdle()
+        // Swipe ungrouped doc left
+        onNode(androidx.compose.ui.test.hasText("Beta.md")).performTouchInput { swipeLeft() }
+        waitForIdle()
+        assertTrue("tab-2" in closedIds, "Expected Beta.md (tab-2) to be closed on swipe left")
+
+        // Swipe ungrouped doc right
+        onNode(androidx.compose.ui.test.hasText("Gamma.md")).performTouchInput { swipeRight() }
+        waitForIdle()
+        assertTrue("tab-3" in closedIds, "Expected Gamma.md (tab-3) to be closed on swipe right")
+
+        // Swipe group card left removes its tabs and drops the group
+        onNode(androidx.compose.ui.test.hasText("Sprint")).performTouchInput { swipeLeft() }
+        waitForIdle()
+        assertTrue("tab-1" in closedIds, "Expected grouped doc Alpha.md (tab-1) to be closed on group swipe")
+        assertTrue(groups.isEmpty(), "Expected Sprint group to be removed on group swipe")
+    }
+
+    composeUiTest("OpenedDocumentsOverviewSheet groups documents via long-press drag and name dialog") {
+        val tab1 = EditorTab(id = "tab-1", rootId = RootId("root-1"), docId = DocId("doc-1"), title = "First.md")
+        val tab2 = EditorTab(id = "tab-2", rootId = RootId("root-1"), docId = DocId("doc-2"), title = "Second.md")
+        var groups by mutableStateOf<List<DocumentTabGroup>>(emptyList())
+
+        setContent {
+            LavaTheme {
+                OpenedDocumentsOverviewSheet(
+                    tabs = listOf(tab1, tab2),
+                    activeTabId = "tab-1",
+                    tabGroups = groups,
+                    onTabGroupsChange = { groups = it },
+                    onSelectTab = {},
+                    onCloseTab = {},
+                    onTogglePinTab = {},
+                    onCloseAllTabs = {},
+                    onNewDocument = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        waitForIdle()
+        val firstBounds = onNode(androidx.compose.ui.test.hasText("First.md")).getUnclippedBoundsInRoot()
+        val secondBounds = onNode(androidx.compose.ui.test.hasText("Second.md")).getUnclippedBoundsInRoot()
+        val firstCenterX = (firstBounds.left + firstBounds.right) / 2f
+        val firstCenterY = (firstBounds.top + firstBounds.bottom) / 2f
+        val secondCenterX = (secondBounds.left + secondBounds.right) / 2f
+        val secondCenterY = (secondBounds.top + secondBounds.bottom) / 2f
+        val deltaX = with(density) { (secondCenterX - firstCenterX).toPx() }
+        val deltaY = with(density) { (secondCenterY - firstCenterY).toPx() }
+
+        onNode(androidx.compose.ui.test.hasText("First.md")).performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100L)
+            moveTo(androidx.compose.ui.geometry.Offset(center.x + deltaX * 0.5f, center.y + deltaY * 0.5f))
+            moveTo(androidx.compose.ui.geometry.Offset(center.x + deltaX, center.y + deltaY))
+            up()
+        }
+
+        waitForIdle()
+        onNode(androidx.compose.ui.test.hasText("Create Group")).assertExists()
+        onNode(androidx.compose.ui.test.hasText("Group 1")).performTextClearance()
+        onNode(androidx.compose.ui.test.hasText("Group name")).performTextInput("Reading List")
+        onNode(androidx.compose.ui.test.hasText("Create")).performClick()
+        waitForIdle()
+
+        assertEquals(1, groups.size)
+        assertEquals("Reading List", groups.first().name)
+        assertEquals(setOf("tab-1", "tab-2"), groups.first().tabIds.toSet())
+        onNode(androidx.compose.ui.test.hasText("Reading List")).assertExists()
+    }
+
+    test("WorkbenchPresenter populates tabContentPreviews for open documents") {
+        val coordinator = InMemoryWorkbenchWindowCoordinator()
+        coordinator.openTab(RootId("root-1"), DocId("doc-1"), "Document 1.md")
+        coordinator.openTab(RootId("root-1"), DocId("doc-2"), "Document 2.md")
+
+        val presenter = WorkbenchPresenter(
+            treeStore = mockTreeStore(initialRoots = listOf(RootItemState(RootId("root-1"), "Personal"))),
+            documentStore = mockDocumentStore(
+                documentTexts = mapOf(
+                    DocId("doc-1") to "# Doc One\nHello world",
+                    DocId("doc-2") to "# Doc Two\nSecond preview",
+                ),
+            ),
+            searchQueryService = mockSearchQueryService(),
+            networkDiagnosticsService = mockNetworkDiagnosticsService(),
+            coordinator = coordinator,
+            screen = WorkbenchScreen(initialRootId = "root-1", initialDocId = "doc-1"),
+        )
+
+        presenter.test {
+            var state = awaitItem()
+            while (state.tabContentPreviews.size < 2) {
+                state = awaitItem()
+            }
+            assertEquals("# Doc One\nHello world", state.tabContentPreviews["doc-1"])
+            assertEquals("# Doc Two\nSecond preview", state.tabContentPreviews["doc-2"])
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 
     composeUiTest("OpenedDocumentsOverviewSheet shows activeDocumentTitle fallback instead of raw docId and opens New Document picker sheet") {
@@ -2790,8 +2965,14 @@ internal fun mockTreeStore(
     }
 }
 
-private fun mockDocumentStore(): DocumentStore = mock {
+private fun mockDocumentStore(
+    documentTexts: Map<DocId, String> = emptyMap(),
+): DocumentStore = mock {
     every { observeDocument(any(), any()) } returns emptyFlow()
+    every { peekDocument(any()) } returns null
+    everySuspend { readDocumentText(any()) } calls { (docId: DocId) ->
+        documentTexts[docId] ?: ""
+    }
 }
 
 private fun mockSearchQueryService(
