@@ -29,9 +29,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -39,7 +37,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,16 +48,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -69,20 +63,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
-import io.github.ptitjes.lava.core.text.md.MdBlockKind
-import io.github.ptitjes.lava.core.text.md.MdCalloutKind
 import io.github.ptitjes.lava.ui.contracts.DocumentStageAdapter
 import io.github.ptitjes.lava.ui.contracts.EditorTab
 import io.github.ptitjes.lava.ui.kit.LavaActionSheet
@@ -139,7 +128,7 @@ private val GroupTileSpacing = 1.dp
 private val PinButtonSize = 24.dp
 private val PinButtonCornerRadius = 6.dp
 private val PinButtonShape = RoundedCornerShape(PinButtonCornerRadius)
-private val RemoveButtonShape = RoundedCornerShape(6.dp)
+private val RemoveButtonShape = PinButtonShape
 private val CompactSkeletonFractions = floatArrayOf(0.8f, 0.55f)
 private val RegularSkeletonFractions = floatArrayOf(0.55f, 0.92f, 0.84f, 0.70f)
 private val PinIconSize = 16.dp
@@ -222,6 +211,7 @@ public fun OpenedDocumentsOverviewSheet(
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
     val thumbnailCache = rememberThumbnailCache()
+    val thumbnailTextMeasurer = rememberThumbnailTextMeasurer()
 
     var expandedGroupId by remember { mutableStateOf<String?>(null) }
     var isNewDocSheetOpen by remember { mutableStateOf(false) }
@@ -286,7 +276,10 @@ public fun OpenedDocumentsOverviewSheet(
         sheetGesturesEnabled = !isDraggingCard,
         modifier = modifier.semantics { contentDescription = "Opened Documents Overview" },
     ) {
-        CompositionLocalProvider(LocalThumbnailCache provides thumbnailCache) {
+        CompositionLocalProvider(
+            LocalThumbnailCache provides thumbnailCache,
+            LocalThumbnailTextMeasurer provides thumbnailTextMeasurer,
+        ) {
             LavaBottomSheetContent(
                 scrollable = false,
                 verticalArrangement = Arrangement.spacedBy(spacing.md),
@@ -1052,8 +1045,8 @@ private fun ExpandedGroupGrid(
     }
 
     var containerCoordinates by remember(groupId) { mutableStateOf<LayoutCoordinates?>(null) }
-    val cardBounds = remember(groupId) { mutableStateMapOf<String, Rect>() }
-    val cardSizes = remember(groupId) { mutableStateMapOf<String, IntSize>() }
+    val cardBounds = remember(groupId) { HashMap<String, Rect>() }
+    val cardSizes = remember(groupId) { HashMap<String, IntSize>() }
     var draggedTab by remember(groupId) { mutableStateOf<EditorTab?>(null) }
     var dragPointerInRoot by remember(groupId) { mutableStateOf(Offset.Zero) }
     var dragGrabOffset by remember(groupId) { mutableStateOf(Offset.Zero) }
@@ -1070,7 +1063,9 @@ private fun ExpandedGroupGrid(
     Box(
         modifier =
             Modifier.fillMaxWidth().onGloballyPositioned { coords ->
-                containerCoordinates = coords
+                if (containerCoordinates !== coords) {
+                    containerCoordinates = coords
+                }
             },
     ) {
         LazyVerticalGrid(
@@ -1199,8 +1194,8 @@ private fun MainOverviewGrid(
     }
 
     var containerCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val cardBounds = remember { mutableStateMapOf<String, Rect>() }
-    val cardSizes = remember { mutableStateMapOf<String, IntSize>() }
+    val cardBounds = remember { HashMap<String, Rect>() }
+    val cardSizes = remember { HashMap<String, IntSize>() }
     var draggedTab by remember { mutableStateOf<EditorTab?>(null) }
     var dragPointerInRoot by remember { mutableStateOf(Offset.Zero) }
     var dragGrabOffset by remember { mutableStateOf(Offset.Zero) }
@@ -1219,7 +1214,9 @@ private fun MainOverviewGrid(
     Box(
         modifier =
             Modifier.fillMaxWidth().onGloballyPositioned { coords ->
-                containerCoordinates = coords
+                if (containerCoordinates !== coords) {
+                    containerCoordinates = coords
+                }
             },
     ) {
         LazyVerticalGrid(
@@ -1408,7 +1405,7 @@ private fun DraggableDocumentGridItem(
     onDragCancel: () -> Unit,
     onRemoveFromGroup: (() -> Unit)? = null,
 ) {
-    var itemCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val itemCoordinates = remember { LayoutCoordinatesRef() }
     val latestOnDragStart by rememberUpdatedState(onDragStart)
     val latestOnDragMove by rememberUpdatedState(onDragMove)
     val latestOnDragEnd by rememberUpdatedState(onDragEnd)
@@ -1439,7 +1436,7 @@ private fun DraggableDocumentGridItem(
             onRemoveFromGroup = onRemoveFromGroup,
             modifier =
                 Modifier.onGloballyPositioned { coords ->
-                        itemCoordinates = coords
+                        itemCoordinates.value = coords
                         if (coords.isAttached) {
                             cardBounds[itemKey] = coords.boundsInRoot()
                             cardSizes[itemKey] = coords.size
@@ -1449,7 +1446,7 @@ private fun DraggableDocumentGridItem(
                     .pointerInput(itemKey) {
                         detectDragGesturesAfterLongPress(
                             onDragStart = { startOffset ->
-                                val coords = itemCoordinates
+                                val coords = itemCoordinates.value
                                 val rootPos =
                                     if (coords != null && coords.isAttached) {
                                         coords.localToRoot(startOffset)
@@ -1460,7 +1457,7 @@ private fun DraggableDocumentGridItem(
                             },
                             onDrag = { change, _ ->
                                 change.consume()
-                                val coords = itemCoordinates
+                                val coords = itemCoordinates.value
                                 if (coords != null && coords.isAttached) {
                                     latestOnDragMove(coords.localToRoot(change.position))
                                 }
@@ -1472,6 +1469,8 @@ private fun DraggableDocumentGridItem(
         )
     }
 }
+
+private class LayoutCoordinatesRef(var value: LayoutCoordinates? = null)
 
 @Composable
 private fun DragOverlayCard(
@@ -1908,6 +1907,88 @@ private fun rememberThumbnailCache(): ThumbnailDocumentCache =
     LocalThumbnailCache.current ?: remember { ThumbnailDocumentCache() }
 
 @Composable
+private fun rememberThumbnailTextMeasurer(): androidx.compose.ui.text.TextMeasurer =
+    LocalThumbnailTextMeasurer.current
+        ?: rememberTextMeasurer(cacheSize = DEFAULT_THUMBNAIL_TEXT_MEASURER_CACHE_SIZE)
+
+private class LocalThumbnailBitmapRef(
+    var spec: ThumbnailBitmapSpec? = null,
+    var palette: ThumbnailStylePalette? = null,
+    var bitmap: ImageBitmap? = null,
+) {
+    fun getIfMatches(
+        spec: ThumbnailBitmapSpec,
+        palette: ThumbnailStylePalette,
+    ): ImageBitmap? = bitmap?.takeIf {
+        this.palette === palette && this.spec?.matches(spec) == true
+    }
+
+    fun store(
+        spec: ThumbnailBitmapSpec,
+        palette: ThumbnailStylePalette,
+        bitmap: ImageBitmap,
+    ) {
+        this.spec = spec
+        this.palette = palette
+        this.bitmap = bitmap
+    }
+}
+
+private fun resolveOrRenderThumbnailBitmap(
+    localBitmapRef: LocalThumbnailBitmapRef,
+    thumbnailCache: ThumbnailDocumentCache,
+    docId: String?,
+    preparedDocument: PreparedThumbnailDocument,
+    palette: ThumbnailStylePalette,
+    textMeasurer: androidx.compose.ui.text.TextMeasurer,
+    widthPx: Int,
+    heightPx: Int,
+    density: androidx.compose.ui.unit.Density,
+    layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+    compact: Boolean,
+): ImageBitmap {
+    thumbnailCache.bitmapCache.recordCardSize(
+        compact = compact,
+        widthPx = widthPx,
+        heightPx = heightPx,
+    )
+    val spec =
+        ThumbnailBitmapSpec(
+            prepared = preparedDocument,
+            widthPx = widthPx,
+            heightPx = heightPx,
+            density = density.density,
+            fontScale = density.fontScale,
+            layoutDirection = layoutDirection,
+            compact = compact,
+        )
+    localBitmapRef.getIfMatches(spec = spec, palette = palette)?.let {
+        return it
+    }
+
+    val key = docId?.let { id -> ThumbnailBitmapKey(docId = id, spec = spec) }
+    val resolved =
+        key?.let(thumbnailCache.bitmapCache::get)
+            ?: renderThumbnailBitmap(
+                    blocks = preparedDocument.blocks,
+                    palette = palette,
+                    textMeasurer = textMeasurer,
+                    widthPx = widthPx,
+                    heightPx = heightPx,
+                    density = density,
+                    layoutDirection = layoutDirection,
+                )
+                .bitmap
+                .also { rendered ->
+                    if (key != null) {
+                        thumbnailCache.bitmapCache.put(key, rendered)
+                    }
+                }
+    localBitmapRef.store(spec = spec, palette = palette, bitmap = resolved)
+    return resolved
+}
+
+@Composable
 private fun DocumentContentThumbnail(
     previewText: String?,
     isPreview: Boolean,
@@ -1919,6 +2000,7 @@ private fun DocumentContentThumbnail(
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val thumbnailCache = rememberThumbnailCache()
+    val textMeasurer = rememberThumbnailTextMeasurer()
     val palette =
         remember(thumbnailCache, colors, typography, compact) {
             thumbnailCache.getStylePalette(
@@ -1928,12 +2010,12 @@ private fun DocumentContentThumbnail(
             )
         }
 
-    val preparedBlocks =
+    val preparedDocument =
         remember(thumbnailCache, docId, previewText, docTypeId, colors, typography) {
             if (previewText.isNullOrBlank()) {
-                emptyList()
+                null
             } else {
-                thumbnailCache.getOrCompute(
+                thumbnailCache.getOrComputePrepared(
                     docId = docId,
                     previewText = previewText,
                     docTypeId = docTypeId,
@@ -1943,7 +2025,7 @@ private fun DocumentContentThumbnail(
             }
         }
 
-    if (preparedBlocks.isEmpty()) {
+    if (preparedDocument == null || preparedDocument.blocks.isEmpty()) {
         if (isPreview && !compact) {
             LavaText(
                 text = "Preview",
@@ -1959,303 +2041,29 @@ private fun DocumentContentThumbnail(
         return
     }
 
-    ThumbnailClippedColumn(
-        blockSpacing = palette.blockSpacing,
-        modifier = modifier,
-    ) {
-        for (prepared in preparedBlocks) {
-            ThumbnailBlockItem(prepared = prepared, palette = palette)
-        }
-    }
-}
-
-/**
- * Vertical thumbnail layout that stops measuring and placing blocks once the clipped card height is
- * filled, avoiding off-screen text shaping and drawing while keeping composed blocks intact.
- */
-@Composable
-private fun ThumbnailClippedColumn(
-    blockSpacing: Dp,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    Layout(
-        content = content,
-        modifier = modifier.clipToBounds(),
-    ) { measurables, constraints ->
-        val maxWidth = constraints.maxWidth
-        val maxHeight = constraints.maxHeight
-        val hasBoundedHeight = constraints.hasBoundedHeight
-        val spacingPx = blockSpacing.roundToPx()
-        val childConstraints = Constraints(maxWidth = maxWidth)
-
-        val placeables = ArrayList<Placeable>(minOf(measurables.size, 32))
-        var y = 0
-        var maxChildWidth = 0
-        for (i in measurables.indices) {
-            if (hasBoundedHeight && y >= maxHeight) break
-            val placeable = measurables[i].measure(childConstraints)
-            placeables.add(placeable)
-            if (placeable.width > maxChildWidth) {
-                maxChildWidth = placeable.width
-            }
-            y += placeable.height + spacingPx
-        }
-
-        val layoutWidth = if (constraints.hasBoundedWidth) maxWidth else maxChildWidth
-        val layoutHeight = if (hasBoundedHeight) maxHeight else (y - spacingPx).coerceAtLeast(0)
-        layout(layoutWidth, layoutHeight) {
-            var offsetY = 0
-            for (placeable in placeables) {
-                placeable.placeRelative(0, offsetY)
-                offsetY += placeable.height + spacingPx
-            }
-        }
-    }
-}
-
-@Composable
-private fun ThumbnailBlockItem(
-    prepared: PreparedThumbnailBlock,
-    palette: ThumbnailStylePalette,
-) {
-    val block = prepared.block
-    if (!block.hasWrappers) {
-        ThumbnailBlockLeafContent(prepared = prepared, palette = palette)
-        return
-    }
-
-    val containerModifier =
-        thumbnailBlockContainerModifier(
-            activeCallout = block.activeCallout,
-            blockquoteDepths = block.blockquoteDepths,
-            palette = palette,
-        )
-    val openedCallout = block.openedCallout
-
-    Row(
-        modifier = containerModifier,
-        verticalAlignment = Alignment.Top,
-    ) {
-        if (block.gutters.isNotEmpty()) {
-            ThumbnailWrapperGutters(gutters = block.gutters, palette = palette)
-        }
-
-        if (openedCallout != null) {
-            Column(modifier = Modifier.weight(1f)) {
-                ThumbnailCalloutHeader(kind = openedCallout, palette = palette)
-                ThumbnailBlockLeafContent(prepared = prepared, palette = palette)
-            }
-        } else {
-            ThumbnailBlockLeafContent(
-                prepared = prepared,
-                palette = palette,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-private fun thumbnailBlockContainerModifier(
-    activeCallout: MdCalloutKind?,
-    blockquoteDepths: List<Int>,
-    palette: ThumbnailStylePalette,
-): Modifier {
-    val base = Modifier.fillMaxWidth()
-    return when {
-        activeCallout != null -> {
-            val bgColor = palette.calloutBackgroundColors.getValue(activeCallout)
-            val borderColor = palette.calloutBorderColors.getValue(activeCallout)
-            base
-                .clip(palette.calloutShape)
-                .background(bgColor)
-                .border(
-                    width = palette.calloutBorderWidth,
-                    color = borderColor,
-                    shape = palette.calloutShape,
-                )
-                .padding(palette.calloutPadding)
-        }
-        blockquoteDepths.isNotEmpty() -> {
-            val quoteBarWidth = palette.quoteBarWidth
-            val quoteStepWidth = palette.quoteStepWidth
-            val quoteBarColor = palette.quoteBarColor
-            base.drawBehind {
-                val barW = quoteBarWidth.toPx()
-                val stepW = quoteStepWidth.toPx()
-                val cornerRadius = CornerRadius(barW / 2f)
-                for (depth in blockquoteDepths) {
-                    drawRoundRect(
-                        color = quoteBarColor,
-                        topLeft = Offset(depth * stepW, 0f),
-                        size = Size(barW, size.height),
-                        cornerRadius = cornerRadius,
+    val localBitmapRef = remember { LocalThumbnailBitmapRef() }
+    Spacer(
+        modifier =
+            modifier.clipToBounds().drawBehind {
+                val widthPx = size.width.roundToInt()
+                val heightPx = size.height.roundToInt()
+                if (widthPx <= 0 || heightPx <= 0) return@drawBehind
+                val bitmap =
+                    resolveOrRenderThumbnailBitmap(
+                        localBitmapRef = localBitmapRef,
+                        thumbnailCache = thumbnailCache,
+                        docId = docId,
+                        preparedDocument = preparedDocument,
+                        palette = palette,
+                        textMeasurer = textMeasurer,
+                        widthPx = widthPx,
+                        heightPx = heightPx,
+                        density = this,
+                        layoutDirection = layoutDirection,
+                        compact = compact,
                     )
-                }
-            }
-        }
-        else -> base
-    }
-}
-
-@Composable
-private fun ThumbnailWrapperGutters(
-    gutters: List<ThumbnailGutter>,
-    palette: ThumbnailStylePalette,
-) {
-    for (gutter in gutters) {
-        when (gutter) {
-            ThumbnailGutter.BlockquoteSpacer ->
-                Spacer(modifier = Modifier.width(palette.quoteStepWidth))
-            is ThumbnailGutter.ListIndentSpacer ->
-                Spacer(modifier = Modifier.width(palette.quoteStepWidth * gutter.depth))
-            ThumbnailGutter.ListContinuationSpacer ->
-                Spacer(modifier = Modifier.width(palette.continuationSpacerWidth))
-            ThumbnailGutter.BulletMarker -> ThumbnailBulletMarker(palette = palette)
-            is ThumbnailGutter.OrderedMarker ->
-                ThumbnailOrderedMarker(ordinal = gutter.ordinal, palette = palette)
-            is ThumbnailGutter.TaskMarker ->
-                ThumbnailTaskMarker(isChecked = gutter.isChecked, palette = palette)
-        }
-    }
-}
-
-@Composable
-private fun ThumbnailCalloutHeader(
-    kind: MdCalloutKind,
-    palette: ThumbnailStylePalette,
-) {
-    BasicText(
-        text = kind.name.uppercase(),
-        style = palette.calloutHeaderStyles.getValue(kind),
-    )
-}
-
-@Composable
-private fun ThumbnailBlockLeafContent(
-    prepared: PreparedThumbnailBlock,
-    palette: ThumbnailStylePalette,
-    modifier: Modifier = Modifier,
-) {
-    val block = prepared.block
-    when (val kind = block.kind) {
-        is MdBlockKind.HorizontalRule ->
-            ThumbnailHorizontalRule(palette = palette, modifier = modifier)
-        is MdBlockKind.CodeBlock ->
-            ThumbnailCodeBlock(text = block.plainText, palette = palette, modifier = modifier)
-        is MdBlockKind.Heading ->
-            ThumbnailStyledText(
-                plainText = block.plainText,
-                annotated = prepared.annotated,
-                style = palette.headingStyle(kind.level),
-                modifier = modifier,
-            )
-        else ->
-            ThumbnailStyledText(
-                plainText = block.plainText,
-                annotated = prepared.annotated,
-                style =
-                    if (block.isQuoteOnly) palette.quoteParagraphStyle else palette.paragraphStyle,
-                modifier = modifier,
-            )
-    }
-}
-
-@Composable
-private fun ThumbnailStyledText(
-    plainText: String,
-    annotated: AnnotatedString?,
-    style: TextStyle,
-    modifier: Modifier = Modifier,
-) {
-    if (annotated != null) {
-        BasicText(text = annotated, style = style, modifier = modifier)
-    } else {
-        BasicText(text = plainText, style = style, modifier = modifier)
-    }
-}
-
-@Composable
-private fun ThumbnailHorizontalRule(
-    palette: ThumbnailStylePalette,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .padding(vertical = palette.hrPaddingVertical)
-                .height(palette.hrHeight)
-                .background(palette.hrColor),
-    )
-}
-
-@Composable
-private fun ThumbnailCodeBlock(
-    text: String,
-    palette: ThumbnailStylePalette,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .clip(palette.codeShape)
-                .background(palette.codeBackgroundColor)
-                .padding(
-                    horizontal = palette.codeHorizontalPadding,
-                    vertical = palette.codeVerticalPadding,
-                ),
-    ) {
-        BasicText(
-            text = text,
-            style = palette.codeStyle,
-        )
-    }
-}
-
-@Composable
-private fun ThumbnailBulletMarker(
-    palette: ThumbnailStylePalette,
-) {
-    Box(
-        modifier =
-            Modifier.padding(top = palette.bulletTopPadding, end = palette.markerGap)
-                .size(palette.bulletDotSize)
-                .clip(CircleShape)
-                .background(palette.bulletColor),
-    )
-}
-
-@Composable
-private fun ThumbnailOrderedMarker(
-    ordinal: Int,
-    palette: ThumbnailStylePalette,
-) {
-    BasicText(
-        text = "$ordinal.",
-        style = palette.orderedMarkerStyle,
-        modifier = Modifier.padding(end = palette.markerGap),
-    )
-}
-
-@Composable
-private fun ThumbnailTaskMarker(
-    isChecked: Boolean,
-    palette: ThumbnailStylePalette,
-) {
-    val accent = if (isChecked) palette.taskCheckedColor else palette.taskUncheckedColor
-    Box(
-        modifier =
-            Modifier.padding(top = palette.taskTopPadding, end = palette.markerGap)
-                .size(palette.taskBoxSize)
-                .clip(palette.taskShape)
-                .background(if (isChecked) palette.taskCheckedColor else Color.Transparent)
-                .border(
-                    width = palette.taskBorderWidth,
-                    color = accent,
-                    shape = palette.taskShape,
-                ),
+                drawImage(bitmap)
+            },
     )
 }
 

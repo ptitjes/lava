@@ -1,5 +1,11 @@
 package io.github.ptitjes.lava.ui.workbench
 
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageBitmapConfig
+import androidx.compose.ui.graphics.colorspace.ColorSpace
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.text.md.MdBlockKind
@@ -78,7 +84,9 @@ val DocumentThumbnailCacheTest by testSuite {
 
         assertSame(darkEntry.parsed, lightEntry.parsed)
         assertNotSame(darkEntry.blocks, lightBlocks)
-        val annotated = assertNotNull(lightBlocks.single().annotated)
+        assertFalse(lightBlocks.single().isAnnotatedMaterialized)
+        val annotated = assertNotNull(lightBlocks.single().getOrBuildAnnotated())
+        assertTrue(lightBlocks.single().isAnnotatedMaterialized)
         assertTrue(annotated.spanStyles.any { it.item.background == lightColors.highlightGreen })
     }
 
@@ -130,11 +138,15 @@ val DocumentThumbnailCacheTest by testSuite {
             )
 
         assertEquals(2, blocks.size)
-        assertNull(blocks[0].annotated)
+        assertFalse(blocks[0].hasStyledText)
+        assertNull(blocks[0].getOrBuildAnnotated())
         assertFalse(blocks[0].block.hasWrappers)
 
         val styledBlock = blocks[1]
-        assertNotNull(styledBlock.annotated)
+        assertTrue(styledBlock.hasStyledText)
+        assertFalse(styledBlock.isAnnotatedMaterialized)
+        assertNotNull(styledBlock.getOrBuildAnnotated())
+        assertTrue(styledBlock.isAnnotatedMaterialized)
         assertTrue(styledBlock.block.inlineSpans.last().style is MdSpanStyle.Highlight)
     }
 
@@ -193,4 +205,139 @@ val DocumentThumbnailCacheTest by testSuite {
         assertNotSame(regularDark1, compactDark)
         assertNotSame(regularDark1, regularLight)
     }
+
+    test("slices oversized documents at a paragraph boundary when parsing thumbnails.") {
+        val shortText = "Short markdown document"
+        assertSame(shortText, sliceThumbnailPrefix(shortText))
+
+        val hugeDoc = (1..400).joinToString("\n\n") { "Paragraph $it with enough words for slicing." }
+        assertTrue(hugeDoc.length > MAX_THUMBNAIL_PARSE_CHARS)
+        val sliced = sliceThumbnailPrefix(hugeDoc)
+        assertTrue(sliced.length >= MAX_THUMBNAIL_PARSE_CHARS)
+        assertTrue(sliced.length <= MAX_THUMBNAIL_PARSE_CHARS + THUMBNAIL_PARAGRAPH_LOOKAHEAD_CHARS)
+        assertTrue(sliced.length < hugeDoc.length)
+        assertFalse(sliced.endsWith("\n"))
+    }
+
+    test("tracks last card sizes and selects next unwarmed bitmap safely.") {
+        val cache = ThumbnailDocumentCache(maxEntries = 10, maxBitmapBytes = 800L)
+        val density = Density(density = 1f, fontScale = 1f)
+        val p1 = cache.getOrComputePrepared("doc-1", "One", DocTypeIds.TEXT, darkColors, typography)
+        val p2 = cache.getOrComputePrepared("doc-2", "Two", DocTypeIds.TEXT, darkColors, typography)
+
+        assertNull(cache.bitmapCache.getLastCardSize(compact = false))
+        cache.bitmapCache.recordCardSize(compact = false, widthPx = 10, heightPx = 10)
+        assertEquals(ThumbnailCardSize(10, 10), cache.bitmapCache.getLastCardSize(compact = false))
+
+        val docIds = linkedSetOf("doc-1", "doc-2")
+        val firstKey =
+            assertNotNull(
+                cache.findNextUnwarmedBitmap(
+                    docIds = docIds,
+                    cardSize = ThumbnailCardSize(10, 10),
+                    density = density,
+                    layoutDirection = LayoutDirection.Ltr,
+                    compact = false,
+                    attempted = emptySet(),
+                ),
+            )
+        assertEquals("doc-1", firstKey.docId)
+        assertSame(p1, firstKey.prepared)
+
+        val secondKey =
+            assertNotNull(
+                cache.findNextUnwarmedBitmap(
+                    docIds = docIds,
+                    cardSize = ThumbnailCardSize(10, 10),
+                    density = density,
+                    layoutDirection = LayoutDirection.Ltr,
+                    compact = false,
+                    attempted = setOf(firstKey),
+                ),
+            )
+        assertEquals("doc-2", secondKey.docId)
+        assertSame(p2, secondKey.prepared)
+
+        // Size exceeding maxBitmapBytes returns null instead of looping forever
+        assertNull(
+            cache.findNextUnwarmedBitmap(
+                docIds = docIds,
+                cardSize = ThumbnailCardSize(20, 20),
+                density = density,
+                layoutDirection = LayoutDirection.Ltr,
+                compact = false,
+                attempted = emptySet(),
+            ),
+        )
+    }
+
+    test("caches rendered bitmaps with byte-budget LRU eviction and invalidation.") {
+        // Each 10x10 bitmap costs 400 bytes; cap at 2 bitmaps (800 bytes)
+        val cache = ThumbnailDocumentCache(maxEntries = 10, maxBitmapBytes = 800L)
+        val p1 = cache.getOrComputePrepared("doc-1", "One", DocTypeIds.TEXT, darkColors, typography)
+        val p2 = cache.getOrComputePrepared("doc-2", "Two", DocTypeIds.TEXT, darkColors, typography)
+        val p3 =
+            cache.getOrComputePrepared("doc-3", "Three", DocTypeIds.TEXT, darkColors, typography)
+
+        val key1 =
+            ThumbnailBitmapKey(
+                "doc-1",
+                ThumbnailBitmapSpec(p1, 10, 10, 1f, 1f, LayoutDirection.Ltr, false),
+            )
+        val key2 =
+            ThumbnailBitmapKey(
+                "doc-2",
+                ThumbnailBitmapSpec(p2, 10, 10, 1f, 1f, LayoutDirection.Ltr, false),
+            )
+        val key3 =
+            ThumbnailBitmapKey(
+                "doc-3",
+                ThumbnailBitmapSpec(p3, 10, 10, 1f, 1f, LayoutDirection.Ltr, false),
+            )
+
+        val bmp1 = FakeImageBitmap(10, 10)
+        val bmp2 = FakeImageBitmap(10, 10)
+        val bmp3 = FakeImageBitmap(10, 10)
+
+        cache.bitmapCache.put(key1, bmp1)
+        cache.bitmapCache.put(key2, bmp2)
+        // Touch key1 so key2 becomes LRU
+        assertSame(bmp1, cache.bitmapCache.get(key1))
+        cache.bitmapCache.put(key3, bmp3)
+
+        assertNotNull(cache.bitmapCache.get(key1))
+        assertNull(cache.bitmapCache.get(key2))
+        assertNotNull(cache.bitmapCache.get(key3))
+        assertEquals(800L, cache.bitmapCache.bytesUsed)
+
+        // Replacing doc-1 invalidates its cached bitmap
+        cache.getOrComputePrepared("doc-1", "One updated", DocTypeIds.TEXT, darkColors, typography)
+        assertNull(cache.bitmapCache.get(key1))
+
+        // retainOnly drops bitmaps for closed documents
+        cache.retainOnly(emptySet())
+        assertEquals(0, cache.bitmapCache.count)
+        assertEquals(0L, cache.bitmapCache.bytesUsed)
+    }
+}
+
+private class FakeImageBitmap(
+    override val width: Int,
+    override val height: Int,
+) : ImageBitmap {
+    override val colorSpace: ColorSpace = ColorSpaces.Srgb
+    override val config: ImageBitmapConfig = ImageBitmapConfig.Argb8888
+    override val hasAlpha: Boolean = true
+
+    override fun readPixels(
+        buffer: IntArray,
+        startX: Int,
+        startY: Int,
+        width: Int,
+        height: Int,
+        bufferOffset: Int,
+        stride: Int,
+    ) = Unit
+
+    override fun prepareToDraw() = Unit
 }

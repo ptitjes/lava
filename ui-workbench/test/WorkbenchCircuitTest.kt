@@ -1546,35 +1546,46 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         val tab2 = EditorTab(id = "tab-2", rootId = RootId("root-1"), docId = DocId("doc-2"), title = "Specs.md")
         val tab3 = EditorTab(id = "tab-3", rootId = RootId("root-1"), docId = DocId("doc-3"), title = "Loose.md")
         val group = DocumentTabGroup(id = "group-1", name = "Research", tabIds = listOf("tab-1", "tab-2"))
+        val thumbnailCache = ThumbnailDocumentCache()
 
         setContent {
             LavaTheme {
-                OpenedDocumentsOverviewSheet(
-                    tabs = listOf(tab1, tab2, tab3),
-                    activeTabId = "tab-3",
-                    documentPreviews = mapOf(
-                        "doc-1" to "# Overview\nFirst grouped note",
-                        "doc-2" to "API contract details",
-                        "doc-3" to "# Architecture\n- Event sourcing\n\nBody summary line",
-                    ),
-                    tabGroups = listOf(group),
-                    onSelectTab = {},
-                    onCloseTab = {},
-                    onTogglePinTab = {},
-                    onCloseAllTabs = {},
-                    onNewDocument = {},
-                    onDismiss = {},
-                )
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalThumbnailCache provides thumbnailCache,
+                ) {
+                    OpenedDocumentsOverviewSheet(
+                        tabs = listOf(tab1, tab2, tab3),
+                        activeTabId = "tab-3",
+                        documentPreviews = mapOf(
+                            "doc-1" to "# Overview\nFirst grouped note",
+                            "doc-2" to "API contract details",
+                            "doc-3" to "# Architecture\n- Event sourcing\n\nBody summary line",
+                        ),
+                        tabGroups = listOf(group),
+                        onSelectTab = {},
+                        onCloseTab = {},
+                        onTogglePinTab = {},
+                        onCloseAllTabs = {},
+                        onNewDocument = {},
+                        onDismiss = {},
+                    )
+                }
             }
         }
 
         waitForIdle()
         onNode(androidx.compose.ui.test.hasText("Research")).assertExists()
         onNode(androidx.compose.ui.test.hasContentDescription("Ungroup Research")).assertDoesNotExist()
-        onNode(androidx.compose.ui.test.hasText("Architecture")).assertExists()
-        onNode(androidx.compose.ui.test.hasText("Event sourcing")).assertExists()
-        onNode(androidx.compose.ui.test.hasText("Body summary line")).assertExists()
-        onNode(androidx.compose.ui.test.hasText("First grouped note")).assertExists()
+        assertTrue(
+            thumbnailCache.bitmapCache.count >= 3,
+            "Expected cached thumbnail bitmaps for visible cards and mini-tiles, got ${thumbnailCache.bitmapCache.count}",
+        )
+        val doc1Texts = thumbnailCache.getEntry("doc-1")?.blocks?.map { it.block.plainText }.orEmpty()
+        val doc3Texts = thumbnailCache.getEntry("doc-3")?.blocks?.map { it.block.plainText }.orEmpty()
+        assertTrue("First grouped note" in doc1Texts, "Expected 'First grouped note' in doc-1, got $doc1Texts")
+        assertTrue("Architecture" in doc3Texts, "Expected 'Architecture' in doc-3, got $doc3Texts")
+        assertTrue("Event sourcing" in doc3Texts, "Expected 'Event sourcing' in doc-3, got $doc3Texts")
+        assertTrue("Body summary line" in doc3Texts, "Expected 'Body summary line' in doc-3, got $doc3Texts")
 
         val groupCardBounds = onNode(androidx.compose.ui.test.hasText("Research")).getUnclippedBoundsInRoot()
         val docCardBounds = onNode(androidx.compose.ui.test.hasText("Loose.md")).getUnclippedBoundsInRoot()
@@ -2147,49 +2158,80 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         val trailingLines = (1..20).joinToString("\n\n") { "Section line $it" }
         val doc1Content = "# Full Note\n\n$longWrappedParagraph\n\n$highlightedLine\n\n$trailingLines"
         val doc2Content = (1..12).joinToString("\n\n") { "Mini tile line $it" }
+        val thumbnailCache = ThumbnailDocumentCache()
         lateinit var themeColors: io.github.ptitjes.lava.ui.theme.LavaColors
+        lateinit var themeTypography: io.github.ptitjes.lava.ui.theme.LavaTypography
+        lateinit var textMeasurer: androidx.compose.ui.text.TextMeasurer
+        lateinit var density: androidx.compose.ui.unit.Density
+        lateinit var layoutDirection: androidx.compose.ui.unit.LayoutDirection
 
         setContent {
             LavaTheme {
                 themeColors = LavaTheme.colors
-                OpenedDocumentsOverviewSheet(
-                    tabs = listOf(tab1, tab2),
-                    activeTabId = "tab-1",
-                    documentPreviews = mapOf(
-                        "doc-1" to doc1Content,
-                        "doc-2" to doc2Content,
-                    ),
-                    tabGroups = listOf(group),
-                    onSelectTab = {},
-                    onCloseTab = {},
-                    onTogglePinTab = {},
-                    onCloseAllTabs = {},
-                    onNewDocument = {},
-                    onDismiss = {},
-                )
+                themeTypography = LavaTheme.typography
+                textMeasurer =
+                    androidx.compose.ui.text.rememberTextMeasurer(
+                        cacheSize = DEFAULT_THUMBNAIL_TEXT_MEASURER_CACHE_SIZE,
+                    )
+                density = androidx.compose.ui.platform.LocalDensity.current
+                layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalThumbnailCache provides thumbnailCache,
+                    LocalThumbnailTextMeasurer provides textMeasurer,
+                ) {
+                    OpenedDocumentsOverviewSheet(
+                        tabs = listOf(tab1, tab2),
+                        activeTabId = "tab-1",
+                        documentPreviews = mapOf(
+                            "doc-1" to doc1Content,
+                            "doc-2" to doc2Content,
+                        ),
+                        tabGroups = listOf(group),
+                        onSelectTab = {},
+                        onCloseTab = {},
+                        onTogglePinTab = {},
+                        onCloseAllTabs = {},
+                        onNewDocument = {},
+                        onDismiss = {},
+                    )
+                }
             }
         }
 
         waitForIdle()
 
+        assertTrue(
+            thumbnailCache.bitmapCache.count >= 2,
+            "Expected cached thumbnail bitmaps for both cards, got ${thumbnailCache.bitmapCache.count}",
+        )
+
         // Raw <mark> tags must be parsed out rather than displayed verbatim
         onNode(androidx.compose.ui.test.hasText("<mark", substring = true)).assertDoesNotExist()
+        val doc1Entry = assertNotNull(thumbnailCache.getEntry("doc-1"))
+        val doc2Entry = assertNotNull(thumbnailCache.getEntry("doc-2"))
+        assertTrue(doc1Entry.blocks.none { "<mark" in it.block.plainText })
 
-        // All lines beyond the previous 16-line / 8-line limits are rendered
-        onNode(androidx.compose.ui.test.hasText("Section line 20"), useUnmergedTree = true).assertExists()
-        onNode(androidx.compose.ui.test.hasText("Mini tile line 12"), useUnmergedTree = true).assertExists()
+        // All lines inside the bounded thumbnail prefix are preserved (beyond prior 16/8-line caps)
+        assertTrue(doc1Entry.blocks.any { it.block.plainText == "Section line 20" })
+        assertTrue(doc2Entry.blocks.any { it.block.plainText == "Mini tile line 12" })
+
+        val regularCardSize = assertNotNull(thumbnailCache.bitmapCache.getLastCardSize(compact = false))
+        assertNotNull(thumbnailCache.bitmapCache.getLastCardSize(compact = true))
+        val rendered =
+            renderThumbnailBitmap(
+                blocks = doc1Entry.blocks,
+                palette = thumbnailCache.getStylePalette(themeColors, themeTypography, compact = false),
+                textMeasurer = textMeasurer,
+                widthPx = regularCardSize.widthPx,
+                heightPx = regularCardSize.heightPx,
+                density = density,
+                layoutDirection = layoutDirection,
+                collectLayouts = true,
+            )
 
         // Color highlights are applied as AnnotatedString SpanStyle backgrounds
-        val highlightLayouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-        val highlightNode = onNode(
-            androidx.compose.ui.test.hasText("Highlights:", substring = true),
-            useUnmergedTree = true,
-        ).fetchSemanticsNode()
-        assertTrue(
-            highlightNode.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(highlightLayouts) == true,
-            "Expected GetTextLayoutResult action to succeed for highlighted line",
-        )
-        val highlightResult = highlightLayouts.firstOrNull()
+        val highlightResult =
+            rendered.textLayouts.firstOrNull { it.layoutInput.text.text.startsWith("Highlights:") }
         assertNotNull(highlightResult, "Expected TextLayoutResult for highlighted line")
         val renderedText = highlightResult.layoutInput.text
         assertEquals("Highlights: Urgent and Done and Info", renderedText.text)
@@ -2210,16 +2252,8 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         )
 
         // Long paragraph wraps onto multiple lines instead of single-line ellipsis
-        val wrapLayouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-        val wrapNode = onNode(
-            androidx.compose.ui.test.hasText(longWrappedParagraph),
-            useUnmergedTree = true,
-        ).fetchSemanticsNode()
-        assertTrue(
-            wrapNode.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(wrapLayouts) == true,
-            "Expected GetTextLayoutResult action to succeed for wrapped paragraph",
-        )
-        val wrapResult = wrapLayouts.firstOrNull()
+        val wrapResult =
+            rendered.textLayouts.firstOrNull { it.layoutInput.text.text == longWrappedParagraph }
         assertNotNull(wrapResult, "Expected TextLayoutResult for wrapped paragraph")
         assertTrue(
             wrapResult.lineCount > 1,
@@ -2229,6 +2263,108 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             wrapResult.isLineEllipsized(0),
             "Expected thumbnail paragraph not to be ellipsized",
         )
+    }
+
+    composeUiTest("OpenedDocumentsOverviewSheet reuses cached thumbnail bitmaps across consecutive open and close cycles") {
+        val tab1 = EditorTab(
+            id = "tab-1",
+            rootId = RootId("root-1"),
+            docId = DocId("doc-1"),
+            title = "First.md",
+            docTypeId = io.github.ptitjes.lava.core.document.DocTypeIds.MARKDOWN,
+        )
+        val tab2 = EditorTab(
+            id = "tab-2",
+            rootId = RootId("root-1"),
+            docId = DocId("doc-2"),
+            title = "Second.md",
+            docTypeId = io.github.ptitjes.lava.core.document.DocTypeIds.MARKDOWN,
+        )
+        val previews = mapOf(
+            "doc-1" to "# First\n\nParagraph with **bold** text",
+            "doc-2" to "# Second\n\n- Bullet item",
+        )
+        val thumbnailCache = ThumbnailDocumentCache()
+        var isOpen by mutableStateOf(true)
+        lateinit var textMeasurer: androidx.compose.ui.text.TextMeasurer
+        lateinit var density: androidx.compose.ui.unit.Density
+        lateinit var layoutDirection: androidx.compose.ui.unit.LayoutDirection
+
+        setContent {
+            LavaTheme {
+                textMeasurer =
+                    androidx.compose.ui.text.rememberTextMeasurer(
+                        cacheSize = DEFAULT_THUMBNAIL_TEXT_MEASURER_CACHE_SIZE,
+                    )
+                density = androidx.compose.ui.platform.LocalDensity.current
+                layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+                if (isOpen) {
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        LocalThumbnailCache provides thumbnailCache,
+                        LocalThumbnailTextMeasurer provides textMeasurer,
+                    ) {
+                        OpenedDocumentsOverviewSheet(
+                            tabs = listOf(tab1, tab2),
+                            activeTabId = "tab-1",
+                            documentPreviews = previews,
+                            onSelectTab = {},
+                            onCloseTab = {},
+                            onTogglePinTab = {},
+                            onCloseAllTabs = {},
+                            onNewDocument = {},
+                            onDismiss = { isOpen = false },
+                        )
+                    }
+                }
+            }
+        }
+
+        waitForIdle()
+        val cardSize = assertNotNull(thumbnailCache.bitmapCache.getLastCardSize(compact = false))
+        val doc1PreparedFirst = assertNotNull(thumbnailCache.getEntry("doc-1"))
+        val doc2PreparedFirst = assertNotNull(thumbnailCache.getEntry("doc-2"))
+        val key1 =
+            ThumbnailBitmapKey(
+                docId = "doc-1",
+                spec =
+                    ThumbnailBitmapSpec(
+                        prepared = doc1PreparedFirst,
+                        widthPx = cardSize.widthPx,
+                        heightPx = cardSize.heightPx,
+                        density = density.density,
+                        fontScale = density.fontScale,
+                        layoutDirection = layoutDirection,
+                        compact = false,
+                    ),
+            )
+        val key2 =
+            ThumbnailBitmapKey(
+                docId = "doc-2",
+                spec =
+                    ThumbnailBitmapSpec(
+                        prepared = doc2PreparedFirst,
+                        widthPx = cardSize.widthPx,
+                        heightPx = cardSize.heightPx,
+                        density = density.density,
+                        fontScale = density.fontScale,
+                        layoutDirection = layoutDirection,
+                        compact = false,
+                    ),
+            )
+        val bmp1First = assertNotNull(thumbnailCache.bitmapCache.get(key1))
+        val bmp2First = assertNotNull(thumbnailCache.bitmapCache.get(key2))
+        val countAfterFirstOpen = thumbnailCache.bitmapCache.count
+
+        isOpen = false
+        waitForIdle()
+        isOpen = true
+        waitForIdle()
+
+        assertEquals(countAfterFirstOpen, thumbnailCache.bitmapCache.count)
+        kotlin.test.assertSame(doc1PreparedFirst, thumbnailCache.getEntry("doc-1"))
+        kotlin.test.assertSame(doc2PreparedFirst, thumbnailCache.getEntry("doc-2"))
+        kotlin.test.assertSame(bmp1First, thumbnailCache.bitmapCache.get(key1))
+        kotlin.test.assertSame(bmp2First, thumbnailCache.bitmapCache.get(key2))
     }
 
     composeUiTest("OpenedDocumentsOverviewSheet shows activeDocumentTitle fallback instead of raw docId and opens New Document picker sheet") {
