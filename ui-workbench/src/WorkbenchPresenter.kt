@@ -318,7 +318,7 @@ public class WorkbenchPresenter(
             for (docId in openDocIds) {
                 val text = runSuspendCatching { documentStore.readDocumentText(docId) }.getOrNull()
                 if (!text.isNullOrBlank()) {
-                    next[docId.value] = text.take(MAX_TAB_PREVIEW_LENGTH)
+                    next[docId.value] = text
                 }
             }
             loadedPreviews = next
@@ -338,7 +338,7 @@ public class WorkbenchPresenter(
             val text =
                 runSuspendCatching { documentStore.readDocumentText(activeId.toDocId()) }
                     .getOrNull() ?: return@LaunchedEffect
-            val preview = text.takeIf { it.isNotBlank() }?.take(MAX_TAB_PREVIEW_LENGTH)
+            val preview = text.takeIf { it.isNotBlank() }
             activeDocPreview = activeId to preview
             loadedPreviews =
                 if (preview != null) {
@@ -819,8 +819,6 @@ public fun WorkbenchPresenter(
         modeRegistry = modeRegistry,
         screen = screen,
     )
-
-private const val MAX_TAB_PREVIEW_LENGTH = 600
 
 private fun resolveOpenTabs(
     rawTabs: List<EditorTab>,

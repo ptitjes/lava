@@ -25,11 +25,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -45,9 +48,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -60,14 +67,34 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.core.document.DocTypeIds
+import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
+import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.text.md.BlockWrapperProjection
+import io.github.ptitjes.lava.core.text.md.MdBlock
+import io.github.ptitjes.lava.core.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.text.md.MdBlockWrapper
+import io.github.ptitjes.lava.core.text.md.MdCalloutKind
+import io.github.ptitjes.lava.core.text.md.MdHighlightColor
+import io.github.ptitjes.lava.core.text.md.MdListKind
+import io.github.ptitjes.lava.core.text.md.MdSpanStyle
+import io.github.ptitjes.lava.core.text.md.WrapperProjection
+import io.github.ptitjes.lava.core.text.md.WrapperStepProjection
+import io.github.ptitjes.lava.core.text.mdld.MdLdSemanticRole
+import io.github.ptitjes.lava.core.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.ui.contracts.DocumentStageAdapter
 import io.github.ptitjes.lava.ui.contracts.EditorTab
 import io.github.ptitjes.lava.ui.kit.LavaActionSheet
@@ -91,7 +118,9 @@ import io.github.ptitjes.lava.ui.screens.workbench.CloseIcon
 import io.github.ptitjes.lava.ui.screens.workbench.PinIcon
 import io.github.ptitjes.lava.ui.screens.workbench.ToolWindowAddIcon
 import io.github.ptitjes.lava.ui.screens.workbench.TrashIcon
+import io.github.ptitjes.lava.ui.theme.LavaColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.ui.theme.LavaTypography
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -132,8 +161,6 @@ private const val SWIPE_DISMISS_ANIM_DURATION_MS = 180
 private const val DRAG_PREVIEW_SCALE = 1.04f
 private const val DRAGGED_SOURCE_ALPHA = 0.3f
 private const val THUMBNAIL_ASPECT_RATIO = 1f
-private const val THUMBNAIL_MAX_LINES = 16
-private const val MINI_THUMBNAIL_MAX_LINES = 8
 
 private sealed interface OverviewGridItem {
     val key: String
@@ -1699,6 +1726,7 @@ private fun DocumentGroupCard(
                                 modifier =
                                     Modifier.weight(1f)
                                         .fillMaxHeight()
+                                        .clipToBounds()
                                         .background(colors.surfaceContainer),
                                 contentAlignment = Alignment.TopStart,
                             ) {
@@ -1729,6 +1757,7 @@ private fun DocumentGroupCard(
                                         )
                                         DocumentContentThumbnail(
                                             previewText = documentPreviews[tab.docId.value],
+                                            docTypeId = tab.docTypeId,
                                             isPreview = tab.isPreview,
                                             compact = true,
                                             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -1843,6 +1872,7 @@ private fun OpenedDocumentCard(
         ) {
             DocumentContentThumbnail(
                 previewText = previewText,
+                docTypeId = tab.docTypeId,
                 isPreview = tab.isPreview,
                 compact = false,
                 modifier =
@@ -1880,65 +1910,179 @@ private fun OpenedDocumentCard(
     }
 }
 
-private sealed interface ThumbnailLine {
-    data class Heading(val level: Int, val text: String) : ThumbnailLine
+private data class ThumbnailInlineSpan(
+    val start: Int,
+    val end: Int,
+    val style: MdSpanStyle? = null,
+    val semanticRole: MdLdSemanticRole? = null,
+)
 
-    data class Bullet(val text: String) : ThumbnailLine
+private data class ThumbnailBlock(
+    val kind: MdBlockKind,
+    val projection: BlockWrapperProjection,
+    val plainText: String,
+    val inlineSpans: List<ThumbnailInlineSpan>,
+)
 
-    data class Quote(val text: String) : ThumbnailLine
-
-    data class Code(val text: String) : ThumbnailLine
-
-    data class Body(val text: String) : ThumbnailLine
-
-    data object Blank : ThumbnailLine
-}
-
-private fun parseThumbnailLines(
+private fun parseThumbnailBlocks(
     previewText: String,
-    maxLines: Int,
-): List<ThumbnailLine> {
-    val lines = mutableListOf<ThumbnailLine>()
-    var inCodeFence = false
-    for (rawLine in previewText.lineSequence()) {
-        if (lines.size >= maxLines) break
-        val trimmed = rawLine.trim()
-        if (trimmed.startsWith("```")) {
-            inCodeFence = !inCodeFence
-            continue
-        }
-        if (trimmed.isEmpty()) {
-            if (lines.isNotEmpty() && lines.last() != ThumbnailLine.Blank) {
-                lines.add(ThumbnailLine.Blank)
-            }
-            continue
-        }
-        lines.add(
-            classifyThumbnailLine(rawLine = rawLine, trimmed = trimmed, inCodeFence = inCodeFence),
+    docTypeId: String?,
+): List<ThumbnailBlock> {
+    if (docTypeId == DocTypeIds.TEXT) {
+        val block = MdBlock(kind = MdBlockKind.Paragraph)
+        val projection = WrapperProjection.project(listOf(block)).first()
+        return listOf(
+            ThumbnailBlock(
+                kind = MdBlockKind.Paragraph,
+                projection = projection,
+                plainText = previewText,
+                inlineSpans = emptyList(),
+            ),
         )
     }
-    while (lines.lastOrNull() == ThumbnailLine.Blank) {
-        lines.removeAt(lines.lastIndex)
+
+    if (docTypeId == DocTypeIds.MARKDOWN_LD) {
+        val parsed = MDLDCodec.parseMdLdBlocks(previewText)
+        if (parsed.isEmpty()) return emptyList()
+        val projections = WrapperProjection.project(parsed.map { it.block.markdown })
+        return parsed.zip(projections).map { (entry, projection) ->
+            val spans =
+                entry.inlineSpans.map { span ->
+                    when (val attr = span.attributes) {
+                        is MdLdSpan.Formatting ->
+                            ThumbnailInlineSpan(
+                                start = span.start,
+                                end = span.end,
+                                style = attr.style,
+                            )
+                        is MdLdSpan.Semantic ->
+                            ThumbnailInlineSpan(
+                                start = span.start,
+                                end = span.end,
+                                semanticRole = attr.payload.semanticRole,
+                            )
+                    }
+                }
+            ThumbnailBlock(
+                kind = entry.block.markdown.kind,
+                projection = projection,
+                plainText = entry.plainText,
+                inlineSpans = spans,
+            )
+        }
     }
-    return lines
+
+    val parsed = MarkdownCodec.parseBlocks(previewText)
+    if (parsed.isEmpty()) return emptyList()
+    val projections = WrapperProjection.project(parsed.map { it.block })
+    return parsed.zip(projections).map { (entry, projection) ->
+        ThumbnailBlock(
+            kind = entry.block.kind,
+            projection = projection,
+            plainText = entry.plainText,
+            inlineSpans =
+                entry.inlineSpans.map { span ->
+                    ThumbnailInlineSpan(
+                        start = span.start,
+                        end = span.end,
+                        style = span.attributes.style,
+                    )
+                },
+        )
+    }
 }
 
-private fun classifyThumbnailLine(
-    rawLine: String,
-    trimmed: String,
-    inCodeFence: Boolean,
-): ThumbnailLine =
-    when {
-        inCodeFence -> ThumbnailLine.Code(rawLine.trimEnd())
-        trimmed.startsWith("### ") -> ThumbnailLine.Heading(3, trimmed.removePrefix("### "))
-        trimmed.startsWith("## ") -> ThumbnailLine.Heading(2, trimmed.removePrefix("## "))
-        trimmed.startsWith("# ") -> ThumbnailLine.Heading(1, trimmed.removePrefix("# "))
-        trimmed.startsWith("> ") -> ThumbnailLine.Quote(trimmed.removePrefix("> "))
-        trimmed.startsWith("- [x] ", ignoreCase = true) || trimmed.startsWith("- [ ] ") ->
-            ThumbnailLine.Bullet(trimmed.substring(6))
-        trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("+ ") ->
-            ThumbnailLine.Bullet(trimmed.substring(2))
-        else -> ThumbnailLine.Body(trimmed)
+private fun buildThumbnailAnnotatedString(
+    plainText: String,
+    inlineSpans: List<ThumbnailInlineSpan>,
+    colors: LavaColors,
+    typography: LavaTypography,
+    isHeading: Boolean,
+): AnnotatedString = buildAnnotatedString {
+    append(plainText)
+    val sortedSpans = inlineSpans.sortedBy { span ->
+        if (span.style is MdSpanStyle.Highlight) 1 else 0
+    }
+    for (span in sortedSpans) {
+        val start = span.start.coerceIn(0, plainText.length)
+        val end = span.end.coerceIn(start, plainText.length)
+        if (start >= end) continue
+
+        val spanStyle = resolveThumbnailSpanStyle(span, colors, typography, isHeading)
+        if (spanStyle != null) {
+            addStyle(spanStyle, start, end)
+        }
+    }
+}
+
+private fun resolveThumbnailSpanStyle(
+    span: ThumbnailInlineSpan,
+    colors: LavaColors,
+    typography: LavaTypography,
+    isHeading: Boolean,
+): SpanStyle? =
+    span.semanticRole?.let { role -> resolveSemanticSpanStyle(role, colors) }
+        ?: span.style?.let { style ->
+            resolveMdSpanStyle(style, colors, typography, isHeading)
+        }
+
+private fun resolveSemanticSpanStyle(
+    role: MdLdSemanticRole,
+    colors: LavaColors,
+): SpanStyle {
+    val fgColor =
+        when (role) {
+            MdLdSemanticRole.Subject -> colors.pillSubjectForeground
+            MdLdSemanticRole.Predicate -> colors.pillPredicateForeground
+            MdLdSemanticRole.ClassAnnotation -> colors.pillClassForeground
+        }
+    return SpanStyle(color = fgColor, fontWeight = FontWeight.Medium)
+}
+
+private fun resolveMdSpanStyle(
+    style: MdSpanStyle,
+    colors: LavaColors,
+    typography: LavaTypography,
+    isHeading: Boolean,
+): SpanStyle =
+    when (style) {
+        MdSpanStyle.Bold ->
+            SpanStyle(fontWeight = if (isHeading) FontWeight.Black else FontWeight.Bold)
+        MdSpanStyle.Italic -> SpanStyle(fontStyle = FontStyle.Italic)
+        MdSpanStyle.Underline -> SpanStyle(textDecoration = TextDecoration.Underline)
+        MdSpanStyle.Strikethrough -> SpanStyle(textDecoration = TextDecoration.LineThrough)
+        is MdSpanStyle.Highlight ->
+            SpanStyle(background = style.color.toThumbnailBackgroundColor(colors))
+        MdSpanStyle.InlineCode ->
+            SpanStyle(
+                fontFamily = typography.codeMono.fontFamily,
+                fontFeatureSettings = typography.codeMono.fontFeatureSettings,
+                background = colors.surfaceElevated,
+            )
+        is MdSpanStyle.Link ->
+            SpanStyle(
+                color = colors.accentPrimary,
+                textDecoration = TextDecoration.Underline,
+            )
+    }
+
+private fun MdHighlightColor.toThumbnailBackgroundColor(colors: LavaColors): Color =
+    when (this) {
+        MdHighlightColor.Yellow -> colors.highlightYellow
+        MdHighlightColor.Green -> colors.highlightGreen
+        MdHighlightColor.Blue -> colors.highlightBlue
+        MdHighlightColor.Pink -> colors.highlightPink
+        MdHighlightColor.Purple -> colors.highlightPurple
+        MdHighlightColor.Orange -> colors.highlightOrange
+    }
+
+private fun thumbnailCalloutAccentColor(kind: MdCalloutKind, colors: LavaColors): Color =
+    when (kind) {
+        MdCalloutKind.Note -> colors.accentPrimary
+        MdCalloutKind.Tip -> colors.syncSynced
+        MdCalloutKind.Info -> colors.pillSubjectForeground
+        MdCalloutKind.Warning -> colors.syncConnecting
+        MdCalloutKind.Danger -> colors.error
     }
 
 @Composable
@@ -1947,23 +2091,21 @@ private fun DocumentContentThumbnail(
     isPreview: Boolean,
     compact: Boolean,
     modifier: Modifier = Modifier,
+    docTypeId: String? = null,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
 
-    val lines =
-        remember(previewText, compact) {
+    val blocks =
+        remember(previewText, docTypeId) {
             if (previewText.isNullOrBlank()) {
                 emptyList()
             } else {
-                parseThumbnailLines(
-                    previewText = previewText,
-                    maxLines = if (compact) MINI_THUMBNAIL_MAX_LINES else THUMBNAIL_MAX_LINES,
-                )
+                parseThumbnailBlocks(previewText = previewText, docTypeId = docTypeId)
             }
         }
 
-    if (lines.isEmpty()) {
+    if (blocks.isEmpty()) {
         if (isPreview && !compact) {
             LavaText(
                 text = "Preview",
@@ -1980,108 +2122,187 @@ private fun DocumentContentThumbnail(
     }
 
     Column(
-        modifier = modifier,
+        modifier = modifier.wrapContentHeight(align = Alignment.Top, unbounded = true),
         verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 2.dp),
     ) {
-        for (line in lines) {
-            ThumbnailLineItem(line = line, compact = compact)
+        for (block in blocks) {
+            ThumbnailBlockItem(block = block, compact = compact)
         }
     }
 }
 
 @Composable
-private fun ThumbnailLineItem(
-    line: ThumbnailLine,
+private fun ThumbnailBlockItem(
+    block: ThumbnailBlock,
     compact: Boolean,
 ) {
-    val scale = if (compact) 0.50f else 0.68f
-    when (line) {
-        ThumbnailLine.Blank -> Spacer(modifier = Modifier.height(if (compact) 2.dp else 4.dp))
-        is ThumbnailLine.Heading -> ThumbnailHeadingLine(line = line, scale = scale)
-        is ThumbnailLine.Bullet ->
-            ThumbnailBulletLine(text = line.text, compact = compact, scale = scale)
-        is ThumbnailLine.Quote ->
-            ThumbnailQuoteLine(text = line.text, compact = compact, scale = scale)
-        is ThumbnailLine.Code ->
-            ThumbnailCodeLine(text = line.text, compact = compact, scale = scale)
-        is ThumbnailLine.Body -> ThumbnailBodyLine(text = line.text, scale = scale)
+    val colors = LavaTheme.colors
+    val scale = if (compact) 0.42f else 0.58f
+    val steps = block.projection.steps
+
+    val openedCallout =
+        steps.firstOrNull { it.wrapper is MdBlockWrapper.Callout && it.opensNewContainer }?.wrapper
+            as? MdBlockWrapper.Callout
+    val activeCallout =
+        steps.lastOrNull { it.wrapper is MdBlockWrapper.Callout }?.wrapper
+            as? MdBlockWrapper.Callout
+    val calloutAccent = activeCallout?.kind?.let { thumbnailCalloutAccentColor(it, colors) }
+    val blockquoteSteps = steps.filter { it.wrapper is MdBlockWrapper.Blockquote }
+    val quoteStepWidth = if (compact) 4.dp else 6.dp
+    val containerModifier =
+        thumbnailBlockContainerModifier(
+            calloutAccent = calloutAccent,
+            blockquoteSteps = blockquoteSteps,
+            quoteBarColor = colors.accentPrimary.copy(alpha = 0.6f),
+            quoteStepWidth = quoteStepWidth,
+            compact = compact,
+        )
+
+    Row(
+        modifier = containerModifier,
+        verticalAlignment = Alignment.Top,
+    ) {
+        ThumbnailWrapperGutters(
+            steps = steps,
+            quoteStepWidth = quoteStepWidth,
+            compact = compact,
+            scale = scale,
+        )
+
+        Column(modifier = Modifier.weight(1f)) {
+            if (openedCallout != null) {
+                ThumbnailCalloutHeader(kind = openedCallout.kind, scale = scale)
+            }
+            ThumbnailBlockLeafContent(
+                block = block,
+                compact = compact,
+                scale = scale,
+                isQuoteOnly = blockquoteSteps.isNotEmpty() && calloutAccent == null,
+            )
+        }
+    }
+}
+
+private fun thumbnailBlockContainerModifier(
+    calloutAccent: Color?,
+    blockquoteSteps: List<WrapperStepProjection>,
+    quoteBarColor: Color,
+    quoteStepWidth: Dp,
+    compact: Boolean,
+): Modifier {
+    val base = Modifier.fillMaxWidth()
+    return when {
+        calloutAccent != null -> {
+            val corner = RoundedCornerShape(if (compact) 2.dp else 3.dp)
+            base
+                .clip(corner)
+                .background(calloutAccent.copy(alpha = 0.08f))
+                .border(
+                    width = if (compact) 0.5.dp else 1.dp,
+                    color = calloutAccent.copy(alpha = 0.3f),
+                    shape = corner,
+                )
+                .padding(if (compact) 2.dp else 3.dp)
+        }
+        blockquoteSteps.isNotEmpty() -> {
+            val quoteBarWidth = if (compact) 1.dp else 2.dp
+            base.drawBehind {
+                val barW = quoteBarWidth.toPx()
+                val stepW = quoteStepWidth.toPx()
+                for (step in blockquoteSteps) {
+                    drawRoundRect(
+                        color = quoteBarColor,
+                        topLeft = Offset(step.depth * stepW, 0f),
+                        size = Size(barW, size.height),
+                        cornerRadius = CornerRadius(barW / 2f),
+                    )
+                }
+            }
+        }
+        else -> base
     }
 }
 
 @Composable
-private fun ThumbnailHeadingLine(line: ThumbnailLine.Heading, scale: Float) {
+private fun ThumbnailWrapperGutters(
+    steps: List<WrapperStepProjection>,
+    quoteStepWidth: Dp,
+    compact: Boolean,
+    scale: Float,
+) {
+    for (step in steps) {
+        when (val w = step.wrapper) {
+            is MdBlockWrapper.Blockquote -> Spacer(modifier = Modifier.width(quoteStepWidth))
+            is MdBlockWrapper.Callout -> Unit
+            is MdBlockWrapper.ListItem -> {
+                if (step.depth > 0) {
+                    Spacer(modifier = Modifier.width(quoteStepWidth * step.depth))
+                }
+                ThumbnailListMarker(
+                    wrapper = w,
+                    opensNewContainer = step.opensNewContainer,
+                    compact = compact,
+                    scale = scale,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThumbnailCalloutHeader(
+    kind: MdCalloutKind,
+    scale: Float,
+) {
+    val colors = LavaTheme.colors
     val typography = LavaTheme.typography
-    val headingFactor = if (line.level == 1) 1.25f else 1.1f
-    val fontSize = typography.labelSmall.fontSize * scale * headingFactor
-    LavaText(
-        text = line.text,
+    val fontSize = typography.labelSmall.fontSize * scale * 0.85f
+    BasicText(
+        text = kind.name.uppercase(),
         style =
             typography.labelSmall.copy(
                 fontSize = fontSize,
-                lineHeight = fontSize * 1.25f,
+                lineHeight = fontSize * 1.2f,
                 fontWeight = FontWeight.Bold,
+                color = thumbnailCalloutAccentColor(kind, colors),
             ),
-        color = LavaTheme.colors.textPrimary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
     )
 }
 
 @Composable
-private fun ThumbnailBulletLine(text: String, compact: Boolean, scale: Float) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-    val fontSize = typography.labelSmall.fontSize * scale
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier =
-                Modifier.size(if (compact) 2.dp else 3.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(colors.textMuted),
-        )
-        LavaText(
-            text = text,
-            style = typography.labelSmall.copy(fontSize = fontSize, lineHeight = fontSize * 1.25f),
-            color = colors.textPrimary.copy(alpha = 0.78f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+private fun ThumbnailBlockLeafContent(
+    block: ThumbnailBlock,
+    compact: Boolean,
+    scale: Float,
+    isQuoteOnly: Boolean,
+) {
+    when (val kind = block.kind) {
+        is MdBlockKind.HorizontalRule -> ThumbnailHorizontalRule(compact = compact)
+        is MdBlockKind.CodeBlock ->
+            ThumbnailCodeBlock(text = block.plainText, compact = compact, scale = scale)
+        is MdBlockKind.Heading ->
+            ThumbnailHeadingBlock(block = block, level = kind.level, scale = scale)
+        else -> ThumbnailParagraphBlock(block = block, scale = scale, isQuoteOnly = isQuoteOnly)
     }
 }
 
 @Composable
-private fun ThumbnailQuoteLine(text: String, compact: Boolean, scale: Float) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-    val fontSize = typography.labelSmall.fontSize * scale
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier =
-                Modifier.width(if (compact) 1.dp else 2.dp)
-                    .height(if (compact) 6.dp else 8.dp)
-                    .background(colors.accentPrimary.copy(alpha = 0.6f)),
-        )
-        Spacer(modifier = Modifier.width(LavaTheme.spacing.xxs))
-        LavaText(
-            text = text,
-            style =
-                typography.labelSmall.copy(
-                    fontSize = fontSize,
-                    lineHeight = fontSize * 1.25f,
-                    fontStyle = FontStyle.Italic,
-                ),
-            color = colors.textSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+private fun ThumbnailHorizontalRule(compact: Boolean) {
+    Box(
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(vertical = if (compact) 2.dp else 3.dp)
+                .height(if (compact) 0.5.dp else 1.dp)
+                .background(LavaTheme.colors.borderDefault),
+    )
 }
 
 @Composable
-private fun ThumbnailCodeLine(text: String, compact: Boolean, scale: Float) {
+private fun ThumbnailCodeBlock(
+    text: String,
+    compact: Boolean,
+    scale: Float,
+) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val fontSize = typography.labelSmall.fontSize * scale * 0.92f
@@ -2090,28 +2311,186 @@ private fun ThumbnailCodeLine(text: String, compact: Boolean, scale: Float) {
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(2.dp))
                 .background(colors.surfaceElevated)
-                .padding(horizontal = if (compact) 2.dp else 3.dp),
+                .padding(
+                    horizontal = if (compact) 2.dp else 3.dp,
+                    vertical = if (compact) 1.dp else 2.dp,
+                ),
     ) {
-        LavaText(
+        BasicText(
             text = text,
-            style = typography.codeMono.copy(fontSize = fontSize, lineHeight = fontSize * 1.3f),
-            color = colors.textSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            style =
+                typography.codeMono.copy(
+                    fontSize = fontSize,
+                    lineHeight = fontSize * 1.3f,
+                    color = colors.textSecondary,
+                ),
         )
     }
 }
 
 @Composable
-private fun ThumbnailBodyLine(text: String, scale: Float) {
+private fun ThumbnailHeadingBlock(
+    block: ThumbnailBlock,
+    level: Int,
+    scale: Float,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    val headingFactor =
+        when (level) {
+            1 -> 1.25f
+            2 -> 1.15f
+            3 -> 1.08f
+            else -> 1.0f
+        }
+    val fontSize = typography.labelSmall.fontSize * scale * headingFactor
+    val annotated =
+        remember(block.plainText, block.inlineSpans, colors, typography) {
+            buildThumbnailAnnotatedString(
+                plainText = block.plainText,
+                inlineSpans = block.inlineSpans,
+                colors = colors,
+                typography = typography,
+                isHeading = true,
+            )
+        }
+    BasicText(
+        text = annotated,
+        style =
+            typography.labelSmall.copy(
+                fontSize = fontSize,
+                lineHeight = fontSize * 1.25f,
+                fontWeight = FontWeight.Bold,
+                color = colors.textPrimary,
+            ),
+    )
+}
+
+@Composable
+private fun ThumbnailParagraphBlock(
+    block: ThumbnailBlock,
+    scale: Float,
+    isQuoteOnly: Boolean,
+) {
+    val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val fontSize = typography.labelSmall.fontSize * scale
-    LavaText(
-        text = text,
-        style = typography.labelSmall.copy(fontSize = fontSize, lineHeight = fontSize * 1.25f),
-        color = LavaTheme.colors.textPrimary.copy(alpha = 0.78f),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+    val annotated =
+        remember(block.plainText, block.inlineSpans, colors, typography) {
+            buildThumbnailAnnotatedString(
+                plainText = block.plainText,
+                inlineSpans = block.inlineSpans,
+                colors = colors,
+                typography = typography,
+                isHeading = false,
+            )
+        }
+    BasicText(
+        text = annotated,
+        style =
+            typography.labelSmall.copy(
+                fontSize = fontSize,
+                lineHeight = fontSize * 1.25f,
+                fontStyle = if (isQuoteOnly) FontStyle.Italic else FontStyle.Normal,
+                color =
+                    if (isQuoteOnly) colors.textSecondary
+                    else colors.textPrimary.copy(alpha = 0.78f),
+            ),
+    )
+}
+
+@Composable
+private fun ThumbnailListMarker(
+    wrapper: MdBlockWrapper.ListItem,
+    opensNewContainer: Boolean,
+    compact: Boolean,
+    scale: Float,
+) {
+    val markerGap = if (compact) 2.dp else 3.dp
+    if (!opensNewContainer) {
+        Spacer(modifier = Modifier.width(if (compact) 4.dp else 6.dp))
+        return
+    }
+
+    when (wrapper.kind) {
+        MdListKind.Bullet -> ThumbnailBulletMarker(compact = compact, markerGap = markerGap)
+        MdListKind.Ordered ->
+            ThumbnailOrderedMarker(
+                ordinal = wrapper.ordinal ?: 1,
+                scale = scale,
+                markerGap = markerGap,
+            )
+        MdListKind.Task ->
+            ThumbnailTaskMarker(
+                isChecked = wrapper.checked == true,
+                compact = compact,
+                markerGap = markerGap,
+            )
+    }
+}
+
+@Composable
+private fun ThumbnailBulletMarker(
+    compact: Boolean,
+    markerGap: Dp,
+) {
+    val dotSize = if (compact) 2.dp else 3.dp
+    Box(
+        modifier =
+            Modifier.padding(
+                    top = if (compact) 2.dp else 3.dp,
+                    end = markerGap,
+                )
+                .size(dotSize)
+                .clip(CircleShape)
+                .background(LavaTheme.colors.textMuted),
+    )
+}
+
+@Composable
+private fun ThumbnailOrderedMarker(
+    ordinal: Int,
+    scale: Float,
+    markerGap: Dp,
+) {
+    val typography = LavaTheme.typography
+    val fontSize = typography.labelSmall.fontSize * scale
+    BasicText(
+        text = "$ordinal.",
+        style =
+            typography.labelSmall.copy(
+                fontSize = fontSize,
+                lineHeight = fontSize * 1.25f,
+                fontWeight = FontWeight.Medium,
+                color = LavaTheme.colors.textMuted,
+            ),
+        modifier = Modifier.padding(end = markerGap),
+    )
+}
+
+@Composable
+private fun ThumbnailTaskMarker(
+    isChecked: Boolean,
+    compact: Boolean,
+    markerGap: Dp,
+) {
+    val colors = LavaTheme.colors
+    val boxSize = if (compact) 3.dp else 5.dp
+    val accent = if (isChecked) colors.accentPrimary else colors.textMuted
+    Box(
+        modifier =
+            Modifier.padding(
+                    top = if (compact) 1.5.dp else 2.dp,
+                    end = markerGap,
+                )
+                .size(boxSize)
+                .clip(RoundedCornerShape(1.dp))
+                .background(if (isChecked) colors.accentPrimary else Color.Transparent)
+                .border(
+                    width = if (compact) 0.5.dp else 0.75.dp,
+                    color = accent,
+                    shape = RoundedCornerShape(1.dp),
+                ),
     )
 }
 
