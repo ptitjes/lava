@@ -29,9 +29,13 @@ jobs:
             build-args: -p android
             test-args: -p android
             cache-konan: false
-          - platform: ios
+          - platform: iosArm64
             runs-on: macos-latest
-            build-args: -p iosSimulatorArm64 -p iosArm64
+            build-args: -p iosArm64
+            cache-konan: true
+          - platform: iosSimulatorArm64
+            runs-on: macos-latest
+            build-args: -p iosSimulatorArm64
             test-args: -p iosSimulatorArm64
             cache-konan: true
           - platform: wasmJs
