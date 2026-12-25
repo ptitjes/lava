@@ -23,6 +23,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -1701,6 +1702,234 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         assertEquals("Reading List", groups.first().name)
         assertEquals(setOf("tab-1", "tab-2"), groups.first().tabIds.toSet())
         onNode(androidx.compose.ui.test.hasText("Reading List")).assertExists()
+    }
+
+    composeUiTest("OpenedDocumentsOverviewSheet adds a dragged document card to an existing group") {
+        val tab1 = EditorTab(id = "tab-1", rootId = RootId("root-1"), docId = DocId("doc-1"), title = "Notes.md")
+        val tab2 = EditorTab(id = "tab-2", rootId = RootId("root-1"), docId = DocId("doc-2"), title = "Loose.md")
+        var groups by mutableStateOf(
+            listOf(DocumentTabGroup(id = "group-1", name = "Research", tabIds = listOf("tab-1"))),
+        )
+
+        setContent {
+            LavaTheme {
+                OpenedDocumentsOverviewSheet(
+                    tabs = listOf(tab1, tab2),
+                    activeTabId = "tab-2",
+                    tabGroups = groups,
+                    onTabGroupsChange = { groups = it },
+                    onSelectTab = {},
+                    onCloseTab = {},
+                    onTogglePinTab = {},
+                    onCloseAllTabs = {},
+                    onNewDocument = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        waitForIdle()
+        val looseBounds = onNode(androidx.compose.ui.test.hasText("Loose.md")).getUnclippedBoundsInRoot()
+        val groupBounds = onNode(androidx.compose.ui.test.hasText("Research")).getUnclippedBoundsInRoot()
+        val deltaX = with(density) { (((groupBounds.left + groupBounds.right) / 2f) - ((looseBounds.left + looseBounds.right) / 2f)).toPx() }
+        val deltaY = with(density) { (((groupBounds.top + groupBounds.bottom) / 2f) - ((looseBounds.top + looseBounds.bottom) / 2f)).toPx() }
+
+        onNode(androidx.compose.ui.test.hasText("Loose.md")).performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100L)
+            moveTo(androidx.compose.ui.geometry.Offset(center.x + deltaX * 0.5f, center.y + deltaY * 0.5f))
+            moveTo(androidx.compose.ui.geometry.Offset(center.x + deltaX, center.y + deltaY))
+            up()
+        }
+
+        waitForIdle()
+        onNode(androidx.compose.ui.test.hasText("Create Group")).assertDoesNotExist()
+        assertEquals(1, groups.size)
+        assertEquals(listOf("tab-1", "tab-2"), groups.first().tabIds)
+    }
+
+    composeUiTest("OpenedDocumentsOverviewSheet shows 2dp insertion bar in matching margins and reorders cards") {
+        val tab1 = EditorTab(id = "tab-1", rootId = RootId("root-1"), docId = DocId("doc-1"), title = "Notes.md")
+        val tab2 = EditorTab(id = "tab-2", rootId = RootId("root-1"), docId = DocId("doc-2"), title = "Alpha.md")
+        val tab3 = EditorTab(id = "tab-3", rootId = RootId("root-1"), docId = DocId("doc-3"), title = "Beta.md")
+        var groups by mutableStateOf(
+            listOf(DocumentTabGroup(id = "group-1", name = "Research", tabIds = listOf("tab-1"))),
+        )
+        var order by mutableStateOf<List<String>>(emptyList())
+
+        setContent {
+            LavaTheme {
+                OpenedDocumentsOverviewSheet(
+                    tabs = listOf(tab1, tab2, tab3),
+                    activeTabId = "tab-2",
+                    tabGroups = groups,
+                    onTabGroupsChange = { groups = it },
+                    itemOrder = order,
+                    onItemOrderChange = { order = it },
+                    onSelectTab = {},
+                    onCloseTab = {},
+                    onTogglePinTab = {},
+                    onCloseAllTabs = {},
+                    onNewDocument = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        waitForIdle()
+        // Bring the second row fully into view so drag start coordinates match unclipped bounds.
+        onNode(androidx.compose.ui.test.hasText("Beta.md")).performScrollTo()
+        waitForIdle()
+
+        val researchBounds = onNode(androidx.compose.ui.test.hasText("Research")).getUnclippedBoundsInRoot()
+        val alphaBounds = onNode(androidx.compose.ui.test.hasText("Alpha.md")).getUnclippedBoundsInRoot()
+        val betaBounds = onNode(androidx.compose.ui.test.hasText("Beta.md")).getUnclippedBoundsInRoot()
+
+        // Horizontal gap between thumbnails matches sheet horizontal padding (spacing.xl = 16.dp).
+        val innerGap = alphaBounds.left - researchBounds.right
+        assertEquals(16f, innerGap.value, 1f, "Expected 16dp gap between thumbnails, got $innerGap")
+
+        // Drag Beta.md to left of Research and verify vertical 2dp insertion bar centered in left margin.
+        val betaCenterX = (betaBounds.left + betaBounds.right) / 2f
+        val betaCenterY = (betaBounds.top + betaBounds.bottom) / 2f
+        val targetLeftX = researchBounds.left - 8.dp
+        val targetY = researchBounds.bottom - 40.dp
+        val leftDeltaX = with(density) { (targetLeftX - betaCenterX).toPx() }
+        val leftDeltaY = with(density) { (targetY - betaCenterY).toPx() }
+
+        onNode(androidx.compose.ui.test.hasText("Beta.md")).performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100L)
+            moveTo(androidx.compose.ui.geometry.Offset(center.x + leftDeltaX, center.y + leftDeltaY))
+        }
+        waitForIdle()
+
+        val leftBarBounds = onNode(androidx.compose.ui.test.hasContentDescription("Insertion bar")).getUnclippedBoundsInRoot()
+        val leftBarWidth = leftBarBounds.right - leftBarBounds.left
+        val leftBarCenterX = (leftBarBounds.left + leftBarBounds.right) / 2f
+        assertEquals(2f, leftBarWidth.value, 0.5f, "Expected 2dp wide insertion bar, got $leftBarWidth")
+        assertEquals(
+            (researchBounds.left - 8.dp).value,
+            leftBarCenterX.value,
+            1f,
+            "Expected insertion bar centered in left 16dp margin",
+        )
+
+        onNode(androidx.compose.ui.test.hasText("Beta.md")).performTouchInput { up() }
+        waitForIdle()
+
+        assertEquals(listOf("tab:tab-3", "group:group-1", "tab:tab-2"), order)
+
+        // Now drag Alpha.md into the middle gap between Beta.md and Research.
+        val betaAfter = onNode(androidx.compose.ui.test.hasText("Beta.md")).getUnclippedBoundsInRoot()
+        val researchAfter = onNode(androidx.compose.ui.test.hasText("Research")).getUnclippedBoundsInRoot()
+        val alphaAfter = onNode(androidx.compose.ui.test.hasText("Alpha.md")).getUnclippedBoundsInRoot()
+        val middleGapX = (betaAfter.right + researchAfter.left) / 2f
+        val middleY = betaAfter.bottom - 40.dp
+        val midDeltaX = with(density) { (middleGapX - ((alphaAfter.left + alphaAfter.right) / 2f)).toPx() }
+        val midDeltaY = with(density) { (middleY - ((alphaAfter.top + alphaAfter.bottom) / 2f)).toPx() }
+
+        onNode(androidx.compose.ui.test.hasText("Alpha.md")).performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100L)
+            moveTo(androidx.compose.ui.geometry.Offset(center.x + midDeltaX, center.y + midDeltaY))
+        }
+        waitForIdle()
+
+        val midBarBounds = onNode(androidx.compose.ui.test.hasContentDescription("Insertion bar")).getUnclippedBoundsInRoot()
+        val midBarCenterX = (midBarBounds.left + midBarBounds.right) / 2f
+        assertEquals(
+            middleGapX.value,
+            midBarCenterX.value,
+            1f,
+            "Expected insertion bar centered in middle 16dp gap",
+        )
+
+        onNode(androidx.compose.ui.test.hasText("Alpha.md")).performTouchInput { up() }
+        waitForIdle()
+
+        assertEquals(listOf("tab:tab-3", "tab:tab-2", "group:group-1"), order)
+
+        // Finally drag Beta.md (index 0, col 0) to the outer right margin of Alpha.md (index 1, col 1).
+        onNode(androidx.compose.ui.test.hasText("Beta.md")).performScrollTo()
+        waitForIdle()
+        val betaFinal = onNode(androidx.compose.ui.test.hasText("Beta.md")).getUnclippedBoundsInRoot()
+        val alphaFinal = onNode(androidx.compose.ui.test.hasText("Alpha.md")).getUnclippedBoundsInRoot()
+        val rightMarginX = alphaFinal.right + 8.dp
+        val rightY = (alphaFinal.top + alphaFinal.bottom) / 2f
+        val rightDeltaX = with(density) { (rightMarginX - ((betaFinal.left + betaFinal.right) / 2f)).toPx() }
+        val rightDeltaY = with(density) { (rightY - ((betaFinal.top + betaFinal.bottom) / 2f)).toPx() }
+
+        onNode(androidx.compose.ui.test.hasText("Beta.md")).performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100L)
+            moveTo(androidx.compose.ui.geometry.Offset(center.x + rightDeltaX, center.y + rightDeltaY))
+        }
+        waitForIdle()
+
+        val rightBarBounds = onNode(androidx.compose.ui.test.hasContentDescription("Insertion bar")).getUnclippedBoundsInRoot()
+        val rightBarCenterX = (rightBarBounds.left + rightBarBounds.right) / 2f
+        assertEquals(
+            rightMarginX.value,
+            rightBarCenterX.value,
+            1f,
+            "Expected insertion bar centered in right 16dp margin",
+        )
+
+        onNode(androidx.compose.ui.test.hasText("Beta.md")).performTouchInput { up() }
+        waitForIdle()
+
+        assertEquals(listOf("tab:tab-2", "tab:tab-3", "group:group-1"), order)
+    }
+
+    composeUiTest("OpenedDocumentsOverviewSheet reorders documents inside an expanded group") {
+        val tab1 = EditorTab(id = "tab-1", rootId = RootId("root-1"), docId = DocId("doc-1"), title = "One.md")
+        val tab2 = EditorTab(id = "tab-2", rootId = RootId("root-1"), docId = DocId("doc-2"), title = "Two.md")
+        val tab3 = EditorTab(id = "tab-3", rootId = RootId("root-1"), docId = DocId("doc-3"), title = "Three.md")
+        var groups by mutableStateOf(
+            listOf(DocumentTabGroup(id = "group-1", name = "Sprint", tabIds = listOf("tab-1", "tab-2", "tab-3"))),
+        )
+
+        setContent {
+            LavaTheme {
+                OpenedDocumentsOverviewSheet(
+                    tabs = listOf(tab1, tab2, tab3),
+                    activeTabId = "tab-1",
+                    tabGroups = groups,
+                    onTabGroupsChange = { groups = it },
+                    onSelectTab = {},
+                    onCloseTab = {},
+                    onTogglePinTab = {},
+                    onCloseAllTabs = {},
+                    onNewDocument = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        waitForIdle()
+        onNode(androidx.compose.ui.test.hasText("Sprint")).performClick()
+        waitForIdle()
+
+        val oneBounds = onNode(androidx.compose.ui.test.hasText("One.md")).getUnclippedBoundsInRoot()
+        val threeBounds = onNode(androidx.compose.ui.test.hasText("Three.md")).getUnclippedBoundsInRoot()
+        val targetX = oneBounds.left - 8.dp
+        val targetY = (oneBounds.top + oneBounds.bottom) / 2f
+        val deltaX = with(density) { (targetX - ((threeBounds.left + threeBounds.right) / 2f)).toPx() }
+        val deltaY = with(density) { (targetY - ((threeBounds.top + threeBounds.bottom) / 2f)).toPx() }
+
+        onNode(androidx.compose.ui.test.hasText("Three.md")).performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100L)
+            moveTo(androidx.compose.ui.geometry.Offset(center.x + deltaX, center.y + deltaY))
+        }
+        waitForIdle()
+        onNode(androidx.compose.ui.test.hasContentDescription("Insertion bar")).assertExists()
+
+        onNode(androidx.compose.ui.test.hasText("Three.md")).performTouchInput { up() }
+        waitForIdle()
+
+        assertEquals(listOf("tab-3", "tab-1", "tab-2"), groups.single().tabIds)
     }
 
     test("WorkbenchPresenter populates tabContentPreviews for open documents") {

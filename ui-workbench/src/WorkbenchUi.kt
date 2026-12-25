@@ -433,6 +433,7 @@ private fun CompactWorkbenchShell(
     var isDocumentMenuOpen by remember { mutableStateOf(false) }
     var isPresenceSheetOpen by remember { mutableStateOf(false) }
     var tabGroups by remember { mutableStateOf<List<DocumentTabGroup>>(emptyList()) }
+    var overviewItemOrder by remember { mutableStateOf<List<String>>(emptyList()) }
     val compactChromeState = remember { CompactChromeState() }
 
     LavaBackHandler(
@@ -793,6 +794,8 @@ private fun CompactWorkbenchShell(
                     stageAdapters = state.stageAdapters,
                     tabGroups = tabGroups,
                     onTabGroupsChange = { tabGroups = it },
+                    itemOrder = overviewItemOrder,
+                    onItemOrderChange = { overviewItemOrder = it },
                     onSelectTab = { tab ->
                         state.eventSink(
                             WorkbenchScreen.Event.SelectDocument(
@@ -815,6 +818,7 @@ private fun CompactWorkbenchShell(
                     onCloseAllTabs = {
                         state.eventSink(WorkbenchScreen.Event.CloseAllTabs)
                         tabGroups = emptyList()
+                        overviewItemOrder = emptyList()
                         isOpenedDocumentsOverviewOpen = false
                     },
                     onNewDocument = {
