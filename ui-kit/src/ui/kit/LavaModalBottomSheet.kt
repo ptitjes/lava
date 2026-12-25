@@ -41,6 +41,7 @@ public fun LavaModalBottomSheet(
     containerColor: Color = LavaBottomSheetDefaults.containerColor,
     dragHandle: @Composable (() -> Unit)? = { LavaBottomSheetDragHandle() },
     skipPartiallyExpanded: Boolean = true,
+    sheetGesturesEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val enabledValues =
@@ -58,6 +59,7 @@ public fun LavaModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         sheetState = sheetState,
+        sheetGesturesEnabled = sheetGesturesEnabled,
         containerColor = containerColor,
         contentColor = LavaTheme.colors.textPrimary,
         dragHandle = dragHandle,

@@ -206,6 +206,7 @@ public fun OpenedDocumentsOverviewSheet(
 
     var expandedGroupId by remember { mutableStateOf<String?>(null) }
     var isNewDocSheetOpen by remember { mutableStateOf(false) }
+    var isDraggingCard by remember { mutableStateOf(false) }
     var pendingGroupPair by remember { mutableStateOf<Pair<EditorTab, EditorTab>?>(null) }
     var localItemOrder by remember { mutableStateOf<List<String>>(emptyList()) }
     val effectiveItemOrder = itemOrder ?: localItemOrder
@@ -263,6 +264,7 @@ public fun OpenedDocumentsOverviewSheet(
 
     LavaModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetGesturesEnabled = !isDraggingCard,
         modifier = modifier.semantics { contentDescription = "Opened Documents Overview" },
     ) {
         LavaBottomSheetContent(
@@ -345,6 +347,7 @@ public fun OpenedDocumentsOverviewSheet(
                     onTabGroupsChange(updated)
                     if (updated.none { it.id == groupId }) expandedGroupId = null
                 },
+                onDraggingChange = { isDraggingCard = it },
             )
         }
     }
@@ -939,6 +942,7 @@ private fun OverviewSheetContent(
     onReorderItem: (sourceKey: String, insertIndex: Int) -> Unit,
     onReorderGroupTab: (groupId: String, sourceTabId: String, insertIndex: Int) -> Unit,
     onRemoveTabFromGroup: (groupId: String, tabId: String) -> Unit,
+    onDraggingChange: (Boolean) -> Unit,
 ) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
@@ -978,6 +982,7 @@ private fun OverviewSheetContent(
                     onReorderGroupTab(expandedGroup.id, sourceTabId, insertIndex)
                 },
                 onRemoveTabFromGroup = { tabId -> onRemoveTabFromGroup(expandedGroup.id, tabId) },
+                onDraggingChange = onDraggingChange,
             )
         }
         else -> {
@@ -993,6 +998,7 @@ private fun OverviewSheetContent(
                 onRequestCreateGroup = onRequestCreateGroup,
                 onAddTabToGroup = onAddTabToGroup,
                 onReorderItem = onReorderItem,
+                onDraggingChange = onDraggingChange,
             )
         }
     }
@@ -1009,6 +1015,7 @@ private fun ExpandedGroupGrid(
     onTogglePinTab: (EditorTab) -> Unit,
     onReorderGroupTab: (sourceTabId: String, insertIndex: Int) -> Unit,
     onRemoveTabFromGroup: (tabId: String) -> Unit,
+    onDraggingChange: (Boolean) -> Unit,
 ) {
     val spacing = LavaTheme.spacing
     val density = LocalDensity.current
@@ -1033,7 +1040,11 @@ private fun ExpandedGroupGrid(
 
     val latestItems by rememberUpdatedState(items)
     val latestOnReorderGroupTab by rememberUpdatedState(onReorderGroupTab)
+    val latestOnDraggingChange by rememberUpdatedState(onDraggingChange)
     val isDraggingAny = draggedTab != null
+    DisposableEffect(groupId) {
+        onDispose { latestOnDraggingChange(false) }
+    }
 
     Box(
         modifier =
@@ -1047,6 +1058,7 @@ private fun ExpandedGroupGrid(
             contentPadding = PaddingValues(0.dp),
             horizontalArrangement = Arrangement.spacedBy(spacing.xl),
             verticalArrangement = Arrangement.spacedBy(spacing.xl),
+            userScrollEnabled = !isDraggingAny,
             modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
         ) {
             items(items, key = { it.key }) { item ->
@@ -1070,6 +1082,7 @@ private fun ExpandedGroupGrid(
                         dragGrabOffset = startOffset
                         dragPointerInRoot = rootPos
                         dropTarget = null
+                        latestOnDraggingChange(true)
                     },
                     onDragMove = { rootPos ->
                         dragPointerInRoot = rootPos
@@ -1092,6 +1105,7 @@ private fun ExpandedGroupGrid(
                         val target = dropTarget
                         draggedTab = null
                         dropTarget = null
+                        latestOnDraggingChange(false)
                         if (source != null && target is OverviewDropTarget.Between) {
                             pendingScrollRestore =
                                 gridState.firstVisibleItemIndex to
@@ -1102,6 +1116,7 @@ private fun ExpandedGroupGrid(
                     onDragCancel = {
                         draggedTab = null
                         dropTarget = null
+                        latestOnDraggingChange(false)
                     },
                 )
             }
@@ -1147,6 +1162,7 @@ private fun MainOverviewGrid(
     onRequestCreateGroup: (targetTab: EditorTab, draggedTab: EditorTab) -> Unit,
     onAddTabToGroup: (groupId: String, tabId: String) -> Unit,
     onReorderItem: (sourceKey: String, insertIndex: Int) -> Unit,
+    onDraggingChange: (Boolean) -> Unit,
 ) {
     val spacing = LavaTheme.spacing
     val density = LocalDensity.current
@@ -1173,7 +1189,11 @@ private fun MainOverviewGrid(
     val latestOnRequestCreateGroup by rememberUpdatedState(onRequestCreateGroup)
     val latestOnAddTabToGroup by rememberUpdatedState(onAddTabToGroup)
     val latestOnReorderItem by rememberUpdatedState(onReorderItem)
+    val latestOnDraggingChange by rememberUpdatedState(onDraggingChange)
     val isDraggingAny = draggedTab != null
+    DisposableEffect(Unit) {
+        onDispose { latestOnDraggingChange(false) }
+    }
 
     Box(
         modifier =
@@ -1187,6 +1207,7 @@ private fun MainOverviewGrid(
             contentPadding = PaddingValues(0.dp),
             horizontalArrangement = Arrangement.spacedBy(spacing.xl),
             verticalArrangement = Arrangement.spacedBy(spacing.xl),
+            userScrollEnabled = !isDraggingAny,
             modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
         ) {
             items(items, key = { it.key }) { item ->
@@ -1247,6 +1268,7 @@ private fun MainOverviewGrid(
                                 dragGrabOffset = startOffset
                                 dragPointerInRoot = rootPos
                                 dropTarget = null
+                                latestOnDraggingChange(true)
                             },
                             onDragMove = { rootPos ->
                                 dragPointerInRoot = rootPos
@@ -1269,6 +1291,7 @@ private fun MainOverviewGrid(
                                 val target = dropTarget
                                 draggedTab = null
                                 dropTarget = null
+                                latestOnDraggingChange(false)
                                 dispatchOverviewDrop(
                                     source = source,
                                     sourceKey = item.key,
@@ -1286,6 +1309,7 @@ private fun MainOverviewGrid(
                             onDragCancel = {
                                 draggedTab = null
                                 dropTarget = null
+                                latestOnDraggingChange(false)
                             },
                         )
                     }
@@ -1363,17 +1387,21 @@ private fun DraggableDocumentGridItem(
     onDragCancel: () -> Unit,
     onRemoveFromGroup: (() -> Unit)? = null,
 ) {
-    DisposableEffect(itemKey) {
-        onDispose {
-            cardBounds.remove(itemKey)
-            cardSizes.remove(itemKey)
-        }
-    }
     var itemCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val latestOnDragStart by rememberUpdatedState(onDragStart)
     val latestOnDragMove by rememberUpdatedState(onDragMove)
     val latestOnDragEnd by rememberUpdatedState(onDragEnd)
     val latestOnDragCancel by rememberUpdatedState(onDragCancel)
+    val latestIsDraggedSource by rememberUpdatedState(isDraggedSource)
+    DisposableEffect(itemKey) {
+        onDispose {
+            cardBounds.remove(itemKey)
+            cardSizes.remove(itemKey)
+            if (latestIsDraggedSource) {
+                latestOnDragCancel()
+            }
+        }
+    }
 
     SwipeToDismissCard(
         key = itemKey,
