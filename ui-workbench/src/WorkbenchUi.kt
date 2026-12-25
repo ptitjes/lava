@@ -97,10 +97,16 @@ import io.github.ptitjes.lava.ui.workbench.diagnostics.NetworkDiagnosticsScreen
 import io.github.ptitjes.lava.ui.workbench.search.OmnisearchScreen
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 
 private const val COMPACT_TOOLBAR_SETTLE_BASE_MS = 220f
 private const val COMPACT_TOOLBAR_SETTLE_MIN_MS = 100
 private const val COMPACT_TOOLBAR_SETTLE_MAX_MS = 220
+private const val THUMBNAIL_WARM_DEBOUNCE_MS = 250L
 
 @CircuitInject(WorkbenchScreen::class, AppScope::class)
 @Composable
@@ -435,6 +441,7 @@ private fun CompactWorkbenchShell(
     var tabGroups by remember { mutableStateOf<List<DocumentTabGroup>>(emptyList()) }
     var overviewItemOrder by remember { mutableStateOf<List<String>>(emptyList()) }
     val compactChromeState = remember { CompactChromeState() }
+    val thumbnailCache = remember { ThumbnailDocumentCache() }
 
     LavaBackHandler(
         enabled =
@@ -459,7 +466,91 @@ private fun CompactWorkbenchShell(
 
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
+    val typography = LavaTheme.typography
     val density = LocalDensity.current
+
+    LaunchedEffect(state.tabContentPreviews, state.openTabs, colors, typography, thumbnailCache) {
+        val previews = state.tabContentPreviews
+        val docTypeById = state.openTabs.associate { it.docId.value to it.docTypeId }
+        val openDocIds = buildSet {
+            addAll(previews.keys)
+            state.openTabs.forEach { add(it.docId.value) }
+            state.activeDocId?.takeIf { it.isNotBlank() }?.let(::add)
+        }
+        thumbnailCache.retainOnly(openDocIds)
+
+        val immediateRequests =
+            ArrayList<Pair<Triple<String, String, String?>, ParsedThumbnailDocument?>>()
+        val debouncedRequests = ArrayList<Triple<String, String, String?>>()
+        for ((docId, previewText) in previews) {
+            if (previewText.isBlank()) continue
+            val docTypeId =
+                docTypeById[docId]
+                    ?: if (docId == state.activeDocId) state.activeDocTypeId else null
+            if (!thumbnailCache.needsWarm(docId, previewText, docTypeId, colors, typography)) {
+                continue
+            }
+            val existingParsed =
+                thumbnailCache.getEntry(docId)?.parsed?.takeIf {
+                    it.matches(previewText = previewText, docTypeId = docTypeId)
+                }
+            if (!thumbnailCache.hasParsedDocument(docId) || existingParsed != null) {
+                immediateRequests.add(Triple(docId, previewText, docTypeId) to existingParsed)
+            } else {
+                debouncedRequests.add(Triple(docId, previewText, docTypeId))
+            }
+        }
+
+        if (immediateRequests.isNotEmpty()) {
+            val preparedImmediate =
+                withContext(Dispatchers.Default) {
+                    immediateRequests.map { (request, existingParsed) ->
+                        ensureActive()
+                        val (docId, previewText, docTypeId) = request
+                        docId to
+                            prepareThumbnailDocument(
+                                previewText = previewText,
+                                docTypeId = docTypeId,
+                                colors = colors,
+                                typography = typography,
+                                existingParsed = existingParsed,
+                            )
+                    }
+                }
+            if (isActive) {
+                for ((docId, prepared) in preparedImmediate) {
+                    thumbnailCache.putPrepared(docId, prepared)
+                }
+            }
+        }
+
+        if (debouncedRequests.isNotEmpty()) {
+            delay(THUMBNAIL_WARM_DEBOUNCE_MS)
+            val stillStale = debouncedRequests.filter { (docId, previewText, docTypeId) ->
+                thumbnailCache.needsWarm(docId, previewText, docTypeId, colors, typography)
+            }
+            if (stillStale.isNotEmpty()) {
+                val preparedStale =
+                    withContext(Dispatchers.Default) {
+                        stillStale.map { (docId, previewText, docTypeId) ->
+                            ensureActive()
+                            docId to
+                                prepareThumbnailDocument(
+                                    previewText = previewText,
+                                    docTypeId = docTypeId,
+                                    colors = colors,
+                                    typography = typography,
+                                )
+                        }
+                    }
+                if (isActive) {
+                    for ((docId, prepared) in preparedStale) {
+                        thumbnailCache.putPrepared(docId, prepared)
+                    }
+                }
+            }
+        }
+    }
     val densityValue = density.density
     val statusBarInsets = WindowInsets.statusBars
     val navBarInsets = WindowInsets.navigationBars
@@ -783,59 +874,61 @@ private fun CompactWorkbenchShell(
             }
 
             if (isOpenedDocumentsOverviewOpen) {
-                OpenedDocumentsOverviewSheet(
-                    tabs = state.openTabs,
-                    activeTabId = state.activeTabId,
-                    activeDocId = state.activeDocId,
-                    activeRootId = state.activeRootId,
-                    activeDocTypeId = state.activeDocTypeId,
-                    activeDocumentTitle = state.activeDocumentTitle,
-                    documentPreviews = state.tabContentPreviews,
-                    stageAdapters = state.stageAdapters,
-                    tabGroups = tabGroups,
-                    onTabGroupsChange = { tabGroups = it },
-                    itemOrder = overviewItemOrder,
-                    onItemOrderChange = { overviewItemOrder = it },
-                    onSelectTab = { tab ->
-                        state.eventSink(
-                            WorkbenchScreen.Event.SelectDocument(
-                                rootId = tab.rootId.value,
-                                docId = tab.docId.value,
-                            ),
-                        )
-                        isOpenedDocumentsOverviewOpen = false
-                    },
-                    onCloseTab = { tab ->
-                        state.eventSink(WorkbenchScreen.Event.CloseTab(tab.id))
-                    },
-                    onTogglePinTab = { tab ->
-                        if (tab.isPinned) {
-                            state.eventSink(WorkbenchScreen.Event.UnpinTab(tab.id))
-                        } else {
-                            state.eventSink(WorkbenchScreen.Event.PinTab(tab.id))
-                        }
-                    },
-                    onCloseAllTabs = {
-                        state.eventSink(WorkbenchScreen.Event.CloseAllTabs)
-                        tabGroups = emptyList()
-                        overviewItemOrder = emptyList()
-                        isOpenedDocumentsOverviewOpen = false
-                    },
-                    onNewDocument = {
-                        state.eventSink(WorkbenchScreen.Event.CreateNewDocument)
-                        isOpenedDocumentsOverviewOpen = false
-                    },
-                    onCreateDocument = { title, docTypeId ->
-                        state.eventSink(
-                            WorkbenchScreen.Event.CreateDocument(
-                                title = title,
-                                docTypeId = docTypeId,
-                            ),
-                        )
-                        isOpenedDocumentsOverviewOpen = false
-                    },
-                    onDismiss = { isOpenedDocumentsOverviewOpen = false },
-                )
+                CompositionLocalProvider(LocalThumbnailCache provides thumbnailCache) {
+                    OpenedDocumentsOverviewSheet(
+                        tabs = state.openTabs,
+                        activeTabId = state.activeTabId,
+                        activeDocId = state.activeDocId,
+                        activeRootId = state.activeRootId,
+                        activeDocTypeId = state.activeDocTypeId,
+                        activeDocumentTitle = state.activeDocumentTitle,
+                        documentPreviews = state.tabContentPreviews,
+                        stageAdapters = state.stageAdapters,
+                        tabGroups = tabGroups,
+                        onTabGroupsChange = { tabGroups = it },
+                        itemOrder = overviewItemOrder,
+                        onItemOrderChange = { overviewItemOrder = it },
+                        onSelectTab = { tab ->
+                            state.eventSink(
+                                WorkbenchScreen.Event.SelectDocument(
+                                    rootId = tab.rootId.value,
+                                    docId = tab.docId.value,
+                                ),
+                            )
+                            isOpenedDocumentsOverviewOpen = false
+                        },
+                        onCloseTab = { tab ->
+                            state.eventSink(WorkbenchScreen.Event.CloseTab(tab.id))
+                        },
+                        onTogglePinTab = { tab ->
+                            if (tab.isPinned) {
+                                state.eventSink(WorkbenchScreen.Event.UnpinTab(tab.id))
+                            } else {
+                                state.eventSink(WorkbenchScreen.Event.PinTab(tab.id))
+                            }
+                        },
+                        onCloseAllTabs = {
+                            state.eventSink(WorkbenchScreen.Event.CloseAllTabs)
+                            tabGroups = emptyList()
+                            overviewItemOrder = emptyList()
+                            isOpenedDocumentsOverviewOpen = false
+                        },
+                        onNewDocument = {
+                            state.eventSink(WorkbenchScreen.Event.CreateNewDocument)
+                            isOpenedDocumentsOverviewOpen = false
+                        },
+                        onCreateDocument = { title, docTypeId ->
+                            state.eventSink(
+                                WorkbenchScreen.Event.CreateDocument(
+                                    title = title,
+                                    docTypeId = docTypeId,
+                                ),
+                            )
+                            isOpenedDocumentsOverviewOpen = false
+                        },
+                        onDismiss = { isOpenedDocumentsOverviewOpen = false },
+                    )
+                }
             }
         }
     }
