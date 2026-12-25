@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -112,7 +113,6 @@ private val CardThumbnailShape =
         bottomStart = CardInnerBottomCornerRadius,
         bottomEnd = CardInnerBottomCornerRadius,
     )
-private val DocumentThumbnailHeight = 96.dp
 private val GroupTileSpacing = 1.dp
 private val PinButtonSize = 24.dp
 private val PinButtonCornerRadius = 6.dp
@@ -123,8 +123,9 @@ private val MinSwipeDismissDp = 72.dp
 private const val SWIPE_DISMISS_ANIM_DURATION_MS = 180
 private const val DRAG_PREVIEW_SCALE = 1.04f
 private const val DRAGGED_SOURCE_ALPHA = 0.3f
-private const val THUMBNAIL_MAX_LINES = 10
-private const val MINI_THUMBNAIL_MAX_LINES = 4
+private const val THUMBNAIL_ASPECT_RATIO = 1f
+private const val THUMBNAIL_MAX_LINES = 16
+private const val MINI_THUMBNAIL_MAX_LINES = 8
 
 /**
  * Modal bottom sheet presenting a 2-column grid overview of all opened documents with
@@ -1023,7 +1024,7 @@ private fun DocumentGroupCard(
         ) {
             LavaText(
                 text = group.name,
-                style = typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                style = typography.labelSmall,
                 color = Color(0xFF1A1A1A),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1040,7 +1041,7 @@ private fun DocumentGroupCard(
                         end = CardContentBorderWidth,
                         bottom = CardContentBorderWidth,
                     )
-                    .height(DocumentThumbnailHeight)
+                    .aspectRatio(THUMBNAIL_ASPECT_RATIO)
                     .clip(CardThumbnailShape),
             verticalArrangement = Arrangement.spacedBy(GroupTileSpacing),
         ) {
@@ -1142,8 +1143,7 @@ private fun OpenedDocumentCard(
             LavaText(
                 text = tab.title,
                 style =
-                    typography.labelMedium.copy(
-                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                    typography.labelSmall.copy(
                         fontStyle = if (tab.isPreview) FontStyle.Italic else FontStyle.Normal,
                     ),
                 color = if (isActive) colors.textPrimary else colors.textSecondary,
@@ -1183,7 +1183,7 @@ private fun OpenedDocumentCard(
                         end = CardContentBorderWidth,
                         bottom = CardContentBorderWidth,
                     )
-                    .height(DocumentThumbnailHeight)
+                    .aspectRatio(THUMBNAIL_ASPECT_RATIO)
                     .clip(CardThumbnailShape)
                     .background(colors.surfaceContainer),
             contentAlignment = Alignment.TopStart,
