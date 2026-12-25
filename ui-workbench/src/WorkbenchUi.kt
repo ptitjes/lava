@@ -146,6 +146,8 @@ private suspend fun warmThumbnailRequests(
 private const val COMPACT_TOOLBAR_SETTLE_BASE_MS = 220f
 private const val COMPACT_TOOLBAR_SETTLE_MIN_MS = 100
 private const val COMPACT_TOOLBAR_SETTLE_MAX_MS = 220
+private const val COMPACT_BOTTOM_NAVIGATOR_ENTER_DURATION_MS = 220
+private const val COMPACT_BOTTOM_NAVIGATOR_EXIT_DURATION_MS = 140
 private const val THUMBNAIL_WARM_DEBOUNCE_MS = 250L
 
 @CircuitInject(WorkbenchScreen::class, AppScope::class)
@@ -871,8 +873,40 @@ private fun CompactWorkbenchShell(
             if (compactChromeState.areToolbarsVisible) {
                 AnimatedVisibility(
                     visible = !compactChromeState.isEditingActive,
-                    enter = fadeIn() + slideInVertically { it },
-                    exit = fadeOut() + slideOutVertically { it },
+                    enter =
+                        fadeIn(
+                            animationSpec =
+                                tween(
+                                    durationMillis = COMPACT_BOTTOM_NAVIGATOR_ENTER_DURATION_MS,
+                                    easing = FastOutSlowInEasing,
+                                ),
+                        ) +
+                            slideInVertically(
+                                animationSpec =
+                                    tween(
+                                        durationMillis = COMPACT_BOTTOM_NAVIGATOR_ENTER_DURATION_MS,
+                                        easing = FastOutSlowInEasing,
+                                    ),
+                            ) {
+                                it / 2
+                            },
+                    exit =
+                        fadeOut(
+                            animationSpec =
+                                tween(
+                                    durationMillis = COMPACT_BOTTOM_NAVIGATOR_EXIT_DURATION_MS,
+                                    easing = FastOutSlowInEasing,
+                                ),
+                        ) +
+                            slideOutVertically(
+                                animationSpec =
+                                    tween(
+                                        durationMillis = COMPACT_BOTTOM_NAVIGATOR_EXIT_DURATION_MS,
+                                        easing = FastOutSlowInEasing,
+                                    ),
+                            ) {
+                                it / 2
+                            },
                     modifier =
                         Modifier.align(Alignment.BottomCenter)
                             .navigationBarsPadding()

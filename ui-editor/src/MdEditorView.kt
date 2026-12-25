@@ -4,10 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -16,12 +12,14 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -164,6 +162,8 @@ public fun MdEditorView(
 
     val density = LocalDensity.current
     val navBarInsets = WindowInsets.navigationBars
+    val imeInsets = WindowInsets.ime
+    val imeToolbarState = remember { EditorImeToolbarState() }
     val caretVerticalMarginPx = with(density) { spacing.sm.toPx() }
     var viewportHeightPx by remember { mutableIntStateOf(0) }
     var compactToolbarHeightPx by remember { mutableIntStateOf(0) }
@@ -181,6 +181,8 @@ public fun MdEditorView(
         enabled = isCompact && isTouchPlatform,
         isEditorFocused = isEditorFocused,
         compactChromeState = compactChromeState,
+        imeInsets = imeInsets,
+        imeToolbarState = imeToolbarState,
     )
 
     EditorCaretFollowEffect(
@@ -485,12 +487,23 @@ public fun MdEditorView(
             if (isCompact && showTopToolbar && areCompactToolbarsVisible) {
                 androidx.compose.animation.AnimatedVisibility(
                     visible = isEditorFocused || !selection.isCollapsed,
-                    enter = fadeIn() + slideInVertically { it / 2 },
-                    exit = fadeOut() + slideOutVertically { it / 2 },
+                    enter = CompactEditorToolbarEnterTransition,
+                    exit = CompactEditorToolbarExitTransition,
                     modifier =
                         Modifier.align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
+                            .windowInsetsPadding(navBarInsets.exclude(imeInsets))
                             .onSizeChanged { compactToolbarHeightPx = it.height }
+                            .compactEditorToolbarImeTransform(
+                                imeState = imeToolbarState,
+                                imeInsets = imeInsets,
+                                navBarInsets = navBarInsets,
+                                enabled =
+                                    isCompact &&
+                                        isTouchPlatform &&
+                                        selection.isCollapsed &&
+                                        compactChromeState?.isEditorOverlayActive != true,
+                                barHeightPx = { compactToolbarHeightPx },
+                            )
                             .compactChromeScrollTransform(
                                 chromeState = compactChromeState,
                                 direction = 1f,
