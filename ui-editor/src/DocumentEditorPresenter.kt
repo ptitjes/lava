@@ -36,10 +36,13 @@ import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.ToggleInco
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.ToggleRosterPopover
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.UpdateActiveHeading
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.UpdateCaret
+import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.UpdateScrollPosition
 import io.github.ptitjes.lava.ui.contracts.DocumentModeRegistry
 import io.github.ptitjes.lava.ui.contracts.DocumentOutlineRegistry
+import io.github.ptitjes.lava.ui.contracts.DocumentScrollPositionRegistry
 import io.github.ptitjes.lava.ui.contracts.DocumentStageAdapter
 import io.github.ptitjes.lava.ui.contracts.DocumentStageRegistry
+import io.github.ptitjes.lava.ui.contracts.EditorScrollPosition
 import io.github.ptitjes.lava.ui.contracts.StageEditorController
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
@@ -64,6 +67,8 @@ public class DocumentEditorPresenter(
         DocumentStageRegistry(DEFAULT_STAGE_ADAPTERS),
     private val outlineRegistry: DocumentOutlineRegistry = DocumentOutlineRegistry(),
     private val modeRegistry: DocumentModeRegistry = DocumentModeRegistry(),
+    private val scrollPositionRegistry: DocumentScrollPositionRegistry =
+        DocumentScrollPositionRegistry(),
     @Assisted private val screen: DocumentEditorScreen,
     @Assisted private val navigator: Navigator,
 ) : Presenter<DocumentEditorScreen.State> {
@@ -82,6 +87,7 @@ public class DocumentEditorPresenter(
         stageRegistry = DocumentStageRegistry(DEFAULT_STAGE_ADAPTERS),
         outlineRegistry = DocumentOutlineRegistry(),
         modeRegistry = DocumentModeRegistry(),
+        scrollPositionRegistry = DocumentScrollPositionRegistry(),
         screen = screen,
         navigator = navigator,
     )
@@ -288,6 +294,8 @@ public class DocumentEditorPresenter(
             if (hasLiveDoc) baseController.canUndo.collectAsState().value else docState.canUndo
         val effectiveCanRedo =
             if (hasLiveDoc) baseController.canRedo.collectAsState().value else docState.canRedo
+        val initialScrollPosition =
+            remember(screen.docId) { scrollPositionRegistry.get(screen.docId) }
 
         return DocumentEditorScreen.State(
             docId = screen.docId,
@@ -321,6 +329,7 @@ public class DocumentEditorPresenter(
             activeHeading = currentActiveHeading ?: tocSnapshot.activeTocEntry?.title,
             activeFragment = currentActiveFragment,
             lastCopiedUrl = lastCopiedUrlState,
+            initialScrollPosition = initialScrollPosition,
             eventSink = { event ->
                 handleEditingMutation(session, event, presence.onDisengageFollow)
                 when (event) {
@@ -349,6 +358,16 @@ public class DocumentEditorPresenter(
                         session.clearRevealRequest()
                     }
                     is UpdateActiveHeading -> currentActiveHeading = event.heading
+                    is UpdateScrollPosition ->
+                        scrollPositionRegistry.update(
+                            docId = screen.docId,
+                            position =
+                                EditorScrollPosition(
+                                    firstVisibleItemIndex = event.firstVisibleItemIndex,
+                                    firstVisibleItemScrollOffset =
+                                        event.firstVisibleItemScrollOffset,
+                                ),
+                        )
                     else ->
                         handleNavigationAction(
                             session = session,

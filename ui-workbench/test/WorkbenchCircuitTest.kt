@@ -2050,6 +2050,7 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             @androidx.compose.runtime.Composable
             override fun RenderStage(
                 stageController: io.github.ptitjes.lava.ui.contracts.StageEditorController,
+                listState: androidx.compose.foundation.lazy.LazyListState,
                 layoutRegistry: io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry,
                 viewportOverlayContent: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
                 trailingToolbarActions: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.RowScope.() -> Unit,

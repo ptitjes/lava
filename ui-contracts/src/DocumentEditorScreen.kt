@@ -75,6 +75,11 @@ public data class DocumentEditorScreen(
         public data class CopyPathAlias(val fragment: String? = null) : Event
 
         public data class UpdateActiveHeading(val heading: String?) : Event
+
+        public data class UpdateScrollPosition(
+            val firstVisibleItemIndex: Int,
+            val firstVisibleItemScrollOffset: Int,
+        ) : Event
     }
 
     public data class State(
@@ -108,6 +113,7 @@ public data class DocumentEditorScreen(
         val activeHeading: String? = null,
         val activeFragment: String? = null,
         val lastCopiedUrl: String? = null,
+        val initialScrollPosition: EditorScrollPosition = EditorScrollPosition.ZERO,
         val eventSink: (Event) -> Unit,
     ) : CircuitUiState {
         public val hasSelection: Boolean

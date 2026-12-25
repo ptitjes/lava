@@ -1,6 +1,18 @@
 package io.github.ptitjes.lava.ui.editor
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -62,7 +74,14 @@ import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.SetPresenc
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.ToggleIncognito
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.Undo
 import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.UpdateActiveHeading
+import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.UpdateScrollPosition
+import io.github.ptitjes.lava.ui.contracts.DocumentScrollPositionRegistry
+import io.github.ptitjes.lava.ui.contracts.DocumentStageAdapter
+import io.github.ptitjes.lava.ui.contracts.DocumentStageRegistry
+import io.github.ptitjes.lava.ui.contracts.EditorScrollPosition
 import io.github.ptitjes.lava.ui.contracts.StageEditorController
+import io.github.ptitjes.lava.ui.contracts.TocSnapshot
+import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1265,6 +1284,203 @@ val DocumentEditorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest
             } finally {
                 presenceService.close()
             }
+        }
+    }
+
+    testSuite("Editor scroll position persistence") {
+        test("DocumentEditorPresenter saves and restores scroll position per document.") {
+            val scrollRegistry = DocumentScrollPositionRegistry()
+            val rootId = RootId("root-scroll")
+            val docId1 = DocId("doc-scroll-1")
+            val docId2 = DocId("doc-scroll-2")
+            val textDoc1 = Text(replicaId = "peer-a")
+            val textDoc2 = Text(replicaId = "peer-a")
+            val presenceService = LavaPresenceService(localPeerId = ReplicaId("peer-a"))
+            val treeStore = mock<TreeStore> {
+                every { observeTree(rootId) } returns MutableStateFlow(emptyList())
+            }
+            val documentStore = mock<DocumentStore> {
+                every { peekDocument(docId1) } returns textDoc1
+                every { peekDocument(docId2) } returns textDoc2
+                every { peekDocTypeId(docId1) } returns DocTypeIds.Text
+                every { peekDocTypeId(docId2) } returns DocTypeIds.Text
+                every { observeDocument(docId1, any()) } returns MutableStateFlow(
+                    DocumentState(
+                        docId = docId1,
+                        rootId = rootId,
+                        title = "One.txt",
+                        text = "",
+                        isLoaded = true,
+                        docTypeId = DocTypeIds.Text,
+                    ),
+                )
+                every { observeDocument(docId2, any()) } returns MutableStateFlow(
+                    DocumentState(
+                        docId = docId2,
+                        rootId = rootId,
+                        title = "Two.txt",
+                        text = "",
+                        isLoaded = true,
+                        docTypeId = DocTypeIds.Text,
+                    ),
+                )
+            }
+            val presenceProducer = RealCollaboratorPresenceStateProducer(presenceService)
+            val stageRegistry = DocumentStageRegistry(DEFAULT_STAGE_ADAPTERS)
+
+            fun presenterFor(docId: DocId): DocumentEditorPresenter {
+                val screen = DocumentEditorScreen(rootId = rootId, docId = docId)
+                return DocumentEditorPresenter(
+                    documentStore = documentStore,
+                    presenceService = presenceService,
+                    treeStore = treeStore,
+                    collaboratorPresenceProducer = presenceProducer,
+                    stageRegistry = stageRegistry,
+                    scrollPositionRegistry = scrollRegistry,
+                    screen = screen,
+                    navigator = FakeNavigator(screen),
+                )
+            }
+
+            try {
+                presenterFor(docId1).test {
+                    val state = awaitItem()
+                    assertEquals(EditorScrollPosition.ZERO, state.initialScrollPosition)
+                    state.eventSink(UpdateScrollPosition(firstVisibleItemIndex = 7, firstVisibleItemScrollOffset = 42))
+                    cancelAndIgnoreRemainingEvents()
+                }
+
+                presenterFor(docId2).test {
+                    val state = awaitItem()
+                    assertEquals(EditorScrollPosition.ZERO, state.initialScrollPosition)
+                    state.eventSink(UpdateScrollPosition(firstVisibleItemIndex = 3, firstVisibleItemScrollOffset = 12))
+                    cancelAndIgnoreRemainingEvents()
+                }
+
+                presenterFor(docId1).test {
+                    val state = awaitItem()
+                    assertEquals(EditorScrollPosition(7, 42), state.initialScrollPosition)
+                    cancelAndIgnoreRemainingEvents()
+                }
+
+                presenterFor(docId2).test {
+                    val state = awaitItem()
+                    assertEquals(EditorScrollPosition(3, 12), state.initialScrollPosition)
+                    cancelAndIgnoreRemainingEvents()
+                }
+            } finally {
+                presenceService.close()
+            }
+        }
+
+        composeUiTest("DocumentEditorView remembers scroll position while switching between opened documents.") {
+            val scrollRegistry = DocumentScrollPositionRegistry()
+            val rootId = RootId("root-scroll-ui")
+            val docId1 = DocId("doc-scroll-ui-1")
+            val docId2 = DocId("doc-scroll-ui-2")
+            val capturedListStates = mutableMapOf<DocId, LazyListState>()
+
+            fun fakeAdapterFor(docId: DocId) = object : DocumentStageAdapter {
+                override val docTypeId: String = DocTypeIds.TEXT
+                override val displayName: String = "Text"
+                override val defaultUntitledName: String = "Untitled"
+                override val menuItemTestTag: String = "new_text"
+                override fun createStageController(
+                    docId: String,
+                    document: Document<*, *, *>?,
+                    fallbackText: String,
+                ): StageEditorController = error("Not used")
+
+                @Composable
+                override fun observeTocSnapshot(stageController: StageEditorController): TocSnapshot = TocSnapshot()
+
+                @Composable
+                override fun RenderStage(
+                    stageController: StageEditorController,
+                    listState: LazyListState,
+                    layoutRegistry: VisibleBlockLayoutRegistry,
+                    viewportOverlayContent: @Composable BoxScope.() -> Unit,
+                    trailingToolbarActions: @Composable RowScope.() -> Unit,
+                    modifier: Modifier,
+                ) {
+                    capturedListStates[docId] = listState
+                    LazyColumn(state = listState, modifier = modifier) {
+                        items(50) {
+                            Box(modifier = Modifier.height(60.dp))
+                        }
+                    }
+                }
+
+                @Composable
+                override fun RenderIcon(tint: Color, modifier: Modifier) {}
+            }
+
+            val ctrl1 = StageEditorController.TextStage(TextEditorController(Text(replicaId = "peer-a")))
+            val ctrl2 = StageEditorController.TextStage(TextEditorController(Text(replicaId = "peer-a")))
+            val adapter1 = fakeAdapterFor(docId1)
+            val adapter2 = fakeAdapterFor(docId2)
+            var activeDocId by mutableStateOf(docId1)
+
+            setContent {
+                LavaTheme {
+                    val docId = activeDocId
+                    val ctrl = if (docId == docId1) ctrl1 else ctrl2
+                    val adapter = if (docId == docId1) adapter1 else adapter2
+                    DocumentEditorView(
+                        state = DocumentEditorScreen.State(
+                            docId = docId,
+                            rootId = rootId,
+                            docTypeId = DocTypeIds.Text,
+                            title = docId.value,
+                            text = "",
+                            stageController = ctrl,
+                            stageAdapter = adapter,
+                            isLoaded = true,
+                            initialScrollPosition = scrollRegistry.get(docId),
+                            eventSink = { event ->
+                                if (event is UpdateScrollPosition) {
+                                    scrollRegistry.update(
+                                        docId = docId,
+                                        position = EditorScrollPosition(
+                                            firstVisibleItemIndex = event.firstVisibleItemIndex,
+                                            firstVisibleItemScrollOffset = event.firstVisibleItemScrollOffset,
+                                        ),
+                                    )
+                                }
+                            },
+                        ),
+                    )
+                }
+            }
+
+            waitForIdle()
+            val firstListState = capturedListStates.getValue(docId1)
+            assertEquals(0, firstListState.firstVisibleItemIndex)
+            assertEquals(0, firstListState.firstVisibleItemScrollOffset)
+
+            // Scroll doc1 down, switch to doc2 (must start at top), scroll doc2 to a different offset
+            firstListState.scrollToItem(5, 24)
+            waitForIdle()
+            activeDocId = docId2
+            waitForIdle()
+            val secondListState = capturedListStates.getValue(docId2)
+            assertEquals(0, secondListState.firstVisibleItemIndex)
+            assertEquals(0, secondListState.firstVisibleItemScrollOffset)
+
+            secondListState.scrollToItem(2, 10)
+            waitForIdle()
+
+            // Switch back to doc1 -> saved scroll position is restored
+            activeDocId = docId1
+            waitForIdle()
+            assertEquals(5, capturedListStates.getValue(docId1).firstVisibleItemIndex)
+            assertEquals(24, capturedListStates.getValue(docId1).firstVisibleItemScrollOffset)
+
+            // Switch back to doc2 -> saved scroll position is restored
+            activeDocId = docId2
+            waitForIdle()
+            assertEquals(2, capturedListStates.getValue(docId2).firstVisibleItemIndex)
+            assertEquals(10, capturedListStates.getValue(docId2).firstVisibleItemScrollOffset)
         }
     }
 }

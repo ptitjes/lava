@@ -12,10 +12,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -146,13 +151,34 @@ public fun DocumentEditorView(
     }
 
     CompositionLocalProvider(LocalRemoteCarets provides resolvedRemoteCarets) {
-        state.stageAdapter?.RenderStage(
-            stageController = state.stageController,
-            layoutRegistry = layoutRegistry,
-            viewportOverlayContent = presenceViewportOverlay,
-            trailingToolbarActions = presenceTrailingActions,
-            modifier = modifier,
-        )
+        key(state.docId) {
+            val listState =
+                rememberLazyListState(
+                    initialFirstVisibleItemIndex =
+                        state.initialScrollPosition.firstVisibleItemIndex,
+                    initialFirstVisibleItemScrollOffset =
+                        state.initialScrollPosition.firstVisibleItemScrollOffset,
+                )
+            val latestEventSink by rememberUpdatedState(state.eventSink)
+            DisposableEffect(state.docId, listState) {
+                onDispose {
+                    latestEventSink(
+                        DocumentEditorScreen.Event.UpdateScrollPosition(
+                            firstVisibleItemIndex = listState.firstVisibleItemIndex,
+                            firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
+                        ),
+                    )
+                }
+            }
+            state.stageAdapter?.RenderStage(
+                stageController = state.stageController,
+                listState = listState,
+                layoutRegistry = layoutRegistry,
+                viewportOverlayContent = presenceViewportOverlay,
+                trailingToolbarActions = presenceTrailingActions,
+                modifier = modifier,
+            )
+        }
     }
 }
 

@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.ui.editor
 
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -49,6 +50,7 @@ public class TextDocumentStageAdapter : DocumentStageAdapter {
     @Composable
     override fun RenderStage(
         stageController: StageEditorController,
+        listState: LazyListState,
         layoutRegistry: VisibleBlockLayoutRegistry,
         viewportOverlayContent: @Composable BoxScope.() -> Unit,
         trailingToolbarActions: @Composable RowScope.() -> Unit,
@@ -57,6 +59,7 @@ public class TextDocumentStageAdapter : DocumentStageAdapter {
         val sc = stageController as? StageEditorController.TextStage ?: return
         TextEditorView(
             controller = sc.controller,
+            listState = listState,
             layoutRegistry = layoutRegistry,
             viewportOverlayContent = viewportOverlayContent,
             trailingToolbarActions = trailingToolbarActions,
