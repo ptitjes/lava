@@ -57,7 +57,7 @@ jobs:
     name: Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -73,7 +73,7 @@ jobs:
           cache-key-suffix: check
 
       - name: Cache check outputs
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             build
