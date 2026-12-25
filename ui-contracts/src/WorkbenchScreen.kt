@@ -239,6 +239,7 @@ public data class WorkbenchScreen(
         val openDocumentCount: Int = 1,
         val openTabs: List<EditorTab> = emptyList(),
         val activeTabId: String? = null,
+        val tabContentPreviews: Map<String, String> = emptyMap(),
         val stageAdapters: List<DocumentStageAdapter> = emptyList(),
         val activeHeading: String? = null,
         val breadcrumbSegments: List<BreadcrumbSegment> = emptyList(),
