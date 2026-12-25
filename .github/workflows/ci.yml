@@ -28,6 +28,7 @@ jobs:
             runs-on: ubuntu-latest
             build-args: -p android
             test-args: -p android
+            package-args: -m androidApp
             cache-konan: false
           - platform: iosArm64
             runs-on: macos-latest
@@ -49,6 +50,7 @@ jobs:
       runs-on: ${{ matrix.runs-on }}
       build-args: ${{ matrix.build-args }}
       test-args: ${{ matrix.test-args }}
+      package-args: ${{ matrix.package-args }}
       cache-konan: ${{ matrix.cache-konan }}
 
   check:

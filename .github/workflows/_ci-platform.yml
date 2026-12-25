@@ -15,6 +15,9 @@ on:
       test-args:
         required: false
         type: string
+      package-args:
+        required: false
+        type: string
       cache-konan:
         required: false
         type: boolean
@@ -221,3 +224,105 @@ jobs:
 
       - name: Run tests
         run: ./kotlin test ${{ inputs.test-args }}
+
+  package:
+    name: Package
+    needs: [build, test]
+    runs-on: ${{ inputs.runs-on }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.test.result == 'success' || needs.test.result == 'skipped') && inputs.package-args != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Restore git file timestamps
+        run: python3 .github/ci/restore-mtime.py
+
+      - name: Setup Kotlin Toolchain
+        uses: Heapy/setup-ktc@v1
+        with:
+          version: auto
+          cache: true
+          cache-konan: ${{ inputs.cache-konan }}
+          cache-key-suffix: ${{ inputs.platform }}
+
+      - name: Configure Android SDK path
+        if: inputs.platform == 'android'
+        run: |
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+
+      - name: Restore Android SDK
+        id: android-sdk-cache
+        if: inputs.platform == 'android'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.ANDROID_HOME }}
+          key: android-sdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'app/androidApp/module.yaml', 'config/*.yaml') }}
+          restore-keys: |
+            android-sdk-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Accept Android SDK licenses
+        if: inputs.platform == 'android' && steps.android-sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$ANDROID_HOME/licenses"
+          if [ -d /usr/local/lib/android/sdk/licenses ]; then
+            cp -a /usr/local/lib/android/sdk/licenses/. "$ANDROID_HOME/licenses/"
+          fi
+          for hash in 8933bad161af4178b1185d1a37fbf41ea5269c55 d56f5187479451eabf01fb78af6dfcb131a6481e 24333f8a63b6825ea9c5514f83c2829b004d1fee; do
+            grep -qxF "$hash" "$ANDROID_HOME/licenses/android-sdk-license" 2>/dev/null \
+              || printf '\n%s\n' "$hash" >> "$ANDROID_HOME/licenses/android-sdk-license"
+          done
+          grep -qxF "84831b9409646a918e30573bab4c9c91346d8abd" "$ANDROID_HOME/licenses/android-sdk-preview-license" 2>/dev/null \
+            || printf '\n%s\n' "84831b9409646a918e30573bab4c9c91346d8abd" >> "$ANDROID_HOME/licenses/android-sdk-preview-license"
+
+      - name: Configure Gradle Maven Central mirror
+        if: inputs.platform == 'android'
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp .github/ci/maven-central-mirror.init.gradle ~/.gradle/init.d/
+
+      - name: Restore Gradle
+        if: inputs.platform == 'android'
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.gradle/caches
+          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin', 'libs.versions.toml', 'project.yaml', 'config/*.yaml', '**/module.yaml') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Restore build outputs
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build
+            !build/logs
+            !build/temp
+            !build/reports
+          key: build-${{ inputs.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-${{ github.sha }}
+          restore-keys: |
+            build-${{ inputs.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('kotlin') }}-
+
+      - name: Package project
+        id: package
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/package.log"
+          ./kotlin package ${{ inputs.package-args }} 2>&1 | tee "$log"
+          artifact_path=$(sed -n 's/^Package created at: //p' "$log" | tail -n 1)
+          if [ -z "$artifact_path" ]; then
+            echo "Could not determine packaged artifact path from command output" >&2
+            exit 1
+          fi
+          if [ ! -e "$artifact_path" ]; then
+            echo "Packaged artifact does not exist: $artifact_path" >&2
+            exit 1
+          fi
+          echo "artifact-path=$artifact_path" >> "$GITHUB_OUTPUT"
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.platform }}-package
+          path: ${{ steps.package.outputs.artifact-path }}
+          if-no-files-found: error
