@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -98,11 +99,20 @@ private val GroupHeaderColors: List<Color> =
         Color(0xFF81C784), // Green
     )
 
-private val CardContentBorderWidth = 1.dp
-private val CardInnerCornerRadius =
+private val CardContentBorderWidth = 4.dp
+private val ActiveCardBorderWidth = 1.dp
+private val CardHeaderHeight = 32.dp
+private val CardInnerTopCornerRadius = 4.dp
+private val CardInnerBottomCornerRadius =
     (LavaBottomSheetDefaults.CardCornerRadius - CardContentBorderWidth).coerceAtLeast(0.dp)
+private val CardThumbnailShape =
+    RoundedCornerShape(
+        topStart = CardInnerTopCornerRadius,
+        topEnd = CardInnerTopCornerRadius,
+        bottomStart = CardInnerBottomCornerRadius,
+        bottomEnd = CardInnerBottomCornerRadius,
+    )
 private val DocumentThumbnailHeight = 96.dp
-private val GroupMiniThumbnailHeight = 48.dp
 private val GroupTileSpacing = 1.dp
 private val PinButtonSize = 24.dp
 private val PinButtonCornerRadius = 6.dp
@@ -985,15 +995,10 @@ private fun DocumentGroupCard(
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
     val cardShape = RoundedCornerShape(LavaBottomSheetDefaults.CardCornerRadius)
-    val innerBottomShape =
-        RoundedCornerShape(
-            bottomStart = CardInnerCornerRadius,
-            bottomEnd = CardInnerCornerRadius,
-        )
     val headerColor = GroupHeaderColors[group.colorIndex % GroupHeaderColors.size]
     val borderModifier =
         if (containsActive) {
-            Modifier.border(CardContentBorderWidth, colors.accentPrimary, cardShape)
+            Modifier.border(ActiveCardBorderWidth, colors.accentPrimary, cardShape)
         } else {
             Modifier
         }
@@ -1011,8 +1016,9 @@ private fun DocumentGroupCard(
         Row(
             modifier =
                 Modifier.fillMaxWidth()
+                    .height(CardHeaderHeight)
                     .background(headerColor)
-                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                    .padding(horizontal = spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LavaText(
@@ -1025,7 +1031,7 @@ private fun DocumentGroupCard(
             )
         }
 
-        // 2x2 mini-preview grid of documents in the group with 1dp outer left/bottom/right borders
+        // 2x2 mini-preview grid of documents in the group with 4dp outer left/bottom/right borders
         Column(
             modifier =
                 Modifier.fillMaxWidth()
@@ -1034,13 +1040,14 @@ private fun DocumentGroupCard(
                         end = CardContentBorderWidth,
                         bottom = CardContentBorderWidth,
                     )
-                    .clip(innerBottomShape),
+                    .height(DocumentThumbnailHeight)
+                    .clip(CardThumbnailShape),
             verticalArrangement = Arrangement.spacedBy(GroupTileSpacing),
         ) {
             val previewTabs = tabs.take(4)
             for (rowIndex in 0..1) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(GroupTileSpacing),
                 ) {
                     for (colIndex in 0..1) {
@@ -1048,7 +1055,7 @@ private fun DocumentGroupCard(
                         Box(
                             modifier =
                                 Modifier.weight(1f)
-                                    .height(GroupMiniThumbnailHeight)
+                                    .fillMaxHeight()
                                     .background(colors.surfaceContainer),
                             contentAlignment = Alignment.TopStart,
                         ) {
@@ -1101,15 +1108,10 @@ private fun OpenedDocumentCard(
     val typography = LavaTheme.typography
 
     val cardShape = RoundedCornerShape(LavaBottomSheetDefaults.CardCornerRadius)
-    val innerBottomShape =
-        RoundedCornerShape(
-            bottomStart = CardInnerCornerRadius,
-            bottomEnd = CardInnerCornerRadius,
-        )
     val borderModifier =
         when {
             isDropTarget -> Modifier.border(DropTargetBorderWidth, colors.accentPrimary, cardShape)
-            isActive -> Modifier.border(CardContentBorderWidth, colors.accentPrimary, cardShape)
+            isActive -> Modifier.border(ActiveCardBorderWidth, colors.accentPrimary, cardShape)
             else -> Modifier
         }
 
@@ -1125,7 +1127,7 @@ private fun OpenedDocumentCard(
         // Header row: document type icon, title, pin button (in place of close button)
         Row(
             modifier =
-                Modifier.fillMaxWidth().padding(horizontal = spacing.sm, vertical = spacing.xs),
+                Modifier.fillMaxWidth().height(CardHeaderHeight).padding(horizontal = spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val iconTint = if (isActive) colors.textPrimary else colors.textSecondary
@@ -1166,7 +1168,7 @@ private fun OpenedDocumentCard(
             }
         }
 
-        // Content thumbnail area with 1dp left, bottom, right border frame
+        // Content thumbnail area with 4dp left, bottom, right border frame
         Box(
             modifier =
                 Modifier.fillMaxWidth()
@@ -1176,7 +1178,7 @@ private fun OpenedDocumentCard(
                         bottom = CardContentBorderWidth,
                     )
                     .height(DocumentThumbnailHeight)
-                    .clip(innerBottomShape)
+                    .clip(CardThumbnailShape)
                     .background(colors.surfaceContainer),
             contentAlignment = Alignment.TopStart,
         ) {

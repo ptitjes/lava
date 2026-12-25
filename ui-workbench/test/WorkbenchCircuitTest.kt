@@ -1574,6 +1574,33 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         onNode(androidx.compose.ui.test.hasText("Event sourcing")).assertExists()
         onNode(androidx.compose.ui.test.hasText("Body summary line")).assertExists()
         onNode(androidx.compose.ui.test.hasText("First grouped note")).assertExists()
+
+        val groupCardBounds = onNode(androidx.compose.ui.test.hasText("Research")).getUnclippedBoundsInRoot()
+        val docCardBounds = onNode(androidx.compose.ui.test.hasText("Loose.md")).getUnclippedBoundsInRoot()
+        val groupCardHeight = groupCardBounds.bottom - groupCardBounds.top
+        val docCardHeight = docCardBounds.bottom - docCardBounds.top
+        assertEquals(
+            docCardHeight,
+            groupCardHeight,
+            "Group card height ($groupCardHeight) must match document card height ($docCardHeight)",
+        )
+
+        val groupHeaderBounds = onNode(
+            androidx.compose.ui.test.hasText("Research"),
+            useUnmergedTree = true,
+        ).getUnclippedBoundsInRoot()
+        val docHeaderBounds = onNode(
+            androidx.compose.ui.test.hasText("Loose.md"),
+            useUnmergedTree = true,
+        ).getUnclippedBoundsInRoot()
+        val groupHeaderCenterY = (groupHeaderBounds.top + groupHeaderBounds.bottom) / 2f
+        val docHeaderCenterY = (docHeaderBounds.top + docHeaderBounds.bottom) / 2f
+        assertEquals(
+            docHeaderCenterY.value,
+            groupHeaderCenterY.value,
+            0.5f,
+            "Group header vertical center ($groupHeaderCenterY) must match document header ($docHeaderCenterY)",
+        )
     }
 
     composeUiTest("OpenedDocumentsOverviewSheet removes documents and groups when swiped left or right") {
