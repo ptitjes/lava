@@ -2299,6 +2299,30 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
                 state = awaitItem()
             }
             assertEquals("# Doc One\n- Updated item", state.tabContentPreviews["doc-1"])
+
+            // Switching to another open tab preserves the edited document's preview
+            state.eventSink(WorkbenchScreen.Event.SelectDocument(root1.value, doc2.value))
+            while (state.activeDocId != doc2.value) {
+                state = awaitItem()
+            }
+            assertEquals("# Doc One\n- Updated item", state.tabContentPreviews["doc-1"])
+            assertEquals("# Doc Two\n- Item two", state.tabContentPreviews["doc-2"])
+
+            // Editing doc-1 back to blank and switching immediately still flushes the change
+            state.eventSink(WorkbenchScreen.Event.SelectDocument(root1.value, doc1.value))
+            while (state.activeDocId != doc1.value) {
+                state = awaitItem()
+            }
+            doc1Serialized.value = ""
+            doc1State.value = doc1State.value.copy(
+                text = "",
+                lamportClock = 3L,
+            )
+            state.eventSink(WorkbenchScreen.Event.SelectDocument(root1.value, doc2.value))
+            while (state.activeDocId != doc2.value || "doc-1" in state.tabContentPreviews) {
+                state = awaitItem()
+            }
+            assertNull(state.tabContentPreviews["doc-1"])
             cancelAndIgnoreRemainingEvents()
         }
     }
