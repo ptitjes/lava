@@ -328,8 +328,10 @@ public class LavaDocumentStore(
         leaseManager.acquireLease(docId, docTypeId)
 
     override suspend fun readDocumentText(docId: DocId): String =
-        persister.readDocumentText(docId)
-            ?: metadataAndOfflineResolver.readOfflineDocumentText(docId)
+        withContext(dispatcher) {
+            persister.readDocumentText(docId)
+                ?: metadataAndOfflineResolver.readOfflineDocumentText(docId)
+        }
 
     override suspend fun saveDocument(docId: DocId): Unit =
         scope
