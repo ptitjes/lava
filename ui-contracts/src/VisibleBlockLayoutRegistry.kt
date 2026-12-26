@@ -142,7 +142,18 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
     }
 
     /** Compute the cursor [Rect] in editor-viewport-local coordinates. */
-    public fun cursorRectInViewport(rope: TextRope<*>, index: Int): Rect? {
+    public fun cursorRectInViewport(rope: TextRope<*>, index: Int): Rect? =
+        cursorRectInViewport(rope, index) { localRect, _ -> localRect }
+
+    /**
+     * Compute the cursor [Rect] in editor-viewport-local coordinates after applying [transform] to
+     * the block-local cursor [Rect] and block canvas width in pixels.
+     */
+    public inline fun cursorRectInViewport(
+        rope: TextRope<*>,
+        index: Int,
+        transform: (localCursorRect: Rect, canvasWidthPx: Float) -> Rect,
+    ): Rect? {
         val vpCoords = viewportCoordinates?.takeIf { it.isAttached } ?: return null
         val clamped = index.coerceIn(0, rope.length)
         val block = rope.blockAt(clamped)
@@ -152,7 +163,11 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
                 0,
                 layout.textLayoutResult.layoutInput.text.length,
             )
-        val localRect = layout.textLayoutResult.getCursorRect(localOffset)
+        val localRect =
+            transform(
+                layout.textLayoutResult.getCursorRect(localOffset),
+                layout.canvasCoordinates.size.width.toFloat(),
+            )
         val topLeftInVp = vpCoords.localPositionOf(layout.canvasCoordinates, localRect.topLeft)
         val bottomRightInVp =
             vpCoords.localPositionOf(layout.canvasCoordinates, localRect.bottomRight)

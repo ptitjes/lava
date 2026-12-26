@@ -121,8 +121,26 @@ private fun AnchoredSelectionHandle(
     onMagnifierSourceChange: (Offset) -> Unit,
 ) {
     val anchorRect =
-        remember(revision, rope, documentIndex) {
-            layoutRegistry.cursorRectInViewport(rope, documentIndex)
+        if (kind == SelectionHandleKind.Caret) {
+            val density = LocalDensity.current
+            val strokeWidthPx = with(density) { DEFAULT_CARET_WIDTH_DP.dp.toPx() }
+            val minHeightPx = with(density) { DEFAULT_CARET_MIN_HEIGHT_DP.dp.toPx() }
+            remember(revision, rope, documentIndex, strokeWidthPx, minHeightPx) {
+                layoutRegistry.cursorRectInViewport(rope, documentIndex) { localRect, canvasWidth ->
+                    val geometry =
+                        computeCaretLineGeometry(
+                            cursorRect = localRect,
+                            strokeWidth = strokeWidthPx,
+                            minHeight = minHeightPx,
+                            maxX = canvasWidth,
+                        )
+                    Rect(geometry.x, geometry.top, geometry.x, geometry.bottom)
+                }
+            }
+        } else {
+            remember(revision, rope, documentIndex) {
+                layoutRegistry.cursorRectInViewport(rope, documentIndex)
+            }
         }
     if (anchorRect != null) {
         SelectionHandle(
