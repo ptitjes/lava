@@ -269,6 +269,27 @@ val DocumentThumbnailCacheTest by testSuite {
                 attempted = emptySet(),
             ),
         )
+
+        // Even when cached bitmaps fill maxBitmapBytes, newly opened docs are still eligible for
+        // pre-warming (LRU eviction keeps recent/active docs warm instead of starving them).
+        cache.bitmapCache.put(firstKey, FakeImageBitmap(10, 10))
+        cache.bitmapCache.put(secondKey, FakeImageBitmap(10, 10))
+        val p3 =
+            cache.getOrComputePrepared("doc-3", "Three", DocTypeIds.TEXT, darkColors, typography)
+        assertNotNull(p3)
+        val thirdKey =
+            assertNotNull(
+                cache.findNextUnwarmedBitmap(
+                    docIds = linkedSetOf("doc-1", "doc-2", "doc-3"),
+                    cardSize = ThumbnailCardSize(10, 10),
+                    density = density,
+                    layoutDirection = LayoutDirection.Ltr,
+                    compact = false,
+                    attempted = emptySet(),
+                ),
+            )
+        assertEquals("doc-3", thirdKey.docId)
+        assertSame(p3, thirdKey.prepared)
     }
 
     test("caches rendered bitmaps with byte-budget LRU eviction and invalidation.") {
