@@ -150,12 +150,12 @@ internal abstract class BTreeBaseTextRope<
         }
         val count = endExclusive - start
         if (count == 0) return ""
-        val startEntityIdx = tree.findByMetric { it.charCount > start }.index
+        val startEntityIdx = tree.findIndexByInt(target = start, inclusive = false) { it.charCount }
         val endEntityIdx =
             if (endExclusive == length) {
                 tree.size
             } else {
-                tree.findByMetric { it.charCount >= endExclusive }.index + 1
+                tree.findIndexByInt(target = endExclusive, inclusive = true) { it.charCount } + 1
             }
         val sb = StringBuilder(count)
         tree.forEachRange(startEntityIdx, endEntityIdx) { entity ->
@@ -196,7 +196,7 @@ internal abstract class BTreeBaseTextRope<
         if (index !in 0..<length) {
             throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
         }
-        return tree.findByMetric { it.charCount > index }.index
+        return tree.findIndexByInt(target = index, inclusive = false) { it.charCount }
     }
 
     /**
@@ -209,7 +209,7 @@ internal abstract class BTreeBaseTextRope<
                 "Entity index $entityIndex out of bounds for entityCount $entityCount",
             )
         }
-        return tree.prefixSummary(entityIndex).charCount
+        return tree.prefixInt(entityIndex) { it.charCount }
     }
 
     /** Lookup the `baseSequence` `entityIndex` for [id], or `-1` if [id] is not in the rope. */
@@ -389,9 +389,10 @@ internal abstract class BTreeBaseTextRope<
             visitor = { entityIdx, entity, _ ->
                 val nextBlockId = entity.openedBlockId
                 if (nextBlockId != null) {
-                    val prefixAfterNewline = tree.prefixSummary(entityIdx + 1)
-                    val endExclusiveChar = prefixAfterNewline.charCount - 1
-                    val endInclusiveLine = prefixAfterNewline.newlineCount - 1
+                    val endCharAfterNewline = tree.prefixInt(entityIdx + 1) { it.charCount }
+                    val endLineAfterNewline = tree.prefixInt(entityIdx + 1) { it.newlineCount }
+                    val endExclusiveChar = endCharAfterNewline - 1
+                    val endInclusiveLine = endLineAfterNewline - 1
                     result.add(
                         createBlockRange(
                             id = currentBlockId,
@@ -402,8 +403,8 @@ internal abstract class BTreeBaseTextRope<
                     )
                     currentBlockId = nextBlockId
                     currentBlockIndex++
-                    currentStartChar = prefixAfterNewline.charCount
-                    currentStartLine = prefixAfterNewline.newlineCount
+                    currentStartChar = endCharAfterNewline
+                    currentStartLine = endLineAfterNewline
                 }
             },
         )
