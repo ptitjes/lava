@@ -16,7 +16,7 @@ private class CachedThumbnailBitmap(
  * for cooperative idle-frame pre-warming.
  */
 internal class ThumbnailBitmapCache(
-    private val maxBitmapBytes: Long = DEFAULT_THUMBNAIL_BITMAP_CACHE_MAX_BYTES.toLong(),
+    val maxBitmapBytes: Long = DEFAULT_THUMBNAIL_BITMAP_CACHE_MAX_BYTES.toLong(),
 ) {
     private val bitmaps = LinkedHashMap<ThumbnailBitmapKey, CachedThumbnailBitmap>()
     private var bitmapBytesUsed: Long = 0L

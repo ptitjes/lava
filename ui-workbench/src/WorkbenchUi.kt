@@ -56,6 +56,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -100,6 +101,7 @@ import io.github.ptitjes.lava.ui.workbench.diagnostics.NetworkDiagnosticsScreen
 import io.github.ptitjes.lava.ui.workbench.search.OmnisearchScreen
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -149,6 +151,22 @@ private const val COMPACT_TOOLBAR_SETTLE_MAX_MS = 220
 private const val COMPACT_BOTTOM_NAVIGATOR_ENTER_DURATION_MS = 220
 private const val COMPACT_BOTTOM_NAVIGATOR_EXIT_DURATION_MS = 140
 private const val THUMBNAIL_WARM_DEBOUNCE_MS = 250L
+private const val THUMBNAIL_BITMAP_WARM_IDLE_DELAY_MS = 1000L
+
+private class InteractionTimestampRef(
+    var pointerUptimeMs: Long = -1L,
+    var lastInteractionMs: Long = -THUMBNAIL_BITMAP_WARM_IDLE_DELAY_MS,
+) {
+    fun markInteraction(nowMs: Long, pointerUptimeMs: Long? = null) {
+        lastInteractionMs = nowMs
+        if (pointerUptimeMs != null) {
+            this.pointerUptimeMs = pointerUptimeMs
+        }
+    }
+
+    fun remainingIdleDelayMs(nowMs: Long): Long =
+        (THUMBNAIL_BITMAP_WARM_IDLE_DELAY_MS - (nowMs - lastInteractionMs)).coerceAtLeast(0L)
+}
 
 @CircuitInject(WorkbenchScreen::class, AppScope::class)
 @Composable
@@ -601,6 +619,9 @@ private fun CompactWorkbenchShell(
         }
     }
 
+    val monotonicOrigin = remember { TimeSource.Monotonic.markNow() }
+    val interactionRef = remember { InteractionTimestampRef() }
+
     LaunchedEffect(
         isOpenedDocumentsOverviewOpen,
         state.openTabs,
@@ -615,20 +636,42 @@ private fun CompactWorkbenchShell(
     ) {
         if (isOpenedDocumentsOverviewOpen) return@LaunchedEffect
         val openDocIds = buildSet {
-            state.openTabs.forEach { add(it.docId.value) }
+            // Warm the active document first so it is never evicted/starved when open docs exceed
+            // the bitmap byte budget.
             state.activeDocId?.takeIf { it.isNotBlank() }?.let(::add)
+            state.openTabs.forEach { add(it.docId.value) }
         }
         if (openDocIds.isEmpty()) return@LaunchedEffect
+        delay(THUMBNAIL_BITMAP_WARM_IDLE_DELAY_MS)
         val attempted = HashSet<ThumbnailBitmapKey>()
         for (compact in listOf(false, true)) {
             val cardSize = thumbnailCache.bitmapCache.getLastCardSize(compact) ?: continue
+            if (
+                !cardSize.isValid || cardSize.byteSize > thumbnailCache.bitmapCache.maxBitmapBytes
+            ) {
+                continue
+            }
+            val maxCardsForSize =
+                (thumbnailCache.bitmapCache.maxBitmapBytes / cardSize.byteSize).toInt()
+            var renderedCount = 0
             val palette =
                 thumbnailCache.getStylePalette(
                     colors = colors,
                     typography = typography,
                     compact = compact,
                 )
-            while (isActive) {
+            while (isActive && renderedCount < maxCardsForSize) {
+                // Defer main-thread bitmap rasterization while the user is actively interacting,
+                // scrolling, flinging, or navigating via keyboard so pre-warming never steals frame
+                // budget.
+                val remainingBeforeFrameMs =
+                    interactionRef.remainingIdleDelayMs(
+                        monotonicOrigin.elapsedNow().inWholeMilliseconds,
+                    )
+                if (remainingBeforeFrameMs > 0L) {
+                    delay(remainingBeforeFrameMs)
+                    continue
+                }
                 val key =
                     thumbnailCache.findNextUnwarmedBitmap(
                         docIds = openDocIds,
@@ -641,6 +684,14 @@ private fun CompactWorkbenchShell(
                 attempted.add(key)
                 withFrameNanos {}
                 ensureActive()
+                if (
+                    interactionRef.remainingIdleDelayMs(
+                        monotonicOrigin.elapsedNow().inWholeMilliseconds,
+                    ) > 0L
+                ) {
+                    attempted.remove(key)
+                    continue
+                }
                 val rendered =
                     renderThumbnailBitmap(
                         blocks = key.prepared.blocks,
@@ -652,6 +703,7 @@ private fun CompactWorkbenchShell(
                         layoutDirection = layoutDirection,
                     )
                 thumbnailCache.bitmapCache.put(key, rendered.bitmap)
+                renderedCount++
             }
         }
     }
@@ -660,7 +712,6 @@ private fun CompactWorkbenchShell(
     val navBarInsets = WindowInsets.navigationBars
     var topIslandsHeightPx by remember { mutableIntStateOf(0) }
     var bottomNavigatorHeightPx by remember { mutableIntStateOf(0) }
-    val pointerTimestampHolder = remember { longArrayOf(-1L) }
 
     LaunchedEffect(state.activeTabId, state.activeDocId) {
         compactChromeState.showToolbars()
@@ -701,7 +752,7 @@ private fun CompactWorkbenchShell(
     }
 
     val nestedScrollConnection =
-        remember(compactChromeState, densityValue) {
+        remember(compactChromeState, densityValue, interactionRef, monotonicOrigin) {
             object : NestedScrollConnection {
                 private var lastReleaseVelocityY = 0f
 
@@ -718,6 +769,9 @@ private fun CompactWorkbenchShell(
                             else -> 0f
                         }
                     if (deltaY != 0f) {
+                        interactionRef.markInteraction(
+                            monotonicOrigin.elapsedNow().inWholeMilliseconds,
+                        )
                         val handledAsFling =
                             source == NestedScrollSource.SideEffect &&
                                 compactChromeState.onFlingScrollDelta(
@@ -725,7 +779,7 @@ private fun CompactWorkbenchShell(
                                     density = densityValue,
                                 )
                         if (!handledAsFling) {
-                            val eventTimestampMs = pointerTimestampHolder[0]
+                            val eventTimestampMs = interactionRef.pointerUptimeMs
                             if (eventTimestampMs >= 0L) {
                                 compactChromeState.onScrollDelta(
                                     deltaY = deltaY,
@@ -744,6 +798,9 @@ private fun CompactWorkbenchShell(
                 }
 
                 override suspend fun onPreFling(available: Velocity): Velocity {
+                    interactionRef.markInteraction(
+                        monotonicOrigin.elapsedNow().inWholeMilliseconds,
+                    )
                     lastReleaseVelocityY = available.y
                     compactChromeState.onFlingStart(
                         velocityY = available.y,
@@ -756,6 +813,9 @@ private fun CompactWorkbenchShell(
                     consumed: Velocity,
                     available: Velocity,
                 ): Velocity {
+                    interactionRef.markInteraction(
+                        monotonicOrigin.elapsedNow().inWholeMilliseconds,
+                    )
                     compactChromeState.onScrollFlingEnd(
                         velocityY = lastReleaseVelocityY,
                         density = densityValue,
@@ -772,7 +832,13 @@ private fun CompactWorkbenchShell(
                 Modifier.fillMaxSize()
                     .background(colors.surface)
                     .onSizeChanged { viewportWidthPx = it.width }
-                    .pointerInput(pointerTimestampHolder) {
+                    .onPreviewKeyEvent {
+                        interactionRef.markInteraction(
+                            monotonicOrigin.elapsedNow().inWholeMilliseconds,
+                        )
+                        false
+                    }
+                    .pointerInput(interactionRef, monotonicOrigin) {
                         awaitPointerEventScope {
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -781,9 +847,10 @@ private fun CompactWorkbenchShell(
                                         event.type == PointerEventType.Move ||
                                         event.type == PointerEventType.Scroll
                                 ) {
-                                    event.changes.firstOrNull()?.uptimeMillis?.let {
-                                        pointerTimestampHolder[0] = it
-                                    }
+                                    interactionRef.markInteraction(
+                                        nowMs = monotonicOrigin.elapsedNow().inWholeMilliseconds,
+                                        pointerUptimeMs = event.changes.firstOrNull()?.uptimeMillis,
+                                    )
                                 }
                             }
                         }
