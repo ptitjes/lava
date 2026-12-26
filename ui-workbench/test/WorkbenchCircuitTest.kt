@@ -19,8 +19,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -1685,34 +1687,230 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         }
 
         waitForIdle()
-        val firstBounds = onNode(androidx.compose.ui.test.hasText("First.md")).getUnclippedBoundsInRoot()
-        val secondBounds = onNode(androidx.compose.ui.test.hasText("Second.md")).getUnclippedBoundsInRoot()
-        val firstCenterX = (firstBounds.left + firstBounds.right) / 2f
-        val firstCenterY = (firstBounds.top + firstBounds.bottom) / 2f
-        val secondCenterX = (secondBounds.left + secondBounds.right) / 2f
-        val secondCenterY = (secondBounds.top + secondBounds.bottom) / 2f
-        val deltaX = with(density) { (secondCenterX - firstCenterX).toPx() }
-        val deltaY = with(density) { (secondCenterY - firstCenterY).toPx() }
-
-        onNode(androidx.compose.ui.test.hasText("First.md")).performTouchInput {
-            down(center)
-            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100L)
-            moveTo(androidx.compose.ui.geometry.Offset(center.x + deltaX * 0.5f, center.y + deltaY * 0.5f))
-            moveTo(androidx.compose.ui.geometry.Offset(center.x + deltaX, center.y + deltaY))
-            up()
-        }
-
-        waitForIdle()
-        onNode(androidx.compose.ui.test.hasText("Create Group")).assertExists()
-        onNode(androidx.compose.ui.test.hasText("Group 1")).performTextClearance()
-        onNode(androidx.compose.ui.test.hasText("Group name")).performTextInput("Reading List")
-        onNode(androidx.compose.ui.test.hasText("Create")).performClick()
+        dragCardOntoCard(sourceTitle = "First.md", targetTitle = "Second.md")
+        onNode(hasText("Create Group")).assertExists()
+        onNode(hasText("Group 1")).performTextClearance()
+        onNode(hasText("Group name")).performTextInput("Reading List")
+        onNode(hasText("Create")).performClick()
         waitForIdle()
 
         assertEquals(1, groups.size)
         assertEquals("Reading List", groups.first().name)
         assertEquals(setOf("tab-1", "tab-2"), groups.first().tabIds.toSet())
-        onNode(androidx.compose.ui.test.hasText("Reading List")).assertExists()
+        onNode(hasText("Reading List")).assertExists()
+    }
+
+    testSuite("Group creation color picker") {
+        composeUiTest("selects a preset color when creating a group by drag.") {
+            val tab1 = EditorTab(id = "tab-1", rootId = RootId("root-1"), docId = DocId("doc-1"), title = "First.md")
+            val tab2 = EditorTab(id = "tab-2", rootId = RootId("root-1"), docId = DocId("doc-2"), title = "Second.md")
+            var groups by mutableStateOf<List<DocumentTabGroup>>(emptyList())
+
+            setContent {
+                LavaTheme {
+                    OpenedDocumentsOverviewSheet(
+                        tabs = listOf(tab1, tab2),
+                        activeTabId = "tab-1",
+                        tabGroups = groups,
+                        onTabGroupsChange = { groups = it },
+                        onSelectTab = {},
+                        onCloseTab = {},
+                        onTogglePinTab = {},
+                        onCloseAllTabs = {},
+                        onNewDocument = {},
+                        onDismiss = {},
+                    )
+                }
+            }
+
+            waitForIdle()
+            dragCardOntoCard(sourceTitle = "First.md", targetTitle = "Second.md")
+            // Custom picker stays collapsed by default so the dialog fits compact mobile screens
+            onNode(hasContentDescription("Color hue")).assertDoesNotExist()
+            onNode(hasContentDescription("Teal")).performClick()
+            onNode(hasText("Create")).performClick()
+            waitForIdle()
+
+            assertEquals(1, groups.size)
+            assertEquals(GroupColorSelection.Preset(2), groups.first().color)
+        }
+
+        composeUiTest("expands, collapses, and accepts a custom hex color.") {
+            val tab1 = EditorTab(id = "tab-1", rootId = RootId("root-1"), docId = DocId("doc-1"), title = "First.md")
+            val tab2 = EditorTab(id = "tab-2", rootId = RootId("root-1"), docId = DocId("doc-2"), title = "Second.md")
+            var groups by mutableStateOf<List<DocumentTabGroup>>(emptyList())
+
+            setContent {
+                LavaTheme {
+                    OpenedDocumentsOverviewSheet(
+                        tabs = listOf(tab1, tab2),
+                        activeTabId = "tab-1",
+                        tabGroups = groups,
+                        onTabGroupsChange = { groups = it },
+                        onSelectTab = {},
+                        onCloseTab = {},
+                        onTogglePinTab = {},
+                        onCloseAllTabs = {},
+                        onNewDocument = {},
+                        onDismiss = {},
+                    )
+                }
+            }
+
+            waitForIdle()
+            dragCardOntoCard(sourceTitle = "First.md", targetTitle = "Second.md")
+            onNode(hasContentDescription("Color hue")).assertDoesNotExist()
+
+            // Expand, collapse, then re-expand custom picker
+            onNode(hasContentDescription("Custom color")).performClick()
+            waitForIdle()
+            onNode(hasContentDescription("Color hue")).assertExists()
+            onNode(hasContentDescription("Color saturation and brightness")).assertExists()
+
+            onNode(hasContentDescription("Custom color")).performClick()
+            waitForIdle()
+            onNode(hasContentDescription("Color hue")).assertDoesNotExist()
+
+            onNode(hasContentDescription("Custom color")).performClick()
+            waitForIdle()
+            onNode(hasContentDescription("Hex color")).performTextClearance()
+            onNode(hasContentDescription("Hex color")).performTextInput("#1A237E")
+            waitForIdle()
+            onNode(hasText("Create")).performClick()
+            waitForIdle()
+
+            assertEquals(1, groups.size)
+            assertEquals(GroupColorSelection.Custom(0xFF1A237EL), groups.first().color)
+        }
+
+        composeUiTest("opens from the New Group header button and creates a group with the chosen color.") {
+            val tab1 = EditorTab(id = "tab-1", rootId = RootId("root-1"), docId = DocId("doc-1"), title = "First.md")
+            val tab2 = EditorTab(id = "tab-2", rootId = RootId("root-1"), docId = DocId("doc-2"), title = "Second.md")
+            var groups by mutableStateOf<List<DocumentTabGroup>>(emptyList())
+
+            setContent {
+                LavaTheme {
+                    OpenedDocumentsOverviewSheet(
+                        tabs = listOf(tab1, tab2),
+                        activeTabId = "tab-1",
+                        tabGroups = groups,
+                        onTabGroupsChange = { groups = it },
+                        onSelectTab = {},
+                        onCloseTab = {},
+                        onTogglePinTab = {},
+                        onCloseAllTabs = {},
+                        onNewDocument = {},
+                        onDismiss = {},
+                    )
+                }
+            }
+
+            waitForIdle()
+            onNode(hasContentDescription("New Group")).performClick()
+            waitForIdle()
+            onNode(hasText("Create Group")).assertExists()
+            onNode(hasText("Group 1")).performTextClearance()
+            onNode(hasText("Group name")).performTextInput("Pinned")
+            onNode(hasContentDescription("Indigo")).performClick()
+            onNode(hasText("Create")).performClick()
+            waitForIdle()
+
+            assertEquals(1, groups.size)
+            assertEquals("Pinned", groups.first().name)
+            assertEquals(listOf("tab-1"), groups.first().tabIds)
+            assertEquals(GroupColorSelection.Preset(1), groups.first().color)
+        }
+
+        composeUiTest("updates custom color via hue slider and SV plane with mobile touch targets.") {
+            val tab1 = EditorTab(id = "tab-1", rootId = RootId("root-1"), docId = DocId("doc-1"), title = "First.md")
+            var groups by mutableStateOf<List<DocumentTabGroup>>(emptyList())
+
+            setContent {
+                LavaTheme {
+                    OpenedDocumentsOverviewSheet(
+                        tabs = listOf(tab1),
+                        activeTabId = "tab-1",
+                        tabGroups = groups,
+                        onTabGroupsChange = { groups = it },
+                        onSelectTab = {},
+                        onCloseTab = {},
+                        onTogglePinTab = {},
+                        onCloseAllTabs = {},
+                        onNewDocument = {},
+                        onDismiss = {},
+                    )
+                }
+            }
+
+            waitForIdle()
+            onNode(hasContentDescription("New Group")).performClick()
+            waitForIdle()
+
+            val swatchBounds = onNode(hasContentDescription("Pink")).getUnclippedBoundsInRoot()
+            assertTrue(
+                (swatchBounds.bottom - swatchBounds.top) >= 44.dp,
+                "Expected swatch touch target height >= 44.dp, got ${swatchBounds.bottom - swatchBounds.top}",
+            )
+
+            onNode(hasContentDescription("Custom color")).performClick()
+            waitForIdle()
+
+            val hueBounds = onNode(hasContentDescription("Color hue")).getUnclippedBoundsInRoot()
+            assertTrue(
+                (hueBounds.bottom - hueBounds.top) >= 44.dp,
+                "Expected hue slider touch target height >= 44.dp, got ${hueBounds.bottom - hueBounds.top}",
+            )
+
+            onNode(hasContentDescription("Color hue")).performTouchInput {
+                click(androidx.compose.ui.geometry.Offset(width * 0.5f, height * 0.5f))
+            }
+            onNode(hasContentDescription("Color saturation and brightness")).performTouchInput {
+                click(androidx.compose.ui.geometry.Offset(width * 0.8f, height * 0.25f))
+            }
+            waitForIdle()
+            onNode(hasText("Create")).performClick()
+            waitForIdle()
+
+            assertEquals(1, groups.size)
+            assertTrue(
+                groups.first().color is GroupColorSelection.Custom,
+                "Expected custom color after dragging hue and SV plane, got ${groups.first().color}",
+            )
+        }
+
+        composeUiTest("stays scrollable and submittable on a compact phone viewport.") {
+            val tab1 = EditorTab(id = "tab-1", rootId = RootId("root-1"), docId = DocId("doc-1"), title = "First.md")
+            var groups by mutableStateOf<List<DocumentTabGroup>>(emptyList())
+
+            setContent {
+                LavaTheme {
+                    Box(modifier = Modifier.size(width = 360.dp, height = 560.dp)) {
+                        OpenedDocumentsOverviewSheet(
+                            tabs = listOf(tab1),
+                            activeTabId = "tab-1",
+                            tabGroups = groups,
+                            onTabGroupsChange = { groups = it },
+                            onSelectTab = {},
+                            onCloseTab = {},
+                            onTogglePinTab = {},
+                            onCloseAllTabs = {},
+                            onNewDocument = {},
+                            onDismiss = {},
+                        )
+                    }
+                }
+            }
+
+            waitForIdle()
+            onNode(hasContentDescription("New Group")).performClick()
+            waitForIdle()
+            onNode(hasContentDescription("Custom color")).performClick()
+            waitForIdle()
+            onNode(hasText("Create")).performScrollTo().performClick()
+            waitForIdle()
+
+            assertEquals(1, groups.size)
+        }
     }
 
     composeUiTest("OpenedDocumentsOverviewSheet adds a dragged document card to an existing group") {
@@ -3566,6 +3764,35 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             cancelAndIgnoreRemainingEvents()
         }
     }
+}
+
+@OptIn(ExperimentalTestApi::class)
+private fun androidx.compose.ui.test.ComposeUiTest.dragCardOntoCard(
+    sourceTitle: String,
+    targetTitle: String,
+) {
+    val sourceBounds = onNode(hasText(sourceTitle)).getUnclippedBoundsInRoot()
+    val targetBounds = onNode(hasText(targetTitle)).getUnclippedBoundsInRoot()
+    val deltaX =
+        with(density) {
+            ((targetBounds.left + targetBounds.right) / 2f -
+                    (sourceBounds.left + sourceBounds.right) / 2f)
+                .toPx()
+        }
+    val deltaY =
+        with(density) {
+            ((targetBounds.top + targetBounds.bottom) / 2f -
+                    (sourceBounds.top + sourceBounds.bottom) / 2f)
+                .toPx()
+        }
+    onNode(hasText(sourceTitle)).performTouchInput {
+        down(center)
+        advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100L)
+        moveTo(androidx.compose.ui.geometry.Offset(center.x + deltaX * 0.5f, center.y + deltaY * 0.5f))
+        moveTo(androidx.compose.ui.geometry.Offset(center.x + deltaX, center.y + deltaY))
+        up()
+    }
+    waitForIdle()
 }
 
 internal fun mockTreeStore(

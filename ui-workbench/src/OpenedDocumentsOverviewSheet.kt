@@ -29,8 +29,10 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -41,6 +43,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,16 +102,6 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-
-private val GroupHeaderColors: List<Color> =
-    listOf(
-        Color(0xFFF06292), // Pink
-        Color(0xFF7986CB), // Indigo
-        Color(0xFF4DB6AC), // Teal
-        Color(0xFFFFB74D), // Amber
-        Color(0xFF9575CD), // Purple
-        Color(0xFF81C784), // Green
-    )
 
 private val CardContentBorderWidth = 4.dp
 private val ActiveCardBorderWidth = 2.dp
@@ -216,7 +209,7 @@ public fun OpenedDocumentsOverviewSheet(
     var expandedGroupId by remember { mutableStateOf<String?>(null) }
     var isNewDocSheetOpen by remember { mutableStateOf(false) }
     var isDraggingCard by remember { mutableStateOf(false) }
-    var pendingGroupPair by remember { mutableStateOf<Pair<EditorTab, EditorTab>?>(null) }
+    var pendingGroupTabs by remember { mutableStateOf<List<EditorTab>?>(null) }
     var localItemOrder by remember { mutableStateOf<List<String>>(emptyList()) }
     val effectiveItemOrder = itemOrder ?: localItemOrder
     val updateItemOrder: (List<String>) -> Unit = { updated ->
@@ -296,7 +289,7 @@ public fun OpenedDocumentsOverviewSheet(
                     onCreateGroup = {
                         val seedTab = currentActiveTab ?: ungroupedTabs.firstOrNull()
                         if (seedTab != null) {
-                            onTabGroupsChange(createGroupForTab(tabGroups, seedTab.id))
+                            pendingGroupTabs = listOf(seedTab)
                         }
                     },
                     onCloseAll = onCloseAllTabs,
@@ -326,7 +319,7 @@ public fun OpenedDocumentsOverviewSheet(
                     onTogglePinTab = onTogglePinTab,
                     onOpenGroup = { expandedGroupId = it },
                     onRequestCreateGroup = { targetTab, draggedTab ->
-                        pendingGroupPair = targetTab to draggedTab
+                        pendingGroupTabs = listOf(targetTab, draggedTab)
                     },
                     onAddTabToGroup = { groupId, tabId ->
                         onTabGroupsChange(addTabToGroup(tabGroups, groupId, tabId))
@@ -366,34 +359,40 @@ public fun OpenedDocumentsOverviewSheet(
         }
     }
 
-    pendingGroupPair?.let { (targetTab, draggedTab) ->
-        CreateGroupNameDialog(
-            defaultName = "Group ${activeGroups.size + 1}",
-            firstTabTitle = targetTab.title,
-            secondTabTitle = draggedTab.title,
-            onDismiss = { pendingGroupPair = null },
-            onConfirm = { name ->
-                val updatedGroups =
-                    createGroupForTabs(
-                        tabGroups = tabGroups,
-                        tabIds = listOf(targetTab.id, draggedTab.id),
-                        name = name,
-                    )
-                onTabGroupsChange(updatedGroups)
-                updatedGroups.lastOrNull()?.let { createdGroup ->
-                    updateItemOrder(
-                        replaceTabWithGroupInOrder(
-                            currentOrder = orderedItems.map { it.key },
-                            targetTabId = targetTab.id,
-                            draggedTabId = draggedTab.id,
-                            newGroupId = createdGroup.id,
-                        ),
-                    )
-                }
-                pendingGroupPair = null
-            },
-        )
-    }
+    pendingGroupTabs
+        ?.takeIf { it.isNotEmpty() }
+        ?.let { tabsToGroup ->
+            val defaultColorIndex = activeGroups.size % GroupColorPresets.size
+            val targetTab = tabsToGroup.first()
+            val draggedTab = tabsToGroup.getOrNull(1)
+            CreateGroupNameDialog(
+                defaultName = "Group ${activeGroups.size + 1}",
+                defaultColorIndex = defaultColorIndex,
+                tabTitles = tabsToGroup.map { it.title },
+                onDismiss = { pendingGroupTabs = null },
+                onConfirm = { name, colorSelection ->
+                    val updatedGroups =
+                        createGroupForTabs(
+                            tabGroups = tabGroups,
+                            tabIds = tabsToGroup.map { it.id },
+                            name = name,
+                            color = colorSelection,
+                        )
+                    onTabGroupsChange(updatedGroups)
+                    updatedGroups.lastOrNull()?.let { createdGroup ->
+                        updateItemOrder(
+                            replaceTabWithGroupInOrder(
+                                currentOrder = orderedItems.map { it.key },
+                                targetTabId = targetTab.id,
+                                draggedTabId = draggedTab?.id,
+                                newGroupId = createdGroup.id,
+                            ),
+                        )
+                    }
+                    pendingGroupTabs = null
+                },
+            )
+        }
 
     if (isNewDocSheetOpen) {
         LavaActionSheet(
@@ -529,11 +528,11 @@ private fun <T> moveItemToSlot(
 private fun replaceTabWithGroupInOrder(
     currentOrder: List<String>,
     targetTabId: String,
-    draggedTabId: String,
+    draggedTabId: String? = null,
     newGroupId: String,
 ): List<String> {
     val targetKey = tabGridKey(targetTabId)
-    val draggedKey = tabGridKey(draggedTabId)
+    val draggedKey = draggedTabId?.let(::tabGridKey)
     val newGroupKey = groupGridKey(newGroupId)
     var inserted = false
     val result = ArrayList<String>(currentOrder.size)
@@ -756,22 +755,11 @@ private fun dispatchOverviewDrop(
     }
 }
 
-private fun createGroupForTab(
-    tabGroups: List<DocumentTabGroup>,
-    seedTabId: String,
-): List<DocumentTabGroup> {
-    val newIndex = tabGroups.size + 1
-    return createGroupForTabs(
-        tabGroups = tabGroups,
-        tabIds = listOf(seedTabId),
-        name = "Group $newIndex",
-    )
-}
-
 private fun createGroupForTabs(
     tabGroups: List<DocumentTabGroup>,
     tabIds: List<String>,
     name: String,
+    color: GroupColorSelection? = null,
 ): List<DocumentTabGroup> {
     val distinctIds = tabIds.distinct()
     if (distinctIds.isEmpty()) return tabGroups
@@ -789,7 +777,7 @@ private fun createGroupForTabs(
         DocumentTabGroup(
             id = "group-$suffix-${distinctIds.first()}",
             name = name,
-            colorIndex = (suffix - 1) % GroupHeaderColors.size,
+            color = color ?: GroupColorSelection.Preset((suffix - 1) % GroupColorPresets.size),
             tabIds = distinctIds,
         )
 }
@@ -797,21 +785,36 @@ private fun createGroupForTabs(
 @Composable
 private fun CreateGroupNameDialog(
     defaultName: String,
-    firstTabTitle: String,
-    secondTabTitle: String,
+    defaultColorIndex: Int,
+    tabTitles: List<String>,
     onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit,
+    onConfirm: (String, GroupColorSelection) -> Unit,
 ) {
     val spacing = LavaTheme.spacing
     val nameState = rememberTextFieldState(initialText = defaultName)
+    var colorSelection by
+        rememberSaveable(stateSaver = GroupColorSelectionSaver) {
+            mutableStateOf<GroupColorSelection>(
+                GroupColorSelection.Preset(defaultColorIndex % GroupColorPresets.size),
+            )
+        }
     val trimmedName = nameState.text.toString().trim()
+    val subtitle =
+        when (tabTitles.size) {
+            0 -> null
+            1 -> "Group \"${tabTitles.first()}\""
+            else -> "Group \"${tabTitles[0]}\" and \"${tabTitles[1]}\""
+        }
 
     LavaDialog(
         onDismissRequest = onDismiss,
         title = "Create Group",
-        subtitle = "Group \"$firstTabTitle\" and \"$secondTabTitle\"",
+        subtitle = subtitle,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(spacing.md),
+        ) {
             LavaTextField(
                 state = nameState,
                 modifier = Modifier.fillMaxWidth(),
@@ -820,9 +823,13 @@ private fun CreateGroupNameDialog(
                 onKeyboardAction = {
                     val value = nameState.text.toString().trim()
                     if (value.isNotEmpty()) {
-                        onConfirm(value)
+                        onConfirm(value, colorSelection)
                     }
                 },
+            )
+            GroupColorPicker(
+                selection = colorSelection,
+                onSelectionChange = { colorSelection = it },
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -833,7 +840,7 @@ private fun CreateGroupNameDialog(
                     LavaText(text = "Cancel")
                 }
                 LavaButton(
-                    onClick = { onConfirm(trimmedName) },
+                    onClick = { onConfirm(trimmedName, colorSelection) },
                     enabled = trimmedName.isNotEmpty(),
                 ) {
                     LavaText(text = "Create")
@@ -1652,7 +1659,8 @@ private fun DocumentGroupCard(
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
-    val headerColor = GroupHeaderColors[group.colorIndex % GroupHeaderColors.size]
+    val headerColor = group.color.resolveColor()
+    val headerTextColor = contrastingHeaderTextColor(headerColor)
     val borderModifier =
         when {
             isDropTarget -> Modifier.border(DropTargetBorderWidth, colors.accentPrimary, CardShape)
@@ -1682,7 +1690,7 @@ private fun DocumentGroupCard(
             LavaText(
                 text = group.name,
                 style = typography.labelSmall,
-                color = Color(0xFF1A1A1A),
+                color = headerTextColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
