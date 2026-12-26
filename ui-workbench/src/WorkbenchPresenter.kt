@@ -58,6 +58,7 @@ import io.github.ptitjes.lava.ui.contracts.findLeaf
 import io.github.ptitjes.lava.ui.contracts.findLeafContainingTab
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
@@ -312,7 +313,7 @@ public class WorkbenchPresenter(
                     .distinct()
             }
         var loadedPreviews by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-        var activeDocPreview by remember { mutableStateOf<Pair<String, String?>?>(null) }
+        val previewTracker = remember { ActivePreviewTracker() }
         LaunchedEffect(openDocIds) {
             val next = LinkedHashMap<String, String>()
             for (docId in openDocIds) {
@@ -321,47 +322,43 @@ public class WorkbenchPresenter(
                     next[docId.value] = text
                 }
             }
-            loadedPreviews = next
+            if (loadedPreviews != next) {
+                loadedPreviews = next
+            }
         }
         LaunchedEffect(navHistory.activeDocId, activeDocState?.lamportClock, activeDocState?.text) {
-            val activeId =
-                navHistory.activeDocId?.takeIf { it.isNotBlank() }
-                    ?: run {
-                        activeDocPreview = null
-                        return@LaunchedEffect
+            val activeId = navHistory.activeDocId?.takeIf { it.isNotBlank() }
+            val previousDocId = previewTracker.activeDocId
+            val isSameActiveDoc = activeId != null && previousDocId == activeId
+            if (!isSameActiveDoc) {
+                val pendingPrev = previewTracker.pendingDocId
+                previewTracker.pendingDocId = null
+                previewTracker.activeDocId = activeId
+                if (pendingPrev != null && pendingPrev.value != activeId) {
+                    val prevText = runSuspendCatching {
+                        documentStore.readDocumentText(pendingPrev)
                     }
-            if (activeDocPreview?.first != activeId) {
-                activeDocPreview = null
+                        .getOrNull()
+                    if (prevText != null) {
+                        loadedPreviews =
+                            updatePreviewEntry(loadedPreviews, pendingPrev.value, prevText)
+                    }
+                }
             }
+            if (activeId == null) return@LaunchedEffect
             val state = activeDocState ?: return@LaunchedEffect
             if (state.docId.value != activeId) return@LaunchedEffect
+            if (isSameActiveDoc) {
+                previewTracker.pendingDocId = activeId.toDocId()
+                delay(ACTIVE_DOC_PREVIEW_DEBOUNCE_MS)
+            }
             val text =
                 runSuspendCatching { documentStore.readDocumentText(activeId.toDocId()) }
                     .getOrNull() ?: return@LaunchedEffect
-            val preview = text.takeIf { it.isNotBlank() }
-            activeDocPreview = activeId to preview
-            loadedPreviews =
-                if (preview != null) {
-                    loadedPreviews + (activeId to preview)
-                } else {
-                    loadedPreviews - activeId
-                }
+            previewTracker.pendingDocId = null
+            loadedPreviews = updatePreviewEntry(loadedPreviews, activeId, text)
         }
-        val tabContentPreviews =
-            remember(loadedPreviews, navHistory.activeDocId, activeDocPreview) {
-                val activeId = navHistory.activeDocId
-                val override = activeDocPreview
-                if (!activeId.isNullOrBlank() && override != null && override.first == activeId) {
-                    val preview = override.second
-                    if (preview != null) {
-                        loadedPreviews + (activeId to preview)
-                    } else {
-                        loadedPreviews - activeId
-                    }
-                } else {
-                    loadedPreviews
-                }
-            }
+        val tabContentPreviews = loadedPreviews
 
         return WorkbenchScreen.State(
             activeRootId = navHistory.activeRootId,
@@ -819,6 +816,26 @@ public fun WorkbenchPresenter(
         modeRegistry = modeRegistry,
         screen = screen,
     )
+
+private const val ACTIVE_DOC_PREVIEW_DEBOUNCE_MS = 250L
+
+private class ActivePreviewTracker(
+    var activeDocId: String? = null,
+    var pendingDocId: DocId? = null,
+)
+
+private fun updatePreviewEntry(
+    previews: Map<String, String>,
+    docId: String,
+    text: String,
+): Map<String, String> {
+    val preview = text.takeIf { it.isNotBlank() }
+    return if (preview != null) {
+        if (previews[docId] == preview) previews else previews + (docId to preview)
+    } else {
+        if (docId in previews) previews - docId else previews
+    }
+}
 
 private fun resolveOpenTabs(
     rawTabs: List<EditorTab>,
