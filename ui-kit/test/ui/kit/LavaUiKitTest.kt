@@ -9,15 +9,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testSuite
@@ -431,6 +435,32 @@ val LavaUiKitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
 
             onNodeWithTag("fallback_dialog").assertIsDisplayed()
             onNodeWithTag("fallback_body").assertIsDisplayed()
+            assertEquals(0, dismissedCount)
+        }
+
+        composeUiTest("LavaDialog fallback dismisses on backdrop tap but not on card tap.") {
+            var dismissedCount = 0
+
+            setContent {
+                LavaTheme(themeMode = ThemeMode.DARK) {
+                    LavaDialog(
+                        onDismissRequest = { dismissedCount++ },
+                        title = "Backdrop Test",
+                        modifier = Modifier.testTag("backdrop_dialog_card"),
+                    ) {
+                        LavaText("Dialog Body", modifier = Modifier.testTag("backdrop_dialog_body"))
+                    }
+                }
+            }
+
+            waitForIdle()
+            onNodeWithTag("backdrop_dialog_card").performTouchInput { click(center) }
+            waitForIdle()
+            assertEquals(0, dismissedCount)
+
+            onNode(isDialog()).performTouchInput { click(Offset(2f, 2f)) }
+            waitForIdle()
+            assertEquals(1, dismissedCount)
         }
     }
 
