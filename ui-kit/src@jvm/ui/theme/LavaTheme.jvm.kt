@@ -22,6 +22,8 @@ import org.jetbrains.jewel.intui.standalone.theme.lightThemeDefinition
 import org.jetbrains.jewel.ui.ComponentStyling
 import org.jetbrains.jewel.ui.component.styling.IconButtonMetrics
 import org.jetbrains.jewel.ui.component.styling.IconButtonStyle
+import org.jetbrains.jewel.ui.component.styling.ScrollbarMetrics
+import org.jetbrains.jewel.ui.component.styling.ScrollbarStyle
 
 @Composable
 internal actual fun PlatformTheme(
@@ -45,6 +47,7 @@ internal actual fun PlatformTheme(
 
     val styling =
         remember(isDark) {
+            val scrollbarStyle = buildLavaScrollbarStyle(isDark = isDark)
             if (isDark) {
                 ComponentStyling.dark(
                     iconButtonStyle =
@@ -54,6 +57,7 @@ internal actual fun PlatformTheme(
                                     cornerSize = CornerSize(6.dp),
                                 ),
                         ),
+                    scrollbarStyle = scrollbarStyle,
                 )
             } else {
                 ComponentStyling.light(
@@ -64,6 +68,7 @@ internal actual fun PlatformTheme(
                                     cornerSize = CornerSize(6.dp),
                                 ),
                         ),
+                    scrollbarStyle = scrollbarStyle,
                 )
             }
         }
@@ -136,5 +141,19 @@ private fun buildLavaThemeDefinition(
         iconData = base.iconData,
         disabledAppearanceValues = base.disabledAppearanceValues,
         isIslands = true,
+    )
+}
+
+private fun buildLavaScrollbarStyle(isDark: Boolean): ScrollbarStyle {
+    val base = if (isDark) ScrollbarStyle.dark() else ScrollbarStyle.light()
+    return ScrollbarStyle(
+        colors = base.colors,
+        metrics =
+            ScrollbarMetrics(
+                thumbCornerSize = CornerSize(100),
+                minThumbLength = base.metrics.minThumbLength,
+            ),
+        trackClickBehavior = base.trackClickBehavior,
+        scrollbarVisibility = base.scrollbarVisibility,
     )
 }
