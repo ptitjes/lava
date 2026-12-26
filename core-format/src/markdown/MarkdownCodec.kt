@@ -6,6 +6,7 @@ import io.github.ptitjes.lava.core.text.MdRichTextRope
 import io.github.ptitjes.lava.core.text.RichTextEditor
 import io.github.ptitjes.lava.core.text.RichTextRope
 import io.github.ptitjes.lava.core.text.base.BlockId
+import io.github.ptitjes.lava.core.text.base.BlockRange
 import io.github.ptitjes.lava.core.text.base.ParsedRichBlock
 import io.github.ptitjes.lava.core.text.base.ParsedRichSpan
 import io.github.ptitjes.lava.core.text.base.SpanRange
@@ -1118,13 +1119,14 @@ public object MarkdownSerializer {
         val projections =
             WrapperProjection.project(allBlocks.map { markdownAttributes(it.attributes) })
 
+        val rangeEndExclusiveMax = safeEndExclusive(range)
         val targetBlocks =
             if (range.first <= 0 && range.last >= rope.length - 1) {
                 allBlocks
             } else {
                 allBlocks.filter { b ->
                     if (b.charRange.isEmpty()) {
-                        b.charRange.first in range.first..(range.last + 1)
+                        b.charRange.first in range.first..rangeEndExclusiveMax
                     } else {
                         b.charRange.last >= range.first && b.charRange.first <= range.last
                     }
@@ -1132,12 +1134,50 @@ public object MarkdownSerializer {
             }
         if (targetBlocks.isEmpty()) return ""
 
+        // Fetch full range text and all intersecting spans once instead of per block, because
+        // per-block rope.text / rope.spansIn repeatedly combine RichTextMetric ID sets across
+        // nodes.
+        val rangeStart = if (range.isEmpty()) 0 else range.first.coerceIn(0, rope.length)
+        val rangeEndExclusive =
+            if (range.isEmpty()) 0 else rangeEndExclusiveMax.coerceIn(rangeStart, rope.length)
+        val fullText =
+            if (rangeStart < rangeEndExclusive) rope.text(rangeStart..<rangeEndExclusive) else ""
+        val spansByBlock =
+            bucketSpansByBlock(
+                targetBlocks = targetBlocks,
+                rangeStart = rangeStart,
+                rangeEndExclusive = rangeEndExclusive,
+                allSpans = rope.spansIn(range),
+            )
+
         // Track ordered list item counters per (depth, parentWrapperIds)
         val orderedCounters = HashMap<Pair<Int, List<WrapperId>>, Int>()
         val outputBlocks = ArrayList<String>(targetBlocks.size)
 
-        for (block in targetBlocks) {
-            val customLine = serializeCustomBlock(block.attributes, rope.text(block.charRange))
+        for ((targetIdx, block) in targetBlocks.withIndex()) {
+            val isEmptyBlock = block.charRange.isEmpty()
+            val blockEndExclusive =
+                if (isEmptyBlock) block.charRange.first else safeEndExclusive(block.charRange)
+            val clipStart =
+                if (isEmptyBlock) block.charRange.first
+                else maxOf(block.charRange.first, rangeStart)
+            val clipEndExclusive =
+                if (isEmptyBlock) block.charRange.first
+                else minOf(blockEndExclusive, rangeEndExclusive)
+            val blockPlainText = sliceFromRange(fullText, rangeStart, clipStart, clipEndExclusive)
+            val customInputText =
+                when {
+                    isEmptyBlock -> ""
+                    block.charRange.first >= rangeStart && blockEndExclusive <= rangeEndExclusive ->
+                        sliceFromRange(
+                            fullText,
+                            rangeStart,
+                            block.charRange.first,
+                            blockEndExclusive,
+                        )
+                    else -> rope.text(block.charRange)
+                }
+            val customLine = serializeCustomBlock(block.attributes, customInputText)
             if (customLine != null) {
                 outputBlocks.add(customLine)
                 continue
@@ -1145,17 +1185,9 @@ public object MarkdownSerializer {
 
             val mdAttrs = markdownAttributes(block.attributes)
             val proj = projections[block.blockIndex]
-            val clipStart =
-                if (block.charRange.isEmpty()) block.charRange.first
-                else maxOf(block.charRange.first, range.first)
-            val clipEndExclusive =
-                if (block.charRange.isEmpty()) block.charRange.first
-                else minOf(block.charRange.last + 1, range.last + 1)
-            val blockPlainText =
-                if (clipStart < clipEndExclusive) rope.text(clipStart..<clipEndExclusive) else ""
             val blockSpans =
                 if (clipStart < clipEndExclusive) {
-                    rope.spansIn(clipStart..<clipEndExclusive)
+                    spansByBlock[targetIdx].orEmpty()
                 } else {
                     emptyList()
                 }
@@ -1278,6 +1310,89 @@ public object MarkdownSerializer {
             sb.append(outputBlocks[i])
         }
         return sb.toString()
+    }
+
+    private class ClippedBlock(
+        val targetIndex: Int,
+        val start: Int,
+        val endExclusive: Int,
+    )
+
+    private fun safeEndExclusive(range: IntRange): Int =
+        if (range.last == Int.MAX_VALUE) Int.MAX_VALUE else range.last + 1
+
+    private fun sliceFromRange(
+        fullText: String,
+        rangeStart: Int,
+        start: Int,
+        endExclusive: Int,
+    ): String =
+        if (start < endExclusive) {
+            fullText.substring(start - rangeStart, endExclusive - rangeStart)
+        } else {
+            ""
+        }
+
+    private fun <B, S> bucketSpansByBlock(
+        targetBlocks: List<BlockRange<B>>,
+        rangeStart: Int,
+        rangeEndExclusive: Int,
+        allSpans: List<SpanRange<S>>,
+    ): Array<MutableList<SpanRange<S>>?> {
+        val buckets = arrayOfNulls<MutableList<SpanRange<S>>>(targetBlocks.size)
+        if (allSpans.isEmpty() || targetBlocks.isEmpty()) return buckets
+        val clippedBlocks = collectClippedBlocks(targetBlocks, rangeStart, rangeEndExclusive)
+        if (clippedBlocks.isEmpty()) return buckets
+
+        for (span in allSpans) {
+            val isEmptySpan = span.start == span.end
+            var idx = firstOverlappingBlockIndex(clippedBlocks, span.start)
+            while (idx < clippedBlocks.size) {
+                val block = clippedBlocks[idx]
+                if (if (isEmptySpan) block.start > span.start else block.start >= span.end) break
+                val list =
+                    buckets[block.targetIndex]
+                        ?: ArrayList<SpanRange<S>>().also { buckets[block.targetIndex] = it }
+                list.add(span)
+                idx++
+            }
+        }
+        return buckets
+    }
+
+    private fun <B> collectClippedBlocks(
+        targetBlocks: List<BlockRange<B>>,
+        rangeStart: Int,
+        rangeEndExclusive: Int,
+    ): List<ClippedBlock> {
+        val clipped = ArrayList<ClippedBlock>(targetBlocks.size)
+        for (i in targetBlocks.indices) {
+            val charRange = targetBlocks[i].charRange
+            if (charRange.isEmpty()) continue
+            val clipStart = maxOf(charRange.first, rangeStart)
+            val clipEndExclusive = minOf(safeEndExclusive(charRange), rangeEndExclusive)
+            if (clipStart < clipEndExclusive) {
+                clipped.add(ClippedBlock(i, clipStart, clipEndExclusive))
+            }
+        }
+        return clipped
+    }
+
+    private fun firstOverlappingBlockIndex(
+        clippedBlocks: List<ClippedBlock>,
+        spanStart: Int,
+    ): Int {
+        var lo = 0
+        var hi = clippedBlocks.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (clippedBlocks[mid].endExclusive <= spanStart) {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+        return lo
     }
 
     private fun computeBlockSeparator(
