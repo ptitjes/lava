@@ -63,9 +63,13 @@ public fun LavaModalBottomSheet(
         containerColor = containerColor,
         contentColor = LavaTheme.colors.textPrimary,
         dragHandle = dragHandle,
-        content = content,
-    )
+    ) {
+        DisableDialogNavigationBarContrast()
+        content()
+    }
 }
+
+@Composable internal expect fun DisableDialogNavigationBarContrast()
 
 /** Slim centered pill drag handle shared across Lava modal bottom sheets. */
 @Composable
