@@ -54,10 +54,11 @@ public fun EditorPaneView(
     val isThisLeafHovered = draggedTab != null && hoveredLeafId == leaf.id
     val activeQuadrant = if (isThisLeafHovered) draggedTabQuadrant else null
 
+    val backgroundColor = if (capabilities.isCompact) colors.surface else colors.surfaceSidebar
+
     Column(
         modifier =
-            modifier.fillMaxSize().background(colors.surfaceSidebar).onGloballyPositioned {
-                coordinates ->
+            modifier.fillMaxSize().background(backgroundColor).onGloballyPositioned { coordinates ->
                 if (coordinates.isAttached && !capabilities.isCompact) {
                     boundsRegistry?.updateBounds(leaf.id, coordinates.boundsInRoot())
                 }
