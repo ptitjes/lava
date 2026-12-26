@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -37,7 +39,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +49,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -101,6 +106,7 @@ import io.github.ptitjes.lava.ui.screens.workbench.TrashIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private val CardContentBorderWidth = 4.dp
@@ -173,6 +179,85 @@ private fun groupGridKey(groupId: String): String = "group:$groupId"
 
 private fun tabGridKey(tabId: String): String = "tab:$tabId"
 
+/** Saved scroll coordinates for a grid inside [OpenedDocumentsOverviewSheet]. */
+public data class OverviewScrollPosition(
+    val firstVisibleItemIndex: Int = 0,
+    val firstVisibleItemScrollOffset: Int = 0,
+)
+
+/**
+ * Retains grid scroll positions and last-revealed active document markers across sheet open/close
+ * cycles and main-to-group grid navigation.
+ */
+@Stable
+public class OpenedDocumentsOverviewScrollState(
+    initialMainGridPosition: OverviewScrollPosition = OverviewScrollPosition(),
+) {
+    public var mainGridPosition: OverviewScrollPosition by mutableStateOf(initialMainGridPosition)
+        internal set
+
+    internal var lastRevealedMainActiveTabId: String? = null
+    internal var resetGeneration: Int = 0
+        private set
+
+    private val groupPositions: MutableMap<String, OverviewScrollPosition> = HashMap()
+    private val lastRevealedGroupActiveTabIds: MutableMap<String, String?> = HashMap()
+
+    public fun groupGridPosition(groupId: String): OverviewScrollPosition =
+        groupPositions[groupId] ?: OverviewScrollPosition()
+
+    public fun saveGroupGridPosition(groupId: String, position: OverviewScrollPosition) {
+        groupPositions[groupId] = position
+    }
+
+    internal fun lastRevealedGroupActiveTabId(groupId: String): String? =
+        lastRevealedGroupActiveTabIds[groupId]
+
+    internal fun markGroupActiveTabRevealed(groupId: String, tabId: String?) {
+        lastRevealedGroupActiveTabIds[groupId] = tabId
+    }
+
+    internal fun gridPosition(groupId: String?): OverviewScrollPosition =
+        if (groupId != null) groupGridPosition(groupId) else mainGridPosition
+
+    internal fun saveGridPosition(groupId: String?, position: OverviewScrollPosition) {
+        if (groupId != null) {
+            saveGroupGridPosition(groupId, position)
+        } else {
+            mainGridPosition = position
+        }
+    }
+
+    internal fun lastRevealedActiveTabId(groupId: String?): String? =
+        if (groupId != null) lastRevealedGroupActiveTabId(groupId) else lastRevealedMainActiveTabId
+
+    internal fun markActiveTabRevealed(groupId: String?, tabId: String?) {
+        if (groupId != null) {
+            markGroupActiveTabRevealed(groupId, tabId)
+        } else {
+            lastRevealedMainActiveTabId = tabId
+        }
+    }
+
+    internal fun clearGroup(groupId: String) {
+        groupPositions.remove(groupId)
+        lastRevealedGroupActiveTabIds.remove(groupId)
+    }
+
+    internal fun pruneGroups(validGroupIds: Set<String>) {
+        groupPositions.keys.retainAll(validGroupIds)
+        lastRevealedGroupActiveTabIds.keys.retainAll(validGroupIds)
+    }
+
+    public fun reset() {
+        resetGeneration++
+        mainGridPosition = OverviewScrollPosition()
+        lastRevealedMainActiveTabId = null
+        groupPositions.clear()
+        lastRevealedGroupActiveTabIds.clear()
+    }
+}
+
 /**
  * Modal bottom sheet presenting a 2-column grid overview of all opened documents with
  * Firefox-for-Android-style document grouping, content thumbnails, long-press drag-to-group and
@@ -200,6 +285,9 @@ public fun OpenedDocumentsOverviewSheet(
     onTabGroupsChange: (List<DocumentTabGroup>) -> Unit = {},
     itemOrder: List<String>? = null,
     onItemOrderChange: ((List<String>) -> Unit)? = null,
+    scrollState: OpenedDocumentsOverviewScrollState = remember {
+        OpenedDocumentsOverviewScrollState()
+    },
 ) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
@@ -264,6 +352,10 @@ public fun OpenedDocumentsOverviewSheet(
 
     val expandedGroup = activeGroups.firstOrNull { it.id == expandedGroupId }
 
+    LaunchedEffect(scrollState, activeGroups) {
+        scrollState.pruneGroups(activeGroups.map { it.id }.toSet())
+    }
+
     LavaModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetGesturesEnabled = !isDraggingCard,
@@ -284,6 +376,7 @@ public fun OpenedDocumentsOverviewSheet(
                     onBack = { expandedGroupId = null },
                     onUngroup = { groupId ->
                         onTabGroupsChange(tabGroups.filterNot { it.id == groupId })
+                        scrollState.clearGroup(groupId)
                         if (expandedGroupId == groupId) expandedGroupId = null
                     },
                     onCreateGroup = {
@@ -292,7 +385,10 @@ public fun OpenedDocumentsOverviewSheet(
                             pendingGroupTabs = listOf(seedTab)
                         }
                     },
-                    onCloseAll = onCloseAllTabs,
+                    onCloseAll = {
+                        scrollState.reset()
+                        onCloseAllTabs()
+                    },
                     onNewDocument = {
                         if (stageAdapters.isNotEmpty()) {
                             isNewDocSheetOpen = true
@@ -308,11 +404,13 @@ public fun OpenedDocumentsOverviewSheet(
                     orderedItems = orderedItems,
                     expandedGroup = expandedGroup,
                     currentActiveTabId = currentActiveTab?.id,
+                    scrollState = scrollState,
                     documentPreviews = documentPreviews,
                     onSelectTab = onSelectTab,
                     onCloseTab = onCloseTab,
                     onCloseGroup = { group, groupTabs ->
                         onTabGroupsChange(tabGroups.filterNot { it.id == group.id })
+                        scrollState.clearGroup(group.id)
                         if (expandedGroupId == group.id) expandedGroupId = null
                         groupTabs.forEach(onCloseTab)
                     },
@@ -351,7 +449,10 @@ public fun OpenedDocumentsOverviewSheet(
                     onRemoveTabFromGroup = { groupId, tabId ->
                         val updated = removeTabFromGroupList(tabGroups, groupId, tabId)
                         onTabGroupsChange(updated)
-                        if (updated.none { it.id == groupId }) expandedGroupId = null
+                        if (updated.none { it.id == groupId }) {
+                            scrollState.clearGroup(groupId)
+                            expandedGroupId = null
+                        }
                     },
                     onDraggingChange = { isDraggingCard = it },
                 )
@@ -443,6 +544,93 @@ private fun resolveEffectiveTabs(
     } else {
         tabs
     }
+
+@Composable
+private fun rememberOverviewGridState(
+    scrollState: OpenedDocumentsOverviewScrollState,
+    items: List<OverviewGridItem>,
+    currentActiveTabId: String?,
+    groupId: String? = null,
+): LazyGridState {
+    val initialPosition = remember(scrollState, groupId) { scrollState.gridPosition(groupId) }
+    val initialResetGeneration = remember(scrollState, groupId) { scrollState.resetGeneration }
+    val gridState =
+        rememberLazyGridState(
+            initialFirstVisibleItemIndex = initialPosition.firstVisibleItemIndex,
+            initialFirstVisibleItemScrollOffset = initialPosition.firstVisibleItemScrollOffset,
+        )
+    DisposableEffect(scrollState, groupId) {
+        onDispose {
+            if (scrollState.resetGeneration == initialResetGeneration) {
+                scrollState.saveGridPosition(
+                    groupId,
+                    OverviewScrollPosition(
+                        firstVisibleItemIndex = gridState.firstVisibleItemIndex,
+                        firstVisibleItemScrollOffset = gridState.firstVisibleItemScrollOffset,
+                    ),
+                )
+            }
+        }
+    }
+    LaunchedEffect(scrollState, groupId, currentActiveTabId, items) {
+        if (currentActiveTabId == null) return@LaunchedEffect
+        if (scrollState.lastRevealedActiveTabId(groupId) == currentActiveTabId) {
+            return@LaunchedEffect
+        }
+        val targetIndex = findActiveGridItemIndex(items, currentActiveTabId)
+        if (targetIndex < 0) return@LaunchedEffect
+        revealGridItemIfNeeded(gridState, targetIndex)
+        scrollState.markActiveTabRevealed(groupId, currentActiveTabId)
+        scrollState.saveGridPosition(
+            groupId,
+            OverviewScrollPosition(
+                firstVisibleItemIndex = gridState.firstVisibleItemIndex,
+                firstVisibleItemScrollOffset = gridState.firstVisibleItemScrollOffset,
+            ),
+        )
+    }
+    return gridState
+}
+
+private fun findActiveGridItemIndex(
+    items: List<OverviewGridItem>,
+    activeTabId: String?,
+): Int {
+    if (activeTabId == null) return -1
+    return items.indexOfFirst { item ->
+        when (item) {
+            is OverviewGridItem.Document -> item.tab.id == activeTabId
+            is OverviewGridItem.Group -> activeTabId in item.group.tabIds
+        }
+    }
+}
+
+private suspend fun revealGridItemIfNeeded(
+    gridState: LazyGridState,
+    targetIndex: Int,
+) {
+    if (targetIndex < 0) return
+    if (gridState.layoutInfo.visibleItemsInfo.isEmpty()) {
+        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.isNotEmpty() }.first { it }
+    }
+    val layoutInfo = gridState.layoutInfo
+    val visibleStart = layoutInfo.viewportStartOffset + layoutInfo.beforeContentPadding
+    val visibleEnd = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+    val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+    if (visibleItem == null) {
+        gridState.scrollToItem(targetIndex)
+    } else {
+        val itemStart = visibleItem.offset.y
+        val itemEnd = itemStart + visibleItem.size.height
+        when {
+            itemStart < visibleStart -> gridState.scrollToItem(targetIndex)
+            itemEnd > visibleEnd -> {
+                val delta = minOf(itemEnd - visibleEnd, itemStart - visibleStart)
+                if (delta > 0) gridState.scrollBy(delta.toFloat())
+            }
+        }
+    }
+}
 
 private fun resolveCurrentActiveTab(
     effectiveTabs: List<EditorTab>,
@@ -952,6 +1140,7 @@ private fun OverviewSheetContent(
     orderedItems: List<OverviewGridItem>,
     expandedGroup: DocumentTabGroup?,
     currentActiveTabId: String?,
+    scrollState: OpenedDocumentsOverviewScrollState,
     documentPreviews: Map<String, String>,
     onSelectTab: (EditorTab) -> Unit,
     onCloseTab: (EditorTab) -> Unit,
@@ -991,25 +1180,31 @@ private fun OverviewSheetContent(
                         effectiveTabById[tabId]?.let { OverviewGridItem.Document(it) }
                     }
                 }
-            ExpandedGroupGrid(
-                groupId = expandedGroup.id,
-                items = groupItems,
-                currentActiveTabId = currentActiveTabId,
-                documentPreviews = documentPreviews,
-                onSelectTab = onSelectTab,
-                onCloseTab = onCloseTab,
-                onTogglePinTab = onTogglePinTab,
-                onReorderGroupTab = { sourceTabId, insertIndex ->
-                    onReorderGroupTab(expandedGroup.id, sourceTabId, insertIndex)
-                },
-                onRemoveTabFromGroup = { tabId -> onRemoveTabFromGroup(expandedGroup.id, tabId) },
-                onDraggingChange = onDraggingChange,
-            )
+            key(expandedGroup.id) {
+                ExpandedGroupGrid(
+                    groupId = expandedGroup.id,
+                    items = groupItems,
+                    currentActiveTabId = currentActiveTabId,
+                    scrollState = scrollState,
+                    documentPreviews = documentPreviews,
+                    onSelectTab = onSelectTab,
+                    onCloseTab = onCloseTab,
+                    onTogglePinTab = onTogglePinTab,
+                    onReorderGroupTab = { sourceTabId, insertIndex ->
+                        onReorderGroupTab(expandedGroup.id, sourceTabId, insertIndex)
+                    },
+                    onRemoveTabFromGroup = { tabId ->
+                        onRemoveTabFromGroup(expandedGroup.id, tabId)
+                    },
+                    onDraggingChange = onDraggingChange,
+                )
+            }
         }
         else -> {
             MainOverviewGrid(
                 items = orderedItems,
                 currentActiveTabId = currentActiveTabId,
+                scrollState = scrollState,
                 documentPreviews = documentPreviews,
                 onSelectTab = onSelectTab,
                 onCloseTab = onCloseTab,
@@ -1030,6 +1225,7 @@ private fun ExpandedGroupGrid(
     groupId: String,
     items: List<OverviewGridItem.Document>,
     currentActiveTabId: String?,
+    scrollState: OpenedDocumentsOverviewScrollState,
     documentPreviews: Map<String, String>,
     onSelectTab: (EditorTab) -> Unit,
     onCloseTab: (EditorTab) -> Unit,
@@ -1043,7 +1239,13 @@ private fun ExpandedGroupGrid(
     val spacingPx = with(density) { spacing.xl.toPx() }
     val barWidthPx = with(density) { InsertionBarWidth.toPx() }
 
-    val gridState = rememberLazyGridState()
+    val gridState =
+        rememberOverviewGridState(
+            scrollState = scrollState,
+            items = items,
+            currentActiveTabId = currentActiveTabId,
+            groupId = groupId,
+        )
     var pendingScrollRestore by remember(groupId) { mutableStateOf<Pair<Int, Int>?>(null) }
     LaunchedEffect(items) {
         val restore = pendingScrollRestore ?: return@LaunchedEffect
@@ -1176,6 +1378,7 @@ private fun ExpandedGroupGrid(
 private fun MainOverviewGrid(
     items: List<OverviewGridItem>,
     currentActiveTabId: String?,
+    scrollState: OpenedDocumentsOverviewScrollState,
     documentPreviews: Map<String, String>,
     onSelectTab: (EditorTab) -> Unit,
     onCloseTab: (EditorTab) -> Unit,
@@ -1192,7 +1395,12 @@ private fun MainOverviewGrid(
     val spacingPx = with(density) { spacing.xl.toPx() }
     val barWidthPx = with(density) { InsertionBarWidth.toPx() }
 
-    val gridState = rememberLazyGridState()
+    val gridState =
+        rememberOverviewGridState(
+            scrollState = scrollState,
+            items = items,
+            currentActiveTabId = currentActiveTabId,
+        )
     var pendingScrollRestore by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     LaunchedEffect(items) {
         val restore = pendingScrollRestore ?: return@LaunchedEffect

@@ -483,6 +483,7 @@ private fun CompactWorkbenchShell(
     var isPresenceSheetOpen by remember { mutableStateOf(false) }
     var tabGroups by remember { mutableStateOf<List<DocumentTabGroup>>(emptyList()) }
     var overviewItemOrder by remember { mutableStateOf<List<String>>(emptyList()) }
+    val overviewScrollState = remember { OpenedDocumentsOverviewScrollState() }
     val compactChromeState = remember { CompactChromeState() }
     val thumbnailCache = remember { ThumbnailDocumentCache() }
     val thumbnailTextMeasurer =
@@ -1026,6 +1027,7 @@ private fun CompactWorkbenchShell(
                         onTabGroupsChange = { tabGroups = it },
                         itemOrder = overviewItemOrder,
                         onItemOrderChange = { overviewItemOrder = it },
+                        scrollState = overviewScrollState,
                         onSelectTab = { tab ->
                             state.eventSink(
                                 WorkbenchScreen.Event.SelectDocument(
@@ -1049,6 +1051,7 @@ private fun CompactWorkbenchShell(
                             state.eventSink(WorkbenchScreen.Event.CloseAllTabs)
                             tabGroups = emptyList()
                             overviewItemOrder = emptyList()
+                            overviewScrollState.reset()
                             isOpenedDocumentsOverviewOpen = false
                         },
                         onNewDocument = {
