@@ -4,6 +4,7 @@ import io.github.ptitjes.lava.core.editor.syntax.CodeSyntaxHighlighter
 import io.github.ptitjes.lava.core.text.MdLdRichTextRope
 import io.github.ptitjes.lava.core.text.MdRichTextRope
 import io.github.ptitjes.lava.core.text.base.BlockRange
+import io.github.ptitjes.lava.core.text.base.MarkdownBlock
 import io.github.ptitjes.lava.core.text.base.SpanId
 import io.github.ptitjes.lava.core.text.md.BlockWrapperProjection
 import io.github.ptitjes.lava.core.text.md.MdBlock
@@ -29,9 +30,8 @@ public object MarkdownStyleProvider : BlockStyleProvider<MdRichTextRope, BlockRa
         block: BlockRange<MdBlock>,
     ): BlockStyledRuns {
         val allBlocks = rope.blocks
-        val projections = WrapperProjection.project(allBlocks.map { it.attributes })
-        val proj = projections.getOrNull(block.blockIndex)
-        val orderedNumber = computeOrderedItemNumber(projections, block.blockIndex)
+        val proj = projectBlock(allBlocks, block)
+        val orderedNumber = proj?.let { computeOrderedItemNumber(allBlocks, block.blockIndex, it) }
 
         val blockStart = block.charRange.first
         val blockText = rope.text(block.charRange)
@@ -133,41 +133,66 @@ public object MarkdownStyleProvider : BlockStyleProvider<MdRichTextRope, BlockRa
                 )
         }
 
-    internal fun computeOrderedItemNumber(
-        projections: List<BlockWrapperProjection>,
+    internal fun <B : MarkdownBlock<*>> projectBlock(
+        allBlocks: List<BlockRange<B>>,
+        block: BlockRange<B>,
+    ): BlockWrapperProjection? {
+        if (block.blockIndex !in allBlocks.indices) return null
+        val prevWrappers = allBlocks.getOrNull(block.blockIndex - 1)?.attributes?.wrappers
+        return WrapperProjection.projectBlock(
+            blockIndex = block.blockIndex,
+            attributes = block.attributes,
+            previousWrappers = prevWrappers,
+        )
+    }
+
+    internal fun <B : MarkdownBlock<*>> computeOrderedItemNumber(
+        allBlocks: List<BlockRange<B>>,
         targetBlockIndex: Int,
+        targetProj: BlockWrapperProjection,
     ): Int? {
-        val targetProj = projections.getOrNull(targetBlockIndex) ?: return null
+        if (targetBlockIndex !in allBlocks.indices) return null
         val lastStep = targetProj.steps.lastOrNull() ?: return null
         val listWrapper = lastStep.wrapper as? MdBlockWrapper.ListItem ?: return null
         if (listWrapper.kind != MdListKind.Ordered || !lastStep.opensNewContainer) return null
 
         val targetDepth = lastStep.depth
-        val targetParentIds = targetProj.wrappers.subList(0, targetDepth).map { it.id }
+        val targetWrappers = targetProj.wrappers
+        // Only scan the contiguous matching ordered-list run instead of projecting every block.
+        var runStart = targetBlockIndex
+        while (runStart > 0) {
+            val prevWrappers = allBlocks[runStart - 1].attributes.wrappers
+            if (!matchesOrderedListRun(prevWrappers, targetWrappers, targetDepth)) break
+            runStart--
+        }
 
         var count = 0
-        for (i in 0..targetBlockIndex) {
-            val p = projections[i]
-            if (p.wrappers.size <= targetDepth) {
-                count = 0
-                continue
+        var prevWrappers = allBlocks.getOrNull(runStart - 1)?.attributes?.wrappers
+        for (i in runStart..targetBlockIndex) {
+            val currWrappers =
+                if (i == targetBlockIndex) targetWrappers else allBlocks[i].attributes.wrappers
+            val listItem = currWrappers[targetDepth] as MdBlockWrapper.ListItem
+            if (
+                WrapperProjection.opensNewContainerAtDepth(prevWrappers, currWrappers, targetDepth)
+            ) {
+                count = if (count == 0) (listItem.ordinal ?: 1) else count + 1
             }
-            val parentIds = p.wrappers.subList(0, targetDepth).map { it.id }
-            if (parentIds != targetParentIds) {
-                count = 0
-                continue
-            }
-            val step = p.steps[targetDepth]
-            val w = step.wrapper as? MdBlockWrapper.ListItem
-            if (w == null || w.kind != MdListKind.Ordered) {
-                count = 0
-                continue
-            }
-            if (step.opensNewContainer) {
-                count = if (count == 0) (w.ordinal ?: 1) else count + 1
-            }
+            prevWrappers = currWrappers
         }
         return count.takeIf { it > 0 }
+    }
+
+    private fun matchesOrderedListRun(
+        candidateWrappers: List<MdBlockWrapper>,
+        targetWrappers: List<MdBlockWrapper>,
+        targetDepth: Int,
+    ): Boolean {
+        if (candidateWrappers.size <= targetDepth) return false
+        for (d in 0 until targetDepth) {
+            if (candidateWrappers[d].id != targetWrappers[d].id) return false
+        }
+        val listItem = candidateWrappers[targetDepth] as? MdBlockWrapper.ListItem ?: return false
+        return listItem.kind == MdListKind.Ordered
     }
 }
 
@@ -185,10 +210,10 @@ public object MdLdStyleProvider : BlockStyleProvider<MdLdRichTextRope, BlockRang
         block: BlockRange<MdLdBlock>,
     ): BlockStyledRuns {
         val allBlocks = rope.blocks
-        val projections = WrapperProjection.project(allBlocks.map { it.attributes })
-        val proj = projections.getOrNull(block.blockIndex)
-        val orderedNumber =
-            MarkdownStyleProvider.computeOrderedItemNumber(projections, block.blockIndex)
+        val proj = MarkdownStyleProvider.projectBlock(allBlocks, block)
+        val orderedNumber = proj?.let {
+            MarkdownStyleProvider.computeOrderedItemNumber(allBlocks, block.blockIndex, it)
+        }
 
         val blockStart = block.charRange.first
         val blockText = rope.text(block.charRange)
