@@ -164,15 +164,14 @@ internal constructor(
     }
 
     // -------------------------------------------------------------------------
-    // Span Queries (O(log N + K))
+    // Span Queries (lazy O(S) snapshot resolution + early-exit linear scan; see #249 / ADR-0019)
     // -------------------------------------------------------------------------
 
-    override val spans: List<SpanRange<Span>>
-        get() {
+    override val spans: List<SpanRange<Span>> by
+        lazy(LazyThreadSafetyMode.PUBLICATION) {
             val rootSummary = tree.summary
             val candidateIds = rootSummary.startSpanIds.intersect(rootSummary.endSpanIds)
-            if (candidateIds.isEmpty()) return emptyList()
-            return resolveCandidateSpans(candidateIds)
+            if (candidateIds.isEmpty()) emptyList() else resolveCandidateSpans(candidateIds)
         }
 
     override fun spanById(spanId: SpanId): SpanRange<Span>? {
@@ -185,21 +184,7 @@ internal constructor(
 
     override fun spansAt(index: Int): List<SpanRange<Span>> {
         if (index < 0 || index >= length) return emptyList()
-        val firstEntityAtChar =
-            if (index == 0) {
-                0
-            } else {
-                rawEntityIndexAfterPrecedingChar(index)
-            }
-        val nextCharEntityIdx = charIndexToEntityIndex(index) + 1
-        val startsBeforeOrAt = tree.prefixSummary(nextCharEntityIdx).startSpanIds
-        if (startsBeforeOrAt.isEmpty()) return emptyList()
-        val endsAtOrAfter = tree.rangeSummary(firstEntityAtChar, tree.size).endSpanIds
-        val candidates = startsBeforeOrAt.intersect(endsAtOrAfter)
-        if (candidates.isEmpty()) return emptyList()
-
-        val resolved = resolveCandidateSpans(candidates)
-        return resolved.filter { span ->
+        return filterSpans(stopAfterStart = index) { span ->
             if (span.start == span.end) {
                 index == span.start
             } else {
@@ -214,32 +199,33 @@ internal constructor(
         val endInclusiveChar = range.last.coerceAtMost(length)
         if (startChar > endInclusiveChar) return emptyList()
 
-        val firstCharAfterEndEntityIdx =
-            if (endInclusiveChar + 1 < length) {
-                charIndexToEntityIndex(endInclusiveChar + 1)
-            } else {
-                tree.size
-            }
-        val firstEntityAtStartChar =
-            if (startChar == 0) {
-                0
-            } else {
-                rawEntityIndexAfterPrecedingChar(startChar)
-            }
-
-        val startsBeforeEnd = tree.prefixSummary(firstCharAfterEndEntityIdx).startSpanIds
-        if (startsBeforeEnd.isEmpty()) return emptyList()
-        val endsAfterStart = tree.rangeSummary(firstEntityAtStartChar, tree.size).endSpanIds
-        val candidates = startsBeforeEnd.intersect(endsAfterStart)
-        if (candidates.isEmpty()) return emptyList()
-
-        return resolveCandidateSpans(candidates).filter { span ->
+        val rangeFirst = range.first
+        val rangeLast = range.last
+        return filterSpans(stopAfterStart = rangeLast) { span ->
             if (span.start == span.end) {
                 span.start in range
             } else {
-                span.start <= range.last && span.end > range.first
+                span.start <= rangeLast && span.end > rangeFirst
             }
         }
+    }
+
+    private inline fun filterSpans(
+        stopAfterStart: Int,
+        matches: (SpanRange<Span>) -> Boolean,
+    ): List<SpanRange<Span>> {
+        val allSpans = spans
+        if (allSpans.isEmpty()) return emptyList()
+        var result: ArrayList<SpanRange<Span>>? = null
+        for (span in allSpans) {
+            // Spans are sorted by startEntityIdx, so span.start is monotonically non-decreasing.
+            if (span.start > stopAfterStart) break
+            if (matches(span)) {
+                if (result == null) result = ArrayList()
+                result.add(span)
+            }
+        }
+        return result ?: emptyList()
     }
 
     fun findSpanAnchorIds(spanId: SpanId): List<FugueId> {

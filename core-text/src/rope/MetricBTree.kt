@@ -785,6 +785,111 @@ private constructor(
     }
 
     /**
+     * Find the first element index where the accumulated scalar [Int] metric (extracted via
+     * [extract]) satisfies `next > target` (or `next >= target` when [inclusive] is `true`),
+     * without invoking [Monoid.combine] on unrelated summary fields.
+     */
+    public fun findIndexByInt(
+        target: Int,
+        inclusive: Boolean = false,
+        extract: (M) -> Int,
+    ): Int {
+        if (isEmpty()) return 0
+        val rootVal = extract(root.summary)
+        if (if (inclusive) rootVal < target else rootVal <= target) return size
+        return findIndexByIntInNode(root, 0, 0, target, inclusive, extract)
+    }
+
+    private tailrec fun findIndexByIntInNode(
+        node: Node<E, M>,
+        baseIndex: Int,
+        prefixAcc: Int,
+        target: Int,
+        inclusive: Boolean,
+        extract: (M) -> Int,
+    ): Int {
+        return when (node) {
+            is Node.Leaf -> {
+                var acc = prefixAcc
+                for (i in node.items.indices) {
+                    val nextAcc = acc + extract(node.metrics[i])
+                    if (if (inclusive) nextAcc >= target else nextAcc > target) {
+                        return baseIndex + i
+                    }
+                    acc = nextAcc
+                }
+                baseIndex + node.items.lastIndex
+            }
+            is Node.Internal -> {
+                var acc = prefixAcc
+                var idxAcc = baseIndex
+                var chosenChild: Node<E, M> = node.children.last()
+                for (i in node.children.indices) {
+                    val child = node.children[i]
+                    val nextAcc = acc + extract(child.summary)
+                    if (
+                        (if (inclusive) nextAcc >= target else nextAcc > target) ||
+                            i == node.children.lastIndex
+                    ) {
+                        chosenChild = child
+                        break
+                    }
+                    acc = nextAcc
+                    idxAcc += child.size
+                }
+                findIndexByIntInNode(chosenChild, idxAcc, acc, target, inclusive, extract)
+            }
+        }
+    }
+
+    /**
+     * Compute the accumulated scalar [Int] metric (extracted via [extract]) for all elements in `0
+     * until endExclusive` without invoking [Monoid.combine].
+     */
+    public fun prefixInt(endExclusive: Int, extract: (M) -> Int): Int {
+        if (endExclusive !in 0..size) {
+            throw IndexOutOfBoundsException(
+                "endExclusive $endExclusive out of bounds for size $size",
+            )
+        }
+        if (endExclusive == 0) return 0
+        if (endExclusive == size) return extract(root.summary)
+        return prefixIntInNode(root, endExclusive, 0, extract)
+    }
+
+    private tailrec fun prefixIntInNode(
+        node: Node<E, M>,
+        count: Int,
+        acc: Int,
+        extract: (M) -> Int,
+    ): Int {
+        return when (node) {
+            is Node.Leaf -> {
+                var cur = acc
+                for (i in 0 until count) {
+                    cur += extract(node.metrics[i])
+                }
+                cur
+            }
+            is Node.Internal -> {
+                var rem = count
+                var cur = acc
+                var chosenChild: Node<E, M>? = null
+                for (child in node.children) {
+                    if (rem == 0) return cur
+                    if (rem < child.size) {
+                        chosenChild = child
+                        break
+                    }
+                    cur += extract(child.summary)
+                    rem -= child.size
+                }
+                if (chosenChild == null) cur else prefixIntInNode(chosenChild, rem, cur, extract)
+            }
+        }
+    }
+
+    /**
      * Compute the accumulated monoid summary of all elements in `0 until endExclusive` in $O(\log
      * N)$ time.
      */
