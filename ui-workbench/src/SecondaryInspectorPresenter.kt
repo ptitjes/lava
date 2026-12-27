@@ -30,7 +30,7 @@ import kotlinx.coroutines.flow.flowOf
  * [InspectorTab.ROSTER] tab with live collaborators from [CollaboratorPresenceStateProducer].
  */
 @Inject
-public class SecondaryInspectorPresenter(
+internal class SecondaryInspectorPresenter(
     private val searchQueryService: SearchQueryService,
     private val collaboratorPresenceProducer: CollaboratorPresenceStateProducer,
     private val syncCoordinator: SyncCoordinator? = null,
