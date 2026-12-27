@@ -58,7 +58,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
  * (`OverlayPreferredPlacement.BelowStart`).
  */
 @Composable
-public fun SlashCommandPopup(
+internal fun SlashCommandPopup(
     state: SlashCommandState,
     anchorRectInWindow: Rect?,
     viewportBoundsInWindow: Rect?,
@@ -210,7 +210,7 @@ private fun slashCommandIcon(commandId: String): ImageVector? = SlashCommandIcon
  * (`OverlayPreferredPlacement.BelowCenter`).
  */
 @Composable
-public fun LinkEditorPopover(
+internal fun LinkEditorPopover(
     state: LinkPopoverState,
     anchorRectInWindow: Rect?,
     viewportBoundsInWindow: Rect?,

@@ -64,7 +64,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-public fun CollaboratorHeaderRoster(
+internal fun CollaboratorHeaderRoster(
     collaborators: List<CollaboratorRosterItem>,
     isPopoverOpen: Boolean,
     eventSink: (DocumentEditorScreen.Event) -> Unit,
@@ -422,7 +422,7 @@ private fun CollaboratorFollowControl(
 
 /** Visual awareness track rendering collaborator positions as color pips on the scrollbar. */
 @Composable
-public fun ScrollbarAwarenessTrack(
+internal fun ScrollbarAwarenessTrack(
     markers: List<ScrollbarMarker>,
     modifier: Modifier = Modifier,
     onMarkerClick: ((String) -> Unit)? = null,
@@ -459,7 +459,7 @@ public fun ScrollbarAwarenessTrack(
 
 /** Presence density toolbar controls for toggling collaborator visual levels. */
 @Composable
-public fun PresenceDensityToolbar(
+internal fun PresenceDensityToolbar(
     currentDensity: PresenceDensity,
     isIncognito: Boolean,
     onDensityChange: (PresenceDensity) -> Unit,

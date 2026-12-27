@@ -17,21 +17,21 @@ import kotlin.math.roundToInt
 /**
  * Immutable layout cache key capturing all inputs that affect glyph measurement for a single block.
  */
-public data class BlockLayoutKey(
-    public val text: String,
-    public val styledRuns: BlockStyledRuns,
-    public val imeComposition: BlockImeOverlay?,
-    public val textStyle: TextStyle,
-    public val colors: LavaColors,
-    public val maxWidthPx: Int,
-    public val density: Density,
-    public val layoutDirection: LayoutDirection,
-    public val codeMonoFontFamily: FontFamily? = null,
-    public val codeFontFeatureSettings: String? = null,
+internal data class BlockLayoutKey(
+    val text: String,
+    val styledRuns: BlockStyledRuns,
+    val imeComposition: BlockImeOverlay?,
+    val textStyle: TextStyle,
+    val colors: LavaColors,
+    val maxWidthPx: Int,
+    val density: Density,
+    val layoutDirection: LayoutDirection,
+    val codeMonoFontFamily: FontFamily? = null,
+    val codeFontFeatureSettings: String? = null,
 )
 
 /** Preferred placement mode for anchored editor popups. */
-public enum class OverlayPreferredPlacement {
+internal enum class OverlayPreferredPlacement {
     AboveCenter,
     BelowStart,
     BelowCenter,
@@ -43,13 +43,13 @@ public enum class OverlayPreferredPlacement {
  * `CodeLanguagePickerPopover`), implementing horizontal viewport clamping and automatic vertical
  * top/bottom flip when near viewport boundaries.
  */
-public class EditorOverlayPositionProvider(
-    public val anchorRectInWindow: IntRect,
-    public val viewportBoundsInWindow: IntRect,
-    public val preferredPlacement: OverlayPreferredPlacement,
-    public val verticalGapPx: Int,
-    public val horizontalMarginPx: Int,
-    public val fallbackBottomAnchorY: Int = anchorRectInWindow.bottom,
+internal class EditorOverlayPositionProvider(
+    val anchorRectInWindow: IntRect,
+    val viewportBoundsInWindow: IntRect,
+    val preferredPlacement: OverlayPreferredPlacement,
+    val verticalGapPx: Int,
+    val horizontalMarginPx: Int,
+    val fallbackBottomAnchorY: Int = anchorRectInWindow.bottom,
 ) : PopupPositionProvider {
 
     override fun calculatePosition(
@@ -125,8 +125,8 @@ public class EditorOverlayPositionProvider(
         return IntOffset(clampedX, clampedY)
     }
 
-    public companion object {
-        public fun fromFloatRects(
+    companion object {
+        fun fromFloatRects(
             anchorRect: Rect,
             viewportBounds: Rect,
             preferredPlacement: OverlayPreferredPlacement,
@@ -145,7 +145,7 @@ public class EditorOverlayPositionProvider(
     }
 }
 
-public fun Rect.toIntRect(): IntRect =
+internal fun Rect.toIntRect(): IntRect =
     IntRect(
         left = left.roundToInt(),
         top = top.roundToInt(),

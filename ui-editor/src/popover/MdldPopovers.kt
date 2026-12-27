@@ -64,7 +64,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
  * [EditorOverlayPositionProvider] (`OverlayPreferredPlacement.BelowStart`).
  */
 @Composable
-public fun MdLdCompletionPopup(
+internal fun MdLdCompletionPopup(
     state: MdLdCompletionState,
     anchorRectInWindow: Rect?,
     viewportBoundsInWindow: Rect?,
@@ -224,7 +224,7 @@ public fun MdLdCompletionPopup(
  *   with expanded IRIs, emitted quads, and a **Navigate to Entity** button.
  */
 @Composable
-public fun QuadInspectorPopover(
+internal fun QuadInspectorPopover(
     state: MdLdQuadInspectorState,
     rope: MdLdRichTextRope,
     anchorRectInWindow: Rect?,

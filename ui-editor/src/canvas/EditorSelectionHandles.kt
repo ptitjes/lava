@@ -54,7 +54,7 @@ private enum class SelectionHandleKind {
  * the selection range and displays the platform-native magnifier lens when supported.
  */
 @Composable
-public fun EditorSelectionHandlesOverlay(
+internal fun EditorSelectionHandlesOverlay(
     controller: BaseEditorController<*, *, *, *>,
     rope: TextRope<*>,
     selection: EditorSelection,

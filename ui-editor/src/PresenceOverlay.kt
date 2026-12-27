@@ -54,7 +54,7 @@ import us.tractat.kuilt.crdt.ReplicaId
  * each scrollable `BlockTextCanvas` so they stay locked to text glyphs during scrolling.
  */
 @Composable
-public fun PresenceOverlay(
+internal fun PresenceOverlay(
     carets: List<PresenceCaret>,
     modifier: Modifier = Modifier,
     caretPositions: Map<ReplicaId, Offset> = emptyMap(),

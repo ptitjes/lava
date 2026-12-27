@@ -50,7 +50,7 @@ internal fun EditorHighlightInlineAction(
  * desktop) allowing the user to pick a highlight color or remove an active highlight.
  */
 @Composable
-public fun EditorHighlightPickerButton(
+internal fun EditorHighlightPickerButton(
     activeHighlightColor: MdHighlightColor?,
     onSelectHighlight: (MdHighlightColor) -> Unit,
     onRemoveHighlight: () -> Unit,

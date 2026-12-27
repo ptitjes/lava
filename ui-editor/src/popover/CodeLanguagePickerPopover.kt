@@ -61,7 +61,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
  *   **Copy Code** button.
  */
 @Composable
-public fun CodeBlockHeaderBar(
+internal fun CodeBlockHeaderBar(
     blockId: BlockId,
     language: String,
     mode: EditorMode,
@@ -158,7 +158,7 @@ private fun CodeLanguageBadge(
  * (`OverlayPreferredPlacement.BelowStart`) to the code block's language badge.
  */
 @Composable
-public fun CodeLanguagePickerPopover(
+internal fun CodeLanguagePickerPopover(
     blockId: BlockId,
     currentLanguage: String,
     initialQuery: String = "",
