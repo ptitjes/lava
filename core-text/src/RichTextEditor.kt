@@ -12,10 +12,10 @@ import io.github.ptitjes.lava.core.text.base.SpanId
  * Does not require [Block] or [Span] to implement `Quilted`.
  */
 public interface RichTextEditor<Block, Span> : TextEditor<Block>, RichTextRope<Block, Span> {
-    public override fun insert(index: Int, text: CharSequence) =
+    public override fun insert(index: Int, text: CharSequence): Unit =
         insert(index, text, CaretBias.Right)
 
-    public override fun replace(range: IntRange, text: CharSequence) =
+    public override fun replace(range: IntRange, text: CharSequence): Unit =
         replace(range, text, CaretBias.Right)
 
     public fun insert(index: Int, text: CharSequence, bias: CaretBias = CaretBias.Right)

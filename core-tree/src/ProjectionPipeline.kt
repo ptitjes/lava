@@ -515,7 +515,7 @@ public class ProjectionPipeline(
         docId: String?,
         title: String?,
         causalWatermark: Int,
-    ) =
+    ): Unit =
         projectNodeMutation(
             rootId = rootId.toRootId(),
             nodeId = nodeId,
@@ -605,7 +605,7 @@ public class ProjectionPipeline(
         nodeId: String,
         docId: String,
         title: String,
-    ) =
+    ): Unit =
         projectDocRefCreated(
             rootId = rootId.toRootId(),
             nodeId = nodeId,
@@ -924,7 +924,7 @@ public class ProjectionPipeline(
         text: String,
         lamport: Long,
         docTypeId: String = DocTypeIds.MARKDOWN_LD,
-    ) =
+    ): Unit =
         projectDocument(
             docId = docId.toDocId(),
             rootId = rootId.toRootId(),
