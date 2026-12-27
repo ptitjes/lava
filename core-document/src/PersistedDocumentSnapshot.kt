@@ -83,15 +83,6 @@ public suspend fun loadTextDocument(
     return null
 }
 
-/** Load or create a [Text] document from [DurableStore]. */
-public suspend fun getOrLoadTextDocument(
-    store: DurableStore,
-    docId: DocId,
-    replicaId: ReplicaId,
-): Text {
-    return loadTextDocument(store, docId, replicaId) ?: Text(replicaId = replicaId)
-}
-
 /**
  * Save a Stage 2 [MdRichText] document's CRDT state (`content.crdt`), serialized Markdown
  * (`content.txt`), and Lamport clock (`frontier.clock`) to [store].
@@ -161,12 +152,6 @@ internal suspend fun loadMdDocument(
     }
     return null
 }
-
-public suspend fun getOrLoadMdDocument(
-    store: DurableStore,
-    docId: DocId,
-    replicaId: ReplicaId,
-): MdRichText = loadMdDocument(store, docId, replicaId) ?: MdRichText(replicaId = replicaId)
 
 /**
  * Save a Stage 3 [MdLdRichText] document's CRDT state (`content.crdt`), serialized MD-LD
@@ -240,12 +225,6 @@ public suspend fun loadMdLdDocument(
     }
     return null
 }
-
-public suspend fun getOrLoadMdLdDocument(
-    store: DurableStore,
-    docId: DocId,
-    replicaId: ReplicaId,
-): MdLdRichText = loadMdLdDocument(store, docId, replicaId) ?: MdLdRichText(replicaId = replicaId)
 
 /**
  * Load any document from [store] according to its [docTypeId] (`lava:type:text`,

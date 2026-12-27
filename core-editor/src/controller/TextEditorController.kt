@@ -62,7 +62,7 @@ public interface VisualNavigationDelegate {
 
 /**
  * Base rope-backed editor controller shared across Stage 1 (`TextEditorController`), Stage 2
- * (`RichTextEditorController`), and Stage 3 (`MdLdEditorController`).
+ * (`MdEditorController`), and Stage 3 (`MdLdEditorController`).
  */
 @OptIn(ExperimentalAtomicApi::class)
 public open class BaseEditorController<

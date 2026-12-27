@@ -244,8 +244,6 @@ internal object EditorSlashCommandCatalog {
     }
 }
 
-public typealias RichTextEditorController = MdEditorController
-
 /**
  * Stage 2 Rich Text Markdown Editor Controller (`lava:type:markdown`) bound to [MdRichText].
  *
