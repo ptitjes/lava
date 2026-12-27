@@ -287,17 +287,6 @@ public fun PaneNode.selectTab(leafId: String, tabId: String): PaneNode {
     }
 }
 
-/** Activate a tab within its containing leaf. */
-public fun PaneNode.activateTab(tabId: String): PaneNode {
-    return transformLeaves { leaf ->
-        if (leaf.tabs.any { it.id == tabId }) {
-            leaf.copy(activeTabId = tabId)
-        } else {
-            leaf
-        }
-    }
-}
-
 /** Pin an active or preview tab, making it permanent. */
 public fun PaneNode.pinTab(tabId: String): PaneNode {
     return transformLeaves { leaf ->
@@ -325,22 +314,6 @@ public fun PaneNode.unpinTab(tabId: String): PaneNode {
         } else {
             leaf
         }
-    }
-}
-
-/** Set the pinned state of a tab. */
-public fun PaneNode.setTabPinned(tabId: String, isPinned: Boolean): PaneNode {
-    return if (isPinned) pinTab(tabId) else unpinTab(tabId)
-}
-
-/** Set the preview state of a tab. */
-public fun PaneNode.setTabPreview(tabId: String, isPreview: Boolean): PaneNode {
-    return transformLeaves { leaf ->
-        val updatedTabs =
-            leaf.tabs.map { tab ->
-                if (tab.id == tabId) tab.copy(isPreview = isPreview) else tab
-            }
-        leaf.copy(tabs = updatedTabs)
     }
 }
 
@@ -477,9 +450,6 @@ public fun PaneNode.setSplitRatio(splitId: String, ratio: Float): PaneNode {
     }
 }
 
-public fun PaneNode.updateRatio(splitId: String, ratio: Float): PaneNode =
-    setSplitRatio(splitId, ratio)
-
 private fun PaneNode.removeTabWithoutPruning(tabId: String): PaneNode {
     return transformLeaves { leaf ->
         if (leaf.tabs.none { it.id == tabId }) return@transformLeaves leaf
@@ -494,45 +464,6 @@ private fun PaneNode.removeTabWithoutPruning(tabId: String): PaneNode {
             }
         leaf.copy(tabs = newTabs, activeTabId = newActiveId)
     }
-}
-
-/** Move a tab from its current leaf to [targetLeafId] at optional [targetIndex]. */
-public fun PaneNode.moveTab(
-    tabId: String,
-    targetLeafId: String,
-    targetIndex: Int? = null,
-): PaneNode {
-    var extractedTab: EditorTab? = null
-
-    // First remove the tab
-    val withoutTab = transformLeaves { leaf ->
-        val tab = leaf.tabs.firstOrNull { it.id == tabId }
-        if (tab != null) {
-            extractedTab = tab
-            val remaining = leaf.tabs.filterNot { it.id == tabId }
-            val nextActiveId =
-                if (leaf.activeTabId == tabId) remaining.firstOrNull()?.id else leaf.activeTabId
-            leaf.copy(tabs = remaining, activeTabId = nextActiveId)
-        } else {
-            leaf
-        }
-    }
-
-    val tabToInsert = extractedTab ?: return this
-
-    // Then insert into target leaf
-    val withTab = withoutTab.transformLeaves { leaf ->
-        if (leaf.id == targetLeafId) {
-            val updatedTabs = leaf.tabs.toMutableList()
-            val insertAt = targetIndex?.coerceIn(0, updatedTabs.size) ?: updatedTabs.size
-            updatedTabs.add(insertAt, tabToInsert)
-            leaf.copy(tabs = updatedTabs, activeTabId = tabToInsert.id)
-        } else {
-            leaf
-        }
-    }
-
-    return withTab.pruneEmptyLeaves()
 }
 
 /**

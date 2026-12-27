@@ -49,16 +49,6 @@ val UiContractsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
         }
     }
 
-    testSuite("CommandPaletteCatalog") {
-        test("filters commands by query and returns all defaults when empty.") {
-            val filtered = CommandPaletteCatalog.filter("sidebar")
-            assertTrue(filtered.any { it.id == "workbench:toggle-sidebar" })
-
-            val all = CommandPaletteCatalog.filter("")
-            assertEquals(CommandPaletteCatalog.DEFAULT_COMMANDS.size, all.size)
-        }
-    }
-
     testSuite("ContactCard") {
         test("formats fingerprints and round-trips contact card URIs.") {
             val formatted = formatFingerprint("A1B2C3D4E5F6071829")

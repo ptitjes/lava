@@ -131,50 +131,6 @@ public fun SettingsIcon(
 }
 
 @Composable
-public fun SyncIcon(
-    modifier: Modifier = Modifier,
-    tint: Color = LavaTheme.colors.textPrimary,
-    size: Dp = 14.dp,
-) {
-    androidx.compose.foundation.Canvas(modifier = modifier.size(size)) {
-        val strokeWidth = 1.4.dp.toPx()
-        val inset = strokeWidth
-        val arcSize =
-            androidx.compose.ui.geometry.Size(
-                this.size.width - inset * 2,
-                this.size.height - inset * 2,
-            )
-        val topLeft = androidx.compose.ui.geometry.Offset(inset, inset)
-        drawArc(
-            color = tint,
-            startAngle = -45f,
-            sweepAngle = 140f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style =
-                androidx.compose.ui.graphics.drawscope.Stroke(
-                    width = strokeWidth,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                ),
-        )
-        drawArc(
-            color = tint,
-            startAngle = 135f,
-            sweepAngle = 140f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style =
-                androidx.compose.ui.graphics.drawscope.Stroke(
-                    width = strokeWidth,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                ),
-        )
-    }
-}
-
-@Composable
 public fun ChevronRightIcon(
     modifier: Modifier = Modifier,
     tint: Color = LavaTheme.colors.textPrimary,
@@ -252,20 +208,6 @@ public fun ArrowForwardIcon(
 ) {
     LavaVectorIcon(
         imageVector = LavaIcons.arrowForward,
-        contentDescription = null,
-        modifier = modifier.size(size),
-        tint = tint,
-    )
-}
-
-@Composable
-public fun GlobeIcon(
-    modifier: Modifier = Modifier,
-    tint: Color = LavaTheme.colors.textPrimary,
-    size: Dp = 18.dp,
-) {
-    LavaVectorIcon(
-        imageVector = LavaIcons.globe,
         contentDescription = null,
         modifier = modifier.size(size),
         tint = tint,
@@ -392,20 +334,6 @@ public fun CameraIcon(
 ) {
     LavaVectorIcon(
         imageVector = LavaIcons.camera,
-        contentDescription = null,
-        modifier = modifier.size(size),
-        tint = tint,
-    )
-}
-
-@Composable
-public fun TorchIcon(
-    modifier: Modifier = Modifier,
-    tint: Color = LavaTheme.colors.textPrimary,
-    size: Dp = 18.dp,
-) {
-    LavaVectorIcon(
-        imageVector = LavaIcons.torch,
         contentDescription = null,
         modifier = modifier.size(size),
         tint = tint,

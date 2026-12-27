@@ -27,7 +27,6 @@ import io.github.ptitjes.lava.core.sync.PeerMetricsState
 import io.github.ptitjes.lava.core.tree.ProjectionService
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
-import io.github.ptitjes.lava.ui.workbench.InMemoryWorkbenchGeometryStorage
 import io.github.ptitjes.lava.ui.workbench.diagnostics.NetworkDiagnosticsPresenter
 import io.github.ptitjes.lava.ui.workbench.diagnostics.NetworkDiagnosticsScreen
 import io.github.ptitjes.lava.ui.workbench.diagnostics.NetworkDiagnosticsUi

@@ -10,10 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -36,7 +34,6 @@ import io.github.ptitjes.lava.ui.contracts.DocumentEditorScreen.Event.JumpToColl
 import io.github.ptitjes.lava.ui.contracts.VisibleBlockLayoutRegistry
 import io.github.ptitjes.lava.ui.editor.canvas.LocalRemoteCarets
 import io.github.ptitjes.lava.ui.editor.canvas.ResolvedRemoteCaret
-import io.github.ptitjes.lava.ui.theme.CollaboratorThemeColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.time.Clock
 import us.tractat.kuilt.crdt.ReplicaId
@@ -180,16 +177,4 @@ internal fun DocumentEditorView(
             )
         }
     }
-}
-
-@Composable
-public fun GutterPresenceDot(
-    colorSlot: Int,
-    modifier: Modifier = Modifier,
-) {
-    val isDark = LavaTheme.colors.isDark
-    val color = CollaboratorThemeColors.colorForSlot(colorSlot, isDark)
-    Box(
-        modifier = modifier.size(6.dp).background(color, CircleShape),
-    )
 }
