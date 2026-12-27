@@ -12,7 +12,7 @@ import kotlin.js.Promise
 import kotlin.js.unsafeCast
 import kotlinx.coroutines.await
 
-actual fun TestConfig.composeUiTest(): TestConfig = this
+public actual fun TestConfig.composeUiTest(): TestConfig = this
 
 @OptIn(ExperimentalTestApi::class, ExperimentalWasmJsInterop::class)
 internal actual suspend fun Test.ExecutionScope.runComposeTest(

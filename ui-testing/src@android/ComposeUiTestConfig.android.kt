@@ -8,7 +8,7 @@ import de.infix.testBalloon.framework.core.Test
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.disable
 
-actual fun TestConfig.composeUiTest(): TestConfig = disable()
+public actual fun TestConfig.composeUiTest(): TestConfig = disable()
 
 @OptIn(ExperimentalTestApi::class)
 internal actual suspend fun Test.ExecutionScope.runComposeTest(

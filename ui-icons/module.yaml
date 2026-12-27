@@ -8,3 +8,7 @@ apply:
 
 dependencies:
   - $compose.ui: exported
+
+settings:
+  kotlin:
+    explicitApi: strict

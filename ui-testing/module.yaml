@@ -10,3 +10,7 @@ dependencies:
   - $libs.testBalloon.framework.core: exported
   - $libs.kotlinx.coroutines.test: exported
   - $compose.uiTest: exported
+
+settings:
+  kotlin:
+    explicitApi: strict

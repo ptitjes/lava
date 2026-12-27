@@ -14,7 +14,7 @@ import androidx.compose.ui.graphics.vector.group
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-object LavaIcons {
+public object LavaIcons {
     public val explorer: ImageVector by lazy {
         ImageVector.Builder(
                 name = "folder",

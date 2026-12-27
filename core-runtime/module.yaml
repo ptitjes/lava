@@ -24,6 +24,7 @@ dependencies:
 
 settings:
   kotlin:
+    explicitApi: strict
     compilerPlugins:
       - id: dev.zacsweers.metro.compiler
         dependency: $libs.metro.compiler.plugin
