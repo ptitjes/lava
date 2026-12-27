@@ -1088,7 +1088,7 @@ public fun MdRichTextEditor.insertMarkdown(
 }
 
 /** CommonMark + GFM Markdown serializer over [MdRichTextRope]. */
-public object MarkdownSerializer {
+internal object MarkdownSerializer {
 
     private const val LIST_INDENT = "    "
 

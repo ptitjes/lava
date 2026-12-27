@@ -674,7 +674,7 @@ public fun ContactCardState.toCard(): ContactCard =
  * A local, append-only registry of trusted Persona identities and verified contact cards exchanged
  * via contact QR codes or URIs (`lava:user?...`).
  */
-public class PeerKeyring(
+internal class PeerKeyring(
     private val entries: List<ContactCardEntry> = emptyList(),
 ) {
     /** Add a verified contact card to the keyring. */
@@ -753,7 +753,7 @@ private fun decodeQueryComponent(value: String): String =
  * `lava:user?p=<personaId>&i=<base64UrlInception>&n=<displayName>[&a=<base64UrlAnnouncements>][&r=<rendezvousHint>]`
  */
 @OptIn(ExperimentalEncodingApi::class)
-public fun parseContactCardUri(uri: String): ContactCard {
+internal fun parseContactCardUri(uri: String): ContactCard {
     require(uri.startsWith("lava:user?")) { "Invalid contact card URI scheme: $uri" }
     val query = uri.removePrefix("lava:user?")
     val params =

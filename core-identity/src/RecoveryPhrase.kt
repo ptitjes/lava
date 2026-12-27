@@ -7,7 +7,7 @@ import us.tractat.kuilt.identity.DeviceKey
 import us.tractat.kuilt.identity.RecordedRecovery
 
 /** Exception thrown when a recovery phrase fails validation. */
-public class RecoveryPhraseException(message: String) : IllegalArgumentException(message)
+internal class RecoveryPhraseException(message: String) : IllegalArgumentException(message)
 
 /**
  * 24-word BIP-39-style Recovery Phrase representing 256 bits of entropy plus an 8-bit SHA-256

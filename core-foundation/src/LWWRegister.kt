@@ -3,7 +3,7 @@ package io.github.ptitjes.lava.core.foundation
 import kotlinx.serialization.Serializable
 
 @Serializable
-public data class LWWRegister<T>(
+internal data class LWWRegister<T>(
     public val value: T,
     public val timestamp: Long,
     public val peerId: String,

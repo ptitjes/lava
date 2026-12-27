@@ -15,7 +15,7 @@ import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
 
 /** Custom [KSerializer] for [TextCrdt]. */
-public object TextCrdtSerializer : KSerializer<TextCrdt> {
+internal object TextCrdtSerializer : KSerializer<TextCrdt> {
     private val sequenceSerializer: KSerializer<Fugue<Char>> =
         Fugue.wireSerializer(Char.serializer())
     private val deletionsSerializer: KSerializer<ReversibleDeletions<FugueId>> =

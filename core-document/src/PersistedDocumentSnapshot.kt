@@ -96,7 +96,7 @@ public suspend fun getOrLoadTextDocument(
  * Save a Stage 2 [MdRichText] document's CRDT state (`content.crdt`), serialized Markdown
  * (`content.txt`), and Lamport clock (`frontier.clock`) to [store].
  */
-public suspend fun MdRichText.saveMd(
+internal suspend fun MdRichText.saveMd(
     store: DurableStore,
     docId: DocId,
 ): PersistedDocumentSnapshot {
@@ -123,7 +123,7 @@ public suspend fun MdRichText.saveMd(
  * Load a Stage 2 [MdRichText] document from [store] (with graceful fallback from legacy `TextCrdt`
  * or `content.txt` via [MarkdownCodec.parse]).
  */
-public suspend fun loadMdDocument(
+internal suspend fun loadMdDocument(
     store: DurableStore,
     docId: DocId,
     replicaId: ReplicaId,
@@ -172,7 +172,7 @@ public suspend fun getOrLoadMdDocument(
  * Save a Stage 3 [MdLdRichText] document's CRDT state (`content.crdt`), serialized MD-LD
  * (`content.txt`), and Lamport clock (`frontier.clock`) to [store].
  */
-public suspend fun MdLdRichText.saveMdLd(
+internal suspend fun MdLdRichText.saveMdLd(
     store: DurableStore,
     docId: DocId,
 ): PersistedDocumentSnapshot {
@@ -268,7 +268,7 @@ public suspend fun loadDocumentByType(
 
 /** Save any prose [Document] to [store] according to its [docTypeId]. */
 @Suppress("UNCHECKED_CAST")
-public suspend fun saveDocumentByType(
+internal suspend fun saveDocumentByType(
     document: Document<*, *, *>,
     docTypeId: DocTypeId,
     store: DurableStore,

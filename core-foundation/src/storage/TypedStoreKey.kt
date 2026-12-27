@@ -37,11 +37,11 @@ public open class TypedStoreKey<T : Any>(
 }
 
 @OptIn(ExperimentalSerializationApi::class)
-public fun <T : Any> TypedStoreKey<T>.encode(value: T): ByteArray =
+internal fun <T : Any> TypedStoreKey<T>.encode(value: T): ByteArray =
     StoreCbor.encodeToByteArray(serializer, value)
 
 @OptIn(ExperimentalSerializationApi::class)
-public fun <T : Any> TypedStoreKey<T>.decode(bytes: ByteArray): T =
+internal fun <T : Any> TypedStoreKey<T>.decode(bytes: ByteArray): T =
     StoreCbor.decodeFromByteArray(serializer, bytes)
 
 /** Reads and CBOR-decodes the value stored at [key], or returns `null` if absent. */

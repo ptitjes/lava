@@ -6,7 +6,7 @@ import io.github.ptitjes.lava.core.text.base.BlockRange
 /**
  * Return all visible blocks overlapping [range] (or the single block at `range.first` when empty).
  */
-public fun <B> RichTextRope<B, *>.blocksInRange(range: IntRange): List<BlockRange<B>> {
+internal fun <B> RichTextRope<B, *>.blocksInRange(range: IntRange): List<BlockRange<B>> {
     if (range.isEmpty()) {
         return listOf(blockAt(range.first.coerceIn(0, length)))
     }

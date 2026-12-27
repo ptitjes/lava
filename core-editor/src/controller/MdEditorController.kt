@@ -61,7 +61,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Built-in Stage 2 `/` slash command catalog items. */
-public object EditorSlashCommandCatalog {
+internal object EditorSlashCommandCatalog {
     public val stage2Items: List<EditorSlashCommandItem> =
         listOf(
             EditorSlashCommandItem(

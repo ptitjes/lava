@@ -61,7 +61,7 @@ public suspend fun <T> SettingsSlice<T>.set(value: T) {
 }
 
 /** Returns a composable typed lens over a sub-value of this [SettingsSlice]. */
-public fun <T, U> SettingsSlice<T>.lens(
+internal fun <T, U> SettingsSlice<T>.lens(
     get: (T) -> U,
     set: (T, U) -> T,
 ): SettingsSlice<U> =

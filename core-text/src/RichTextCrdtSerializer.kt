@@ -18,7 +18,7 @@ import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.Quilted
 
-public class RichTextCrdtSerializer<Block : Quilted<Block>, Span : Quilted<Span>>(
+internal class RichTextCrdtSerializer<Block : Quilted<Block>, Span : Quilted<Span>>(
     blockSerializer: KSerializer<Block>,
     spanSerializer: KSerializer<Span>,
 ) : KSerializer<RichTextCrdt<Block, Span>> {

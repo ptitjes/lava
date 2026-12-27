@@ -27,7 +27,7 @@ public data class DocumentMetadata(
 public fun DurableStoreKeys.docMeta(docId: DocId): TypedStoreKey<DocumentMetadata> =
     TypedStoreKey("docs/${docId.value}/meta.json", DocumentMetadata.serializer())
 
-public fun DurableStoreKeys.docSyncSummary(docId: DocId): TypedStoreKey<DocSyncSummary> =
+internal fun DurableStoreKeys.docSyncSummary(docId: DocId): TypedStoreKey<DocSyncSummary> =
     TypedStoreKey("docs/${docId.value}/sync-summary.cbor", DocSyncSummary.serializer())
 
 @Serializable
