@@ -1046,24 +1046,6 @@ public object MarkdownCodec {
     }
 }
 
-/**
- * CommonMark + GFM Markdown parser producing [MdRichText] documents and supporting transactional
- * [insertMarkdown] into an existing [MdRichTextEditor].
- */
-public object MarkdownParser {
-
-    public fun parse(replicaId: ReplicaId, markdown: String): MdRichText =
-        MarkdownCodec.parse(replicaId, markdown)
-
-    public fun parse(replicaId: String, markdown: String): MdRichText =
-        MarkdownCodec.parse(replicaId, markdown)
-
-    internal fun parseBlocks(
-        markdown: String,
-        parseInlines: Boolean = true,
-    ): List<ParsedMarkdownBlock> = MarkdownCodec.parseBlocks(markdown, parseInlines)
-}
-
 /** Insert structured CommonMark + GFM [markdown] into this [MdRichTextEditor] at [index]. */
 public fun MdRichTextEditor.insertMarkdown(index: Int, markdown: String) {
     val parsedBlocks = MarkdownCodec.parseBlocks(markdown)

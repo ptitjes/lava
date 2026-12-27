@@ -688,8 +688,7 @@ public object MDLDAttributeGrammar {
 }
 
 /**
- * Stage 3 MD-LD Codec layered over Stage 2's `MarkdownCodec` (`MarkdownParser` +
- * `MarkdownSerializer`).
+ * Stage 3 MD-LD Codec layered over Stage 2's `MarkdownCodec` (`MarkdownSerializer`).
  *
  * Supports:
  * - `[prefix] <namespaceIri>` prefix declaration blocks

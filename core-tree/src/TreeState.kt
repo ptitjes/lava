@@ -267,5 +267,3 @@ public data class TreeState<K, M>(
         public fun <K, M> empty(): TreeState<K, M> = TreeState()
     }
 }
-
-public typealias CompositeTreeState<K, M> = TreeState<K, M>
