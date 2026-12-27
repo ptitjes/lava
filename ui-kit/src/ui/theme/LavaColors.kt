@@ -155,4 +155,4 @@ public data class LavaColors(
     }
 }
 
-public val LocalLavaColors = staticCompositionLocalOf { LavaColors.Dark }
+internal val LocalLavaColors = staticCompositionLocalOf { LavaColors.Dark }

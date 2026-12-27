@@ -213,4 +213,4 @@ public data class LavaTypography(
         ),
 )
 
-public val LocalLavaTypography = staticCompositionLocalOf { LavaTypography() }
+internal val LocalLavaTypography = staticCompositionLocalOf { LavaTypography() }
