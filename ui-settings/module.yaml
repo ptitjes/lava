@@ -23,10 +23,6 @@ dependencies:
   - $libs.circuit.serialization
   - $libs.kotlinx.coroutines.core
 
-settings:
-  kotlin:
-    explicitApi: strict
-
 test-dependencies:
   - //ui-testing
   - $libs.circuit.test

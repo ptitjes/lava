@@ -33,10 +33,6 @@ dependencies:
   - $libs.circuit.overlay
   - $libs.circuit.serialization
 
-settings:
-  kotlin:
-    explicitApi: strict
-
 test-dependencies:
   - //ui-testing
   - $libs.circuit.test
