@@ -9,13 +9,13 @@ apply:
 
 
 dependencies:
-  - //core-foundation: exported
+  - //core-foundation
   - //ui-icons: exported
-  - $compose.runtime: exported
-  - $compose.foundation: exported
+  - $compose.runtime
+  - $compose.foundation
   - "org.jetbrains.compose.material3:material3:1.13.0"
-  - $compose.ui: exported
-  - $compose.components.resources: exported
+  - $compose.ui
+  - $compose.components.resources
   - $libs.circuit.foundation: exported
 
 dependencies@jvm:

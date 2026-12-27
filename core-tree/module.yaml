@@ -7,11 +7,11 @@ apply:
   - //config/testing.module-template.yaml
 
 dependencies:
-  - //core-foundation: exported
-  - //core-text: exported
-  - //core-format: exported
+  - //core-foundation
+  - //core-text
+  - //core-format
   - //core-document: exported
-  - $libs.kuilt.crdt: exported
+  - $libs.kuilt.crdt
   - $libs.androidx.sqlite
   - $libs.androidx.sqlite.async
   - $libs.kotlinx.coroutines.core

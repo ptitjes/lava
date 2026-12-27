@@ -13,12 +13,12 @@ apply:
 dependencies:
   - //core-runtime
   - //ui-contracts: exported
-  - //ui-editor: exported
-  - //ui-grid: exported
+  - //ui-editor
+  - //ui-grid
   - //ui-icons
   - //ui-identity: exported
-  - //ui-kit: exported
-  - //ui-tree: exported
+  - //ui-kit
+  - //ui-tree
   - //ui-settings: exported
   - //ui-workbench: exported
   - $libs.ktor.client.core
@@ -32,7 +32,7 @@ dependencies:
   - $compose.hotReload.runtimeApi
   - $libs.androidx.lifecycle.viewmodel.compose
   - $libs.androidx.lifecycle.runtime.compose
-  - $libs.circuit.foundation: exported
+  - $libs.circuit.foundation
   - $libs.circuit.codegen.annotations
   - $libs.circuit.overlay
   - $libs.circuit.serialization
@@ -56,6 +56,9 @@ dependencies@ios:
   - $libs.kuilt.nw
 
 test-dependencies:
+  - //core-text
+  - //core-format
+  - //core-editor
   - //ui-testing
   - $libs.circuit.test
   - $compose.uiTest

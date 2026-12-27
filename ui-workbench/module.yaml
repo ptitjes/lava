@@ -11,29 +11,29 @@ apply:
 
 
 dependencies:
-  - //core-foundation: exported
-  - //core-text: exported
-  - //core-format: exported
-  - //core-editor: exported
-  - //core-document: exported
-  - //core-tree: exported
-  - //core-identity: exported
-  - //core-settings: exported
-  - //core-sync: exported
-  - //ui-icons: exported
-  - //ui-kit: exported
-  - //ui-contracts: exported
+  - //core-foundation
+  - //core-text
+  - //core-format
+  - //core-editor
+  - //core-document
+  - //core-tree
+  - //core-identity
+  - //core-sync
+  - //ui-icons
+  - //ui-kit
+  - //ui-contracts
   - $compose.runtime
   - $compose.foundation
   - $compose.ui
   - $libs.androidx.sqlite
   - $libs.androidx.sqlite.async
-  - $libs.circuit.foundation: exported
+  - $libs.circuit.foundation
   - $libs.circuit.codegen.annotations
   - $libs.circuit.overlay
   - $libs.circuit.serialization
 
 test-dependencies:
+  - $libs.kuilt.session
   - //ui-testing
   - $libs.circuit.test
   - $compose.uiTest

@@ -12,22 +12,21 @@ apply:
 
 dependencies:
   - //core-runtime: exported
-  - //core-foundation: exported
-  - //core-text: exported
-  - //core-format: exported
-  - //core-editor: exported
-  - //core-identity: exported
-  - //core-settings: exported
-  - //core-document: exported
+  - //core-foundation
+  - //core-text
+  - //core-format
+  - //core-editor
+  - //core-identity
+  - //core-document
   - //ui-kit: exported
-  - $compose.runtime: exported
-  - $compose.foundation: exported
-  - $compose.ui: exported
-  - $libs.circuit.foundation: exported
+  - $compose.runtime
+  - $compose.foundation
+  - $compose.ui
+  - $libs.circuit.foundation
   - $libs.circuit.codegen.annotations
   - $libs.circuit.overlay
   - $libs.circuit.serialization
-  - $libs.kotlinx.coroutines.core: exported
+  - $libs.kotlinx.coroutines.core
 
 test-dependencies:
   - //ui-testing

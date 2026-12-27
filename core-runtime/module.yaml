@@ -7,18 +7,15 @@ apply:
   - //config/testing.module-template.yaml
 
 dependencies:
-  - //core-foundation: exported
-  - //core-identity: exported
-  - //core-settings: exported
-  - //core-text: exported
-  - //core-format: exported
-  - //core-document: exported
-  - //core-tree: exported
+  - //core-foundation
+  - //core-identity
+  - //core-settings
+  - //core-document
+  - //core-tree
   - //core-sync: exported
-  - //core-editor: exported
-  - $libs.kuilt.core: exported
-  - $libs.kuilt.crdt: exported
-  - $libs.kuilt.identity: exported
+  - $libs.kuilt.core
+  - $libs.kuilt.crdt
+  - $libs.kuilt.identity
   - $libs.kotlinx.coroutines.core
   - $libs.metro.runtime
 
@@ -29,4 +26,5 @@ settings:
         dependency: $libs.metro.compiler.plugin
 
 test-dependencies:
+  - //core-text
   - $libs.kuilt.session.test

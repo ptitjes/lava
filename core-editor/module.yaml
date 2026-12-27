@@ -7,12 +7,12 @@ apply:
   - //config/testing.module-template.yaml
 
 dependencies:
-  - //core-foundation: exported
-  - //core-text: exported
-  - //core-format: exported
-  - $libs.jetbrains.markdown: exported
-  - $libs.kuilt.crdt: exported
-  - $libs.kuilt.quilter: exported
+  - //core-foundation
+  - //core-text
+  - //core-format
+  - $libs.jetbrains.markdown
+  - $libs.kuilt.crdt
+  - $libs.kuilt.quilter
   - $libs.kotlinx.coroutines.core
   - $libs.kotlinx.collections.immutable
   - $libs.kotlinx.serialization.core

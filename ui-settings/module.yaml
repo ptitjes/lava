@@ -10,15 +10,15 @@ apply:
   - //config/testing.module-template.yaml
 
 dependencies:
-  - //core-settings: exported
-  - //ui-contracts: exported
+  - //core-settings
+  - //ui-contracts
   - //ui-icons
-  - //ui-kit: exported
+  - //ui-kit
   - $compose.runtime
   - $compose.foundation
   - $compose.ui
   - $compose.components.resources
-  - $libs.circuit.foundation: exported
+  - $libs.circuit.foundation
   - $libs.circuit.codegen.annotations
   - $libs.circuit.serialization
   - $libs.kotlinx.coroutines.core

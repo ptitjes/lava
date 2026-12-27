@@ -8,8 +8,8 @@ apply:
   - //config/testing.module-template.yaml
 
 dependencies:
-  - //ui-kit: exported
-  - //ui-icons: exported
+  - //ui-kit
+  - //ui-icons
   - $compose.runtime
   - $compose.foundation
   - $compose.ui
