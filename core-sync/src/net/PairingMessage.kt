@@ -9,7 +9,7 @@ import kotlinx.serialization.Serializable
  * devices.
  */
 @Serializable
-public sealed interface PairingMessage {
+internal sealed interface PairingMessage {
 
     /**
      * Sent by the authorizing device with its ephemeral P-256 ECDH public key and an AES-GCM

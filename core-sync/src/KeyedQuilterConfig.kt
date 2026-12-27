@@ -4,7 +4,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
 /** Configuration for [KeyedQuilter]. */
-public data class KeyedQuilterConfig(
+internal data class KeyedQuilterConfig(
     public val channelTag: Byte = 0x00.toByte(),
     public val antiEntropyInterval: Duration = 500.milliseconds,
     public val ackBatchInterval: Duration = 50.milliseconds,

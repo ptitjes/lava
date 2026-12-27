@@ -27,14 +27,14 @@ import us.tractat.kuilt.identity.PersonaId
 import us.tractat.kuilt.session.Member
 
 /** Verified delegation attribution metadata resolved locally for an admitted remote peer. */
-public data class VerifiedDelegationDisplay(
+internal data class VerifiedDelegationDisplay(
     public val issuerPersonaId: String,
     public val issuerDisplayName: String,
 )
 
 /** Tag `0x01` wire frame for room-level ephemeral presence replication. */
 @Serializable
-public data class RoomPresenceFrame(
+internal data class RoomPresenceFrame(
     val docId: DocId,
     val update: EphemeralMap<PeerPresence>,
 )
@@ -48,7 +48,7 @@ public data class RoomPresenceFrame(
  * eviction sweeps.
  */
 @OptIn(ExperimentalSerializationApi::class)
-public class RoomPresenceReplicator(
+internal class RoomPresenceReplicator(
     public val localPeerId: ReplicaId,
     private val presenceSeam: Seam,
     private val presenceService: PresenceService,

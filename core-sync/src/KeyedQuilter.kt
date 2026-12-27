@@ -50,7 +50,7 @@ import us.tractat.kuilt.quilter.CutFrontier
  * gossip + targeted `DeliveredRequest` lookups, and `CutFrontier`-driven tombstone compaction.
  */
 @OptIn(ExperimentalSerializationApi::class)
-public class KeyedQuilter<K>(
+internal class KeyedQuilter<K>(
     public val selfReplicaId: ReplicaId,
     muxSeam: MuxSeam,
     keySerializer: KSerializer<K>,

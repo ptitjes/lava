@@ -6,7 +6,7 @@ import io.github.ptitjes.lava.core.foundation.RootId
 import kotlinx.serialization.Serializable
 
 @Serializable
-public sealed interface UserSyncKey {
+internal sealed interface UserSyncKey {
     @Serializable public data object Catalog : UserSyncKey
 
     @Serializable public data object Devices : UserSyncKey

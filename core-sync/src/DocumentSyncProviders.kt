@@ -358,7 +358,7 @@ internal class PolicyEntityBinding(
  * Priority 1 (`Root.Tree`), and Priority 2 (`Root.Doc`) keys for personal (non-shared) roots.
  */
 @OptIn(ExperimentalAtomicApi::class)
-public class UserSyncEntityProvider(
+internal class UserSyncEntityProvider(
     private val documentStore: DocumentStore,
     private val treeStore: TreeStore,
     private val deviceRegistryStore: DeviceRegistryStore? = null,
@@ -536,7 +536,7 @@ public class UserSyncEntityProvider(
  * Priority 2 (`Doc`) keys for a single shared [rootId].
  */
 @OptIn(ExperimentalAtomicApi::class)
-public class RootSyncEntityProvider(
+internal class RootSyncEntityProvider(
     private val rootId: RootId,
     private val documentStore: DocumentStore,
     private val treeStore: TreeStore,
