@@ -13,6 +13,8 @@ dependencies:
   - $compose.uiTooling
 
 settings:
+  kotlin:
+    explicitApi: disable
   android:
     namespace: io.github.ptitjes.lava
     applicationId: io.github.ptitjes.lava

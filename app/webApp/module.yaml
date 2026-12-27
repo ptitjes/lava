@@ -8,3 +8,7 @@ dependencies:
   - //core-runtime
   - //ui-app
   - $compose.ui
+
+settings:
+  kotlin:
+    explicitApi: disable

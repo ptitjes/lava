@@ -23,6 +23,8 @@ dependencies:
   - $libs.jewel.int.ui.standalone
 
 settings:
+  kotlin:
+    explicitApi: disable
   jvm:
     mainClass: io.github.ptitjes.lava.MainKt
     jdk: 
