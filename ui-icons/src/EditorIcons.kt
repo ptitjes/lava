@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-object EditorIcons {
+public object EditorIcons {
     public val undo: ImageVector by lazy {
         ImageVector.Builder(
                 name = "undo",

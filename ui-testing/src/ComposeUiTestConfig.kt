@@ -23,7 +23,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
  * as ignored while keeping them compiled). On JVM, iOS, and WasmJS, suites execute normally via
  * Skiko.
  */
-expect fun TestConfig.composeUiTest(): TestConfig
+public expect fun TestConfig.composeUiTest(): TestConfig
 
 /**
  * Executes a Compose UI test inside a TestBalloon [Test.ExecutionScope], forwarding the scope's
@@ -47,7 +47,7 @@ internal expect suspend fun Test.ExecutionScope.runComposeTest(
  */
 @OptIn(ExperimentalTestApi::class)
 @TestRegistering
-fun TestSuiteScope.composeUiTest(
+public fun TestSuiteScope.composeUiTest(
     @TestElementName name: String,
     testConfig: TestConfig = TestConfig,
     action: suspend ComposeUiTest.() -> Unit,
@@ -65,7 +65,8 @@ fun TestSuiteScope.composeUiTest(
 @OptIn(ExperimentalTestApi::class)
 @TestRegistering
 @JvmName("composeUiTestFixtureParameter")
-fun <Value> TestFixture.Scope<suspend Test.ExecutionScope.(value: Value) -> Unit>.composeUiTest(
+public fun <Value> TestFixture.Scope<suspend Test.ExecutionScope.(value: Value) -> Unit>
+    .composeUiTest(
     @TestElementName name: String,
     testConfig: TestConfig = TestConfig,
     action: suspend ComposeUiTest.(value: Value) -> Unit,
@@ -83,7 +84,9 @@ fun <Value> TestFixture.Scope<suspend Test.ExecutionScope.(value: Value) -> Unit
 @OptIn(ExperimentalTestApi::class)
 @TestRegistering
 @JvmName("composeUiTestFixtureContext")
-fun <Value> TestFixture.Scope<suspend Value.(testExecutionScope: Test.ExecutionScope) -> Unit>
+public fun <Value> TestFixture.Scope<
+    suspend Value.(testExecutionScope: Test.ExecutionScope) -> Unit,
+>
     .composeUiTest(
     @TestElementName name: String,
     testConfig: TestConfig = TestConfig,

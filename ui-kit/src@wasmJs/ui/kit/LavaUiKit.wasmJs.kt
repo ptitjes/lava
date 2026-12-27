@@ -45,7 +45,7 @@ public actual fun LavaText(
     style: TextStyle,
     maxLines: Int,
     overflow: TextOverflow,
-) = MaterialLavaText(text, modifier, color, style, maxLines, overflow)
+): Unit = MaterialLavaText(text, modifier, color, style, maxLines, overflow)
 
 @Composable
 public actual fun LavaButton(
@@ -53,7 +53,7 @@ public actual fun LavaButton(
     modifier: Modifier,
     enabled: Boolean,
     content: @Composable RowScope.() -> Unit,
-) = MaterialLavaButton(onClick, modifier, enabled, content)
+): Unit = MaterialLavaButton(onClick, modifier, enabled, content)
 
 @Composable
 public actual fun LavaOutlinedButton(
@@ -62,7 +62,7 @@ public actual fun LavaOutlinedButton(
     enabled: Boolean,
     compact: Boolean,
     content: @Composable RowScope.() -> Unit,
-) = MaterialLavaOutlinedButton(onClick, modifier, enabled, compact, content)
+): Unit = MaterialLavaOutlinedButton(onClick, modifier, enabled, compact, content)
 
 @Composable
 public actual fun LavaTextButton(
@@ -70,7 +70,7 @@ public actual fun LavaTextButton(
     modifier: Modifier,
     enabled: Boolean,
     content: @Composable RowScope.() -> Unit,
-) = MaterialLavaTextButton(onClick, modifier, enabled, content)
+): Unit = MaterialLavaTextButton(onClick, modifier, enabled, content)
 
 
 @Composable
@@ -86,7 +86,7 @@ public actual fun LavaTextField(
     undecorated: Boolean,
     singleLine: Boolean,
     onKeyboardAction: KeyboardActionHandler?,
-) = MaterialLavaTextField(
+): Unit = MaterialLavaTextField(
     state,
     modifier,
     enabled,
@@ -109,7 +109,7 @@ public actual fun LavaTextArea(
     placeholder: @Composable (() -> Unit)?,
     outline: LavaInputOutline,
     onKeyboardAction: KeyboardActionHandler?,
-) = MaterialLavaTextArea(state, modifier, enabled, readOnly, placeholder, outline, onKeyboardAction)
+): Unit = MaterialLavaTextArea(state, modifier, enabled, readOnly, placeholder, outline, onKeyboardAction)
 
 @Composable
 public actual fun LavaDropdownMenu(
@@ -118,10 +118,10 @@ public actual fun LavaDropdownMenu(
     modifier: Modifier,
     maxHeight: Dp,
     content: LavaMenuScope.() -> Unit,
-) = MaterialLavaDropdownMenu(expanded, onDismissRequest, modifier, maxHeight, content)
+): Unit = MaterialLavaDropdownMenu(expanded, onDismissRequest, modifier, maxHeight, content)
 
 @Composable
-public actual fun LavaProgressIndicator(modifier: Modifier) = MaterialLavaProgressIndicator(modifier)
+public actual fun LavaProgressIndicator(modifier: Modifier): Unit = MaterialLavaProgressIndicator(modifier)
 
 @Composable
 public actual fun LavaSurface(
@@ -131,7 +131,7 @@ public actual fun LavaSurface(
     shape: Shape,
     border: BorderStroke?,
     content: @Composable () -> Unit,
-) = MaterialLavaSurface(modifier, color, contentColor, shape, border, content)
+): Unit = MaterialLavaSurface(modifier, color, contentColor, shape, border, content)
 
 @Composable
 @ReadOnlyComposable
@@ -141,7 +141,7 @@ public actual fun lavaContentColor(): Color = materialLavaContentColor()
 public actual fun ProvideLavaContentColor(
     contentColor: Color,
     content: @Composable () -> Unit,
-) = MaterialProvideLavaContentColor(contentColor, content)
+): Unit = MaterialProvideLavaContentColor(contentColor, content)
 
 @Composable
 public actual fun LavaIcon(
@@ -149,7 +149,7 @@ public actual fun LavaIcon(
     contentDescription: String?,
     modifier: Modifier,
     tint: Color,
-) = MaterialLavaIcon(imageVector, contentDescription, modifier, tint)
+): Unit = MaterialLavaIcon(imageVector, contentDescription, modifier, tint)
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -209,7 +209,7 @@ public actual fun <T> LavaSegmentedControl(
     onSelect: (T) -> Unit,
     modifier: Modifier,
     enabled: Boolean,
-) = MaterialLavaSegmentedControl(segments, selected, onSelect, modifier, enabled)
+): Unit = MaterialLavaSegmentedControl(segments, selected, onSelect, modifier, enabled)
 
 @Composable
 public actual fun LavaIconButton(
@@ -217,7 +217,7 @@ public actual fun LavaIconButton(
     modifier: Modifier,
     enabled: Boolean,
     content: @Composable () -> Unit,
-) = MaterialLavaIconButton(onClick, modifier, enabled, content)
+): Unit = MaterialLavaIconButton(onClick, modifier, enabled, content)
 
 @Composable
 public actual fun LavaSelectableIconButton(
@@ -226,7 +226,7 @@ public actual fun LavaSelectableIconButton(
     modifier: Modifier,
     enabled: Boolean,
     content: @Composable () -> Unit,
-) = MaterialLavaSelectableIconButton(selected, onClick, modifier, enabled, content)
+): Unit = MaterialLavaSelectableIconButton(selected, onClick, modifier, enabled, content)
 
 @Composable
 public actual fun LavaToggleableIconButton(
@@ -235,7 +235,7 @@ public actual fun LavaToggleableIconButton(
     modifier: Modifier,
     enabled: Boolean,
     content: @Composable () -> Unit,
-) = MaterialLavaToggleableIconButton(checked, onCheckedChange, modifier, enabled, content)
+): Unit = MaterialLavaToggleableIconButton(checked, onCheckedChange, modifier, enabled, content)
 
 @Composable
 public actual fun LavaCheckbox(
@@ -243,7 +243,7 @@ public actual fun LavaCheckbox(
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier,
     enabled: Boolean,
-) = MaterialLavaCheckbox(checked, onCheckedChange, modifier, enabled)
+): Unit = MaterialLavaCheckbox(checked, onCheckedChange, modifier, enabled)
 
 @Composable
 public actual fun LavaSwitch(
@@ -251,7 +251,7 @@ public actual fun LavaSwitch(
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier,
     enabled: Boolean,
-) = MaterialLavaSwitch(checked, onCheckedChange, modifier, enabled)
+): Unit = MaterialLavaSwitch(checked, onCheckedChange, modifier, enabled)
 
 @Composable
 public actual fun LavaVerticallyScrollableContainer(

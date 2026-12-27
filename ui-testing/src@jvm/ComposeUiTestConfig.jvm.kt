@@ -7,7 +7,7 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import de.infix.testBalloon.framework.core.Test
 import de.infix.testBalloon.framework.core.TestConfig
 
-actual fun TestConfig.composeUiTest(): TestConfig = this
+public actual fun TestConfig.composeUiTest(): TestConfig = this
 
 @OptIn(ExperimentalTestApi::class)
 internal actual suspend fun Test.ExecutionScope.runComposeTest(

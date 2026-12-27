@@ -28,6 +28,10 @@ dependencies@iosSimulatorArm64:
 dependencies@wasmJs:
   - $libs.kscan
 
+settings:
+  kotlin:
+    explicitApi: strict
+
 test-dependencies:
   - //ui-testing
   - $compose.uiTest

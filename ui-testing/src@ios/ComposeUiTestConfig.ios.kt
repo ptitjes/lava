@@ -12,7 +12,7 @@ import kotlin.native.concurrent.ObsoleteWorkersApi
 import kotlin.native.concurrent.Worker
 import kotlinx.coroutines.suspendCancellableCoroutine
 
-actual fun TestConfig.composeUiTest(): TestConfig = this
+public actual fun TestConfig.composeUiTest(): TestConfig = this
 
 // WORKAROUND https://github.com/infix-de/testBalloon/issues/108
 // `runComposeUiTest` on iOS will block the startup thread unless invoked on that thread. We do this in a
