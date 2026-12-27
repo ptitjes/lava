@@ -17,18 +17,18 @@ import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.store.DurableStore
 import us.tractat.kuilt.store.StoreKey
 
-public fun DurableStoreKeys.rootManifest(rootId: RootId): TypedStoreKey<RootManifest> =
+internal fun DurableStoreKeys.rootManifest(rootId: RootId): TypedStoreKey<RootManifest> =
     TypedStoreKey("roots/${rootId.value}/manifest.json", RootManifest.serializer())
 
-public fun DurableStoreKeys.localRootIndex(): TypedStoreKey<Set<RootId>> =
+internal fun DurableStoreKeys.localRootIndex(): TypedStoreKey<Set<RootId>> =
     TypedStoreKey("roots/index.json", SetSerializer(RootId.serializer()))
 
-public suspend fun DurableStore.readLocalRootIndex(): Set<RootId> =
+internal suspend fun DurableStore.readLocalRootIndex(): Set<RootId> =
     runSuspendCatching { read(DurableStoreKeys.localRootIndex()) }.getOrNull() ?: emptySet()
 
-public fun DurableStoreKeys.personalRootCatalog(): StoreKey = StoreKey("roots/catalog.crdt")
+internal fun DurableStoreKeys.personalRootCatalog(): StoreKey = StoreKey("roots/catalog.crdt")
 
-public suspend fun DurableStore.readPersonalRootCatalog(): LWWMap<String, RootManifest>? =
+internal suspend fun DurableStore.readPersonalRootCatalog(): LWWMap<String, RootManifest>? =
     runSuspendCatching {
         read(DurableStoreKeys.personalRootCatalog())?.let { bytes ->
             StoreCbor.decodeFromByteArray(

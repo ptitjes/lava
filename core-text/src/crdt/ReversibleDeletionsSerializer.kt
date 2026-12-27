@@ -12,7 +12,7 @@ import kotlinx.serialization.encoding.encodeStructure
 import us.tractat.kuilt.crdt.ReplicaId
 
 /** Custom serializer for [ReversibleDeletions]. */
-public class ReversibleDeletionsSerializer<Id : Comparable<Id>>(
+internal class ReversibleDeletionsSerializer<Id : Comparable<Id>>(
     private val idSerializer: KSerializer<Id>,
 ) : KSerializer<ReversibleDeletions<Id>> {
 

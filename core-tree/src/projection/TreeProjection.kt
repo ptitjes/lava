@@ -31,7 +31,7 @@ import kotlinx.serialization.Serializable
  * Acts as a read-optimized cache — fully reconstructible from authoritative CRDT snapshots.
  * Structural mutations (moves, renames, creates) are projected with 0ms debounce.
  */
-public class TreeProjection(
+internal class TreeProjection(
     public val database: LavaDatabase,
     private val rootId: RootId,
     private val userId: String,
@@ -677,7 +677,7 @@ public class TreeProjection(
 }
 
 /** Resolve a Canonical URL (`lava:doc:<docId>`) by scanning the in-memory tree. */
-public fun resolveCanonicalUrlFromTree(
+internal fun resolveCanonicalUrlFromTree(
     docId: DocId,
     tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
     rootId: RootId,
@@ -713,7 +713,7 @@ public fun resolveCanonicalUrlFromTree(
 }
 
 /** Resolve a Path Alias by walking the in-memory tree. */
-public fun resolvePathAliasFromTree(
+internal fun resolvePathAliasFromTree(
     pathSegments: List<String>,
     tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
 ): PathAliasResolution? {

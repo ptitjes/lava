@@ -10,7 +10,7 @@ import us.tractat.kuilt.crdt.ReplicaId
  * Converts a list of [FugueOp]s into a delta [Fugue] CRDT state using a balanced divide-and-conquer
  * reduction tree to avoid quadratic set-copying overhead.
  */
-public fun <V> List<FugueOp<V>>.toFugue(from: Int = 0, to: Int = size): Fugue<V> {
+internal fun <V> List<FugueOp<V>>.toFugue(from: Int = 0, to: Int = size): Fugue<V> {
     val count = to - from
     return when (count) {
         0 -> Fugue.empty()
@@ -100,7 +100,7 @@ public fun <V> Fugue<V>.insertAllAt(
 }
 
 /** Inserts a contiguous [CharSequence] at [entityIndex] in a single vectorized operation. */
-public fun Fugue<Char>.insertCharsAt(
+internal fun Fugue<Char>.insertCharsAt(
     replicaId: ReplicaId,
     entityIndex: Int,
     text: CharSequence,

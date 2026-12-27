@@ -20,7 +20,7 @@ import us.tractat.kuilt.identity.RecordedRecovery
  * derived private key as an EC JWK, and decodes it via [ECDSA.PrivateKeyDecoder].
  */
 @OptIn(ExperimentalEncodingApi::class, IdentityInternalApi::class)
-public object P256RecoveryKeyDerivation {
+internal object P256RecoveryKeyDerivation {
 
     private const val DOMAIN_SEPARATOR = "lava-p256-recovery-v1"
 

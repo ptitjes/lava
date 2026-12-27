@@ -32,6 +32,6 @@ public open class PrefixedDurableStore(
 }
 
 /** Decorates this [DurableStore] with [PrefixedDurableStore] using [prefix]. */
-public fun DurableStore.prefixed(
+internal fun DurableStore.prefixed(
     prefix: String = PrefixedDurableStore.DEFAULT_PREFIX,
 ): PrefixedDurableStore = PrefixedDurableStore(this, prefix)

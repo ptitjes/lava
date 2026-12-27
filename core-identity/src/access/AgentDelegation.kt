@@ -101,7 +101,7 @@ public fun isLongLivedDelegationLifetime(issuedAtMillis: Long, notAfterMillis: L
             (notAfterMillis - issuedAtMillis).toULong() >
                 Delegation.MAX_UNHEARD_LIFETIME_MILLIS.toULong())
 
-public fun AgentDelegationRecord.toState(): AgentDelegationState =
+internal fun AgentDelegationRecord.toState(): AgentDelegationState =
     AgentDelegationState(
         delegationId = delegationId,
         issuerPersonaId = issuerPersonaId,

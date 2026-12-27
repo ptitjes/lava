@@ -9,7 +9,7 @@ public value class DocTypeId(public val value: String) {
     override fun toString(): String = value
 }
 
-public object DocTypeIds {
+internal object DocTypeIds {
     public val Text: DocTypeId = DocTypeId("text")
     public val Whiteboard: DocTypeId = DocTypeId("whiteboard")
     public val Canvas: DocTypeId = DocTypeId("canvas")

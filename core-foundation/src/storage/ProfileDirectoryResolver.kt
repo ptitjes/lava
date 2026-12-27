@@ -1,6 +1,6 @@
 package io.github.ptitjes.lava.core.foundation.storage
 
-public class ProfileDirectoryResolver(
+internal class ProfileDirectoryResolver(
     private val appRootDirectory: String,
 ) {
     public fun resolve(

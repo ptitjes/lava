@@ -7,7 +7,7 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import us.tractat.kuilt.crdt.Quilted
 
-public class AttributeMapSerializer<K, V : Quilted<V>>(
+internal class AttributeMapSerializer<K, V : Quilted<V>>(
     keySerializer: KSerializer<K>,
     valueSerializer: KSerializer<V>,
 ) : KSerializer<AttributeMap<K, V>> {

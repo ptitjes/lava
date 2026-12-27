@@ -12,7 +12,7 @@ import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
 
 /** Custom [KSerializer] for [UndoableFugue]. */
-public class UndoableFugueSerializer<V : Any>(
+internal class UndoableFugueSerializer<V : Any>(
     valueSerializer: KSerializer<V>,
 ) : KSerializer<UndoableFugue<V>> {
 

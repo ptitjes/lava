@@ -24,7 +24,7 @@ public sealed interface LocalSettingsNode {
 
 /** Lightweight non-CRDT tree for local-only settings persisted in `DurableStore`. */
 @Serializable
-public data class LocalSettingsTree(
+internal data class LocalSettingsTree(
     public val root: LocalSettingsNode.Object = LocalSettingsNode.Object(),
 ) {
     public fun getNode(path: List<String>): LocalSettingsNode? {
