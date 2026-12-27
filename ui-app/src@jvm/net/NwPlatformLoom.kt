@@ -21,7 +21,7 @@ import us.tractat.kuilt.nw.appleNwLoom
  * 0.7.9's native JVM [appleNwLoom].
  */
 @OptIn(ExperimentalAtomicApi::class)
-public class NwPlatformLoom(
+internal class NwPlatformLoom(
     public val selfPeerId: PeerId = PeerId("nw-${UUID.randomUUID()}"),
     public val serviceType: String = LavaRendezvous.SERVICE_TYPE,
 ) : Loom, AutoCloseable {

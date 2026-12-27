@@ -47,7 +47,7 @@ internal expect val supportsNativeDetachedWindows: Boolean
 
 /** Top-level host for the multi-pane editor grid and detached floating windows. */
 @Composable
-public fun MultiWindowEditorHost(
+internal fun MultiWindowEditorHost(
     state: EditorGridScreen.State,
     modifier: Modifier = Modifier,
     showFloatingWindows: Boolean = !supportsNativeDetachedWindows,

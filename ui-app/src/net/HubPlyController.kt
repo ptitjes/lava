@@ -31,7 +31,7 @@ import us.tractat.kuilt.core.composite.CompositeLoom
  * [HubConnectionStatus].
  */
 @OptIn(ExperimentalAtomicApi::class)
-public class HubPlyController(
+internal class HubPlyController(
     private val basePlies: List<Pair<PlyId, Loom>>,
     private val selfPeerId: PeerId,
     private var settingsStore: SettingsStore? = null,
@@ -143,10 +143,10 @@ public class HubPlyController(
     }
 }
 
-public class DynamicCompositeLoom(
+internal class DynamicCompositeLoom(
     private val pliesFlow: StateFlow<List<Pair<PlyId, Loom>>>,
     private val closeableResources: List<AutoCloseable> = emptyList(),
-    public val hubPlyController: HubPlyController? = null,
+    internal val hubPlyController: HubPlyController? = null,
 ) : Loom by CompositeLoom(plies = pliesFlow), AutoCloseable {
     override fun close() {
         for ((_, ply) in pliesFlow.value) {

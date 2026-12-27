@@ -81,7 +81,7 @@ private enum class DesktopLaunchState {
 }
 
 @Composable
-public fun NucleusApplicationScope.LavaDesktopApp(
+internal fun NucleusApplicationScope.LavaDesktopApp(
     deepLinks: List<String>,
     coreGraph: CoreGraph,
     appGraph: AppGraph,

@@ -26,7 +26,7 @@ import io.github.ptitjes.lava.ui.screens.workbench.DraggableSplitter
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
-public fun EditorGridView(
+internal fun EditorGridView(
     node: PaneNode,
     tabDrag: EditorGridScreen.TabDragState?,
     eventSink: (EditorGridScreen.Event) -> Unit,
@@ -51,7 +51,7 @@ public fun EditorGridView(
 
 /** Recursive Compose container rendering a Binary Space Partitioning (BSP) editor grid. */
 @Composable
-public fun EditorGridView(
+internal fun EditorGridView(
     node: PaneNode,
     draggedTab: EditorTab?,
     hoveredLeafId: String?,

@@ -14,7 +14,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 public val TREE_INDENTATION_STEP: Dp = 16.dp
 
 @Composable
-public fun TreeGuidelineCanvas(
+internal fun TreeGuidelineCanvas(
     depth: Int,
     activeGuidelineDepths: Set<Int>,
     isLastSibling: Boolean,

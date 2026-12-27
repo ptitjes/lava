@@ -17,7 +17,7 @@ import us.tractat.kuilt.nw.appleNwLoom
  * iOS [Loom] adapter over Apple's Network.framework (`kuilt-nw`).
  */
 @OptIn(ExperimentalAtomicApi::class)
-public class NwPlatformLoom(
+internal class NwPlatformLoom(
     public val selfPeerId: PeerId = PeerId("nw-ios"),
     public val serviceType: String = LavaRendezvous.SERVICE_TYPE,
 ) : Loom, AutoCloseable {

@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava
 
 /** Parsed command-line options for the desktop JVM application. */
-public data class DesktopCliOptions(
+internal data class DesktopCliOptions(
     val dataDir: String? = null,
     val multipleInstances: Boolean = false,
     val deepLinks: List<String> = emptyList(),

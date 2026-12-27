@@ -16,7 +16,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /** Visual quadrant docking overlay displayed when a tab is being dragged over a leaf pane. */
 @Composable
-public fun QuadrantDropOverlay(
+internal fun QuadrantDropOverlay(
     activeQuadrant: DockQuadrant?,
     modifier: Modifier = Modifier,
 ) {

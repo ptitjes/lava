@@ -108,7 +108,7 @@ import us.tractat.kuilt.websocket.tls.tapTlsConnector
  * fingerprint pinning, and deduplicating pairwise connections deterministically by [PeerId] into a
  * single multi-peer mesh [Seam].
  */
-public class MdnsWebSocketMeshLoom(
+internal class MdnsWebSocketMeshLoom(
     public val selfPeerId: PeerId = PeerId("mdns-${UUID.randomUUID()}"),
     private val httpClient: HttpClient? = null,
     private val host: String = "0.0.0.0",

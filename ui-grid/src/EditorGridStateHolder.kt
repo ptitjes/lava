@@ -48,7 +48,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 
-public class EditorGridStateHolder(
+internal class EditorGridStateHolder(
     initialLeaf: PaneNode.Leaf,
     private val documentStore: DocumentStore,
     private val storage: WorkbenchGeometryStorage,

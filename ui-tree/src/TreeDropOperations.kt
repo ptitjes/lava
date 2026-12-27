@@ -8,7 +8,7 @@ import io.github.ptitjes.lava.ui.contracts.TreeDropTarget
 import io.github.ptitjes.lava.ui.contracts.TreeItemRow
 import io.github.ptitjes.lava.ui.contracts.name
 
-public suspend fun executeTreeDrop(
+internal suspend fun executeTreeDrop(
     treeStore: TreeStore,
     linearizedItems: List<TreeItemRow>,
     draggedNodeId: String,

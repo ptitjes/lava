@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
  * Ktor-backed [HubInceptionLookup] using [createHubHttpClient] so platform TLS / CA certificate
  * pinning and fail-closed WasmJS/iOS pinning policy (ADR-0031) are strictly enforced.
  */
-public class KtorHubInceptionLookup(
+internal class KtorHubInceptionLookup(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val httpClientFactory: (String?) -> HttpClient = ::createHubHttpClient,
 ) : HubInceptionLookup {

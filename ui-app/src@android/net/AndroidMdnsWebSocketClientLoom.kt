@@ -76,7 +76,7 @@ import us.tractat.kuilt.websocket.tls.pinnedTlsHttpClient
  * [MDNSServiceDiscoverer]) and connects to matching peers over pinned TLS WebSockets authenticated
  * with [DeviceProofDialer].
  */
-public class AndroidMdnsWebSocketClientLoom(
+internal class AndroidMdnsWebSocketClientLoom(
     public val selfPeerId: PeerId = PeerId("mdns-android-${UUID.randomUUID()}"),
     private val nsdManager: NsdManager,
     private val deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),

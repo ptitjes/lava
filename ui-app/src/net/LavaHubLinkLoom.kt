@@ -37,7 +37,7 @@ import us.tractat.kuilt.websocket.WebSocketAdvertisement
 import us.tractat.kuilt.websocket.WebSocketDialContext
 
 @OptIn(ExperimentalAtomicApi::class)
-public class LavaHubLinkLoom(
+internal class LavaHubLinkLoom(
     public val endpoint: HubEndpoint,
     private val httpClient: HttpClient,
     private val selfPeerId: PeerId,

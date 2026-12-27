@@ -18,7 +18,7 @@ import io.github.ptitjes.lava.ui.contracts.SettingsPanel
 import io.github.ptitjes.lava.ui.contracts.SettingsScreen
 
 @AssistedInject
-public class SettingsPresenter(
+internal class SettingsPresenter(
     @Assisted private val screen: SettingsScreen,
     @Assisted private val navigator: Navigator,
     private val settingsNodes: Set<SettingsNode> = emptySet(),
@@ -27,8 +27,8 @@ public class SettingsPresenter(
 
     @CircuitInject(SettingsScreen::class, AppScope::class)
     @AssistedFactory
-    public fun interface Factory {
-        public fun create(screen: SettingsScreen, navigator: Navigator): SettingsPresenter
+    internal fun interface Factory {
+        fun create(screen: SettingsScreen, navigator: Navigator): SettingsPresenter
     }
 
     private data class NavState(

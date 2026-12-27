@@ -56,7 +56,7 @@ import io.github.ptitjes.lava.ui.contracts.allTabs
 import io.github.ptitjes.lava.ui.contracts.findLeaf
 
 @AssistedInject
-public class EditorGridPresenter(
+internal class EditorGridPresenter(
     private val documentStore: DocumentStore,
     private val storage: WorkbenchGeometryStorage,
     private val treeStore: TreeStore,
@@ -95,8 +95,8 @@ public class EditorGridPresenter(
 
     @CircuitInject(EditorGridScreen::class, AppScope::class)
     @AssistedFactory
-    public fun interface Factory {
-        public fun create(
+    internal fun interface Factory {
+        fun create(
             screen: EditorGridScreen,
             navigator: Navigator?,
         ): EditorGridPresenter

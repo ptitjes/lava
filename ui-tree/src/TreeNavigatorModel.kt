@@ -6,7 +6,7 @@ import io.github.ptitjes.lava.ui.contracts.TreeDropPosition
 import io.github.ptitjes.lava.ui.contracts.TreeDropTarget
 import io.github.ptitjes.lava.ui.contracts.TreeItemRow
 
-public fun projectLinearizedTree(
+internal fun projectLinearizedTree(
     roots: List<RootItemState>,
     nodesByRoot: Map<String, List<TreeNodeItemState>>,
     expandedNodeIds: Set<String>,
@@ -181,7 +181,7 @@ public fun projectLinearizedTree(
     return result
 }
 
-public fun calculateDropPosition(yRatio: Float, isFolderOrRoot: Boolean): TreeDropPosition {
+internal fun calculateDropPosition(yRatio: Float, isFolderOrRoot: Boolean): TreeDropPosition {
     return if (isFolderOrRoot) {
         when {
             yRatio < 0.25f -> TreeDropPosition.Above
@@ -193,7 +193,7 @@ public fun calculateDropPosition(yRatio: Float, isFolderOrRoot: Boolean): TreeDr
     }
 }
 
-public fun isAncestorOf(
+internal fun isAncestorOf(
     nodes: List<TreeNodeItemState>,
     ancestorId: String,
     candidateDescendantId: String,
@@ -209,7 +209,7 @@ public fun isAncestorOf(
     return false
 }
 
-public fun isAncestorOfRow(
+internal fun isAncestorOfRow(
     linearizedItems: List<TreeItemRow>,
     ancestorId: String,
     candidateDescendantId: String,
@@ -231,7 +231,7 @@ public fun isAncestorOfRow(
     return false
 }
 
-public fun validateTreeDrop(
+internal fun validateTreeDrop(
     sourceRootId: String,
     draggedNodeId: String,
     targetRootId: String,
@@ -271,13 +271,13 @@ public fun validateTreeDrop(
     )
 }
 
-public data class RevealedTreeNode(
+internal data class RevealedTreeNode(
     val rootId: String,
     val nodeId: String,
     val ancestorIdsToExpand: Set<String>,
 )
 
-public fun findTopMostDocumentNode(
+internal fun findTopMostDocumentNode(
     roots: List<RootItemState>,
     nodesByRoot: Map<String, List<TreeNodeItemState>>,
     docId: String,

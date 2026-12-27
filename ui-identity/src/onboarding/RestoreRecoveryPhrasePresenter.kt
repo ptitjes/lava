@@ -40,7 +40,7 @@ import io.github.ptitjes.lava.ui.util.supportsCustomCaPinning as platformSupport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-public class RestoreRecoveryPhrasePresenter(
+internal class RestoreRecoveryPhrasePresenter(
     private val identityStore: IdentityStore,
     private val deviceRegistryStore: DeviceRegistryStore,
     private val settingsStore: SettingsStore,
@@ -68,8 +68,8 @@ public class RestoreRecoveryPhrasePresenter(
 
     @CircuitInject(RestoreRecoveryPhraseScreen::class, AppScope::class)
     @AssistedFactory
-    public fun interface Factory {
-        public fun create(navigator: Navigator): RestoreRecoveryPhrasePresenter
+    internal fun interface Factory {
+        fun create(navigator: Navigator): RestoreRecoveryPhrasePresenter
     }
 
     @Composable

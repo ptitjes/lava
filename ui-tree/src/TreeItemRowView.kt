@@ -81,7 +81,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-public fun TreeItemRowView(
+internal fun TreeItemRowView(
     row: TreeItemRow,
     isSelected: Boolean,
     isPreview: Boolean,
