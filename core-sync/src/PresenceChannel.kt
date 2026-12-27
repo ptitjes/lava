@@ -378,7 +378,7 @@ public class PresenceChannel(
         }
     }
 
-    companion object {
+    public companion object {
         /** High-frequency heartbeat interval during active editing (100ms). */
         public const val ACTIVE_HEARTBEAT_MS: Long = 100L
 
