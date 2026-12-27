@@ -232,7 +232,7 @@ private fun formatDelegationStatus(delegation: AgentDelegationItemState): String
 }
 
 @Composable
-internal fun IssueDelegationDialog(
+private fun IssueDelegationDialog(
     contacts: List<ContactCardItemState>,
     selectedContact: ContactCardItemState?,
     agentPersonaIdInput: String,
@@ -499,7 +499,7 @@ internal fun RevokeDelegationDialogFromState(
 }
 
 @Composable
-internal fun RevokeDelegationConfirmationDialog(
+private fun RevokeDelegationConfirmationDialog(
     target: AgentDelegationItemState,
     explanation: String,
     isRevoking: Boolean,

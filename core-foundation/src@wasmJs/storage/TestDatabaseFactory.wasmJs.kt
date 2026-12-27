@@ -5,7 +5,7 @@ import kotlin.random.Random
 import kotlinx.coroutines.await
 import org.w3c.dom.Worker
 
-internal class WasmJsTestTempDatabase(
+private class WasmJsTestTempDatabase(
     override val path: String,
     private var activeDb: LavaDatabase?,
 ) : TestTempDatabase {

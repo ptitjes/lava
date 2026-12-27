@@ -16,7 +16,7 @@ internal fun getOrCreateSharedWorker(): Worker {
     return worker
 }
 
-internal fun getOrCreateSharedDriver(): WebWorkerSQLiteDriver {
+private fun getOrCreateSharedDriver(): WebWorkerSQLiteDriver {
     var driver = sharedDriver
     if (driver == null) {
         driver = WebWorkerSQLiteDriver(getOrCreateSharedWorker())
@@ -30,5 +30,5 @@ internal actual suspend fun openDriverConnection(fileName: String): SQLiteConnec
 }
 
 @OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
-internal fun createWorker(scriptUrl: String): Worker =
+private fun createWorker(scriptUrl: String): Worker =
     js("new Worker(scriptUrl, { type: 'module' })")

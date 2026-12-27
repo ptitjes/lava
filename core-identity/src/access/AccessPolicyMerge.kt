@@ -111,7 +111,7 @@ internal fun isVoidedByPublishedRevocation(
     return record.issuedAtMillis < cutoff
 }
 
-internal fun isAuthorizedPersona(
+private fun isAuthorizedPersona(
     personaId: String,
     mergedMembers: LWWMap<String, MemberPolicy>,
     mergedDelegations: Map<String, AgentDelegationRecord>,
@@ -129,7 +129,7 @@ internal fun isAuthorizedPersona(
     }
 }
 
-internal fun revokedDeviceKeys(
+private fun revokedDeviceKeys(
     allAnnouncements: Map<String, DeviceSealAnnouncement>,
     mergedMembers: LWWMap<String, MemberPolicy>,
     mergedDelegations: Map<String, AgentDelegationRecord>,
@@ -147,7 +147,7 @@ internal fun revokedDeviceKeys(
         .map { it.payload.deviceDidKey }
         .toSet()
 
-internal fun mergeDeviceAnnouncements(
+private fun mergeDeviceAnnouncements(
     local: Map<String, DeviceSealAnnouncement>,
     remote: Map<String, DeviceSealAnnouncement>,
     mergedMembers: LWWMap<String, MemberPolicy>,

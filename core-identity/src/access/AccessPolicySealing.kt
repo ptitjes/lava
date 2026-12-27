@@ -45,7 +45,7 @@ private fun compareByteArrays(a: ByteArray, b: ByteArray): Int {
     return a.size.compareTo(b.size)
 }
 
-internal suspend fun encryptRootKeyBox(
+private suspend fun encryptRootKeyBox(
     rootId: RootId,
     rootContentKey: ByteArray,
     epoch: Long,

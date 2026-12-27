@@ -48,7 +48,7 @@ import us.tractat.kuilt.quilter.CutFrontier
  * on-disk documents and hot leased documents without upfront hydration.
  */
 @OptIn(ExperimentalAtomicApi::class)
-internal class DocumentStoreEntityBinding<K>(
+private class DocumentStoreEntityBinding<K>(
     private val key: K,
     private val docId: DocId,
     private val docTypeId: DocTypeId,
@@ -112,7 +112,7 @@ internal class DocumentStoreEntityBinding<K>(
 }
 
 @OptIn(ExperimentalAtomicApi::class, ExperimentalSerializationApi::class)
-internal class LwwMapEntityBinding<K, V>(
+private class LwwMapEntityBinding<K, V>(
     private val key: K,
     private val valueSerializer: KSerializer<V>,
     private val getMap: suspend () -> LWWMap<String, V>,
@@ -174,7 +174,7 @@ internal class LwwMapEntityBinding<K, V>(
 }
 
 @OptIn(ExperimentalAtomicApi::class)
-internal class TreeEntityBinding<K>(
+private class TreeEntityBinding<K>(
     private val key: K,
     private val rootId: RootId,
     private val treeStore: TreeStore,
@@ -236,7 +236,7 @@ internal class TreeEntityBinding<K>(
 }
 
 @OptIn(ExperimentalAtomicApi::class)
-internal class PolicyEntityBinding(
+private class PolicyEntityBinding(
     private val rootId: RootId,
     private val accessPolicyStore: AccessPolicyStore,
     private val keyManagementService: KeyManagementService,
@@ -630,7 +630,7 @@ internal class RootSyncEntityProvider(
 }
 
 @OptIn(ExperimentalAtomicApi::class)
-internal class SettingsEntityBinding(
+private class SettingsEntityBinding(
     private val key: UserSyncKey,
     private val settingsStore: SettingsStore,
     private val summaryCache: AtomicReference<Map<UserSyncKey, EntitySyncSummary>>,

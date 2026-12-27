@@ -248,7 +248,7 @@ internal class DesktopWorkbenchShellHost(
     }
 }
 
-internal fun centeredDialogPosition(
+private fun centeredDialogPosition(
     dialogWidth: Dp,
     dialogHeight: Dp,
     parentBounds: WindowBounds?,

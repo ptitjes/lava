@@ -18,7 +18,7 @@ import kotlin.concurrent.atomics.update
 import kotlin.time.Clock
 
 @OptIn(ExperimentalAtomicApi::class)
-internal class InMemoryTreeExpansionStorage : TreeExpansionStorage {
+private class InMemoryTreeExpansionStorage : TreeExpansionStorage {
     private val expandedByRoot = AtomicReference<Map<RootId, Set<String>>>(emptyMap())
 
     override suspend fun loadExpandedNodes(rootId: RootId): Set<String> =
@@ -39,7 +39,7 @@ internal class InMemoryTreeExpansionStorage : TreeExpansionStorage {
     }
 }
 
-internal class SqliteTreeExpansionStorage(
+private class SqliteTreeExpansionStorage(
     private val database: LavaDatabase,
 ) : TreeExpansionStorage {
 

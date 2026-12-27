@@ -150,7 +150,7 @@ private const val TAG = "LavaMdnsClient"
 private fun formatUrlHost(rawHost: String): String =
     if (':' in rawHost && !rawHost.startsWith("[")) "[$rawHost]" else rawHost
 
-internal class AndroidMdnsWebSocketClientSeam(
+private class AndroidMdnsWebSocketClientSeam(
     override val selfId: PeerId,
     val sessionName: String,
     val roomKey: String?,

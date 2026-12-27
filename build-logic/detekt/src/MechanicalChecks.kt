@@ -127,7 +127,7 @@ private fun isLocallySuppressed(rawLines: List<String>, lineIndex: Int, suppress
  * Replaces comments (`//`, `/* */` including nested block comments) and string/char literals
  * (`"""..."""`, `"..."`, `'...'`) with spaces while preserving newlines so line numbers remain exact.
  */
-internal fun stripCommentsAndStrings(source: String): String {
+private fun stripCommentsAndStrings(source: String): String {
     val out = StringBuilder(source.length)
     var i = 0
     val n = source.length

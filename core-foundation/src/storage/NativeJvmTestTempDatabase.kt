@@ -5,7 +5,7 @@ import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.files.SystemTemporaryDirectory
 
-internal class NativeJvmTestTempDatabase(
+private class NativeJvmTestTempDatabase(
     private val filePath: Path,
     private var activeDb: LavaDatabase?,
 ) : TestTempDatabase {
