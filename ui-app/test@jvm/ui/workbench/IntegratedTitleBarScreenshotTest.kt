@@ -4,7 +4,7 @@ import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.runDesktopScreenshotTest
 import io.github.ptitjes.lava.ui.workbench.IntegratedTitleBar
-import io.github.ptitjes.lava.ui.theme.ThemeMode
+import io.github.ptitjes.lava.core.foundation.ThemeMode
 
 val IntegratedTitleBarScreenshotTest by testSuite {
     test("renders title bar with navigation in dark theme.") {

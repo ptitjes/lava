@@ -8,7 +8,7 @@ import io.github.ptitjes.lava.ui.contracts.EditorTab
 import io.github.ptitjes.lava.ui.contracts.PaneNode
 import io.github.ptitjes.lava.ui.runDesktopScreenshotTest
 import io.github.ptitjes.lava.ui.grid.EditorTabBar
-import io.github.ptitjes.lava.ui.theme.ThemeMode
+import io.github.ptitjes.lava.core.foundation.ThemeMode
 
 private val sampleLeaf =
     PaneNode.Leaf(

@@ -11,8 +11,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.document.DocTypeIds
+import io.github.ptitjes.lava.core.foundation.AccessRole
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.toDocId
 import io.github.ptitjes.lava.core.foundation.toRootId

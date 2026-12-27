@@ -11,6 +11,7 @@ import org.jetbrains.jewel.intui.standalone.styling.dark
 import org.jetbrains.jewel.intui.standalone.styling.light
 import org.jetbrains.jewel.ui.component.styling.ScrollbarStyle
 import org.jetbrains.jewel.ui.theme.scrollbarStyle
+import io.github.ptitjes.lava.core.foundation.ThemeMode
 
 @OptIn(ExperimentalTestApi::class)
 val LavaThemeJvmTest by

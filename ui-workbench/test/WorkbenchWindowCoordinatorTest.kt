@@ -13,7 +13,7 @@ import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.storage.TestDatabaseFactory
-import io.github.ptitjes.lava.core.settings.ThemeMode
+import io.github.ptitjes.lava.core.foundation.ThemeMode
 import io.github.ptitjes.lava.core.tree.projection.ProjectionManager
 import io.github.ptitjes.lava.ui.contracts.InMemoryWorkbenchGeometryStorage
 import io.github.ptitjes.lava.ui.contracts.PaneNode

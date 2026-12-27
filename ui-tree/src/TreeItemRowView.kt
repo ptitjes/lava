@@ -50,8 +50,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.document.DocTypeIds
+import io.github.ptitjes.lava.core.foundation.AccessRole
 import io.github.ptitjes.lava.core.foundation.isDefaultPersonal
 import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.ui.components.StatusBadge

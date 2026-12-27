@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.ui.tree
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.foundation.AccessRole
 import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId

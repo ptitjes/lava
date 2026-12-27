@@ -6,8 +6,8 @@ import androidx.compose.ui.unit.dp
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.runDesktopScreenshotTest
-import io.github.ptitjes.lava.ui.screens.workbench.LavaIcons
-import io.github.ptitjes.lava.ui.theme.ThemeMode
+import io.github.ptitjes.lava.ui.icons.LavaIcons
+import io.github.ptitjes.lava.core.foundation.ThemeMode
 
 val DrawerCardScreenshotTest by testSuite {
     test("renders drawer card with header and content in dark theme.") {

@@ -13,7 +13,6 @@ import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.access.AccessPolicyEvent
 import io.github.ptitjes.lava.core.access.AccessPolicyStore
-import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.access.DelegatedScopeLevel
 import io.github.ptitjes.lava.core.access.KeyManagementService
 import io.github.ptitjes.lava.core.access.RootAccessPolicy
@@ -21,11 +20,14 @@ import io.github.ptitjes.lava.core.document.DocumentChangeEvent
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.document.DocumentTypeHandler
 import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
+import io.github.ptitjes.lava.core.foundation.AccessRole
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.di.CoreConfig
 import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
+import io.github.ptitjes.lava.core.foundation.sync.DefaultKeyedQuiltCbor
+import io.github.ptitjes.lava.core.foundation.sync.KeyedDelta
 import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.ContactCard

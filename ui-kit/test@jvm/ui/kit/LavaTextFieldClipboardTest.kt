@@ -21,7 +21,7 @@ import androidx.compose.ui.test.performClick
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.ui.testing.composeKeyInputTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import io.github.ptitjes.lava.ui.theme.ThemeMode
+import io.github.ptitjes.lava.core.foundation.ThemeMode
 import io.github.ptitjes.lava.ui.util.createClipEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

@@ -37,11 +37,11 @@ import io.github.ptitjes.lava.ui.components.SectionCard
 import io.github.ptitjes.lava.ui.components.SectionCardItem
 import io.github.ptitjes.lava.ui.components.StatusBadge
 import io.github.ptitjes.lava.ui.components.StatusBanner
+import io.github.ptitjes.lava.ui.icons.LavaIcons
 import io.github.ptitjes.lava.ui.kit.LavaButton
 import io.github.ptitjes.lava.ui.kit.LavaOutlinedButton
 import io.github.ptitjes.lava.ui.kit.LavaProgressIndicator
 import io.github.ptitjes.lava.ui.kit.LavaText
-import io.github.ptitjes.lava.ui.screens.workbench.LavaIcons
 import io.github.ptitjes.lava.ui.screens.workbench.RefreshIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 

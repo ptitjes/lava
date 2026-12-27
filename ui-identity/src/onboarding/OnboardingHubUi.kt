@@ -31,11 +31,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
+import io.github.ptitjes.lava.ui.icons.LavaIcons
 import io.github.ptitjes.lava.ui.kit.LavaIcon
 import io.github.ptitjes.lava.ui.kit.LavaSurface
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextButton
-import io.github.ptitjes.lava.ui.screens.workbench.LavaIcons
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @CircuitInject(OnboardingHubScreen::class, AppScope::class)

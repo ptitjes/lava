@@ -3,8 +3,6 @@ package io.github.ptitjes.lava.core.settings
 import io.github.ptitjes.lava.core.foundation.ThemeMode
 import kotlinx.serialization.Serializable
 
-public typealias ThemeMode = io.github.ptitjes.lava.core.foundation.ThemeMode
-
 /** Replicated user appearance settings slice. */
 @Serializable
 public data class AppearanceSettings(

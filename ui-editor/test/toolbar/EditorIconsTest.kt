@@ -12,6 +12,7 @@ import io.github.ptitjes.lava.core.text.md.MdCalloutKind
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.ui.icons.EditorIcons
 
 val EditorIconsTest by testSuite(testConfig = TestConfig.composeUiTest()) {
     testSuite("EditorIcons component") {

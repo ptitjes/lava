@@ -412,8 +412,8 @@ val PlatformCompositeLoomTest by testSuite {
                 rootId = root.rootId,
             )
 
-            graph1.accessPolicyStore.grantAccess(root.rootId, id1.userId, io.github.ptitjes.lava.core.access.AccessRole.Owner)
-            graph1.accessPolicyStore.grantAccess(root.rootId, id2.userId, io.github.ptitjes.lava.core.access.AccessRole.Editor)
+            graph1.accessPolicyStore.grantAccess(root.rootId, id1.userId, io.github.ptitjes.lava.core.foundation.AccessRole.Owner)
+            graph1.accessPolicyStore.grantAccess(root.rootId, id2.userId, io.github.ptitjes.lava.core.foundation.AccessRole.Editor)
 
             val rootChannelId = NetworkRoomManager.rootChannelId(root.rootId)
             val inviteUri = graph1.syncCoordinator.hostSharedRoot(root.rootId)
@@ -768,12 +768,12 @@ val PlatformCompositeLoomTest by testSuite {
             graphHost.accessPolicyStore.grantAccess(
                 hostRoot.rootId,
                 hostIdent.userId,
-                io.github.ptitjes.lava.core.access.AccessRole.Owner,
+                io.github.ptitjes.lava.core.foundation.AccessRole.Owner,
             )
             graphHost.accessPolicyStore.grantAccess(
                 hostRoot.rootId,
                 joinerIdent.userId,
-                io.github.ptitjes.lava.core.access.AccessRole.Editor,
+                io.github.ptitjes.lava.core.foundation.AccessRole.Editor,
             )
             val inviteUri = graphHost.syncCoordinator.hostSharedRoot(hostRoot.rootId)
             val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))

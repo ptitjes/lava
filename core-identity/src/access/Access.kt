@@ -23,9 +23,6 @@ import us.tractat.kuilt.identity.PersonaId
 import us.tractat.kuilt.seal.SealPrivateKey
 import us.tractat.kuilt.seal.SealedBox
 
-/** Role assigned to a member in a [RootAccessPolicy]. */
-public typealias AccessRole = io.github.ptitjes.lava.core.foundation.AccessRole
-
 /**
  * Policy entry for a single member recorded in a [RootAccessPolicy].
  *

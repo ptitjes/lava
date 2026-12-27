@@ -15,7 +15,7 @@ import io.github.ptitjes.lava.core.settings.SettingsScope
 import io.github.ptitjes.lava.core.settings.SettingsSlice
 import io.github.ptitjes.lava.core.settings.SettingsStore
 import io.github.ptitjes.lava.core.settings.SettingsTree
-import io.github.ptitjes.lava.core.settings.ThemeMode
+import io.github.ptitjes.lava.core.foundation.ThemeMode
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals

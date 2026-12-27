@@ -18,6 +18,11 @@ import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
+import io.github.ptitjes.lava.core.foundation.sync.DefaultKeyedQuiltCbor
+import io.github.ptitjes.lava.core.foundation.sync.EntityBinding
+import io.github.ptitjes.lava.core.foundation.sync.EntitySyncSummary
+import io.github.ptitjes.lava.core.foundation.sync.KeyedEntityProvider
+import io.github.ptitjes.lava.core.foundation.sync.MergeOutcome
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.ContactCard
 import io.github.ptitjes.lava.core.identity.ContactStore

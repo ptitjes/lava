@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.net
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.foundation.AccessRole
 import io.github.ptitjes.lava.core.access.LavaAccessPolicyStore
 import io.github.ptitjes.lava.core.access.LavaInviteService
 import io.github.ptitjes.lava.core.access.LavaKeyManagementService

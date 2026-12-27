@@ -17,8 +17,8 @@ import io.github.ptitjes.lava.ui.kit.LavaTextField
 import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
 import io.github.ptitjes.lava.ui.kit.LavaToggleableIconButton
 import io.github.ptitjes.lava.ui.runDesktopScreenshotTest
-import io.github.ptitjes.lava.ui.editor.toolbar.EditorIcons
-import io.github.ptitjes.lava.ui.theme.ThemeMode
+import io.github.ptitjes.lava.ui.icons.EditorIcons
+import io.github.ptitjes.lava.core.foundation.ThemeMode
 
 val LavaUiKitScreenshotTest by testSuite {
     test("renders buttons in dark theme.") {

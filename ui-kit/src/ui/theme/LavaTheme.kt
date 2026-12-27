@@ -12,8 +12,6 @@ import io.github.ptitjes.lava.core.foundation.ThemeMode
 import io.github.ptitjes.lava.ui.kit.LavaUiCapabilities
 import io.github.ptitjes.lava.ui.kit.LocalLavaUiCapabilities
 
-public typealias ThemeMode = io.github.ptitjes.lava.core.foundation.ThemeMode
-
 public object LavaTheme {
     public val colors: LavaColors
         @Composable @ReadOnlyComposable get() = LocalLavaColors.current

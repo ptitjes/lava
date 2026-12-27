@@ -46,8 +46,8 @@ import io.github.ptitjes.lava.core.editor.model.SlashCommandState
 import io.github.ptitjes.lava.ui.editor.layout.EditorOverlayPositionProvider
 import io.github.ptitjes.lava.ui.editor.layout.OverlayPreferredPlacement
 import io.github.ptitjes.lava.ui.editor.layout.toIntRect
-import io.github.ptitjes.lava.ui.editor.toolbar.EditorIcons
 import io.github.ptitjes.lava.ui.editor.toolbar.EditorToolbarButton
+import io.github.ptitjes.lava.ui.icons.EditorIcons
 import io.github.ptitjes.lava.ui.kit.LavaIcon
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LavaTextField

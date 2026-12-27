@@ -35,6 +35,11 @@ import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 import us.tractat.kuilt.quilter.CutFrontier
+import io.github.ptitjes.lava.core.foundation.sync.DefaultKeyedQuiltCbor
+import io.github.ptitjes.lava.core.foundation.sync.EntityBinding
+import io.github.ptitjes.lava.core.foundation.sync.EntitySyncSummary
+import io.github.ptitjes.lava.core.foundation.sync.KeyedEntityProvider
+import io.github.ptitjes.lava.core.foundation.sync.TypedEntityBinding
 
 @Serializable
 private data class TestSetState(

@@ -48,6 +48,7 @@ import dev.nucleusframework.window.tao.v2.WindowPositionProvider
 import dev.nucleusframework.window.tao.v2.WindowScreenProvider
 import dev.nucleusframework.window.tao.v2.WindowSizeProvider
 import dev.nucleusframework.window.tao.v2.rememberWindowState
+import io.github.ptitjes.lava.core.foundation.ThemeMode
 import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.core.settings.AppearanceSettings
 import io.github.ptitjes.lava.ui.contracts.DetachedEditorWindowScreen
@@ -65,7 +66,6 @@ import io.github.ptitjes.lava.ui.kit.LavaDialogHost
 import io.github.ptitjes.lava.ui.kit.LavaText
 import io.github.ptitjes.lava.ui.kit.LocalLavaDialogHost
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import io.github.ptitjes.lava.ui.theme.ThemeMode
 import io.github.ptitjes.lava.ui.workbench.WorkbenchTopBarLeading
 import io.github.ptitjes.lava.ui.workbench.WorkbenchTopBarOmnibar
 import io.github.ptitjes.lava.ui.workbench.WorkbenchTopBarTrailing
