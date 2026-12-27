@@ -18,7 +18,7 @@ public typealias EditorIcons = io.github.ptitjes.lava.ui.icons.EditorIcons
 public val LocalEditorIconSize: ProvidableCompositionLocal<Dp> = compositionLocalOf { 14.dp }
 
 @Composable
-public fun UndoIcon(
+internal fun UndoIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -32,7 +32,7 @@ public fun UndoIcon(
 }
 
 @Composable
-public fun RedoIcon(
+internal fun RedoIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -46,7 +46,7 @@ public fun RedoIcon(
 }
 
 @Composable
-public fun LinkIcon(
+internal fun LinkIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -60,7 +60,7 @@ public fun LinkIcon(
 }
 
 @Composable
-public fun ClearFormattingIcon(
+internal fun ClearFormattingIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -74,7 +74,7 @@ public fun ClearFormattingIcon(
 }
 
 @Composable
-public fun BulletListIcon(
+internal fun BulletListIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -88,7 +88,7 @@ public fun BulletListIcon(
 }
 
 @Composable
-public fun OrderedListIcon(
+internal fun OrderedListIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -102,7 +102,7 @@ public fun OrderedListIcon(
 }
 
 @Composable
-public fun TaskListIcon(
+internal fun TaskListIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -116,7 +116,7 @@ public fun TaskListIcon(
 }
 
 @Composable
-public fun QuoteIcon(
+internal fun QuoteIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -130,7 +130,7 @@ public fun QuoteIcon(
 }
 
 @Composable
-public fun CalloutIcon(
+internal fun CalloutIcon(
     kind: MdCalloutKind = MdCalloutKind.Note,
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
@@ -153,7 +153,7 @@ public fun CalloutIcon(
 }
 
 @Composable
-public fun CodeBlockIcon(
+internal fun CodeBlockIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -167,7 +167,7 @@ public fun CodeBlockIcon(
 }
 
 @Composable
-public fun CutIcon(
+internal fun CutIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -181,7 +181,7 @@ public fun CutIcon(
 }
 
 @Composable
-public fun CopyIcon(
+internal fun CopyIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -195,7 +195,7 @@ public fun CopyIcon(
 }
 
 @Composable
-public fun PasteIcon(
+internal fun PasteIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -209,7 +209,7 @@ public fun PasteIcon(
 }
 
 @Composable
-public fun SelectAllIcon(
+internal fun SelectAllIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -223,7 +223,7 @@ public fun SelectAllIcon(
 }
 
 @Composable
-public fun EditModeIcon(
+internal fun EditModeIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -237,7 +237,7 @@ public fun EditModeIcon(
 }
 
 @Composable
-public fun ViewModeIcon(
+internal fun ViewModeIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -251,7 +251,7 @@ public fun ViewModeIcon(
 }
 
 @Composable
-public fun PresenceDensityIcon(
+internal fun PresenceDensityIcon(
     density: PresenceDensity,
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
@@ -272,7 +272,7 @@ public fun PresenceDensityIcon(
 }
 
 @Composable
-public fun IncognitoIcon(
+internal fun IncognitoIcon(
     isIncognito: Boolean,
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
@@ -293,7 +293,7 @@ public fun IncognitoIcon(
 }
 
 @Composable
-public fun BoldIcon(
+internal fun BoldIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -307,7 +307,7 @@ public fun BoldIcon(
 }
 
 @Composable
-public fun ItalicIcon(
+internal fun ItalicIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -321,7 +321,7 @@ public fun ItalicIcon(
 }
 
 @Composable
-public fun UnderlineIcon(
+internal fun UnderlineIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -335,7 +335,7 @@ public fun UnderlineIcon(
 }
 
 @Composable
-public fun StrikethroughIcon(
+internal fun StrikethroughIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -349,7 +349,7 @@ public fun StrikethroughIcon(
 }
 
 @Composable
-public fun HighlightIcon(
+internal fun HighlightIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -363,7 +363,7 @@ public fun HighlightIcon(
 }
 
 @Composable
-public fun InlineCodeIcon(
+internal fun InlineCodeIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -377,7 +377,7 @@ public fun InlineCodeIcon(
 }
 
 @Composable
-public fun HeadingIcon(
+internal fun HeadingIcon(
     level: Int,
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
@@ -402,7 +402,7 @@ public fun HeadingIcon(
 }
 
 @Composable
-public fun ParagraphIcon(
+internal fun ParagraphIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -416,7 +416,7 @@ public fun ParagraphIcon(
 }
 
 @Composable
-public fun IndentIncreaseIcon(
+internal fun IndentIncreaseIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -430,7 +430,7 @@ public fun IndentIncreaseIcon(
 }
 
 @Composable
-public fun IndentDecreaseIcon(
+internal fun IndentDecreaseIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,
@@ -444,7 +444,7 @@ public fun IndentDecreaseIcon(
 }
 
 @Composable
-public fun HorizontalRuleIcon(
+internal fun HorizontalRuleIcon(
     modifier: Modifier = Modifier,
     tint: Color = lavaContentColor(),
     size: Dp = LocalEditorIconSize.current,

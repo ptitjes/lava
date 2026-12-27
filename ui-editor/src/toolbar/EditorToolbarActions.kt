@@ -315,7 +315,7 @@ private fun KeepEditorOverlayActive(active: Boolean) {
  * Link, Clear Formatting) used across top and compact editor toolbars.
  */
 @Composable
-public fun RowScope.EditorToolbarInlineActions(
+internal fun RowScope.EditorToolbarInlineActions(
     activeStyles: Collection<MdSpanStyle>,
     onToggleStyle: (MdSpanStyle) -> Unit,
     onOpenLink: () -> Unit,
@@ -385,7 +385,7 @@ public fun RowScope.EditorToolbarInlineActions(
  * (Note/Tip/Info/Warning/Danger), code block, and horizontal rule.
  */
 @Composable
-public fun RowScope.EditorToolbarBlockActions(
+internal fun RowScope.EditorToolbarBlockActions(
     blockKind: MdBlockKind,
     wrappers: List<MdBlockWrapper>,
     canIndent: Boolean,

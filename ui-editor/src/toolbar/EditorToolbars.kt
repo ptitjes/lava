@@ -57,7 +57,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
  * (`RichTextEditorView`), and Stage 3 (`MdLdEditorView`).
  */
 @Composable
-public fun EditorActionToolbar(
+internal fun EditorActionToolbar(
     mode: EditorMode,
     canUndo: Boolean,
     canRedo: Boolean,
@@ -143,7 +143,7 @@ private val LocalCompactIslandToolbar = compositionLocalOf { false }
  * viewports when the editor has cursor focus or an active selection.
  */
 @Composable
-public fun CompactEditorToolbarIsland(
+internal fun CompactEditorToolbarIsland(
     mode: EditorMode,
     canUndo: Boolean,
     canRedo: Boolean,
@@ -208,7 +208,7 @@ public fun CompactEditorToolbarIsland(
  * (`OverlayPreferredPlacement.AboveCenter`, flipping below when near the top of the viewport).
  */
 @Composable
-public fun EditorInlineActionBar(
+internal fun EditorInlineActionBar(
     mode: EditorMode,
     selection: EditorSelection,
     documentLength: Int,
@@ -351,7 +351,7 @@ private fun EditorInlineActionBarRow(
 }
 
 @Composable
-public fun EditorToolbarDivider(modifier: Modifier = Modifier) {
+internal fun EditorToolbarDivider(modifier: Modifier = Modifier) {
     val colors = LavaTheme.colors
     Box(
         modifier =
@@ -364,7 +364,7 @@ public fun EditorToolbarDivider(modifier: Modifier = Modifier) {
 }
 
 @Composable
-public fun EditorToolbarButton(
+internal fun EditorToolbarButton(
     modifier: Modifier = Modifier,
     label: String? = null,
     icon: (@Composable () -> Unit)? = null,

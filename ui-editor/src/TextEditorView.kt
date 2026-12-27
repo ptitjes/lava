@@ -519,7 +519,7 @@ private fun isModifierOnlyKey(key: Key): Boolean =
     }
 
 /** Shared hardware keyboard handler for Stage 1, Stage 2, and Stage 3 editor viewports. */
-public fun handleEditorHardwareKeyEvent(
+internal fun handleEditorHardwareKeyEvent(
     event: KeyEvent,
     controller: BaseEditorController<*, *, *, *>,
     onCopyToClipboard: (String) -> Unit,
@@ -693,7 +693,7 @@ public fun handleEditorHardwareKeyEvent(
  * bar activation, and cross-block drag selection with `32.dp` edge auto-scroll.
  */
 @Composable
-public fun Modifier.editorPointerSelectionInput(
+internal fun Modifier.editorPointerSelectionInput(
     controller: BaseEditorController<*, *, *, *>,
     layoutRegistry: VisibleBlockLayoutRegistry,
     listState: LazyListState,

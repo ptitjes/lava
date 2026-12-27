@@ -65,15 +65,15 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.math.max
 import kotlinx.coroutines.delay
 
-public data class ResolvedRemoteCaret(
-    public val caret: PresenceCaret,
-    public val resolvedOffset: Int,
-    public val selectionStart: Int?,
-    public val selectionEnd: Int?,
-    public val opacity: Float,
+internal data class ResolvedRemoteCaret(
+    val caret: PresenceCaret,
+    val resolvedOffset: Int,
+    val selectionStart: Int?,
+    val selectionEnd: Int?,
+    val opacity: Float,
 )
 
-public val LocalRemoteCarets:
+internal val LocalRemoteCarets:
     androidx.compose.runtime.ProvidableCompositionLocal<List<ResolvedRemoteCaret>> =
     compositionLocalOf {
         emptyList()
@@ -121,7 +121,7 @@ internal fun computeCaretLineGeometry(
  * a range is selected).
  */
 @Composable
-public fun rememberCaretBlinkAlpha(
+internal fun rememberCaretBlinkAlpha(
     enabled: Boolean = true,
     resetKey: Any? = null,
 ): Float {
@@ -152,7 +152,7 @@ public fun rememberCaretBlinkAlpha(
  *   disposal.
  */
 @Composable
-public fun BlockTextCanvas(
+internal fun BlockTextCanvas(
     blockId: BlockId,
     blockIndex: Int,
     charRange: IntRange,
@@ -612,7 +612,7 @@ private fun DrawScope.drawSemanticPillDecorations(
  * Construct the [AnnotatedString] for a single block from its [rawBlockText], [styledRuns], and
  * optional [imeOverlay], preserving 1:1 character offsets when `imeOverlay == null`.
  */
-public fun buildBlockAnnotatedString(
+internal fun buildBlockAnnotatedString(
     rawBlockText: String,
     styledRuns: BlockStyledRuns,
     imeOverlay: BlockImeOverlay?,
@@ -718,7 +718,7 @@ public fun buildBlockAnnotatedString(
     }
 }
 
-public fun MdHighlightColor.toBackgroundColor(colors: LavaColors): Color =
+internal fun MdHighlightColor.toBackgroundColor(colors: LavaColors): Color =
     when (this) {
         MdHighlightColor.Yellow -> colors.highlightYellow
         MdHighlightColor.Green -> colors.highlightGreen

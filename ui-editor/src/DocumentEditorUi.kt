@@ -61,7 +61,7 @@ public fun DocumentEditorUi(
 }
 
 @Composable
-public fun DocumentEditorView(
+internal fun DocumentEditorView(
     state: DocumentEditorScreen.State,
     modifier: Modifier = Modifier,
 ) {

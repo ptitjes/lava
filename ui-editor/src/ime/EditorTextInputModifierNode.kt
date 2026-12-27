@@ -28,9 +28,9 @@ import kotlinx.coroutines.launch
  * `FinishComposingTextCommand`, `DeleteSurroundingTextCommand`, etc.) directly to
  * [BaseEditorController] without mounting per-block `BasicTextField` instances.
  */
-public class EditorTextInputModifierNode(
-    public var controller: BaseEditorController<*, *, *, *>,
-    public var enabled: Boolean,
+internal class EditorTextInputModifierNode(
+    var controller: BaseEditorController<*, *, *, *>,
+    var enabled: Boolean,
 ) : Modifier.Node(), PlatformTextInputModifierNode, FocusEventModifierNode {
 
     private var isFocused: Boolean = false
@@ -54,7 +54,7 @@ public class EditorTextInputModifierNode(
         super.onDetach()
     }
 
-    public fun update(
+    fun update(
         newController: BaseEditorController<*, *, *, *>,
         newEnabled: Boolean,
     ) {
@@ -100,7 +100,7 @@ public class EditorTextInputModifierNode(
     }
 
     /** Apply a batch of platform IME [EditCommand]s to [controller]. */
-    public fun applyEditCommands(commands: List<EditCommand>) {
+    fun applyEditCommands(commands: List<EditCommand>) {
         if (!enabled || controller.mode.value != EditorMode.Edit) return
         for (cmd in commands) {
             applyEditCommand(controller, cmd)
@@ -246,7 +246,7 @@ private data class EditorTextInputElement(
 }
 
 /** Attach the single outer [EditorTextInputModifierNode] to the editor viewport container. */
-public fun Modifier.editorTextInput(
+internal fun Modifier.editorTextInput(
     controller: BaseEditorController<*, *, *, *>,
     enabled: Boolean = true,
 ): Modifier = this.then(EditorTextInputElement(controller, enabled))

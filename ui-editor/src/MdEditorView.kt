@@ -953,7 +953,7 @@ private fun handleMdHardwareKeyEvent(
  */
 @Composable
 @Suppress("LongMethod")
-public fun MdEditorPreview(
+internal fun MdEditorPreview(
     modifier: Modifier = Modifier,
     initialFirstVisibleItemIndex: Int = 0,
 ) {

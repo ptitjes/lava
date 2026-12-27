@@ -69,7 +69,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTypography
  * - Optional Stage 3 `[prefix] <IRI>` declaration pill or block-level `MDLDPayload` gutter badge.
  */
 @Composable
-public fun RichBlockRow(
+internal fun RichBlockRow(
     blockId: BlockId,
     blockIndex: Int,
     charRange: IntRange,
