@@ -7,9 +7,9 @@ apply:
   - //config/testing.module-template.yaml
 
 dependencies:
-  - //core-foundation: exported
+  - //core-foundation
   - //core-identity: exported
-  - //core-text: exported
+  - //core-text
   - $libs.kotlinx.coroutines.core
   - $libs.kotlinx.serialization.core
   - $libs.kotlinx.serialization.cbor

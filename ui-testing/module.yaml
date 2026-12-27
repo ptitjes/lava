@@ -7,6 +7,6 @@ apply:
   - //config/compose.module-template.yaml
 
 dependencies:
-  - $libs.testBalloon.framework.core: exported
-  - $libs.kotlinx.coroutines.test: exported
-  - $compose.uiTest: exported
+  - $libs.testBalloon.framework.core
+  - $libs.kotlinx.coroutines.test
+  - $compose.uiTest

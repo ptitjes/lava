@@ -7,10 +7,10 @@ apply:
   - //config/testing.module-template.yaml
 
 dependencies:
-  - //core-foundation: exported
-  - //core-text: exported
-  - //core-format: exported
-  - $libs.kuilt.crdt: exported
+  - //core-foundation
+  - //core-text
+  - //core-format
+  - $libs.kuilt.crdt
   - $libs.kotlinx.coroutines.core
   - $libs.kotlinx.collections.immutable
   - $libs.kotlinx.serialization.core

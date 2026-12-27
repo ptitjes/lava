@@ -11,18 +11,18 @@ apply:
 
 
 dependencies:
-  - //core-foundation: exported
-  - //core-identity: exported
-  - //core-settings: exported
-  - //core-sync: exported
-  - //ui-icons: exported
-  - //ui-kit: exported
-  - //ui-kit-qr: exported
-  - //ui-contracts: exported
+  - //core-foundation
+  - //core-identity
+  - //core-settings
+  - //core-sync
+  - //ui-icons
+  - //ui-kit
+  - //ui-kit-qr
+  - //ui-contracts
   - $compose.runtime
   - $compose.foundation
   - $compose.ui
-  - $libs.circuit.foundation: exported
+  - $libs.circuit.foundation
   - $libs.circuit.codegen.annotations
   - $libs.circuit.overlay
   - $libs.circuit.serialization

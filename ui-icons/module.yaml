@@ -7,4 +7,4 @@ apply:
   - //config/compose.module-template.yaml
 
 dependencies:
-  - $compose.ui: exported
+  - $compose.ui

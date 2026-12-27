@@ -7,9 +7,9 @@ apply:
   - //config/testing.module-template.yaml
 
 dependencies:
-  - //core-foundation: exported
-  - $libs.kuilt.crdt: exported
-  - $libs.kuilt.quilter: exported
+  - //core-foundation
+  - $libs.kuilt.crdt
+  - $libs.kuilt.quilter
   - $libs.kotlinx.coroutines.core
   - $libs.kotlinx.collections.immutable
   - $libs.kotlinx.serialization.core
