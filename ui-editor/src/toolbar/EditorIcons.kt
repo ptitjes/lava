@@ -10,10 +10,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.text.md.MdCalloutKind
+import io.github.ptitjes.lava.ui.icons.EditorIcons
 import io.github.ptitjes.lava.ui.kit.LavaIcon
 import io.github.ptitjes.lava.ui.kit.lavaContentColor
-
-public typealias EditorIcons = io.github.ptitjes.lava.ui.icons.EditorIcons
 
 public val LocalEditorIconSize: ProvidableCompositionLocal<Dp> = compositionLocalOf { 14.dp }
 

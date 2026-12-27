@@ -12,11 +12,11 @@ import com.slack.circuit.foundation.rememberCircuitNavigator
 import com.slack.circuit.overlay.ContentWithOverlays
 import com.slack.circuit.runtime.screen.Screen
 import dev.zacsweers.metro.createGraphFactory
+import io.github.ptitjes.lava.core.foundation.ThemeMode
 import io.github.ptitjes.lava.core.foundation.storage.LavaDatabase
 import io.github.ptitjes.lava.core.foundation.storage.PrefixedDurableStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.runtime.CoreGraph
-import io.github.ptitjes.lava.core.settings.ThemeMode
 import io.github.ptitjes.lava.net.KtorHubInceptionLookup
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.di.AppGraph

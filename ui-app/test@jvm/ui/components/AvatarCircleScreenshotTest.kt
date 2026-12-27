@@ -4,7 +4,7 @@ import androidx.compose.ui.graphics.Color
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.ui.runDesktopScreenshotTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import io.github.ptitjes.lava.ui.theme.ThemeMode
+import io.github.ptitjes.lava.core.foundation.ThemeMode
 
 val AvatarCircleScreenshotTest by testSuite {
     test("renders single initial in dark theme.") {

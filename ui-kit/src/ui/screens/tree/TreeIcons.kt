@@ -12,9 +12,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.icons.TreeIcons
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-
-public typealias TreeIcons = io.github.ptitjes.lava.ui.icons.TreeIcons
 
 @Composable
 public fun TreeAddIcon(

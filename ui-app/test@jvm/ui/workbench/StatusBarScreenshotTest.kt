@@ -9,7 +9,7 @@ import io.github.ptitjes.lava.ui.workbench.StatusBar
 import io.github.ptitjes.lava.ui.contracts.SyncStatus
 import io.github.ptitjes.lava.ui.contracts.WorkbenchOverlay
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
-import io.github.ptitjes.lava.ui.theme.ThemeMode
+import io.github.ptitjes.lava.core.foundation.ThemeMode
 
 val StatusBarScreenshotTest by testSuite {
     test("renders synced status bar with cursor and word count in dark theme.") {

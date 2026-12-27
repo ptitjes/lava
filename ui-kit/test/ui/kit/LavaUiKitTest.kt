@@ -29,7 +29,7 @@ import io.github.ptitjes.lava.ui.components.StatusBadge
 import io.github.ptitjes.lava.ui.icons.EditorIcons
 import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import io.github.ptitjes.lava.ui.theme.ThemeMode
+import io.github.ptitjes.lava.core.foundation.ThemeMode
 import io.github.ptitjes.lava.ui.util.rememberSyncedTextFieldState
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

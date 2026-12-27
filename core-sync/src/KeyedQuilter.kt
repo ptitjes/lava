@@ -7,6 +7,10 @@
 
 package io.github.ptitjes.lava.core.sync
 
+import io.github.ptitjes.lava.core.foundation.sync.DefaultKeyedQuiltCbor
+import io.github.ptitjes.lava.core.foundation.sync.EntitySyncSummary
+import io.github.ptitjes.lava.core.foundation.sync.KeyedDelta
+import io.github.ptitjes.lava.core.foundation.sync.KeyedEntityProvider
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope

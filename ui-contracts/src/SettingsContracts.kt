@@ -6,7 +6,7 @@ import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
 import com.slack.circuit.serialization.CircuitSerializable
 import dev.zacsweers.metro.AppScope
-import io.github.ptitjes.lava.core.settings.ThemeMode
+import io.github.ptitjes.lava.core.foundation.ThemeMode
 import kotlin.jvm.JvmInline
 import kotlinx.serialization.Serializable
 

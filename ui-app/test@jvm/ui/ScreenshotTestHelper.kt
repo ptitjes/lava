@@ -19,7 +19,7 @@ import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.ui.kit.LavaSurface
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import io.github.ptitjes.lava.ui.theme.ThemeMode
+import io.github.ptitjes.lava.core.foundation.ThemeMode
 import java.awt.Color
 import java.awt.image.BufferedImage
 import java.io.File

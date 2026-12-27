@@ -2,7 +2,7 @@ package io.github.ptitjes.lava
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.settings.AppearanceSettings
-import io.github.ptitjes.lava.core.settings.ThemeMode
+import io.github.ptitjes.lava.core.foundation.ThemeMode
 import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import java.nio.file.Files
 import kotlin.test.assertEquals

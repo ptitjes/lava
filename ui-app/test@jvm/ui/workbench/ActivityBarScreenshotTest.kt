@@ -5,7 +5,7 @@ import io.github.ptitjes.lava.ui.runDesktopScreenshotTest
 import io.github.ptitjes.lava.ui.contracts.ActivityItem
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.workbench.ActivityBar
-import io.github.ptitjes.lava.ui.theme.ThemeMode
+import io.github.ptitjes.lava.core.foundation.ThemeMode
 
 val ActivityBarScreenshotTest by testSuite {
     test("renders rail icon buttons with explorer selected in dark theme.") {

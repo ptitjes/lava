@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.sync
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.foundation.AccessRole
 import io.github.ptitjes.lava.core.access.DelegatedScopeLevel
 import io.github.ptitjes.lava.core.access.RootAccessPolicy
 import io.github.ptitjes.lava.core.di.createTestCoreGraph
@@ -38,6 +38,7 @@ import us.tractat.kuilt.session.Member
 import us.tractat.kuilt.session.MemberIdentity
 import us.tractat.kuilt.session.test.fakeRoomPair
 import us.tractat.kuilt.store.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.sync.DefaultKeyedQuiltCbor
 
 val AgentAttributionSyncTest by testSuite {
 

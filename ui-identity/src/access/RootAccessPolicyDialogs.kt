@@ -25,7 +25,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.foundation.AccessRole
 import io.github.ptitjes.lava.ui.contracts.ContactCardItemState
 import io.github.ptitjes.lava.ui.contracts.MemberPolicyItemState
 import io.github.ptitjes.lava.ui.kit.LavaButton

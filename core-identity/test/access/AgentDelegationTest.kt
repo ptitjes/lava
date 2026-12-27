@@ -25,6 +25,7 @@ import us.tractat.kuilt.identity.RequestOrigin
 import us.tractat.kuilt.identity.StoredPersona
 import us.tractat.kuilt.seal.SealPrivateKey
 import us.tractat.kuilt.store.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.AccessRole
 
 private data class DelegationTestActor(
     val personaStore: PersonaStore,

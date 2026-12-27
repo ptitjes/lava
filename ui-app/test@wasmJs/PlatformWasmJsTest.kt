@@ -55,12 +55,12 @@ val PlatformWasmJsTest by testSuite {
             graphHost.accessPolicyStore.grantAccess(
                 hostRoot.rootId,
                 hostIdent.userId,
-                io.github.ptitjes.lava.core.access.AccessRole.Owner,
+                io.github.ptitjes.lava.core.foundation.AccessRole.Owner,
             )
             graphHost.accessPolicyStore.grantAccess(
                 hostRoot.rootId,
                 joinerIdent.userId,
-                io.github.ptitjes.lava.core.access.AccessRole.Editor,
+                io.github.ptitjes.lava.core.foundation.AccessRole.Editor,
             )
             val inviteUri = graphHost.syncCoordinator.hostSharedRoot(hostRoot.rootId)
             val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))

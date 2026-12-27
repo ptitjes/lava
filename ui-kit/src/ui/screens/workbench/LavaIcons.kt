@@ -12,9 +12,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.icons.LavaIcons
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-
-public typealias LavaIcons = io.github.ptitjes.lava.ui.icons.LavaIcons
 
 public val LavaLogoImageVector: ImageVector
     get() = io.github.ptitjes.lava.ui.icons.LavaLogoImageVector

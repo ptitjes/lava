@@ -2,7 +2,7 @@ package io.github.ptitjes.lava.ui.components
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.ui.runDesktopScreenshotTest
-import io.github.ptitjes.lava.ui.theme.ThemeMode
+import io.github.ptitjes.lava.core.foundation.ThemeMode
 
 val StatusBannerScreenshotTest by testSuite {
     test("renders idle status banner with icon in dark theme.") {

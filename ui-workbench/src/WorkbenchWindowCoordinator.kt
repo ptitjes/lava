@@ -9,7 +9,7 @@ import io.github.ptitjes.lava.core.document.DocumentLease
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
-import io.github.ptitjes.lava.core.settings.ThemeMode
+import io.github.ptitjes.lava.core.foundation.ThemeMode
 import io.github.ptitjes.lava.ui.contracts.AppLifecycle
 import io.github.ptitjes.lava.ui.contracts.DetachedWindow
 import io.github.ptitjes.lava.ui.contracts.DockQuadrant

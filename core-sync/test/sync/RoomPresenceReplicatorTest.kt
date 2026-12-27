@@ -32,6 +32,7 @@ import us.tractat.kuilt.session.Member
 import us.tractat.kuilt.session.MemberIdentity
 import us.tractat.kuilt.session.test.FakeRoom
 import us.tractat.kuilt.session.test.fakeRoomPair
+import io.github.ptitjes.lava.core.foundation.sync.DefaultKeyedQuiltCbor
 
 private fun wireFakeRoomsForPresence(
     roomA: FakeRoom,

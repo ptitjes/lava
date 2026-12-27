@@ -24,6 +24,7 @@ import us.tractat.kuilt.identity.IdentityInternalApi
 import us.tractat.kuilt.identity.PublishedRevocations
 import us.tractat.kuilt.identity.RevocationList
 import us.tractat.kuilt.store.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.AccessRole
 
 val AccessPolicyStoreTest by testSuite {
     testSuite("Access policy persistence, mutations, and events") {

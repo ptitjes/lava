@@ -1,9 +1,9 @@
 package io.github.ptitjes.lava.ui.identity.access
 
-import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.access.DelegatedScopeLevel
 import io.github.ptitjes.lava.core.access.LavaDelegatedScopes
 import io.github.ptitjes.lava.core.access.RootAccessPolicyState
+import io.github.ptitjes.lava.core.foundation.AccessRole
 import io.github.ptitjes.lava.ui.contracts.AgentDelegationItemState
 import io.github.ptitjes.lava.ui.contracts.ContactCardItemState
 import io.github.ptitjes.lava.ui.contracts.MemberPolicyItemState

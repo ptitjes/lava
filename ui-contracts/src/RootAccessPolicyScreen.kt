@@ -5,10 +5,10 @@ import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
 import com.slack.circuit.serialization.CircuitSerializable
 import dev.zacsweers.metro.AppScope
-import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.access.DelegatedScopeLevel
 import io.github.ptitjes.lava.core.access.KeyRatchetState
 import io.github.ptitjes.lava.core.access.RootAccessPolicyState
+import io.github.ptitjes.lava.core.foundation.AccessRole
 import io.github.ptitjes.lava.core.foundation.RootId
 import us.tractat.kuilt.identity.Delegation
 import us.tractat.kuilt.identity.Grant

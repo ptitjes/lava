@@ -15,9 +15,9 @@ public val StoreCbor: Cbor = Cbor { ignoreUnknownKeys = true }
 public object DurableStoreKeys {
     public const val ROOT_SYNC_METADATA_PREFIX: String = "sync/roots/"
 
-    public val IdentityDeviceKey: StoreKey = StoreKey("identity/device-key.enc")
+    private val IdentityDeviceKey: StoreKey = StoreKey("identity/device-key.enc")
 
-    public val KeyringContacts: StoreKey = StoreKey("keyring/contacts.crdt")
+    private val KeyringContacts: StoreKey = StoreKey("keyring/contacts.crdt")
 
     public fun rootTree(rootId: RootId): StoreKey = StoreKey("roots/${rootId.value}/tree.crdt")
 

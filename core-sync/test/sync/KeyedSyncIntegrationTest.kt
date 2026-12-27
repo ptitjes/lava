@@ -2,7 +2,7 @@ package io.github.ptitjes.lava.core.sync
 import io.github.ptitjes.lava.core.text.Document
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.foundation.AccessRole
 import io.github.ptitjes.lava.core.di.createTestCoreGraph
 import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
