@@ -26,7 +26,7 @@ private data class CommitSigningEnvelope(
 internal object CommitSigning {
     private val hasher = CryptographyProvider.Default.get(SHA256).hasher()
 
-    public suspend fun signableBytes(
+    private suspend fun signableBytes(
         rootId: RootId,
         key: RootSyncKey,
         payload: ByteArray,

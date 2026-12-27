@@ -19,7 +19,7 @@ public object WrapperProjection {
      * preceding visible block's wrapper container at [depth] strictly by comparing
      * `wrappers[depth].id`.
      */
-    public fun continuesAtDepth(
+    private fun continuesAtDepth(
         previousWrappers: List<MdBlockWrapper>?,
         currentWrappers: List<MdBlockWrapper>,
         depth: Int,

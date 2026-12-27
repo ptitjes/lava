@@ -208,7 +208,7 @@ internal object P256RecoveryKeyDerivation {
      * unsigned limbs in little-endian order.
      */
     @Suppress("TooManyFunctions")
-    internal class BigInt(val limbs: IntArray) : Comparable<BigInt> {
+    private class BigInt(val limbs: IntArray) : Comparable<BigInt> {
 
         fun isZero(): Boolean = limbs.isEmpty() || limbs.all { it == 0 }
 

@@ -671,7 +671,7 @@ public object MarkdownCodec {
         return blocks
     }
 
-    internal fun extractCalloutKind(alertNode: ASTNode, sourceText: String): MdCalloutKind {
+    private fun extractCalloutKind(alertNode: ASTNode, sourceText: String): MdCalloutKind {
         val rawTitle =
             alertNode
                 .findChildOfType(GFMTokenTypes.ALERT_TITLE)
@@ -693,7 +693,7 @@ public object MarkdownCodec {
         }
     }
 
-    internal fun extractListItemWrapper(
+    private fun extractListItemWrapper(
         listItemNode: ASTNode,
         sourceText: String,
     ): MdBlockWrapper.ListItem {
@@ -728,7 +728,7 @@ public object MarkdownCodec {
         )
     }
 
-    internal fun headingLevelOf(type: IElementType): Int =
+    private fun headingLevelOf(type: IElementType): Int =
         when (type) {
             MarkdownElementTypes.ATX_1,
             MarkdownElementTypes.SETEXT_1 -> 1
@@ -741,7 +741,7 @@ public object MarkdownCodec {
             else -> 1
         }
 
-    internal fun trimInlineChildren(children: List<ASTNode>): List<ASTNode> {
+    private fun trimInlineChildren(children: List<ASTNode>): List<ASTNode> {
         var from = 0
         while (
             from < children.size &&
@@ -761,7 +761,7 @@ public object MarkdownCodec {
         return children.subList(from, to)
     }
 
-    internal fun extractCodeFenceBody(node: ASTNode, sourceText: String): String {
+    private fun extractCodeFenceBody(node: ASTNode, sourceText: String): String {
         val firstEolIdx = node.children.indexOfFirst { it.type == MarkdownTokenTypes.EOL }
         if (firstEolIdx < 0) return ""
         var endIdxExclusive = node.children.size
@@ -798,7 +798,7 @@ public object MarkdownCodec {
         return sb.toString()
     }
 
-    internal fun extractIndentedCodeBlockBody(node: ASTNode, sourceText: String): String {
+    private fun extractIndentedCodeBlockBody(node: ASTNode, sourceText: String): String {
         var endIdxExclusive = node.children.size
         while (
             endIdxExclusive > 0 && node.children[endIdxExclusive - 1].type == MarkdownTokenTypes.EOL
@@ -1012,7 +1012,7 @@ public object MarkdownCodec {
         return sb.toString() to spans
     }
 
-    internal fun trimMatchingDelimiterChildren(
+    private fun trimMatchingDelimiterChildren(
         children: List<ASTNode>,
         delimiterType: IElementType,
     ): List<ASTNode> {
@@ -1030,7 +1030,7 @@ public object MarkdownCodec {
         return if (left <= right) children.subList(left, right + 1) else emptyList()
     }
 
-    internal fun extractCodeSpanContent(codeSpanNode: ASTNode, sourceText: String): String {
+    private fun extractCodeSpanContent(codeSpanNode: ASTNode, sourceText: String): String {
         if (codeSpanNode.children.size < 2) return ""
         val raw =
             codeSpanNode.children.subList(1, codeSpanNode.children.size - 1).joinToString("") {
@@ -1440,7 +1440,7 @@ internal object MarkdownSerializer {
         return if (prevIsList && currIsList) "\n" else "\n\n"
     }
 
-    internal fun serializeInlineSpans(
+    private fun serializeInlineSpans(
         plainText: String,
         blockStartOffset: Int,
         spans: List<SpanRange<MdSpan>>,

@@ -316,8 +316,8 @@ public data class PairingHandshake(
  */
 public object PairingProtocol {
     public val PAIRING_INFO: ByteArray = "lava:pairing:v1".encodeToByteArray()
-    public val SAS_INFO: ByteArray = "lava:pairing:v1:sas".encodeToByteArray()
-    public val ENCRYPTION_INFO: ByteArray = "lava:pairing:v1:encryption".encodeToByteArray()
+    private val SAS_INFO: ByteArray = "lava:pairing:v1:sas".encodeToByteArray()
+    private val ENCRYPTION_INFO: ByteArray = "lava:pairing:v1:encryption".encodeToByteArray()
 
     /** Derive a 32-byte key from shared secret using HKDF-SHA-256. */
     public suspend fun deriveKey(

@@ -23,8 +23,8 @@ public enum class PresenceLifecycleState(public val opacity: Float) {
 
 /** Computes deterministic presence lifecycle transitions. */
 public object PresenceLifecycleCalculator {
-    public const val IDLE_THRESHOLD_MS: Long = 10_000L
-    public const val AWAY_THRESHOLD_MS: Long = 60_000L
+    private const val IDLE_THRESHOLD_MS: Long = 10_000L
+    private const val AWAY_THRESHOLD_MS: Long = 60_000L
 
     public fun computeState(
         lastActiveTimestamp: Long,
@@ -61,7 +61,7 @@ public object PresenceBadgeState {
 
 /** Spring motion and coordinate transition configuration and evaluation. */
 public object PresenceCaretMotion {
-    public const val JUMP_CROSS_FADE_THRESHOLD_DP: Float = 500f
+    private const val JUMP_CROSS_FADE_THRESHOLD_DP: Float = 500f
     public const val CROSS_FADE_DURATION_MS: Long = 150L
 
     public enum class TransitionMode {

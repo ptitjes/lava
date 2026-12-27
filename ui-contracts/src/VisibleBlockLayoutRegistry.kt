@@ -69,7 +69,7 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
     public var layoutRevision: Int by mutableIntStateOf(0)
         private set
 
-    public val visibleBlocks: Collection<VisibleBlockLayout>
+    private val visibleBlocks: Collection<VisibleBlockLayout>
         get() = blocks.values.filter { it.canvasCoordinates.isAttached }
 
     public val viewportBoundsInWindow: Rect?
