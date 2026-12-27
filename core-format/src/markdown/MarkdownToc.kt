@@ -38,7 +38,7 @@ public fun slugifyHeadingTitle(title: String): String =
  * Extract the flat ordered list of [TocEntry] headings from any [RichTextRope] whose block
  * attributes carry or project [MdBlock].
  */
-public fun <B> RichTextRope<B, *>.tocWith(
+private fun <B> RichTextRope<B, *>.tocWith(
     extractBlockAttributes: (B) -> MdBlock,
 ): List<TocEntry> {
     val result = ArrayList<TocEntry>()

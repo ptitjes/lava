@@ -58,7 +58,7 @@ import io.github.ptitjes.lava.ui.screens.workbench.SearchIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.util.rememberSyncedTextFieldState
 
-public fun buildHighlightedAnnotatedString(
+private fun buildHighlightedAnnotatedString(
     text: String,
     highlightColor: Color,
 ): AnnotatedString {

@@ -95,7 +95,7 @@ internal fun rememberPickerSheetState(): PickerSheetState {
  * desktop) allowing the user to pick or unselect Heading levels 1 through 6.
  */
 @Composable
-public fun EditorHeadingPickerButton(
+private fun EditorHeadingPickerButton(
     activeHeadingLevel: Int?,
     onSelectHeading: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -177,7 +177,7 @@ private fun HeadingOptionRow(label: String, level: Int?, isSelected: Boolean) {
  * desktop) allowing the user to pick or unselect a list type (Bullet, Ordered, Task).
  */
 @Composable
-public fun EditorListPickerButton(
+private fun EditorListPickerButton(
     activeListKind: MdListKind?,
     onSelectList: (MdListKind) -> Unit,
     modifier: Modifier = Modifier,
@@ -250,7 +250,7 @@ private fun ListKindIcon(
  * desktop) allowing the user to pick any [MdCalloutKind] admonition wrapper.
  */
 @Composable
-public fun EditorCalloutPickerButton(
+private fun EditorCalloutPickerButton(
     activeCalloutKind: MdCalloutKind?,
     onSelectCallout: (MdCalloutKind) -> Unit,
     modifier: Modifier = Modifier,

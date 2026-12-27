@@ -12,7 +12,7 @@ import io.github.ptitjes.lava.core.tree.navigation.NavigationHistoryManager
 import io.github.ptitjes.lava.ui.utils.retain
 
 /** Immutable snapshot of active navigation coordinates and history stack flags. */
-public data class NavigationCoordinates(
+private data class NavigationCoordinates(
     val rootId: String? = null,
     val docId: String? = null,
     val heading: String? = null,

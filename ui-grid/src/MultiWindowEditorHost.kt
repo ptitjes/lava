@@ -95,7 +95,7 @@ internal fun MultiWindowEditorHost(
 }
 
 @Composable
-public fun DetachedFloatingWindowView(
+private fun DetachedFloatingWindowView(
     window: DetachedWindow,
     targetLeafId: String,
     eventSink: (EditorGridScreen.Event) -> Unit,

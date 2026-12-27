@@ -78,7 +78,7 @@ public fun RootAccessPolicyUi(
 }
 
 @Composable
-public fun RootAccessPolicyContent(
+private fun RootAccessPolicyContent(
     state: RootAccessPolicyScreen.State,
     modifier: Modifier = Modifier,
 ) {

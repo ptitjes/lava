@@ -42,7 +42,7 @@ public interface DeviceIdentity {
     }
 }
 
-public class LavaDeviceIdentity(
+private class LavaDeviceIdentity(
     override val deviceKey: DeviceKey,
     override val replicaId: ReplicaId,
 ) : DeviceIdentity
@@ -54,7 +54,7 @@ public suspend fun DeviceIdentity(deviceKey: DeviceKey): DeviceIdentity =
     )
 
 /** Deterministically derives a 16-character lowercase hex [ReplicaId] from [DidKey]. */
-public suspend fun DidKey.toReplicaId(): ReplicaId {
+private suspend fun DidKey.toReplicaId(): ReplicaId {
     val hash = CryptographyProvider.Default.get(SHA256).hasher().hash(value.encodeToByteArray())
     return ReplicaId(hash.toHexString().take(16).lowercase())
 }

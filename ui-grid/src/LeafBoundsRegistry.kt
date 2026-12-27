@@ -11,7 +11,7 @@ import io.github.ptitjes.lava.ui.contracts.DockQuadrant
  * Calculates which [DockQuadrant] a relative pointer offset falls into within a pane of the given
  * [size].
  */
-public fun calculateDockQuadrant(offset: Offset, size: IntSize): DockQuadrant {
+private fun calculateDockQuadrant(offset: Offset, size: IntSize): DockQuadrant {
     if (size.width <= 0 || size.height <= 0) return DockQuadrant.CENTER
     val xRatio = offset.x / size.width.toFloat()
     val yRatio = offset.y / size.height.toFloat()

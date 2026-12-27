@@ -60,7 +60,7 @@ public fun NetworkDiagnosticsUi(
 }
 
 @Composable
-public fun NetworkDiagnosticsContent(
+private fun NetworkDiagnosticsContent(
     state: NetworkDiagnosticsScreen.State,
     modifier: Modifier = Modifier,
 ) {

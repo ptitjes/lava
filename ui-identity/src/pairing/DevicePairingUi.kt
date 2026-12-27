@@ -295,7 +295,7 @@ private fun DevicePairingWorkflowDialog(
 }
 
 @Composable
-public fun CurrentDeviceNameHeaderCard(
+private fun CurrentDeviceNameHeaderCard(
     deviceName: String,
     onUpdateDeviceName: (String) -> Unit,
     modifier: Modifier = Modifier,

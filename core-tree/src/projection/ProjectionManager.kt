@@ -37,7 +37,7 @@ import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.store.DurableStore
 
 /** Metadata about a document collected from tree projections. */
-public data class ProjectedDocMeta(
+private data class ProjectedDocMeta(
     public val rootId: RootId,
     public val title: String,
     public val docTypeId: DocTypeId,
