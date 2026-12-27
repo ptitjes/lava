@@ -2,7 +2,7 @@
 
 Authoritative entrypoint for **non-mechanical judgement calls** during implementation and `/code-review`.
 
-> **Mechanical rules** (code formatting via `ktfmt`, direct Material 3 / `testTag` / `runBlocking` / `runComposeUiTest` import restrictions, and bans on debug `println`, `Dispatchers.Unconfined`, unsuppressed `catch (...: Throwable)`, and `InMemoryMeshLoom` type-checks in production code) are enforced automatically by `./kotlin check` (Detekt + `ktfmtCheck`) and are intentionally not duplicated here.
+> **Mechanical rules** (code formatting via `ktfmt`, direct Material 3 / `testTag` / `runBlocking` / `runComposeUiTest` import restrictions, and bans on debug `println`, `Dispatchers.Unconfined`, unsuppressed `catch (...: Throwable)`, and `InMemoryMeshLoom` type-checks in production code) are enforced automatically by `./kotlin check` (Detekt + `ktfmtCheck`) and are intentionally not duplicated here. Kotlin explicit API mode (`settings.kotlin.explicitApi: strict` in `config/common.module-template.yaml`, rolling out gradually from a temporary `warning` default) applies to all 22 `core-*` and `ui-*` library modules (`app/*` entrypoints stay `disable`; `build-logic/*` is outside the template), with any toolchain-blocked module pinned to `warning` with a tracked issue rather than blocking the shared flip and new opt-outs (`disable`) reviewed manually.
 
 ## Judgement-Call Standards
 
