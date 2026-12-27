@@ -1,8 +1,8 @@
 package io.github.ptitjes.lava.ui.testing
 
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.v2.runComposeUiTest
 import de.infix.testBalloon.framework.core.Test
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.TestFixture
@@ -10,7 +10,8 @@ import de.infix.testBalloon.framework.core.TestSuiteScope
 import de.infix.testBalloon.framework.shared.TestElementName
 import de.infix.testBalloon.framework.shared.TestRegistering
 import kotlin.jvm.JvmName
-import kotlinx.coroutines.test.TestResult
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineExceptionHandler
 
 /**
  * Configures a TestBalloon suite that depends on Compose UI (`composeUiTest`) or Compose Runtime
@@ -25,18 +26,24 @@ import kotlinx.coroutines.test.TestResult
 expect fun TestConfig.composeUiTest(): TestConfig
 
 /**
- * Suspends until a [TestResult] returned by `runComposeUiTest` finishes executing.
- *
- * On JVM, Android, and iOS, [TestResult] is `Unit` and the test has already completed
- * synchronously. On WasmJS, [TestResult] is a JavaScript `Promise` that must be awaited inside a
- * TestBalloon suspending `test { ... }` block so async work completes and assertion failures
- * surface directly as test failures instead of unhandled page rejections.
+ * Executes a Compose UI test inside a TestBalloon [Test.ExecutionScope], forwarding the scope's
+ * coroutine context (without [CoroutineExceptionHandler]) and timeout on platforms that support it,
+ * running on the startup UI thread worker on iOS to avoid deadlocking with TestBalloon's top-level
+ * `runBlocking`, and awaiting the returned JavaScript `Promise` on WasmJS.
  */
-internal expect suspend fun TestResult.awaitCompletion()
+@OptIn(ExperimentalTestApi::class)
+internal expect suspend fun Test.ExecutionScope.runComposeTest(
+    config: ComposeUiTestConfig =
+        ComposeUiTestConfig(
+            runTestContext = coroutineContext.minusKey(CoroutineExceptionHandler.Key),
+            testTimeout = testTimeout ?: 60.seconds,
+        ),
+    action: suspend ComposeUiTest.() -> Unit,
+)
 
 /**
  * Registers a Compose UI test inside a [TestSuiteScope], applying [TestConfig.composeUiTest]
- * automatically and awaiting `runComposeUiTest`'s [TestResult] (required on WasmJS).
+ * automatically and delegating execution to [runComposeTest].
  */
 @OptIn(ExperimentalTestApi::class)
 @TestRegistering
@@ -46,14 +53,14 @@ fun TestSuiteScope.composeUiTest(
     action: suspend ComposeUiTest.() -> Unit,
 ) {
     test(name = name, testConfig = testConfig.composeUiTest()) {
-        runComposeUiTest { action() }.awaitCompletion()
+        runComposeTest { action() }
     }
 }
 
 /**
  * Registers a Compose UI test inside a test-level [TestFixture.Scope] configured with
- * `asParameterForEach`, applying [TestConfig.composeUiTest] automatically and awaiting
- * `runComposeUiTest`'s [TestResult].
+ * `asParameterForEach`, applying [TestConfig.composeUiTest] automatically and delegating execution
+ * to [runComposeTest].
  */
 @OptIn(ExperimentalTestApi::class)
 @TestRegistering
@@ -64,14 +71,14 @@ fun <Value> TestFixture.Scope<suspend Test.ExecutionScope.(value: Value) -> Unit
     action: suspend ComposeUiTest.(value: Value) -> Unit,
 ) {
     test(name = name, testConfig = testConfig.composeUiTest()) { value ->
-        runComposeUiTest { action(value) }.awaitCompletion()
+        runComposeTest { action(value) }
     }
 }
 
 /**
  * Registers a Compose UI test inside a test-level [TestFixture.Scope] configured with
- * `asContextForEach`, applying [TestConfig.composeUiTest] automatically and awaiting
- * `runComposeUiTest`'s [TestResult].
+ * `asContextForEach`, applying [TestConfig.composeUiTest] automatically and delegating execution to
+ * [runComposeTest].
  */
 @OptIn(ExperimentalTestApi::class)
 @TestRegistering
@@ -82,7 +89,10 @@ fun <Value> TestFixture.Scope<suspend Value.(testExecutionScope: Test.ExecutionS
     testConfig: TestConfig = TestConfig,
     action: suspend Value.(composeUiTest: ComposeUiTest) -> Unit,
 ) {
-    test(name = name, testConfig = testConfig.composeUiTest()) { _ ->
-        runComposeUiTest { action(this) }.awaitCompletion()
+    test(name = name, testConfig = testConfig.composeUiTest()) { testExecutionScope ->
+        val fixture = this
+        with(testExecutionScope) {
+            runComposeTest { fixture.action(this) }
+        }
     }
 }
