@@ -67,12 +67,12 @@ import org.intellij.markdown.parser.sequentialparsers.impl.LinkParserUtil
 import us.tractat.kuilt.crdt.ReplicaId
 
 /** Custom `org.jetbrains:markdown` token and element types for Lava's Stage 3 MD-LD flavour. */
-internal object MdLdTokenTypes {
+private object MdLdTokenTypes {
     val LBRACE: IElementType = MarkdownElementType("{", true)
     val RBRACE: IElementType = MarkdownElementType("}", true)
 }
 
-internal object MdLdElementTypes {
+private object MdLdElementTypes {
     val PREFIX_DECLARATION: IElementType = MarkdownElementType("PREFIX_DECLARATION")
     val LD_ATTRIBUTES: IElementType = MarkdownElementType("LD_ATTRIBUTES")
     val LEGACY_CLOSE: IElementType = MarkdownElementType("LEGACY_CLOSE")
@@ -80,7 +80,7 @@ internal object MdLdElementTypes {
 }
 
 /** Single-line marker block for MD-LD `[prefix] <namespaceIri>` prefix declarations. */
-internal class MdLdPrefixMarkerBlock(
+private class MdLdPrefixMarkerBlock(
     myConstraints: MarkdownConstraints,
     marker: ProductionHolder.Marker,
 ) : MarkerBlockImpl(myConstraints, marker) {
@@ -111,7 +111,7 @@ internal class MdLdPrefixMarkerBlock(
  * Block provider recognizing `[prefix] <namespaceIri>` lines ahead of paragraph and link reference
  * providers.
  */
-internal class MdLdPrefixMarkerBlockProvider : MarkerBlockProvider<MarkerProcessor.StateInfo> {
+private class MdLdPrefixMarkerBlockProvider : MarkerBlockProvider<MarkerProcessor.StateInfo> {
     override fun createMarkerBlocks(
         pos: LookaheadText.Position,
         productionHolder: ProductionHolder,
@@ -141,7 +141,7 @@ internal class MdLdPrefixMarkerBlockProvider : MarkerBlockProvider<MarkerProcess
  * [MdLdTokenTypes.RBRACE] outside backtick tokens so MD-LD `{...}` blocks align on exact token
  * boundaries in [TokensCache].
  */
-internal class MdLdGeneratedLexer(
+private class MdLdGeneratedLexer(
     private val delegate: GeneratedLexer = _GFMLexer(),
 ) : GeneratedLexer {
     private var buffer: CharSequence = ""
@@ -211,7 +211,7 @@ internal class MdLdGeneratedLexer(
  * Sequential parser recognizing MD-LD `{...}` attribute blocks ([MdLdElementTypes.LD_ATTRIBUTES])
  * and legacy `{/}` close markers ([MdLdElementTypes.LEGACY_CLOSE]).
  */
-internal class MdLdAttributesSequentialParser : SequentialParser {
+private class MdLdAttributesSequentialParser : SequentialParser {
     override fun parse(
         tokens: TokensCache,
         rangesToGlue: List<IntRange>,
@@ -268,7 +268,7 @@ internal class MdLdAttributesSequentialParser : SequentialParser {
  * Sequential parser recognizing `[carrier]` brackets that are immediately followed by a valid
  * `{...}` MD-LD attribute block, delegating the inner carrier range to subsequent inline parsers.
  */
-internal class MdLdBracketCarrierParser : SequentialParser {
+private class MdLdBracketCarrierParser : SequentialParser {
     override fun parse(
         tokens: TokensCache,
         rangesToGlue: List<IntRange>,
@@ -330,7 +330,7 @@ internal class MdLdBracketCarrierParser : SequentialParser {
  * Marker processor for Lava's Stage 3 MD-LD flavour extending [LavaGfmMarkerProcessor] with
  * [MdLdPrefixMarkerBlockProvider].
  */
-internal class MdLdMarkerProcessor(
+private class MdLdMarkerProcessor(
     productionHolder: ProductionHolder,
     constraintsBase: CommonMarkdownConstraints,
 ) : LavaGfmMarkerProcessor(productionHolder, constraintsBase) {
@@ -352,7 +352,7 @@ internal class MdLdMarkerProcessor(
  * [MdLdMarkerProcessor], [MdLdGeneratedLexer], [MdLdAttributesSequentialParser], and
  * [MdLdBracketCarrierParser].
  */
-internal class MdLdFlavourDescriptor : LavaGfmFlavourDescriptor() {
+private class MdLdFlavourDescriptor : LavaGfmFlavourDescriptor() {
     override val markerProcessorFactory: MarkerProcessorFactory = MdLdMarkerProcessor.Factory
 
     override fun createInlinesLexer(): MarkdownLexer = MarkdownLexer(MdLdGeneratedLexer())
@@ -699,7 +699,7 @@ public object MDLDAttributeGrammar {
  *   `` `carrier` {...}``, `[label](url) {...}`)
  * - Legacy `{=IRI}carrier{/}` compatibility
  */
-internal typealias ParsedMdLdInlineSpan = ParsedRichSpan<MdLdSpan>
+private typealias ParsedMdLdInlineSpan = ParsedRichSpan<MdLdSpan>
 
 internal typealias ParsedMdLdBlock = ParsedRichBlock<MdLdBlock, MdLdSpan>
 

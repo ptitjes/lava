@@ -14,7 +14,7 @@ import java.awt.GraphicsEnvironment
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-internal fun clampWindowBounds(
+private fun clampWindowBounds(
     bounds: WindowBounds?,
     defaultWidth: Int = 1280,
     defaultHeight: Int = 820,

@@ -469,7 +469,7 @@ private fun buildThumbnailHeadingStyles(
     }
 }
 
-internal fun thumbnailCalloutAccentColor(kind: MdCalloutKind, colors: LavaColors): Color =
+private fun thumbnailCalloutAccentColor(kind: MdCalloutKind, colors: LavaColors): Color =
     when (kind) {
         MdCalloutKind.Note -> colors.accentPrimary
         MdCalloutKind.Tip -> colors.syncSynced

@@ -64,7 +64,7 @@ import org.intellij.markdown.parser.sequentialparsers.impl.InlineLinkParser
 import us.tractat.kuilt.crdt.ReplicaId
 
 /** Custom `org.jetbrains:markdown` AST element types for Lava's Stage 2 Markdown flavour. */
-internal object LavaMarkdownElementTypes {
+private object LavaMarkdownElementTypes {
     val UNDERLINE: IElementType = MarkdownElementType("UNDERLINE")
     val HIGHLIGHT: IElementType = MarkdownElementType("HIGHLIGHT")
 }
@@ -73,7 +73,7 @@ internal object LavaMarkdownElementTypes {
  * GFM alert/callout marker provider supporting `[!NOTE]`, `[!TIP]`, `[!INFO]`, `[!IMPORTANT]`,
  * `[!WARNING]`, `[!DANGER]`, and `[!CAUTION]`.
  */
-internal class LavaCalloutMarkerProvider : MarkerBlockProvider<MarkerProcessor.StateInfo> {
+private class LavaCalloutMarkerProvider : MarkerBlockProvider<MarkerProcessor.StateInfo> {
     override fun createMarkerBlocks(
         pos: LookaheadText.Position,
         productionHolder: ProductionHolder,
@@ -185,7 +185,7 @@ internal class UnderlineTagParser : SequentialParser {
  * Sequential inline parser matching `<mark>...</mark>` and `<mark data-color="...">...</mark>` HTML
  * tag pairs and delegating the interior range to subsequent sequential parsers.
  */
-internal class HighlightTagParser : SequentialParser {
+private class HighlightTagParser : SequentialParser {
     override fun parse(
         tokens: TokensCache,
         rangesToGlue: List<IntRange>,
