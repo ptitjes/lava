@@ -28,8 +28,6 @@ dependencies@android:
   - $libs.androidx.activity.compose
 
 settings:
-  kotlin:
-    explicitApi: strict
   compose:
     resources:
       packageName: io.github.ptitjes.lava.resources

@@ -24,7 +24,6 @@ dependencies@android:
 
 settings:
   kotlin:
-    explicitApi: strict
     serialization: enabled
     optIns:
       - kotlinx.serialization.ExperimentalSerializationApi

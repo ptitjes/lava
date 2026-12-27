@@ -55,10 +55,6 @@ dependencies@android:
 dependencies@ios: 
   - $libs.kuilt.nw
 
-settings:
-  kotlin:
-    explicitApi: strict
-
 test-dependencies:
   - //ui-testing
   - $libs.circuit.test
