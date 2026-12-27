@@ -339,7 +339,7 @@ internal class RoomPresenceReplicator(
         public const val TAG_PRESENCE: Byte = 0x01
         public const val ACTIVE_HEARTBEAT_MS: Long = 100L
         public const val IDLE_HEARTBEAT_MS: Long = 15_000L
-        public const val ACTIVE_WINDOW_MS: Long = 2_000L
+        private const val ACTIVE_WINDOW_MS: Long = 2_000L
         public const val DEFAULT_TTL_MS: Long = 30_000L
     }
 }

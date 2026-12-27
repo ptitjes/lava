@@ -1077,7 +1077,7 @@ public object MDLDCodec {
         return sb.toString() to spans
     }
 
-    internal fun serializeMdLdInlineSpans(
+    private fun serializeMdLdInlineSpans(
         plainText: String,
         blockStartOffset: Int,
         spans: List<SpanRange<MdLdSpan>>,
@@ -1224,8 +1224,8 @@ public fun MdLdRichTextEditor.insertMdLd(
 public object QuadExtractor {
 
     public const val RDF_TYPE: String = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
-    public const val RDFS_LABEL: String = "http://www.w3.org/2000/01/rdf-schema#label"
-    public const val RDFS_COMMENT: String = "http://www.w3.org/2000/01/rdf-schema#comment"
+    private const val RDFS_LABEL: String = "http://www.w3.org/2000/01/rdf-schema#label"
+    private const val RDFS_COMMENT: String = "http://www.w3.org/2000/01/rdf-schema#comment"
 
     public val BUILT_IN_PREFIXES: Map<String, String> =
         mapOf(

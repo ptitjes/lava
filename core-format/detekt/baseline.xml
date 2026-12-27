@@ -6,7 +6,7 @@
     <ID>CyclomaticComplexMethod:MDLDCodec.kt:MDLDAttributeGrammar$private fun isCurieOrPropertyToken: Boolean</ID>
     <ID>CyclomaticComplexMethod:MDLDCodec.kt:MDLDAttributeGrammar$public fun formatAttributes: String</ID>
     <ID>CyclomaticComplexMethod:MDLDCodec.kt:MDLDAttributeGrammar$public fun parseAttributes: MdLdPayload?</ID>
-    <ID>CyclomaticComplexMethod:MDLDCodec.kt:MDLDCodec$internal fun serializeMdLdInlineSpans: String</ID>
+    <ID>CyclomaticComplexMethod:MDLDCodec.kt:MDLDCodec$private fun serializeMdLdInlineSpans: String</ID>
     <ID>CyclomaticComplexMethod:MDLDCodec.kt:MDLDCodec$private fun extractMdLdBlockAndInlines: Triple&lt;MdLdPayload?, String, List&lt;ParsedMdLdInlineSpan&gt;&gt;</ID>
     <ID>CyclomaticComplexMethod:MDLDCodec.kt:MDLDCodec$private fun extractMdLdInlineNodes: Pair&lt;String, List&lt;ParsedMdLdInlineSpan&gt;&gt;</ID>
     <ID>CyclomaticComplexMethod:MDLDCodec.kt:QuadExtractor$private fun computeSingleTargetQuads: List&lt;Quad&gt;</ID>
@@ -17,7 +17,7 @@
     <ID>LongMethod:FragmentResolver.kt:FragmentResolver$public fun resolve: FragmentResolution?</ID>
     <ID>LongMethod:MDLDCodec.kt:MDLDAttributeGrammar$public fun parseAttributes: MdLdPayload?</ID>
     <ID>LongMethod:MDLDCodec.kt:MDLDCodec$fun walk</ID>
-    <ID>LongMethod:MDLDCodec.kt:MDLDCodec$internal fun serializeMdLdInlineSpans: String</ID>
+    <ID>LongMethod:MDLDCodec.kt:MDLDCodec$private fun serializeMdLdInlineSpans: String</ID>
     <ID>LongMethod:MDLDCodec.kt:MDLDCodec$private fun extractMdLdBlockAndInlines: Triple&lt;MdLdPayload?, String, List&lt;ParsedMdLdInlineSpan&gt;&gt;</ID>
     <ID>LongMethod:MDLDCodec.kt:MDLDCodec$public fun parseMdLdBlocks: List&lt;ParsedMdLdBlock&gt;</ID>
     <ID>LongMethod:MDLDCodec.kt:QuadExtractor$fun processPayload</ID>

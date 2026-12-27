@@ -676,7 +676,7 @@ internal abstract class BTreeBaseTextRope<
             return Triple(tree, idToTag, compactPos)
         }
 
-        internal fun <V> extractCompactPositions(baseSequence: Fugue<V>): Map<FugueId, FugueId> {
+        private fun <V> extractCompactPositions(baseSequence: Fugue<V>): Map<FugueId, FugueId> {
             var map: HashMap<FugueId, FugueId>? = null
             for (op in baseSequence.operations()) {
                 if (op is FugueOp.Compact && op.positions.isNotEmpty()) {

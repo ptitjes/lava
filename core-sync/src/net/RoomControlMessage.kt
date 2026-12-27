@@ -21,9 +21,9 @@ internal sealed interface RoomControlMessage {
     public data class HostSteppingDown(public val higherPriority: Int) : RoomControlMessage
 
     public companion object {
-        public const val CONTROL_TAG: Byte = 0xFE.toByte()
-        public const val TYPE_PRIORITY_ANNOUNCEMENT: Byte = 0x01
-        public const val TYPE_HOST_STEPPING_DOWN: Byte = 0x02
+        private const val CONTROL_TAG: Byte = 0xFE.toByte()
+        private const val TYPE_PRIORITY_ANNOUNCEMENT: Byte = 0x01
+        private const val TYPE_HOST_STEPPING_DOWN: Byte = 0x02
 
         public fun encode(message: RoomControlMessage): ByteArray =
             when (message) {

@@ -59,7 +59,7 @@ private constructor(
     override fun toString(): String = "RecoveryPhrase(words=***)"
 
     public companion object {
-        public const val WORD_COUNT: Int = 24
+        private const val WORD_COUNT: Int = 24
         public const val ENTROPY_BYTES: Int = 32
         private const val BITS_PER_WORD: Int = 11
         private const val CHECKSUM_BITS: Int = 8
@@ -121,7 +121,7 @@ private constructor(
          * @throws RecoveryPhraseException if the word count, vocabulary, or checksum is invalid.
          */
         @Suppress("ThrowsCount")
-        public suspend fun fromWords(words: List<String>): RecoveryPhrase {
+        private suspend fun fromWords(words: List<String>): RecoveryPhrase {
             if (words.size != WORD_COUNT) {
                 throw RecoveryPhraseException(
                     "Invalid recovery phrase word count: expected $WORD_COUNT words, got ${words.size}",

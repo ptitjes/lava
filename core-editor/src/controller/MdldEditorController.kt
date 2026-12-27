@@ -87,7 +87,7 @@ import kotlinx.coroutines.withContext
 
 /** Stage 3 MD-LD Slash Command Catalog extending Stage 2 items with Linked Data commands. */
 private object MdLdSlashCommandCatalog {
-    public val stage3OnlyItems: List<EditorSlashCommandItem> =
+    private val stage3OnlyItems: List<EditorSlashCommandItem> =
         listOf(
             EditorSlashCommandItem(
                 id = "subject",

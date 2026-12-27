@@ -430,7 +430,7 @@ internal constructor(
         @Suppress("UNCHECKED_CAST")
         public fun <V : Any> empty(): UndoableFugue<V> = EMPTY as UndoableFugue<V>
 
-        internal fun <V : Any> computeSequenceMaxLamport(sequence: Fugue<V>): Long =
+        private fun <V : Any> computeSequenceMaxLamport(sequence: Fugue<V>): Long =
             sequence.operations().maxOfOrNull { it.id.lamport } ?: 0L
     }
 }

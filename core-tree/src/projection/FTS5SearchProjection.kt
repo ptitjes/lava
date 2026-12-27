@@ -82,7 +82,7 @@ public class FTS5SearchProjection(
          * individual terms safely, preserves user-specified quoted phrases, supports prefix queries
          * ('*'), and validates boolean operators (AND, OR, NOT).
          */
-        internal fun sanitizeFtsQuery(query: String): String {
+        private fun sanitizeFtsQuery(query: String): String {
             val trimmed = query.trim()
             if (trimmed.isEmpty()) return ""
 
