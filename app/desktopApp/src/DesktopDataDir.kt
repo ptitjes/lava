@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava
 
 /** Resolves the desktop JVM profile data directory per ADR-0015. */
-public object DesktopDataDir {
+internal object DesktopDataDir {
     /**
      * Resolves the effective profile data directory in priority order:
      * 1. Explicit [explicitDataDir] (from `--data-dir`).

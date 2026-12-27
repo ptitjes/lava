@@ -12,14 +12,14 @@ import io.github.ptitjes.lava.ui.contracts.DevicePairingScreen
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @AssistedInject
-public class OnboardingHubPresenter(
+internal class OnboardingHubPresenter(
     @Assisted private val navigator: Navigator,
 ) : Presenter<OnboardingHubScreen.State> {
 
     @CircuitInject(OnboardingHubScreen::class, AppScope::class)
     @AssistedFactory
-    public fun interface Factory {
-        public fun create(navigator: Navigator): OnboardingHubPresenter
+    internal fun interface Factory {
+        fun create(navigator: Navigator): OnboardingHubPresenter
     }
 
     @Composable

@@ -33,7 +33,7 @@ import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.launch
 
 @AssistedInject
-public class TreeNavigatorPresenter(
+internal class TreeNavigatorPresenter(
     private val treeStore: TreeStore,
     private val treeViewStateStore: TreeViewStateStore,
     private val workspaceTreeProducer: WorkbenchTreeStateProducer,
@@ -58,8 +58,8 @@ public class TreeNavigatorPresenter(
 
     @CircuitInject(TreeNavigatorScreen::class, AppScope::class)
     @AssistedFactory
-    public fun interface Factory {
-        public fun create(
+    internal fun interface Factory {
+        fun create(
             screen: TreeNavigatorScreen,
             navigator: Navigator,
         ): TreeNavigatorPresenter

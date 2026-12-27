@@ -23,7 +23,7 @@ import io.github.ptitjes.lava.ui.kit.LavaBackHandler
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
-public fun OnboardingWizardShell(
+internal fun OnboardingWizardShell(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     backHandlerEnabled: Boolean = true,

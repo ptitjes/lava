@@ -32,7 +32,7 @@ import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 import io.github.ptitjes.lava.ui.util.defaultDeviceName
 import kotlinx.coroutines.launch
 
-public class CreateLocalVaultPresenter(
+internal class CreateLocalVaultPresenter(
     private val identityStore: IdentityStore,
     private val deviceRegistryStore: DeviceRegistryStore,
     private val settingsStore: SettingsStore,
@@ -57,8 +57,8 @@ public class CreateLocalVaultPresenter(
 
     @CircuitInject(CreateLocalVaultScreen::class, AppScope::class)
     @AssistedFactory
-    public fun interface Factory {
-        public fun create(navigator: Navigator): CreateLocalVaultPresenter
+    internal fun interface Factory {
+        fun create(navigator: Navigator): CreateLocalVaultPresenter
     }
 
     private data class WizardDraft(

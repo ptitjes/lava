@@ -26,7 +26,7 @@ public fun calculateDockQuadrant(offset: Offset, size: IntSize): DockQuadrant {
 }
 
 /** Global registry tracking root/window layout bounds for all active [PaneNode.Leaf] panes. */
-public class LeafBoundsRegistry {
+internal class LeafBoundsRegistry {
     private val boundsMap = mutableMapOf<String, Rect>()
 
     public fun updateBounds(leafId: String, bounds: Rect) {
@@ -54,7 +54,7 @@ public class LeafBoundsRegistry {
     }
 }
 
-public val LocalLeafBoundsRegistry: ProvidableCompositionLocal<LeafBoundsRegistry?> =
+internal val LocalLeafBoundsRegistry: ProvidableCompositionLocal<LeafBoundsRegistry?> =
     compositionLocalOf {
         null
     }

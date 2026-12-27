@@ -13,7 +13,7 @@ import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.ui.contracts.AppBootstrap
 import io.github.ptitjes.lava.ui.contracts.WorkbenchScreen
 
-public class SplashPresenter(
+internal class SplashPresenter(
     private val bootstrap: AppBootstrap,
     private val onStartCore: () -> Unit,
     private val navigator: Navigator,
@@ -32,8 +32,8 @@ public class SplashPresenter(
 
     @CircuitInject(SplashScreen::class, AppScope::class)
     @AssistedFactory
-    public fun interface Factory {
-        public fun create(navigator: Navigator): SplashPresenter
+    internal fun interface Factory {
+        fun create(navigator: Navigator): SplashPresenter
     }
 
     @Composable

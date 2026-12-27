@@ -47,7 +47,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @CircuitInject(DevicePairingScreen::class, AppScope::class)
 @Composable
-public fun DevicePairingUi(
+internal fun DevicePairingUi(
     state: DevicePairingScreen.State,
     modifier: Modifier = Modifier,
 ) {
@@ -64,7 +64,7 @@ public fun DevicePairingUi(
 }
 
 @Composable
-public fun DevicePairingUi(
+internal fun DevicePairingUi(
     state: DevicePairingScreen.State,
     modifier: Modifier = Modifier,
     workflowDialogContent:

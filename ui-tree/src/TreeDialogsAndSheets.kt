@@ -36,7 +36,7 @@ import io.github.ptitjes.lava.ui.kit.rememberSyncedTextFieldState
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
-public fun TreeRenameDialog(
+internal fun TreeRenameDialog(
     row: TreeItemRow,
     onDismissRequest: () -> Unit,
     onSubmit: (String) -> Unit,
@@ -113,7 +113,7 @@ public fun TreeRenameDialog(
 }
 
 @Composable
-public fun TreeDeleteConfirmDialog(
+internal fun TreeDeleteConfirmDialog(
     row: TreeItemRow,
     onDismissRequest: () -> Unit,
     onConfirm: () -> Unit,

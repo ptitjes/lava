@@ -31,7 +31,7 @@ import kotlin.time.Clock
 import kotlinx.coroutines.launch
 
 @AssistedInject
-public class RootAccessPolicyPresenter(
+internal class RootAccessPolicyPresenter(
     private val accessPolicyStore: AccessPolicyStore,
     private val contactsProducer: ContactsStateProducer,
     @Assisted private val screen: RootAccessPolicyScreen,
@@ -53,8 +53,8 @@ public class RootAccessPolicyPresenter(
 
     @CircuitInject(RootAccessPolicyScreen::class, AppScope::class)
     @AssistedFactory
-    public fun interface Factory {
-        public fun create(
+    internal fun interface Factory {
+        fun create(
             @Assisted screen: RootAccessPolicyScreen,
             @Assisted navigator: Navigator?,
         ): RootAccessPolicyPresenter

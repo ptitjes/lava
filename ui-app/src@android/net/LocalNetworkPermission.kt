@@ -8,7 +8,7 @@ import android.os.Build
 public const val ACCESS_LOCAL_NETWORK_PERMISSION: String = "android.permission.ACCESS_LOCAL_NETWORK"
 
 /** First Android API level requiring [ACCESS_LOCAL_NETWORK_PERMISSION] at runtime. */
-public const val ACCESS_LOCAL_NETWORK_MIN_SDK: Int = 37
+internal const val ACCESS_LOCAL_NETWORK_MIN_SDK: Int = 37
 
 /** Returns whether [ACCESS_LOCAL_NETWORK_PERMISSION] must be requested at runtime on [sdkInt]. */
 public fun requiresLocalNetworkPermission(sdkInt: Int = Build.VERSION.SDK_INT): Boolean =

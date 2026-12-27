@@ -17,7 +17,7 @@ public data class CommandPaletteItem(
     val icon: String? = null,
 )
 
-public object CommandPaletteCatalog {
+internal object CommandPaletteCatalog {
     public val DEFAULT_COMMANDS: List<CommandPaletteItem> =
         listOf(
             CommandPaletteItem(

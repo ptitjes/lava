@@ -40,7 +40,7 @@ import io.github.ptitjes.lava.ui.settings.LocalOnSettingsTitleChanged
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import org.jetbrains.jewel.ui.component.Text
 
-public class DesktopWorkbenchShellHost(
+internal class DesktopWorkbenchShellHost(
     private val applicationScope: NucleusApplicationScope,
     private val mainWindowBounds: () -> WindowBounds,
 ) : WorkbenchShellHost {
