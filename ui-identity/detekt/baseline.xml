@@ -20,7 +20,7 @@
     <ID>LongMethod:PeerKeyringUi.kt$@Composable private fun ImportContactCardDialog</ID>
     <ID>LongMethod:PeerKeyringUi.kt$@Composable private fun ShareContactCardDialog</ID>
     <ID>LongMethod:RootAccessPolicyPresenter.kt$RootAccessPolicyPresenter$@Composable override fun present(): RootAccessPolicyScreen.State</ID>
-    <ID>LongMethod:RootAccessPolicyUi.kt$@Composable fun RootAccessPolicyContent</ID>
+    <ID>LongMethod:RootAccessPolicyUi.kt$@Composable private fun RootAccessPolicyContent</ID>
     <ID>LongMethod:RootAccessPolicyUi.kt$@Composable private fun AddCollaboratorDialog</ID>
     <ID>LongMethod:RootAccessPolicyUi.kt$@Composable private fun MemberRowItem</ID>
     <ID>LongMethod:RootAccessPolicyUi.kt$@Composable private fun RevocationConfirmationDialog</ID>

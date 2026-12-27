@@ -145,7 +145,7 @@ internal fun CollaboratorHeaderRoster(
 /** Individual collaborator avatar chip with halo and follow indicator. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-public fun CollaboratorAvatarChip(
+private fun CollaboratorAvatarChip(
     collaborator: CollaboratorRosterItem,
     onJump: () -> Unit,
     onFollow: () -> Unit,
@@ -204,7 +204,7 @@ public fun CollaboratorAvatarChip(
 
 /** Expanded collaborator list popover with detailed metrics and follow controls. */
 @Composable
-public fun CollaboratorRosterPopover(
+private fun CollaboratorRosterPopover(
     collaborators: List<CollaboratorRosterItem>,
     onClose: () -> Unit,
     onJump: (us.tractat.kuilt.crdt.ReplicaId) -> Unit,

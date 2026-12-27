@@ -21,7 +21,7 @@ import us.tractat.kuilt.identity.PersonaStatement
 
 /** Tag `0x02` wire frame carrying [PersonaStatement.wire] blobs on the User Channel. */
 @Serializable
-public data class PersonaGraphMessage(
+private data class PersonaGraphMessage(
     public val statements: List<ByteArray>,
 ) {
     override fun equals(other: Any?): Boolean {

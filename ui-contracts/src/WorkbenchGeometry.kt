@@ -665,7 +665,7 @@ public fun PaneNode.tearOffTab(
     return newGrid to detachedWindow
 }
 
-public fun PaneNode.transformLeaves(fn: (PaneNode.Leaf) -> PaneNode.Leaf): PaneNode {
+private fun PaneNode.transformLeaves(fn: (PaneNode.Leaf) -> PaneNode.Leaf): PaneNode {
     return when (this) {
         is PaneNode.Leaf -> fn(this)
         is PaneNode.Split ->

@@ -172,7 +172,7 @@ internal fun PaneNode.findLeafContainingTab(tabId: String): PaneNode.Leaf? =
             first.findLeafContainingTab(tabId) ?: second.findLeafContainingTab(tabId)
     }
 
-public fun PaneNode.findLeafForDoc(rootId: RootId, docId: DocId): PaneNode.Leaf? =
+private fun PaneNode.findLeafForDoc(rootId: RootId, docId: DocId): PaneNode.Leaf? =
     when (this) {
         is PaneNode.Leaf ->
             if (tabs.any { it.rootId == rootId && it.docId == docId }) this else null

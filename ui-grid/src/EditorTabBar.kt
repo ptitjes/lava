@@ -109,7 +109,7 @@ public fun EditorTabBar(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-public fun EditorTabItem(
+private fun EditorTabItem(
     tab: EditorTab,
     isActive: Boolean,
     onSelect: () -> Unit,

@@ -6,7 +6,7 @@ import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.text.base.BlockRange
 
 /** Pure Kotlin Multiplatform tokenizer contract for a single syntax language family. */
-public interface SyntaxTokenizer {
+private interface SyntaxTokenizer {
     public val descriptor: SyntaxLanguageDescriptor
 
     public fun tokenize(text: String): List<SyntaxTokenRange>

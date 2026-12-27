@@ -17,7 +17,7 @@ import io.github.ptitjes.lava.core.text.base.SpanRange
  * Check whether every character offset in [range] is covered by at least one span in
  * [matchingSpans].
  */
-public fun isRangeFullyCoveredBySpans(
+private fun isRangeFullyCoveredBySpans(
     range: IntRange,
     matchingSpans: List<SpanRange<*>>,
 ): Boolean {
