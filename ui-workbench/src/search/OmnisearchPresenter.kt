@@ -25,7 +25,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 
 @AssistedInject
-public class OmnisearchPresenter(
+internal class OmnisearchPresenter(
     private val searchQueryService: SearchQueryService,
     @Assisted private val screen: OmnisearchScreen,
     @Assisted private val navigator: Navigator,
@@ -33,8 +33,8 @@ public class OmnisearchPresenter(
 
     @CircuitInject(OmnisearchScreen::class, AppScope::class)
     @AssistedFactory
-    public fun interface Factory {
-        public fun create(
+    internal fun interface Factory {
+        fun create(
             screen: OmnisearchScreen,
             navigator: Navigator,
         ): OmnisearchPresenter

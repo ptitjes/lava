@@ -27,7 +27,7 @@ public data class NavigationCoordinates(
  * backed directly by Compose [androidx.compose.runtime.MutableState] and update atomically across
  * navigation events, eliminating manual recomposition counters.
  */
-public class NavigationHistoryState(
+internal class NavigationHistoryState(
     private val historyManager: NavigationHistoryManager = NavigationHistoryManager(),
     initialRootId: String? = null,
     initialDocId: String? = null,
@@ -176,7 +176,7 @@ public class NavigationHistoryState(
 
 /** Creates and remembers a retained [NavigationHistoryState] instance across recompositions. */
 @Composable
-public fun rememberNavigationHistoryState(
+internal fun rememberNavigationHistoryState(
     historyManager: NavigationHistoryManager = remember { NavigationHistoryManager() },
     initialRootId: String? = null,
     initialDocId: String? = null,

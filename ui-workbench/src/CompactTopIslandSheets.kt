@@ -62,7 +62,7 @@ import us.tractat.kuilt.crdt.ReplicaId
  * so every non-disconnected entry — including another device of the local user — should be shown.
  */
 @Suppress("UNUSED_PARAMETER")
-public fun visibleTopIslandCollaborators(
+internal fun visibleTopIslandCollaborators(
     collaborators: List<CollaboratorRosterItem>,
     localUsername: String = "",
 ): List<CollaboratorRosterItem> = collaborators.filter { item ->
@@ -78,7 +78,7 @@ private val SheetAvatarDiameter: Dp = 28.dp
  * Floating overlapping avatar stack displayed to the left of the compact top-right actions island.
  */
 @Composable
-public fun CompactCollaboratorAvatarStack(
+internal fun CompactCollaboratorAvatarStack(
     collaborators: List<CollaboratorRosterItem>,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -173,7 +173,7 @@ private fun CompactAvatarBadge(
  * island. Uses grouped rounded cards inspired by Obsidian mobile.
  */
 @Composable
-public fun DocumentContextMenuSheet(
+internal fun DocumentContextMenuSheet(
     state: WorkbenchScreen.State,
     isReadingView: Boolean,
     onToggleReadingView: () -> Unit,
@@ -321,7 +321,7 @@ private fun DocumentMenuGroupCard(
  */
 @Suppress("LongMethod")
 @Composable
-public fun CollaboratorPresenceSheet(
+internal fun CollaboratorPresenceSheet(
     collaborators: List<CollaboratorRosterItem>,
     isLocalPresenceBroadcastEnabled: Boolean,
     remotePresenceDensity: PresenceDensity,

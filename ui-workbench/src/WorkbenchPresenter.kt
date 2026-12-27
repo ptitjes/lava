@@ -63,7 +63,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 @Suppress("LargeClass")
-public class WorkbenchPresenter(
+internal class WorkbenchPresenter(
     private val treeStore: TreeStore,
     private val documentStore: DocumentStore,
     private val networkDiagnosticsService: NetworkDiagnosticsService,
@@ -109,8 +109,8 @@ public class WorkbenchPresenter(
 
     @CircuitInject(WorkbenchScreen::class, AppScope::class)
     @AssistedFactory
-    public fun interface Factory {
-        public fun create(
+    internal fun interface Factory {
+        fun create(
             screen: WorkbenchScreen,
         ): WorkbenchPresenter
     }
@@ -772,7 +772,7 @@ public class WorkbenchPresenter(
     }
 }
 
-public fun WorkbenchPresenter(
+internal fun WorkbenchPresenter(
     treeStore: TreeStore,
     documentStore: DocumentStore,
     searchQueryService: SearchQueryService,
