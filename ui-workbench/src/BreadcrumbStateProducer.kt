@@ -15,7 +15,7 @@ import io.github.ptitjes.lava.ui.contracts.BreadcrumbSibling
  * document segment, active heading fragment, and sibling nodes for quick dropdown switching.
  */
 @Inject
-public class BreadcrumbStateProducer(
+internal class BreadcrumbStateProducer(
     private val treeStore: TreeStore,
 ) {
     @Composable
