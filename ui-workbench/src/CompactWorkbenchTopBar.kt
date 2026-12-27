@@ -161,7 +161,7 @@ internal val CompactIslandIconSize = 26.dp
  * - Top-right: collapsed collaborator avatars stack (when visible) + single three-dots pill island
  */
 @Composable
-public fun CompactTopOverlayIslands(
+internal fun CompactTopOverlayIslands(
     state: WorkbenchScreen.State,
     onToggleDrawer: () -> Unit,
     modifier: Modifier = Modifier,
@@ -244,7 +244,7 @@ private val CenteredGlyphLineHeightStyle =
  * when scrolling down.
  */
 @Composable
-public fun CompactBottomNavigatorIsland(
+internal fun CompactBottomNavigatorIsland(
     state: WorkbenchScreen.State,
     onOpenOpenedDocumentsOverview: () -> Unit,
     onToggleDrawer: () -> Unit,

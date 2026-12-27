@@ -26,7 +26,7 @@ import io.github.ptitjes.lava.ui.screens.workbench.ToolWindow
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
-public fun PrimarySidebar(
+internal fun PrimarySidebar(
     state: WorkbenchScreen.State,
     modifier: Modifier = Modifier,
     content: (@Composable () -> Unit)? = null,

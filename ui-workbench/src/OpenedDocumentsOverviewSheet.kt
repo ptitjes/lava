@@ -180,7 +180,7 @@ private fun groupGridKey(groupId: String): String = "group:$groupId"
 private fun tabGridKey(tabId: String): String = "tab:$tabId"
 
 /** Saved scroll coordinates for a grid inside [OpenedDocumentsOverviewSheet]. */
-public data class OverviewScrollPosition(
+internal data class OverviewScrollPosition(
     val firstVisibleItemIndex: Int = 0,
     val firstVisibleItemScrollOffset: Int = 0,
 )
@@ -190,7 +190,7 @@ public data class OverviewScrollPosition(
  * cycles and main-to-group grid navigation.
  */
 @Stable
-public class OpenedDocumentsOverviewScrollState(
+internal class OpenedDocumentsOverviewScrollState(
     initialMainGridPosition: OverviewScrollPosition = OverviewScrollPosition(),
 ) {
     public var mainGridPosition: OverviewScrollPosition by mutableStateOf(initialMainGridPosition)
@@ -264,7 +264,7 @@ public class OpenedDocumentsOverviewScrollState(
  * drag-to-reorder gestures, and swipe-to-close gestures.
  */
 @Composable
-public fun OpenedDocumentsOverviewSheet(
+internal fun OpenedDocumentsOverviewSheet(
     tabs: List<EditorTab>,
     activeTabId: String?,
     onSelectTab: (EditorTab) -> Unit,

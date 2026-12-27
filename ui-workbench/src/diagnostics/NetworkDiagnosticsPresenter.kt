@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 import us.tractat.kuilt.crdt.ReplicaId
 
 @AssistedInject
-public class NetworkDiagnosticsPresenter(
+internal class NetworkDiagnosticsPresenter(
     public val diagnosticsService: NetworkDiagnosticsService,
     public val projectionPipeline: ProjectionService? = null,
     @Suppress("UnusedPrivateProperty")
@@ -34,8 +34,8 @@ public class NetworkDiagnosticsPresenter(
 
     @CircuitInject(NetworkDiagnosticsScreen::class, AppScope::class)
     @AssistedFactory
-    public fun interface Factory {
-        public fun create(
+    internal fun interface Factory {
+        fun create(
             screen: NetworkDiagnosticsScreen,
             navigator: Navigator?,
         ): NetworkDiagnosticsPresenter

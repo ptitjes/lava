@@ -41,7 +41,7 @@ import io.github.ptitjes.lava.ui.screens.workbench.ToolWindow
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
-public fun SecondaryInspectorPanel(
+internal fun SecondaryInspectorPanel(
     state: WorkbenchScreen.State,
     modifier: Modifier = Modifier,
     content: (@Composable () -> Unit)? = null,
@@ -218,7 +218,7 @@ private fun OutlineTocBranch(
 }
 
 @Composable
-public fun BacklinksAndLinkedDataContent(
+internal fun BacklinksAndLinkedDataContent(
     state: WorkbenchScreen.State,
     modifier: Modifier = Modifier,
 ) {

@@ -59,7 +59,7 @@ public fun IntegratedTitleBar(
 }
 
 @Composable
-public fun WorkbenchTopBarContent(
+internal fun WorkbenchTopBarContent(
     state: WorkbenchScreen.State,
     modifier: Modifier = Modifier,
     height: Dp = LavaTheme.spacing.titleBarHeightDesktop,
