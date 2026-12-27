@@ -48,7 +48,7 @@ public data class PersonaGraphMessage(
  * [us.tractat.kuilt.core.MuxSeam] tag `0x02`.
  */
 @OptIn(ExperimentalSerializationApi::class)
-public class PersonaGraphReplicator(
+internal class PersonaGraphReplicator(
     private val seam: Seam,
     private val identityStore: IdentityStore,
     scope: CoroutineScope,

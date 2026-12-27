@@ -383,7 +383,7 @@ public object LavaRendezvous {
 }
 
 /** Standard [Tag] implementation holding session credentials and bearer secrets. */
-public data class LavaTag(
+internal data class LavaTag(
     override val sessionName: String,
     override val peerKey: String,
     override val roomKey: String,

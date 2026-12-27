@@ -11,7 +11,7 @@ public typealias EntityBinding = io.github.ptitjes.lava.core.foundation.sync.Ent
 public typealias KeyedEntityProvider<K> =
     io.github.ptitjes.lava.core.foundation.sync.KeyedEntityProvider<K>
 
-public typealias TypedEntityBinding<S> =
+internal typealias TypedEntityBinding<S> =
     io.github.ptitjes.lava.core.foundation.sync.TypedEntityBinding<S>
 
 public val DefaultKeyedQuiltCbor: kotlinx.serialization.cbor.Cbor =

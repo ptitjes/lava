@@ -10,7 +10,7 @@ import us.tractat.kuilt.crdt.ReplicaId
  * Provides calibrated color slots ensuring consistent WCAG 3:1 contrast against both dark and light
  * surfaces in LavaTheme.
  */
-public typealias CollaboratorPalette = io.github.ptitjes.lava.core.foundation.CollaboratorPalette
+internal typealias CollaboratorPalette = io.github.ptitjes.lava.core.foundation.CollaboratorPalette
 
 /** Four-state presence lifecycle states. */
 @Serializable

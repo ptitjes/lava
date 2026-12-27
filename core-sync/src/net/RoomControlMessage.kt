@@ -7,7 +7,7 @@ package io.github.ptitjes.lava.core.net
  * entity-scoped [us.tractat.kuilt.core.MuxSeam] channels (such as 0x00 for quilt synchronization
  * and 0x01 for presence).
  */
-public sealed interface RoomControlMessage {
+internal sealed interface RoomControlMessage {
     /**
      * Broadcast by each admitted peer upon room join and admission to announce its platform
      * election priority tier (Desktop = 100, Mobile = 50, Web = 10).

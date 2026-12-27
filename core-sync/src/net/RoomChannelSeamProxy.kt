@@ -37,7 +37,7 @@ import us.tractat.kuilt.session.Room
  * [us.tractat.kuilt.core.MuxSeam].
  */
 @OptIn(ExperimentalAtomicApi::class)
-public class RoomChannelSeamProxy(
+internal class RoomChannelSeamProxy(
     public val fallbackSelfId: PeerId,
     private val scope: CoroutineScope,
     private val onControlMessage: ((sender: PeerId, payload: ByteArray) -> Boolean)? = null,

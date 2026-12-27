@@ -46,7 +46,7 @@ import us.tractat.kuilt.session.Member
  * accompanying [PersonaStatement]s over a Shared Root Sync Room.
  */
 @Serializable
-public data class PublishedRevocationsMessage(
+internal data class PublishedRevocationsMessage(
     public val revocationsWire: ByteArray,
     public val personStatements: List<ByteArray> = emptyList(),
     public val wantsPeerRevocations: Boolean = false,
@@ -79,7 +79,7 @@ public data class PublishedRevocationsMessage(
  * [GrantPresenter.PersonaKey] carrier derived from the room's admitted [Member].
  */
 @OptIn(ExperimentalSerializationApi::class, IdentityInternalApi::class)
-public class PublishedRevocationsReplicator(
+internal class PublishedRevocationsReplicator(
     private val seam: Seam,
     private val rootId: RootId,
     private val identityStore: IdentityStore,

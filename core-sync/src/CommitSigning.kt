@@ -23,7 +23,7 @@ private data class CommitSigningEnvelope(
 )
 
 @OptIn(ExperimentalSerializationApi::class)
-public object CommitSigning {
+internal object CommitSigning {
     private val hasher = CryptographyProvider.Default.get(SHA256).hasher()
 
     public suspend fun signableBytes(

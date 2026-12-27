@@ -7,7 +7,7 @@ import us.tractat.kuilt.crdt.VersionVector
 
 /** Per-key sequence acknowledgement entry carried in [KeyedQuiltMessage.AckBatch]. */
 @Serializable
-public data class KeySeqAck<K>(
+internal data class KeySeqAck<K>(
     public val key: K,
     public val origin: ReplicaId,
     public val ackedSeq: Long,
@@ -15,7 +15,7 @@ public data class KeySeqAck<K>(
 
 /** Cryptographic signature metadata attached to outbound [Delta] and [SyncResponse] frames. */
 @Serializable
-public data class CommitSignature(
+internal data class CommitSignature(
     public val authorPersonaId: String,
     public val signerDeviceDidKey: String,
     public val signatureBytes: ByteArray,
@@ -41,7 +41,7 @@ public data class CommitSignature(
  * channel tag `0x00`.
  */
 @Serializable
-public sealed interface KeyedQuiltMessage<K> {
+internal sealed interface KeyedQuiltMessage<K> {
 
     @Serializable
     public data class Delta<K>(
