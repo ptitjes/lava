@@ -45,6 +45,7 @@ jobs:
           cache: true
           cache-konan: ${{ inputs.cache-konan }}
           cache-key-suffix: ${{ inputs.platform }}
+          cache-read-only: false
 
       - name: Configure Android SDK path
         if: inputs.platform == 'android'
