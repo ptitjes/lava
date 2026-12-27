@@ -44,4 +44,4 @@ public data class LavaSpacing(
     val compactIslandHorizontalPadding: Dp = lg,
 )
 
-public val LocalLavaSpacing = staticCompositionLocalOf { LavaSpacing() }
+internal val LocalLavaSpacing = staticCompositionLocalOf { LavaSpacing() }
