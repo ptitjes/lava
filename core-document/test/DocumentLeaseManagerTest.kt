@@ -10,6 +10,10 @@ import io.github.ptitjes.lava.core.text.Text
 import io.github.ptitjes.lava.core.text.TextEditor
 import io.github.ptitjes.lava.core.text.TextRope
 import io.kotest.assertions.nondeterministic.until
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.delay
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.store.InMemoryDurableStore
@@ -24,9 +28,24 @@ import kotlin.time.Duration.Companion.seconds
 
 val DocumentLeaseManagerTest by testSuite {
 
+    class QueuingDispatcher : CoroutineDispatcher() {
+        private val queue = ArrayDeque<Runnable>()
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            queue.addLast(block)
+        }
+
+        fun drain() {
+            while (queue.isNotEmpty()) {
+                queue.removeFirst().run()
+            }
+        }
+    }
+
     class LeaseManagerFixture(
         evictionTimeoutMs: Long = 30_000L,
         debounceTimeoutMs: Long = 50L,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ) {
         val store = InMemoryDurableStore()
         val metadataResolver = DocumentMetadataAndOfflineResolver(store = store, peerId = ReplicaId("peer-test"))
@@ -35,6 +54,7 @@ val DocumentLeaseManagerTest by testSuite {
                 store = store,
                 metadataResolver = metadataResolver,
                 debounceTimeoutMs = debounceTimeoutMs,
+                dispatcher = dispatcher,
             )
         val leaseManager =
             DocumentLeaseManager(
@@ -43,6 +63,7 @@ val DocumentLeaseManagerTest by testSuite {
                 persister = persister,
                 peerId = ReplicaId("peer-test"),
                 evictionTimeoutMs = evictionTimeoutMs,
+                dispatcher = dispatcher,
             )
 
         suspend fun close() {
@@ -141,6 +162,69 @@ val DocumentLeaseManagerTest by testSuite {
 
                 assertNull(f.leaseManager.peekDocument(DocId("zero-evict-doc")))
                 assertFalse(f.leaseManager.activeLeases.value.contains(DocId("zero-evict-doc")))
+            }
+        }
+
+        testFixture {
+            val dispatcher = QueuingDispatcher()
+            dispatcher to
+                LeaseManagerFixture(
+                    evictionTimeoutMs = 0L,
+                    debounceTimeoutMs = 0L,
+                    dispatcher = dispatcher,
+                )
+        } closeWith { second.close() } asParameterForEach {
+            test("re-acquiring while zero-timeout eviction flush is pending preserves content and tracking.") {
+                (dispatcher, f) ->
+                val docId = DocId("zero-evict-race-doc")
+                val lease1 = f.leaseManager.acquireLease(docId, DocTypeIds.Text)
+                val doc1 = lease1.document as Text
+                doc1.edit { insert(0, "Initial") }
+
+                lease1.release()
+
+                // Immediately re-acquire before the queued eviction flush executes.
+                val lease2 = f.leaseManager.acquireLease(docId)
+                val doc2 = lease2.document as Text
+                assertEquals("Initial", doc2.currentView.text())
+                assertSame(doc1, doc2)
+
+                // Subsequent edit must still be observed and persisted across release and reload.
+                doc2.edit { insert(length, " + Updated") }
+                dispatcher.drain()
+
+                lease2.release()
+                dispatcher.drain()
+
+                assertNull(f.leaseManager.peekDocument(docId))
+                assertEquals("Initial + Updated", f.store.read(DurableStoreKeys.docText(docId)))
+
+                val lease3 = f.leaseManager.acquireLease(docId)
+                val doc3 = lease3.document as Text
+                assertEquals("Initial + Updated", doc3.currentView.text())
+                lease3.release()
+                dispatcher.drain()
+            }
+
+            test("draining after zero-timeout release evicts document and persists edits to store.") {
+                (dispatcher, f) ->
+                val docId = DocId("zero-evict-drain-doc")
+                val lease1 = f.leaseManager.acquireLease(docId, DocTypeIds.Text)
+                val doc1 = lease1.document as Text
+                doc1.edit { insert(0, "Initial") }
+
+                lease1.release()
+                dispatcher.drain()
+
+                assertNull(f.leaseManager.peekDocument(docId))
+                assertFalse(f.leaseManager.activeLeases.value.contains(docId))
+                assertEquals("Initial", f.store.read(DurableStoreKeys.docText(docId)))
+
+                val lease2 = f.leaseManager.acquireLease(docId)
+                val doc2 = lease2.document as Text
+                assertEquals("Initial", doc2.currentView.text())
+                lease2.release()
+                dispatcher.drain()
             }
         }
     }
