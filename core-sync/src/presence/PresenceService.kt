@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.crdt.ReplicaId
 
@@ -274,13 +275,10 @@ public class LavaPresenceService(
         if (enabled && !wasIncognito) {
             val clearedDocs = localPresenceByDoc.exchange(emptyMap()).keys
             for (docId in clearedDocs) {
-                getOrCreateFlow(docId).update { current ->
-                    val next = current - localPeerId
-                    updateStateFlow(docId, next)
-                    _allPresence.update { all ->
-                        if (next.isEmpty()) all - docId else all + (docId to next)
-                    }
-                    next
+                val next = getOrCreateFlow(docId).updateAndGet { current -> current - localPeerId }
+                updateStateFlow(docId, next)
+                _allPresence.update { all ->
+                    if (next.isEmpty()) all - docId else all + (docId to next)
                 }
                 _localEvents.tryEmit(LocalPresenceEvent.Cleared(docId))
             }
@@ -319,11 +317,8 @@ public class LavaPresenceService(
             )
 
         val flow = getOrCreateFlow(docId)
-        flow.update { current ->
-            val next = current + (localPeerId to localPresence)
-            updateStateFlow(docId, next)
-            next
-        }
+        val next = flow.updateAndGet { current -> current + (localPeerId to localPresence) }
+        updateStateFlow(docId, next)
         localPresenceByDoc.update { it + (docId to localPresence) }
         _allPresence.update { current ->
             val docMap = current[docId].orEmpty() + (localPeerId to localPresence)
@@ -346,22 +341,19 @@ public class LavaPresenceService(
     }
 
     override suspend fun updateRemotePresence(docId: DocId, presence: PeerPresence) {
-        getOrCreateFlow(docId).update { current ->
-            val next = current + (presence.peerId to presence)
-            updateStateFlow(docId, next)
-            _allPresence.update { all -> all + (docId to next) }
-            next
-        }
+        val next =
+            getOrCreateFlow(docId).updateAndGet { current ->
+                current + (presence.peerId to presence)
+            }
+        updateStateFlow(docId, next)
+        _allPresence.update { all -> all + (docId to next) }
     }
 
     override suspend fun removePeerPresence(docId: DocId, peerId: ReplicaId) {
-        getOrCreateFlow(docId).update { current ->
-            val next = current - peerId
-            updateStateFlow(docId, next)
-            _allPresence.update { all ->
-                if (next.isEmpty()) all - docId else all + (docId to next)
-            }
-            next
+        val next = getOrCreateFlow(docId).updateAndGet { current -> current - peerId }
+        updateStateFlow(docId, next)
+        _allPresence.update { all ->
+            if (next.isEmpty()) all - docId else all + (docId to next)
         }
         if (peerId == localPeerId) {
             var removedLocal = false
@@ -376,10 +368,8 @@ public class LavaPresenceService(
     }
 
     override suspend fun clearPresence(docId: DocId) {
-        getOrCreateFlow(docId).update {
-            updateStateFlow(docId, emptyMap())
-            emptyMap()
-        }
+        getOrCreateFlow(docId).value = emptyMap()
+        updateStateFlow(docId, emptyMap())
         localPresenceByDoc.update { it - docId }
         _allPresence.update { it - docId }
         _localEvents.tryEmit(LocalPresenceEvent.Cleared(docId))
@@ -392,19 +382,20 @@ public class LavaPresenceService(
         }
         val job = scope.launch {
             channel.presence.collect { presenceMap ->
-                getOrCreateFlow(docId).update { current ->
-                    val next = LinkedHashMap(current)
-                    for ((peer, p) in presenceMap) {
-                        if (peer != localPeerId) {
-                            val prev = next[peer]
-                            if (prev == null || p.updatedAt >= prev.updatedAt) {
-                                next[peer] = p
+                val next =
+                    getOrCreateFlow(docId).updateAndGet { current ->
+                        val updated = LinkedHashMap(current)
+                        for ((peer, p) in presenceMap) {
+                            if (peer != localPeerId) {
+                                val prev = updated[peer]
+                                if (prev == null || p.updatedAt >= prev.updatedAt) {
+                                    updated[peer] = p
+                                }
                             }
                         }
+                        updated
                     }
-                    updateStateFlow(docId, next)
-                    next
-                }
+                updateStateFlow(docId, next)
             }
         }
         return AutoCloseable {

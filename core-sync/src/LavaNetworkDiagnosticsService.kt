@@ -102,6 +102,7 @@ public class LavaNetworkDiagnosticsService(
 
     private val _manualPeerMetrics = MutableStateFlow<Map<ReplicaId, PeerMetricsState>>(emptyMap())
     private val _peerMetrics = MutableStateFlow<Map<ReplicaId, PeerMetricsState>>(emptyMap())
+    private val _manualChannelMetrics = MutableStateFlow<List<ChannelSyncMetricsState>>(emptyList())
     private val _channelMetrics = MutableStateFlow<List<ChannelSyncMetricsState>>(emptyList())
     private val policyVersionFlow = MutableStateFlow(0L)
     override val peerMetrics: StateFlow<Map<ReplicaId, PeerMetricsState>> =
@@ -200,37 +201,45 @@ public class LavaNetworkDiagnosticsService(
             val channelTrafficFlow =
                 networkRoomManager.channelTraffic ?: MutableStateFlow(emptyMap())
 
-            combine(roomsWithRosters, channelTrafficFlow) { rooms, traffic ->
-                    rooms.entries.map { (channelId, pair) ->
-                        val (_, roster) = pair
-                        val channelType =
-                            when {
-                                channelId.startsWith("lava:user:") -> "User"
-                                channelId.startsWith("lava:root:") -> "Root"
-                                else -> "Document"
-                            }
-                        val peerCount = roster.size
-                        val status =
-                            if (peerCount > 0) {
-                                val suffix = if (peerCount == 1) "peer" else "peers"
-                                "Synced ($peerCount $suffix)"
-                            } else {
-                                "Active"
-                            }
-                        val channelStats = traffic[channelId]
-                        ChannelSyncMetricsState(
-                            channelId = channelId,
-                            channelType = channelType,
-                            messagesSent = channelStats?.messagesSent ?: 0L,
-                            messagesReceived = channelStats?.messagesReceived ?: 0L,
-                            syncStatus = status,
-                        )
-                    } to rooms.isNotEmpty()
-                }
-                .collect { (derivedChannelMetrics, hasRooms) ->
-                    if (hasRooms) {
-                        _channelMetrics.value = derivedChannelMetrics
+            combine(roomsWithRosters, channelTrafficFlow, _manualChannelMetrics) {
+                    rooms,
+                    traffic,
+                    manual ->
+                    val derivedByChannel =
+                        rooms.entries.associate { (channelId, pair) ->
+                            val (_, roster) = pair
+                            val channelType =
+                                when {
+                                    channelId.startsWith("lava:user:") -> "User"
+                                    channelId.startsWith("lava:root:") -> "Root"
+                                    else -> "Document"
+                                }
+                            val peerCount = roster.size
+                            val status =
+                                if (peerCount > 0) {
+                                    val suffix = if (peerCount == 1) "peer" else "peers"
+                                    "Synced ($peerCount $suffix)"
+                                } else {
+                                    "Active"
+                                }
+                            val channelStats = traffic[channelId]
+                            channelId to
+                                ChannelSyncMetricsState(
+                                    channelId = channelId,
+                                    channelType = channelType,
+                                    messagesSent = channelStats?.messagesSent ?: 0L,
+                                    messagesReceived = channelStats?.messagesReceived ?: 0L,
+                                    syncStatus = status,
+                                )
+                        }
+                    val merged = LinkedHashMap(derivedByChannel)
+                    for (entry in manual) {
+                        merged[entry.channelId] = entry
                     }
+                    merged.values.toList()
+                }
+                .collect { mergedChannelMetrics ->
+                    _channelMetrics.value = mergedChannelMetrics
                 }
         }
     }
@@ -349,7 +358,14 @@ public class LavaNetworkDiagnosticsService(
 
     override suspend fun updateChannelMetrics(channelMetrics: List<ChannelSyncMetricsState>): Unit =
         withContext(dispatcher) {
-            _channelMetrics.value = channelMetrics
+            _manualChannelMetrics.value = channelMetrics
+            _channelMetrics.update { current ->
+                val merged = LinkedHashMap(current.associateBy { it.channelId })
+                for (entry in channelMetrics) {
+                    merged[entry.channelId] = entry
+                }
+                merged.values.toList()
+            }
         }
 
     override fun close() {

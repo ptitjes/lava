@@ -8,6 +8,7 @@ import io.github.ptitjes.lava.core.presence.LavaPresenceService
 import io.github.ptitjes.lava.core.text.base.CaretAnchor
 import io.github.ptitjes.lava.core.sync.CursorPosition
 import io.github.ptitjes.lava.core.sync.PeerPresence
+import io.github.ptitjes.lava.core.sync.PresenceState
 import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -114,7 +115,7 @@ val RemotePresenceLifecycleAndMotionTest by testSuite {
             val remotePeer = ReplicaId("peer-remote")
             val stateFlow = service.observePresenceState(docId)
             val rawFlow = service.observePresence(docId)
-            val emissions = mutableListOf<io.github.ptitjes.lava.core.sync.PresenceState>()
+            val emissions = mutableListOf<PresenceState>()
             val collector = launch { stateFlow.collect { emissions.add(it) } }
             try {
                 until(2.seconds) { emissions.size == 1 }
