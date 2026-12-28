@@ -28,6 +28,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,12 +43,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
 import us.tractat.kuilt.core.CloseReason
+import us.tractat.kuilt.core.FabricAvailability
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.Rendezvous
@@ -55,6 +59,7 @@ import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.core.SeamState
 import us.tractat.kuilt.core.Swatch
 import us.tractat.kuilt.core.TransportCapability
+import us.tractat.kuilt.core.TransportRole
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
@@ -68,6 +73,10 @@ import us.tractat.kuilt.identity.test.TestOnlyKeyScheme
 import us.tractat.kuilt.identity.test.fakePersonaKeyStore
 import us.tractat.kuilt.session.ActAs
 import us.tractat.kuilt.session.SessionRole
+import us.tractat.kuilt.session.admit.AdmissionDecision
+import us.tractat.kuilt.session.admit.AdmissionPolicy
+import us.tractat.kuilt.session.admit.HostAdmission
+import us.tractat.kuilt.session.admit.RejectCode
 import us.tractat.kuilt.store.DurableStore
 import us.tractat.kuilt.store.InMemoryDurableStore
 import us.tractat.kuilt.store.StoreKey
@@ -947,6 +956,562 @@ val NetworkRoomManagerTest by testSuite {
                 roomJob.cancel()
                 mgr.closeSuspending()
                 delegate.close()
+                InMemoryMeshLoom.reset()
+            }
+        }
+    }
+
+    testSuite("Steady-state idle and solo-host lifecycle") {
+        test("keeps solo non-desktop WifiLan hosts quiet without re-weaving or committing empty lobbies.") {
+            InMemoryMeshLoom.reset()
+            val scheduler = TestCoroutineScheduler()
+            val testDispatcher = StandardTestDispatcher(scheduler)
+            val testScope = CoroutineScope(SupervisorJob() + testDispatcher)
+            val existingWeaves = AtomicInt(0)
+            val newWeaves = AtomicInt(0)
+            val delegate = InMemoryMeshLoom(PeerId("peer-mobile-idle"))
+            val wifiLanLoom =
+                object : Loom {
+                    override fun capability(): TransportCapability =
+                        TransportCapability(
+                            roles = setOf(TransportRole.Discovery, TransportRole.Data, TransportRole.WifiLan),
+                            availability = FabricAvailability.Available,
+                        )
+
+                    override suspend fun weave(rendezvous: Rendezvous): Seam {
+                        when (rendezvous) {
+                            is Rendezvous.Existing -> {
+                                val _ = existingWeaves.fetchAndIncrement()
+                            }
+                            is Rendezvous.New -> {
+                                val _ = newWeaves.fetchAndIncrement()
+                            }
+                        }
+                        return delegate.weave(rendezvous)
+                    }
+                }
+            val mgr =
+                LavaNetworkRoomManager(
+                    loom = wifiLanLoom,
+                    peerId = "peer-mobile-idle",
+                    deviceKeyStore = InMemoryDeviceKeyStore(),
+                    dispatcher = testDispatcher,
+                    config = CoreConfig(electionPriority = PlatformPriority.MOBILE, joinAttemptTimeoutMs = 100L),
+                )
+            try {
+                val rootHandleDeferred = testScope.async { mgr.openSharedRootRoom(RootId("root-idle"), "rk-root") }
+                val userHandleDeferred = testScope.async { mgr.openUserRoom("alice-idle", "rk-user") }
+                scheduler.advanceTimeBy(1.seconds)
+                scheduler.runCurrent()
+
+                val rootHandle = rootHandleDeferred.await()
+                val userHandle = userHandleDeferred.await()
+                assertEquals(SessionRole.Host, rootHandle.room.role.value)
+                assertEquals(SessionRole.Host, userHandle.room.role.value)
+                assertTrue(rootHandle.room.roster.value.isEmpty())
+                assertTrue(userHandle.room.roster.value.isEmpty())
+
+                val rootSelfId = rootHandle.room.selfId
+                val userSelfId = userHandle.room.selfId
+                val baselineExisting = existingWeaves.load()
+                val baselineNew = newWeaves.load()
+
+                // Advance well past the legacy 10s SOLO_HOST_REJOIN_INTERVAL (6x).
+                scheduler.advanceTimeBy(60.seconds)
+                scheduler.runCurrent()
+
+                assertEquals(
+                    baselineExisting,
+                    existingWeaves.load(),
+                    "Solo WifiLan rooms must not re-weave join attempts while idle with no peers",
+                )
+                assertEquals(
+                    baselineNew,
+                    newWeaves.load(),
+                    "Solo WifiLan rooms must not re-weave electLobby or commit empty lobbies while idle with no peers",
+                )
+                assertSame(rootHandle.room, mgr.activeRooms.value[rootHandle.channelId])
+                assertSame(userHandle.room, mgr.activeRooms.value[userHandle.channelId])
+                assertEquals(rootSelfId, rootHandle.room.selfId)
+                assertEquals(userSelfId, userHandle.room.selfId)
+            } finally {
+                testScope.cancel()
+                mgr.closeSuspending()
+                delegate.close()
+                InMemoryMeshLoom.reset()
+            }
+        }
+
+        test("restarts a solo non-desktop WifiLan host once on explicit restartSoloHostRooms.") {
+            InMemoryMeshLoom.reset()
+            val scheduler = TestCoroutineScheduler()
+            val testDispatcher = StandardTestDispatcher(scheduler)
+            val testScope = CoroutineScope(SupervisorJob() + testDispatcher)
+            val existingWeaves = AtomicInt(0)
+            val newWeaves = AtomicInt(0)
+            val delegate = InMemoryMeshLoom(PeerId("peer-mobile-restart"))
+            val wifiLanLoom =
+                object : Loom {
+                    override fun capability(): TransportCapability =
+                        TransportCapability(
+                            roles = setOf(TransportRole.Discovery, TransportRole.Data, TransportRole.WifiLan),
+                            availability = FabricAvailability.Available,
+                        )
+
+                    override suspend fun weave(rendezvous: Rendezvous): Seam {
+                        when (rendezvous) {
+                            is Rendezvous.Existing -> {
+                                val _ = existingWeaves.fetchAndIncrement()
+                            }
+                            is Rendezvous.New -> {
+                                val _ = newWeaves.fetchAndIncrement()
+                            }
+                        }
+                        return delegate.weave(rendezvous)
+                    }
+                }
+            val mgr =
+                LavaNetworkRoomManager(
+                    loom = wifiLanLoom,
+                    peerId = "peer-mobile-restart",
+                    deviceKeyStore = InMemoryDeviceKeyStore(),
+                    dispatcher = testDispatcher,
+                    config = CoreConfig(electionPriority = PlatformPriority.MOBILE, joinAttemptTimeoutMs = 100L),
+                )
+            try {
+                val handleDeferred = testScope.async { mgr.openSharedRootRoom(RootId("root-restart"), "rk-restart") }
+                scheduler.advanceTimeBy(1.seconds)
+                scheduler.runCurrent()
+                val handle = handleDeferred.await()
+                assertEquals(SessionRole.Host, handle.room.role.value)
+
+                val baselineExisting = existingWeaves.load()
+                val baselineNew = newWeaves.load()
+
+                mgr.restartSoloHostRooms()
+                scheduler.advanceTimeBy(1.seconds)
+                scheduler.runCurrent()
+
+                assertEquals(baselineExisting + 1, existingWeaves.load())
+                assertEquals(baselineNew + 1, newWeaves.load())
+
+                val restartedRoom = assertNotNull(mgr.activeRooms.value[handle.channelId])
+                assertNotEquals(handle.room, restartedRoom)
+
+                // After the single explicit restart, stay quiet again.
+                scheduler.advanceTimeBy(60.seconds)
+                scheduler.runCurrent()
+                assertEquals(baselineExisting + 1, existingWeaves.load())
+                assertEquals(baselineNew + 1, newWeaves.load())
+                assertSame(restartedRoom, mgr.activeRooms.value[handle.channelId])
+            } finally {
+                testScope.cancel()
+                mgr.closeSuspending()
+                delegate.close()
+                InMemoryMeshLoom.reset()
+            }
+        }
+
+        test("rejoins with bounded exponential backoff only while an unadmitted peer sits on a solo WifiLan host seam.") {
+            val scheduler = TestCoroutineScheduler()
+            val testDispatcher = StandardTestDispatcher(scheduler)
+            val testScope = CoroutineScope(SupervisorJob() + testDispatcher)
+            val existingWeaves = AtomicInt(0)
+            val newWeaves = AtomicInt(0)
+            val remotePeerPresent = AtomicBoolean(false)
+            val fakeRemotePeer = PeerId("peer-other-solo-host")
+            val activePeerFlows = AtomicReference<List<Pair<PeerId, MutableStateFlow<Set<PeerId>>>>>(emptyList())
+
+            fun setRemotePresent(present: Boolean) {
+                remotePeerPresent.store(present)
+                for ((selfId, flow) in activePeerFlows.load()) {
+                    flow.value = if (present) setOf(selfId, fakeRemotePeer) else setOf(selfId)
+                }
+            }
+
+            val wifiLanLoom =
+                object : Loom {
+                    override fun capability(): TransportCapability =
+                        TransportCapability(
+                            roles = setOf(TransportRole.Discovery, TransportRole.Data, TransportRole.WifiLan),
+                            availability = FabricAvailability.Available,
+                        )
+
+                    override suspend fun weave(rendezvous: Rendezvous): Seam {
+                        val selfId = rendezvous.selfId ?: PeerId("peer-mobile-unadmitted")
+                        when (rendezvous) {
+                            is Rendezvous.Existing -> {
+                                val _ = existingWeaves.fetchAndIncrement()
+                            }
+                            is Rendezvous.New -> {
+                                val _ = newWeaves.fetchAndIncrement()
+                            }
+                        }
+                        val peersFlow = MutableStateFlow(setOf(selfId))
+                        val stateFlow = MutableStateFlow<SeamState>(SeamState.Woven)
+                        if (rendezvous is Rendezvous.New) {
+                            activePeerFlows.update { it + (selfId to peersFlow) }
+                            if (remotePeerPresent.load()) {
+                                // Simulate a peer (e.g., another solo host) connecting right after
+                                // this lobby commits as solo Host rather than mid-election.
+                                testScope.launch {
+                                    delay(750.milliseconds)
+                                    if (remotePeerPresent.load() && stateFlow.value !is SeamState.Torn) {
+                                        peersFlow.value = setOf(selfId, fakeRemotePeer)
+                                    }
+                                }
+                            }
+                        }
+                        return object : Seam {
+                            override val selfId: PeerId = selfId
+                            override val peers: StateFlow<Set<PeerId>> = peersFlow.asStateFlow()
+                            override val state: StateFlow<SeamState> = stateFlow.asStateFlow()
+                            override val incoming: Flow<Swatch> = emptyFlow()
+
+                            override suspend fun sendTo(peer: PeerId, payload: ByteArray) = Unit
+
+                            override suspend fun broadcast(payload: ByteArray) = Unit
+
+                            override suspend fun close(reason: CloseReason) {
+                                stateFlow.value = SeamState.Torn(reason)
+                            }
+                        }
+                    }
+                }
+            val mgr =
+                LavaNetworkRoomManager(
+                    loom = wifiLanLoom,
+                    peerId = "peer-mobile-unadmitted",
+                    deviceKeyStore = InMemoryDeviceKeyStore(),
+                    dispatcher = testDispatcher,
+                    config = CoreConfig(electionPriority = PlatformPriority.MOBILE, joinAttemptTimeoutMs = 100L),
+                )
+            try {
+                val handleDeferred = testScope.async { mgr.openSharedRootRoom(RootId("root-unadmitted"), "rk-unadmitted") }
+                scheduler.advanceTimeBy(1.seconds)
+                scheduler.runCurrent()
+                val handle = handleDeferred.await()
+                assertEquals(SessionRole.Host, handle.room.role.value)
+
+                val soloExisting = existingWeaves.load()
+                val soloNew = newWeaves.load()
+
+                // No remote peer on seam: remain completely quiet.
+                scheduler.advanceTimeBy(60.seconds)
+                scheduler.runCurrent()
+                assertEquals(soloExisting, existingWeaves.load())
+                assertEquals(soloNew, newWeaves.load())
+
+                // Inject an unadmitted remote peer (e.g., another solo host): triggers peer-gated rejoin.
+                setRemotePresent(true)
+                scheduler.advanceTimeBy(5.seconds)
+                scheduler.runCurrent()
+                val afterFirstBurst = newWeaves.load()
+                assertTrue(
+                    afterFirstBurst > soloNew,
+                    "Expected solo host to retry join when an unadmitted peer remains on the seam",
+                )
+
+                // Over the next 60s with the peer still unadmitted, retries must be bounded by exponential backoff.
+                scheduler.advanceTimeBy(60.seconds)
+                scheduler.runCurrent()
+                val deltaIn60s = newWeaves.load() - afterFirstBurst
+                assertTrue(
+                    deltaIn60s in 1..6,
+                    "Expected exponential backoff to bound unadmitted-peer rejoins to 1..6 in 60s, got $deltaIn60s",
+                )
+
+                // Once the unadmitted peer leaves, solo host stays quiet again.
+                setRemotePresent(false)
+                scheduler.advanceTimeBy(5.seconds)
+                scheduler.runCurrent()
+                val quietExisting = existingWeaves.load()
+                val quietNew = newWeaves.load()
+                scheduler.advanceTimeBy(60.seconds)
+                scheduler.runCurrent()
+                assertEquals(quietExisting, existingWeaves.load())
+                assertEquals(quietNew, newWeaves.load())
+            } finally {
+                testScope.cancel()
+                mgr.closeSuspending()
+            }
+        }
+
+        test("keeps a connected non-desktop WifiLan joiner quiet under a stable desktop host.") {
+            InMemoryMeshLoom.reset()
+            val mobileExistingWeaves = AtomicInt(0)
+            val mobileNewWeaves = AtomicInt(0)
+            val desktopDelegate = InMemoryMeshLoom(PeerId("peer-desktop-stable"))
+            val mobileDelegate = InMemoryMeshLoom(PeerId("peer-mobile-stable"))
+            val desktopLoom =
+                object : Loom {
+                    override fun capability(): TransportCapability =
+                        TransportCapability(
+                            roles = setOf(TransportRole.Discovery, TransportRole.Data, TransportRole.WifiLan),
+                            availability = FabricAvailability.Available,
+                        )
+
+                    override suspend fun weave(rendezvous: Rendezvous): Seam = desktopDelegate.weave(rendezvous)
+                }
+            val mobileLoom =
+                object : Loom {
+                    override fun capability(): TransportCapability =
+                        TransportCapability(
+                            roles = setOf(TransportRole.Discovery, TransportRole.Data, TransportRole.WifiLan),
+                            availability = FabricAvailability.Available,
+                        )
+
+                    override suspend fun weave(rendezvous: Rendezvous): Seam {
+                        when (rendezvous) {
+                            is Rendezvous.Existing -> {
+                                val _ = mobileExistingWeaves.fetchAndIncrement()
+                            }
+                            is Rendezvous.New -> {
+                                val _ = mobileNewWeaves.fetchAndIncrement()
+                            }
+                        }
+                        return mobileDelegate.weave(rendezvous)
+                    }
+                }
+            val mgrDesktop =
+                LavaNetworkRoomManager(
+                    loom = desktopLoom,
+                    peerId = "peer-desktop-stable",
+                    deviceKeyStore = InMemoryDeviceKeyStore(),
+                    config = CoreConfig(electionPriority = PlatformPriority.DESKTOP, joinAttemptTimeoutMs = 100L),
+                )
+            val mgrMobile =
+                LavaNetworkRoomManager(
+                    loom = mobileLoom,
+                    peerId = "peer-mobile-stable",
+                    deviceKeyStore = InMemoryDeviceKeyStore(),
+                    config = CoreConfig(electionPriority = PlatformPriority.MOBILE, joinAttemptTimeoutMs = 100L),
+                )
+            try {
+                val roomKey = "stable-wifi-room-key"
+                val desktopHandle = mgrDesktop.openUserRoom("alice-stable", roomKey)
+                val mobileHandle = mgrMobile.openUserRoom("alice-stable", roomKey)
+                until(5.seconds) {
+                    desktopHandle.room.role.value == SessionRole.Host &&
+                        mobileHandle.room.role.value == SessionRole.Joiner &&
+                        mobileHandle.room.roster.value.isNotEmpty()
+                }
+                val baselineExisting = mobileExistingWeaves.load()
+                val baselineNew = mobileNewWeaves.load()
+                val baselineRoom = mgrMobile.activeRooms.value[mobileHandle.channelId]
+
+                delay(1500.milliseconds)
+
+                assertEquals(baselineExisting, mobileExistingWeaves.load())
+                assertEquals(baselineNew, mobileNewWeaves.load())
+                assertSame(baselineRoom, mgrMobile.activeRooms.value[mobileHandle.channelId])
+                assertEquals(SessionRole.Joiner, baselineRoom?.role?.value)
+            } finally {
+                mgrMobile.closeSuspending()
+                mgrDesktop.closeSuspending()
+                desktopDelegate.close()
+                mobileDelegate.close()
+                InMemoryMeshLoom.reset()
+            }
+        }
+
+        test("keeps full joinAttemptTimeoutMs on WifiLan after HostLost to avoid premature empty-lobby fallback.") {
+            InMemoryMeshLoom.reset()
+            val mobileExistingWeaves = AtomicInt(0)
+            val mobileNewWeaves = AtomicInt(0)
+            val host1Delegate = InMemoryMeshLoom(PeerId("peer-hl-host1"))
+            val host2Delegate = InMemoryMeshLoom(PeerId("peer-hl-host2"))
+            val mobileDelegate = InMemoryMeshLoom(PeerId("peer-hl-mobile"))
+            val channelId = NetworkRoomManager.userChannelId("dave-hl")
+            val delayJoinOnce = AtomicBoolean(false)
+            val host2Ready = CompletableDeferred<Unit>()
+            val existingTimes = AtomicReference<List<String>>(emptyList())
+            lateinit var mgrMobile: LavaNetworkRoomManager
+            val mobileLoom =
+                object : Loom {
+                    override fun capability(): TransportCapability =
+                        TransportCapability(
+                            roles = setOf(TransportRole.Discovery, TransportRole.Data, TransportRole.WifiLan),
+                            availability = FabricAvailability.Available,
+                        )
+
+                    override suspend fun weave(rendezvous: Rendezvous): Seam =
+                        when (rendezvous) {
+                            is Rendezvous.Existing -> {
+                                val n = mobileExistingWeaves.fetchAndIncrement()
+                                existingTimes.update { it + "Existing#$n" }
+                                if (
+                                    mgrMobile.activeRooms.value[channelId] == null &&
+                                        delayJoinOnce.compareAndSet(expectedValue = true, newValue = false)
+                                ) {
+                                    existingTimes.update { it + "delay-start" }
+                                    // Longer than the legacy 300ms justLostHost cap, well under 1500ms timeout.
+                                    delay(500.milliseconds)
+                                    host2Ready.await()
+                                    existingTimes.update { it + "host2-ready" }
+                                }
+                                mobileDelegate.weave(rendezvous)
+                            }
+                            is Rendezvous.New -> {
+                                val n = mobileNewWeaves.fetchAndIncrement()
+                                existingTimes.update { it + "New#$n" }
+                                mobileDelegate.weave(rendezvous)
+                            }
+                        }
+                }
+            val mgrHost1 =
+                LavaNetworkRoomManager(
+                    loom = host1Delegate,
+                    peerId = "peer-hl-host1",
+                    deviceKeyStore = InMemoryDeviceKeyStore(),
+                    config = CoreConfig(electionPriority = PlatformPriority.DESKTOP, joinAttemptTimeoutMs = 100L),
+                )
+            val mgrHost2 =
+                LavaNetworkRoomManager(
+                    loom = host2Delegate,
+                    peerId = "peer-hl-host2",
+                    deviceKeyStore = InMemoryDeviceKeyStore(),
+                    config = CoreConfig(electionPriority = PlatformPriority.DESKTOP, joinAttemptTimeoutMs = 100L),
+                )
+            mgrMobile =
+                LavaNetworkRoomManager(
+                    loom = mobileLoom,
+                    peerId = "peer-hl-mobile",
+                    deviceKeyStore = InMemoryDeviceKeyStore(),
+                    config = CoreConfig(electionPriority = PlatformPriority.MOBILE, joinAttemptTimeoutMs = 1500L),
+                )
+            try {
+                val roomKey = "hostlost-wifi-key"
+                val handleHost1 = mgrHost1.openUserRoom("dave-hl", roomKey)
+                until(5.seconds) {
+                    handleHost1.room.role.value == SessionRole.Host
+                }
+                val handleMobile = mgrMobile.openUserRoom("dave-hl", roomKey)
+                until(5.seconds) {
+                    handleHost1.room.role.value == SessionRole.Host &&
+                        handleMobile.room.role.value == SessionRole.Joiner &&
+                        handleMobile.room.roster.value.isNotEmpty()
+                }
+                val newWeavesBeforeHostLoss = mobileNewWeaves.load()
+                val mobileExiting = CompletableDeferred<Unit>()
+                delayJoinOnce.store(true)
+                val host2Job = async {
+                    mobileExiting.await()
+                    val h2 = mgrHost2.openUserRoom("dave-hl", roomKey)
+                    until(5.seconds) { h2.room.role.value == SessionRole.Host }
+                    host2Ready.complete(Unit)
+                    h2
+                }
+                mgrHost1.closeRoom(handleHost1.channelId)
+                withClue("host2/mobile exit trace=${existingTimes.load()}") {
+                    until(5.seconds) {
+                        "delay-start" in existingTimes.load()
+                    }
+                }
+                mobileExiting.complete(Unit)
+                val _ = host2Job.await()
+
+                until(10.seconds) {
+                    val mobileRoom = mgrMobile.activeRooms.value[handleMobile.channelId]
+                    mobileRoom != null &&
+                        mobileRoom !== handleMobile.room &&
+                        mobileRoom.role.value == SessionRole.Joiner &&
+                        mobileRoom.roster.value.isNotEmpty()
+                }
+                assertTrue(
+                    "delay-start" in existingTimes.load(),
+                    "Expected post-HostLost join retry to exercise the 500ms delay; trace=${existingTimes.load()}",
+                )
+                assertEquals(
+                    newWeavesBeforeHostLoss,
+                    mobileNewWeaves.load(),
+                    "WifiLan HostLost retry must not time out at 300ms and fall back to electLobby; trace=${existingTimes.load()}",
+                )
+            } finally {
+                mgrMobile.closeSuspending()
+                mgrHost2.closeSuspending()
+                mgrHost1.closeSuspending()
+                host1Delegate.close()
+                host2Delegate.close()
+                mobileDelegate.close()
+                InMemoryMeshLoom.reset()
+            }
+        }
+
+        test("backs off repeated AdmissionFailed exits instead of spinning in a tight loop.") {
+            InMemoryMeshLoom.reset()
+            val scheduler = TestCoroutineScheduler()
+            val testDispatcher = StandardTestDispatcher(scheduler)
+            val testScope = CoroutineScope(SupervisorJob() + testDispatcher)
+            val hostKeyStore = InMemoryDeviceKeyStore()
+            val denyAllPolicy =
+                RoomAdmissionPolicy {
+                    HostAdmission(
+                        policy =
+                            AdmissionPolicy {
+                                AdmissionDecision.Reject(RejectCode.Unknown("denied", retryable = false))
+                            },
+                        revocations = RevocationList.inMemory(),
+                        personas = PersonaCache.inMemory(bound = 64, keys = hostKeyStore),
+                    )
+                }
+            val hostDelegate = InMemoryMeshLoom(PeerId("peer-reject-host"))
+            val joinerDelegate = InMemoryMeshLoom(PeerId("peer-reject-joiner"))
+            val joinerNewWeaves = AtomicInt(0)
+            val joinerLoom =
+                object : Loom {
+                    override fun capability(): TransportCapability = joinerDelegate.capability()
+
+                    override suspend fun weave(rendezvous: Rendezvous): Seam =
+                        when (rendezvous) {
+                            // Force the joiner through electLobby -> adoptJoiner so AdmissionFailed
+                            // fires inside runActiveRoomSession.
+                            is Rendezvous.Existing -> throw IllegalStateException("skip direct join")
+                            is Rendezvous.New -> {
+                                val _ = joinerNewWeaves.fetchAndIncrement()
+                                joinerDelegate.weave(rendezvous)
+                            }
+                        }
+                }
+            val mgrHost =
+                LavaNetworkRoomManager(
+                    loom = hostDelegate,
+                    peerId = "peer-reject-host",
+                    deviceKeyStore = hostKeyStore,
+                    roomAdmissionPolicy = denyAllPolicy,
+                    dispatcher = testDispatcher,
+                    config = CoreConfig(electionPriority = PlatformPriority.DESKTOP, joinAttemptTimeoutMs = 100L),
+                )
+            val mgrJoiner =
+                LavaNetworkRoomManager(
+                    loom = joinerLoom,
+                    peerId = "peer-reject-joiner",
+                    deviceKeyStore = InMemoryDeviceKeyStore(),
+                    dispatcher = testDispatcher,
+                    config = CoreConfig(electionPriority = PlatformPriority.MOBILE, joinAttemptTimeoutMs = 100L),
+                )
+            try {
+                val hostDeferred = testScope.async { mgrHost.openSharedRootRoom(RootId("root-reject"), "rk-reject") }
+                scheduler.advanceTimeBy(500.milliseconds)
+                scheduler.runCurrent()
+                val hostHandle = hostDeferred.await()
+                assertEquals(SessionRole.Host, hostHandle.room.role.value)
+
+                val joinerDeferred = testScope.async { mgrJoiner.openSharedRootRoom(RootId("root-reject"), "rk-reject") }
+                scheduler.advanceTimeBy(5.seconds)
+                scheduler.runCurrent()
+                val after5s = joinerNewWeaves.load()
+                assertTrue(
+                    after5s in 1..15,
+                    "Expected repeated AdmissionFailed exits to be rate-limited by backoff, got $after5s in 5s",
+                )
+                joinerDeferred.cancel()
+            } finally {
+                testScope.cancel()
+                mgrJoiner.closeSuspending()
+                mgrHost.closeSuspending()
+                hostDelegate.close()
+                joinerDelegate.close()
                 InMemoryMeshLoom.reset()
             }
         }
