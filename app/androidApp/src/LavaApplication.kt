@@ -65,10 +65,7 @@ class LavaApplication : Application() {
             override fun onActivityPaused(activity: Activity) = Unit
 
             override fun onActivityStopped(activity: Activity) {
-                val remaining = startedActivityCount.decrementAndGet()
-                if (remaining < 0) {
-                    startedActivityCount.set(0)
-                }
+                startedActivityCount.updateAndGet { (it - 1).coerceAtLeast(0) }
                 if (!activity.isChangingConfigurations) {
                     updateDiscoveryEnabled()
                 }

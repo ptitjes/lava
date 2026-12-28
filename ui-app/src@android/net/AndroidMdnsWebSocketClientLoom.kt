@@ -295,8 +295,12 @@ private class AndroidMdnsWebSocketClientSeam(
                 val oldLink = links.remove(oldPeerId)
                 if (oldLink != null) {
                     _peers.update { setOf(selfId) + links.keys }
-                    if (!isClosed.get() && links.isEmpty()) {
-                        _state.value = SeamState.Weaving
+                    if (!isClosed.get()) {
+                        val hasRemaining = links.isNotEmpty()
+                        if (!hasRemaining) {
+                            _state.value = SeamState.Weaving
+                        }
+                        discoveryCoordinator.onLinkStateChanged(this, hasRemaining)
                     }
                     scope.launch {
                         runSuspendCatching {
@@ -317,6 +321,7 @@ private class AndroidMdnsWebSocketClientSeam(
     }
 
     fun startDiscovery() {
+        if (isClosed.get()) return
         scope.launch {
             localNetworkAccess.collect { allowed ->
                 if (!allowed) {
@@ -337,6 +342,9 @@ private class AndroidMdnsWebSocketClientSeam(
             roomKey = roomKey,
             listener = discoveryListener,
         )
+        if (isClosed.get()) {
+            discoveryCoordinator.unregisterSeam(this)
+        }
     }
 
     private fun handleDiscoveredAd(ad: MDNSAdvertisement) {
@@ -617,10 +625,8 @@ private class AndroidMdnsWebSocketClientSeam(
             _peers.update { setOf(selfId) + links.keys }
             if (!isClosed.get()) {
                 _state.value = SeamState.Woven
+                discoveryCoordinator.onLinkStateChanged(this, hasConnectedLink = true)
             }
-        }
-        if (!isClosed.get()) {
-            discoveryCoordinator.onLinkStateChanged(this, hasConnectedLink = true)
         }
 
         supersededSession?.let { old ->
@@ -655,16 +661,21 @@ private class AndroidMdnsWebSocketClientSeam(
             Log.w(TAG, "link dropped for peer=$peerId", e)
         } finally {
             var removedCurrent = false
-            var hasRemainingLinks = false
             withContext(NonCancellable) {
                 linkMutex.withLock {
                     val current = links[peerId]
                     if (current?.wsSession === wsSession) {
                         links.remove(peerId)
                         _peers.update { setOf(selfId) + links.keys }
-                        hasRemainingLinks = links.isNotEmpty()
-                        if (!isClosed.get() && !hasRemainingLinks) {
-                            _state.value = SeamState.Weaving
+                        val hasRemainingLinks = links.isNotEmpty()
+                        if (!isClosed.get()) {
+                            if (!hasRemainingLinks) {
+                                _state.value = SeamState.Weaving
+                            }
+                            discoveryCoordinator.onLinkStateChanged(
+                                this@AndroidMdnsWebSocketClientSeam,
+                                hasRemainingLinks,
+                            )
                         }
                         removedCurrent = true
                     }
@@ -673,7 +684,6 @@ private class AndroidMdnsWebSocketClientSeam(
                     if (isClosed.get()) {
                         shouldRetryAfterClose = false
                     } else {
-                        discoveryCoordinator.onLinkStateChanged(this@AndroidMdnsWebSocketClientSeam, hasRemainingLinks)
                         val remoteReason =
                             (wsSession as? DefaultWebSocketSession)?.let { defaultSession ->
                                 runSuspendCatching {
