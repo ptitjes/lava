@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
@@ -486,6 +487,42 @@ val MdnsDiscoveryControllerTest by testSuite {
                 coordinator.registerSeam("s3", "lava:user:1", "k1", listener3)
                 scheduler.runCurrent()
                 assertTrue(listener3.discovered.isEmpty())
+            } finally {
+                coordinator.close()
+            }
+        }
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        test("tears down sibling departures subscription immediately if discoveries fails.") {
+            val scheduler = TestCoroutineScheduler()
+            val dispatcher = StandardTestDispatcher(scheduler)
+            var activeDepartures = 0
+            val failingSource =
+                object : MdnsDiscoverySource<FakeAd> {
+                    override fun discoveries(): Flow<FakeAd> = flow {
+                        throw IllegalStateException("onStartDiscoveryFailed")
+                    }
+
+                    override fun departures(): Flow<String> = callbackFlow {
+                        activeDepartures++
+                        awaitClose { activeDepartures-- }
+                    }
+                }
+            val coordinator =
+                MdnsDiscoveryCoordinator(
+                    source = failingSource,
+                    adPeerId = { it.peerId },
+                    adMatchesEndpoint = { ad, host, port, inst ->
+                        ad.host == host && ad.port == port && ad.instanceId == inst
+                    },
+                    dispatcher = dispatcher,
+                    timeSource = scheduler.timeSource,
+                )
+            try {
+                coordinator.registerSeam("s1", "lava:user:1", "k1", RecordingListener())
+                scheduler.runCurrent()
+                assertEquals(0, activeDepartures)
+                assertEquals(false, coordinator.isDiscoveryActive.value)
             } finally {
                 coordinator.close()
             }

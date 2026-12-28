@@ -166,6 +166,100 @@ private class DiscoveryScheduleStateMachine(
     }
 }
 
+private sealed interface CallbackEvent<out Ad : Any> {
+    data class Register<Ad : Any>(
+        val id: Any,
+        val listener: MdnsDiscoveryListener<Ad>,
+    ) : CallbackEvent<Ad>
+
+    data class Unregister(val id: Any) : CallbackEvent<Nothing>
+
+    data class Discovered<Ad : Any>(val ad: Ad) : CallbackEvent<Ad>
+
+    data class Departed(val peerId: String) : CallbackEvent<Nothing>
+
+    data class Evict(
+        val serverPeerId: String,
+        val host: String,
+        val port: Int,
+        val instanceId: String?,
+    ) : CallbackEvent<Nothing>
+
+    data object ClearCache : CallbackEvent<Nothing>
+}
+
+private class CallbackEventDispatcher<Ad : Any>(
+    private val adPeerId: (Ad) -> String,
+    private val adMatchesEndpoint:
+        (ad: Ad, host: String, port: Int, instanceId: String?) -> Boolean,
+) {
+    private val activeListeners = LinkedHashMap<Any, MdnsDiscoveryListener<Ad>>()
+    private val liveAds = LinkedHashMap<String, Ad>()
+
+    fun handle(event: CallbackEvent<Ad>, cacheEnabled: Boolean) {
+        when (event) {
+            is CallbackEvent.Register -> handleRegister(event, cacheEnabled)
+            is CallbackEvent.Unregister -> activeListeners.remove(event.id)
+            is CallbackEvent.Discovered -> handleDiscovered(event.ad, cacheEnabled)
+            is CallbackEvent.Departed -> handleDeparted(event.peerId)
+            is CallbackEvent.Evict -> handleEvict(event)
+            is CallbackEvent.ClearCache -> liveAds.clear()
+        }
+    }
+
+    private fun handleRegister(event: CallbackEvent.Register<Ad>, cacheEnabled: Boolean) {
+        activeListeners[event.id] = event.listener
+        if (cacheEnabled) {
+            liveAds.values.toList().forEach(event.listener::onDiscovered)
+        }
+    }
+
+    private fun handleDiscovered(ad: Ad, cacheEnabled: Boolean) {
+        if (!cacheEnabled) return
+        liveAds[adPeerId(ad)] = ad
+        activeListeners.values.toList().forEach { it.onDiscovered(ad) }
+    }
+
+    private fun handleDeparted(peerId: String) {
+        liveAds.remove(peerId)
+        activeListeners.values.toList().forEach { it.onPeerDeparted(peerId) }
+    }
+
+    private fun handleEvict(event: CallbackEvent.Evict) {
+        val existing = liveAds[event.serverPeerId] ?: return
+        if (adMatchesEndpoint(existing, event.host, event.port, event.instanceId)) {
+            liveAds.remove(event.serverPeerId)
+        }
+    }
+}
+
+private data class RendezvousKey(val sessionName: String, val roomKey: String?)
+
+private data class CoordinatorState(
+    val seams: Map<Any, RendezvousKey> = emptyMap(),
+    val connectedSeamIds: Set<Any> = emptySet(),
+    val seenRendezvous: List<RendezvousKey> = emptyList(),
+    val rearmDeadline: TimeMark? = null,
+    val resetRequested: Boolean = true,
+    val lastLocalNetworkAccess: Boolean = true,
+    val lastDiscoveryEnabled: Boolean = true,
+    val isBrowseRunning: Boolean = false,
+)
+
+@OptIn(ExperimentalAtomicApi::class)
+private inline fun <R> mutateCoordinatorState(
+    state: AtomicReference<CoordinatorState>,
+    transform: (CoordinatorState) -> Pair<CoordinatorState, R>,
+): R {
+    while (true) {
+        val current = state.load()
+        val (next, result) = transform(current)
+        if (next === current || state.compareAndSet(current, next)) {
+            return result
+        }
+    }
+}
+
 /**
  * Coordinates a single shared `discoveries()` + `departures()` subscription across all active mDNS
  * seams on a loom, bounding active browse time during idle and connected states and pausing
@@ -188,39 +282,55 @@ internal class MdnsDiscoveryCoordinator<Ad : Any>(
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val closed = AtomicBoolean(false)
     private val wakeChannel = Channel<Unit>(Channel.CONFLATED)
+    private val eventChannel = Channel<CallbackEvent<Ad>>(Channel.UNLIMITED)
     private val state =
         AtomicReference(
-            CoordinatorState<Ad>(
+            CoordinatorState(
                 lastLocalNetworkAccess = localNetworkAccess.value,
                 lastDiscoveryEnabled = discoveryEnabled.value,
             ),
         )
     private val stateMachine = DiscoveryScheduleStateMachine(schedule, timeSource)
 
+    private val eventDispatcher = CallbackEventDispatcher(adPeerId, adMatchesEndpoint)
     private val _isDiscoveryActive = MutableStateFlow(false)
     val isDiscoveryActive: StateFlow<Boolean> = _isDiscoveryActive.asStateFlow()
 
-    private var activeBrowseJob: Job? = null
-    private var controlJob: Job? = null
+    private val activeBrowseJob = AtomicReference<Job?>(null)
+    private val controlJob = AtomicReference<Job?>(null)
+    private val eventJob = AtomicReference<Job?>(null)
 
     init {
-        observeFlag(scope, localNetworkAccess, state, wakeChannel) { current, allowed ->
-            val prev = current.lastLocalNetworkAccess
-            current.copy(
-                lastLocalNetworkAccess = allowed,
-                resetRequested = current.resetRequested || !allowed || !prev,
-                cachedAds = if (!allowed) emptyMap() else current.cachedAds,
-            )
+        eventJob.store(scope.launch(start = CoroutineStart.UNDISPATCHED) { runEventLoop() })
+        observeFlag(
+            scope = scope,
+            flow = localNetworkAccess,
+            wakeChannel = wakeChannel,
+            onClearCache = { eventChannel.trySend(CallbackEvent.ClearCache) },
+        ) { allowed ->
+            state.update { current ->
+                val prev = current.lastLocalNetworkAccess
+                current.copy(
+                    lastLocalNetworkAccess = allowed,
+                    resetRequested = current.resetRequested || !allowed || !prev,
+                )
+            }
         }
-        observeFlag(scope, discoveryEnabled, state, wakeChannel) { current, enabled ->
-            val prev = current.lastDiscoveryEnabled
-            current.copy(
-                lastDiscoveryEnabled = enabled,
-                resetRequested = current.resetRequested || !enabled || !prev,
-                cachedAds = if (!enabled) emptyMap() else current.cachedAds,
-            )
+        observeFlag(
+            scope = scope,
+            flow = discoveryEnabled,
+            wakeChannel = wakeChannel,
+            onClearCache = { eventChannel.trySend(CallbackEvent.ClearCache) },
+        ) { enabled ->
+            state.update { current ->
+                val prev = current.lastDiscoveryEnabled
+                current.copy(
+                    lastDiscoveryEnabled = enabled,
+                    resetRequested = current.resetRequested || !enabled || !prev,
+                )
+            }
         }
-        controlJob = scope.launch { runControlLoop() }
+        controlJob.store(scope.launch { runControlLoop() })
     }
 
     fun registerSeam(
@@ -231,93 +341,85 @@ internal class MdnsDiscoveryCoordinator<Ad : Any>(
     ) {
         if (closed.load()) return
         val rendezvous = RendezvousKey(sessionName, roomKey)
-        var snapshotToReplay: List<Ad> = emptyList()
-        state.update { current ->
-            if (closed.load()) {
-                snapshotToReplay = emptyList()
-                return@update current
-            }
-            val (nextSeen, isNewRendezvous) =
-                recordSeenRendezvous(
-                    current.seenRendezvous,
-                    rendezvous,
-                    schedule.seenRendezvousLimit,
-                )
-            val rearmFromGap =
-                current.seams.isEmpty() &&
-                    (current.lastNoSeamMark?.elapsedNow() ?: Duration.ZERO) >=
-                        schedule.rearmAfterNoSeamsDuration &&
-                    current.lastNoSeamMark != null
-            val wakeForNewRendezvous =
-                isNewRendezvous &&
-                    (!_isDiscoveryActive.value || current.connectedSeamIds.isNotEmpty())
-            snapshotToReplay =
-                if (localNetworkAccess.value && discoveryEnabled.value) {
-                    current.cachedAds.values.toList()
+        val registered =
+            mutateCoordinatorState(state) { current ->
+                if (closed.load()) {
+                    current to false
                 } else {
-                    emptyList()
+                    val (nextSeen, isNewRendezvous) =
+                        recordSeenRendezvous(
+                            current.seenRendezvous,
+                            rendezvous,
+                            schedule.seenRendezvousLimit,
+                        )
+                    val rearmFromGap =
+                        current.seams.isEmpty() && current.rearmDeadline?.hasPassedNow() == true
+                    val wakeForNewRendezvous =
+                        isNewRendezvous &&
+                            (!current.isBrowseRunning || current.connectedSeamIds.isNotEmpty())
+                    current.copy(
+                        seams = current.seams + (id to rendezvous),
+                        seenRendezvous = nextSeen,
+                        rearmDeadline =
+                            if (current.seams.isEmpty()) null else current.rearmDeadline,
+                        resetRequested =
+                            current.resetRequested || rearmFromGap || wakeForNewRendezvous,
+                    ) to true
                 }
-            current.copy(
-                seams = current.seams + (id to RegisteredSeam(id, rendezvous, listener)),
-                seenRendezvous = nextSeen,
-                lastNoSeamMark = if (current.seams.isEmpty()) null else current.lastNoSeamMark,
-                resetRequested = current.resetRequested || rearmFromGap || wakeForNewRendezvous,
-            )
-        }
-        snapshotToReplay.forEach(listener::onDiscovered)
+            }
+        if (!registered) return
+        eventChannel.trySend(CallbackEvent.Register(id, listener))
         wakeChannel.trySend(Unit)
     }
 
     fun unregisterSeam(id: Any) {
+        val rearmDeadline = timeSource.markNow() + schedule.rearmAfterNoSeamsDuration
         state.update { current ->
             if (!current.seams.containsKey(id)) return@update current
             val nextSeams = current.seams - id
-            val nextNoSeamMark =
-                if (nextSeams.isEmpty() && current.lastNoSeamMark == null) {
-                    timeSource.markNow()
+            val nextRearmDeadline =
+                if (nextSeams.isEmpty() && current.rearmDeadline == null) {
+                    rearmDeadline
                 } else {
-                    current.lastNoSeamMark
+                    current.rearmDeadline
                 }
             current.copy(
                 seams = nextSeams,
                 connectedSeamIds = current.connectedSeamIds - id,
-                lastNoSeamMark = nextNoSeamMark,
+                rearmDeadline = nextRearmDeadline,
             )
         }
+        eventChannel.trySend(CallbackEvent.Unregister(id))
         wakeChannel.trySend(Unit)
     }
 
     fun onLinkStateChanged(seamId: Any, hasConnectedLink: Boolean) {
         if (closed.load()) return
-        var shouldWake = false
-        state.update { current ->
-            if (!current.seams.containsKey(seamId)) {
-                shouldWake = false
-                return@update current
+        val shouldWake =
+            mutateCoordinatorState(state) { current ->
+                if (!current.seams.containsKey(seamId)) {
+                    current to false
+                } else {
+                    val wasConnected = current.connectedSeamIds.contains(seamId)
+                    val changed = if (hasConnectedLink) !wasConnected else wasConnected
+                    val next =
+                        if (hasConnectedLink) {
+                            current.copy(connectedSeamIds = current.connectedSeamIds + seamId)
+                        } else {
+                            current.copy(
+                                connectedSeamIds = current.connectedSeamIds - seamId,
+                                resetRequested = current.resetRequested || wasConnected,
+                            )
+                        }
+                    next to changed
+                }
             }
-            val wasConnected = current.connectedSeamIds.contains(seamId)
-            shouldWake = if (hasConnectedLink) !wasConnected else wasConnected
-            if (hasConnectedLink) {
-                current.copy(connectedSeamIds = current.connectedSeamIds + seamId)
-            } else {
-                current.copy(
-                    connectedSeamIds = current.connectedSeamIds - seamId,
-                    resetRequested = current.resetRequested || wasConnected,
-                )
-            }
-        }
         if (shouldWake) wakeChannel.trySend(Unit)
     }
 
     fun evictEndpoint(serverPeerId: String, host: String, port: Int, instanceId: String?) {
-        state.update { current ->
-            val existing = current.cachedAds[serverPeerId] ?: return@update current
-            if (adMatchesEndpoint(existing, host, port, instanceId)) {
-                current.copy(cachedAds = current.cachedAds - serverPeerId)
-            } else {
-                current
-            }
-        }
+        if (closed.load()) return
+        eventChannel.trySend(CallbackEvent.Evict(serverPeerId, host, port, instanceId))
     }
 
     fun requestDiscovery() {
@@ -329,81 +431,89 @@ internal class MdnsDiscoveryCoordinator<Ad : Any>(
     override fun close() {
         if (!closed.compareAndSet(expectedValue = false, newValue = true)) return
         state.update { current ->
-            current.copy(seams = emptyMap(), connectedSeamIds = emptySet(), cachedAds = emptyMap())
+            current.copy(
+                seams = emptyMap(),
+                connectedSeamIds = emptySet(),
+                isBrowseRunning = false,
+            )
         }
         _isDiscoveryActive.value = false
-        activeBrowseJob?.cancel()
-        activeBrowseJob = null
-        controlJob?.cancel()
-        controlJob = null
+        activeBrowseJob.exchange(null)?.cancel()
+        controlJob.exchange(null)?.cancel()
+        eventJob.exchange(null)?.cancel()
         wakeChannel.close()
+        eventChannel.close()
         scope.cancel()
     }
 
-    private fun dispatchDiscoveryEvent(ad: Ad? = null, departedPeerId: String? = null) {
-        if (closed.load()) return
-        var listeners: List<MdnsDiscoveryListener<Ad>> = emptyList()
-        if (ad != null) {
-            if (!localNetworkAccess.value || !discoveryEnabled.value) return
-            val key = adPeerId(ad)
-            state.update { current ->
-                if (closed.load() || !localNetworkAccess.value || !discoveryEnabled.value) {
-                    listeners = emptyList()
-                    return@update current
-                }
-                listeners = current.seams.values.map { it.listener }
-                current.copy(cachedAds = current.cachedAds + (key to ad))
-            }
-            listeners.forEach { it.onDiscovered(ad) }
-        } else if (departedPeerId != null) {
-            state.update { current ->
-                if (closed.load()) {
-                    listeners = emptyList()
-                    return@update current
-                }
-                listeners = current.seams.values.map { it.listener }
-                current.copy(cachedAds = current.cachedAds - departedPeerId)
-            }
-            listeners.forEach { it.onPeerDeparted(departedPeerId) }
+    private suspend fun runEventLoop() {
+        for (event in eventChannel) {
+            if (closed.load()) break
+            val snapshot = state.load()
+            eventDispatcher.handle(
+                event = event,
+                cacheEnabled = snapshot.lastLocalNetworkAccess && snapshot.lastDiscoveryEnabled,
+            )
         }
     }
 
     private fun startBrowseIfStopped() {
-        if (activeBrowseJob != null || closed.load()) return
-        _isDiscoveryActive.value = true
-        activeBrowseJob = scope.launch {
-            try {
-                coroutineScope {
-                    launch {
-                        runSuspendCatching {
-                            source.departures().collect { peerId ->
-                                dispatchDiscoveryEvent(departedPeerId = peerId)
+        if (closed.load()) return
+        val newJob =
+            scope.launch(start = CoroutineStart.LAZY) {
+                val self = coroutineContext[Job]
+                try {
+                    coroutineScope {
+                        val departuresJob = launch {
+                            try {
+                                runSuspendCatching {
+                                    source.departures().collect { peerId ->
+                                        eventChannel.trySend(CallbackEvent.Departed(peerId))
+                                    }
+                                }
+                                    .onFailure { err ->
+                                        onLog("W", "mDNS departure discovery failed", err)
+                                    }
+                            } finally {
+                                this@coroutineScope.cancel()
                             }
                         }
-                            .onFailure { err ->
-                                onLog("W", "mDNS departure discovery failed", err)
+                        val discoveriesJob = launch {
+                            try {
+                                runSuspendCatching {
+                                    source.discoveries().collect { ad ->
+                                        eventChannel.trySend(CallbackEvent.Discovered(ad))
+                                    }
+                                }
+                                    .onFailure { err ->
+                                        onLog("E", "mDNS discovery failed", err)
+                                    }
+                            } finally {
+                                this@coroutineScope.cancel()
                             }
+                        }
+                        departuresJob.join()
+                        discoveriesJob.join()
                     }
-                    launch {
-                        runSuspendCatching {
-                            source.discoveries().collect { ad ->
-                                dispatchDiscoveryEvent(ad = ad)
-                            }
-                        }
-                            .onFailure { err ->
-                                onLog("E", "mDNS discovery failed", err)
-                            }
+                } finally {
+                    if (self != null && activeBrowseJob.compareAndSet(self, null)) {
+                        state.update { it.copy(isBrowseRunning = false) }
+                        _isDiscoveryActive.value = false
                     }
                 }
-            } finally {
-                _isDiscoveryActive.value = false
             }
+        if (activeBrowseJob.compareAndSet(null, newJob)) {
+            state.update { it.copy(isBrowseRunning = true) }
+            _isDiscoveryActive.value = true
+            newJob.start()
+        } else {
+            newJob.cancel()
         }
     }
 
     private suspend fun stopBrowseIfRunning() {
-        val job = activeBrowseJob ?: return
-        activeBrowseJob = null
+        val job = activeBrowseJob.exchange(null) ?: return
+        state.update { it.copy(isBrowseRunning = false) }
         _isDiscoveryActive.value = false
         job.cancelAndJoin()
     }
@@ -412,7 +522,9 @@ internal class MdnsDiscoveryCoordinator<Ad : Any>(
         try {
             while (!closed.load()) {
                 val snapshot = consumeSnapshot()
-                when (val action = stateMachine.nextAction(snapshot, activeBrowseJob != null)) {
+                when (
+                    val action = stateMachine.nextAction(snapshot, activeBrowseJob.load() != null)
+                ) {
                     is ScheduleAction.KeepRunning -> {
                         startBrowseIfStopped()
                         awaitWake(wakeChannel, action.waitDuration)
@@ -428,55 +540,33 @@ internal class MdnsDiscoveryCoordinator<Ad : Any>(
         }
     }
 
-    private fun consumeSnapshot(): LoopSnapshot {
-        var snapshot = LoopSnapshot(canDiscover = false, hasConnected = false, doReset = false)
-        state.update { current ->
-            snapshot =
+    private fun consumeSnapshot(): LoopSnapshot =
+        mutateCoordinatorState(state) { current ->
+            val snapshot =
                 LoopSnapshot(
                     canDiscover =
                         !closed.load() &&
-                            localNetworkAccess.value &&
-                            discoveryEnabled.value &&
+                            current.lastLocalNetworkAccess &&
+                            current.lastDiscoveryEnabled &&
                             current.seams.isNotEmpty(),
                     hasConnected = current.connectedSeamIds.isNotEmpty(),
                     doReset = current.resetRequested,
                 )
-            current.copy(resetRequested = false)
+            current.copy(resetRequested = false) to snapshot
         }
-        return snapshot
-    }
-
-    private data class RendezvousKey(val sessionName: String, val roomKey: String?)
-
-    private data class RegisteredSeam<Ad : Any>(
-        val id: Any,
-        val rendezvous: RendezvousKey,
-        val listener: MdnsDiscoveryListener<Ad>,
-    )
-
-    private data class CoordinatorState<Ad : Any>(
-        val seams: Map<Any, RegisteredSeam<Ad>> = emptyMap(),
-        val connectedSeamIds: Set<Any> = emptySet(),
-        val cachedAds: Map<String, Ad> = emptyMap(),
-        val seenRendezvous: List<RendezvousKey> = emptyList(),
-        val lastNoSeamMark: TimeMark? = null,
-        val resetRequested: Boolean = true,
-        val lastLocalNetworkAccess: Boolean = true,
-        val lastDiscoveryEnabled: Boolean = true,
-    )
 
     companion object {
-        @OptIn(ExperimentalAtomicApi::class)
-        private fun <S> observeFlag(
+        private fun observeFlag(
             scope: CoroutineScope,
             flow: StateFlow<Boolean>,
-            state: AtomicReference<S>,
             wakeChannel: Channel<Unit>,
-            reducer: (S, Boolean) -> S,
+            onClearCache: () -> Unit,
+            updateState: (Boolean) -> Unit,
         ) {
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 flow.collect { value ->
-                    state.update { current -> reducer(current, value) }
+                    if (!value) onClearCache()
+                    updateState(value)
                     wakeChannel.trySend(Unit)
                 }
             }
