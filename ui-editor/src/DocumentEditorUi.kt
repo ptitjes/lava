@@ -113,7 +113,7 @@ internal fun DocumentEditorView(
                 val currentRope = latestRope
                 if (currentResolved.isNotEmpty()) {
                     val caretRects =
-                        remember(layoutRegistry.layoutRevision, currentResolved) {
+                        remember(layoutRegistry.layoutRevision, currentResolved, currentRope) {
                             val map = HashMap<ReplicaId, Rect>()
                             for (resolved in currentResolved) {
                                 val rect =
