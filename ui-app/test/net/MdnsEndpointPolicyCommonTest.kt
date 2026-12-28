@@ -63,7 +63,7 @@ val MdnsEndpointPolicyCommonTest by testSuite {
                     keyOf = { MdnsSeamKey(it.selfId, it.sessionName, it.roomKey) },
                 )
             assertSame(existing, match)
-            assertEquals("inst-1", match?.instanceId)
+            assertEquals("inst-1", checkNotNull(match).instanceId)
 
             existing.closed = true
             val afterClose =

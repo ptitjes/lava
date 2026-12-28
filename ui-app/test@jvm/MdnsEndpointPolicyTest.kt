@@ -16,16 +16,29 @@ import io.github.ptitjes.lava.net.isConnectionRefusedException
 import io.github.ptitjes.lava.net.mdnsRefusedBackoffMs
 import io.github.ptitjes.lava.net.parseNodeEpoch
 import io.kotest.assertions.nondeterministic.until
+import io.ktor.http.ContentType
+import io.ktor.server.application.call
+import io.ktor.server.application.install
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.get
+import io.ktor.server.routing.routing
+import io.ktor.server.websocket.WebSockets
+import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.CloseReason as KtorCloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.WebSocketExtension
 import io.ktor.websocket.WebSocketSession
+import io.ktor.websocket.close
 import io.ktor.websocket.readReason
 import java.io.IOException
 import java.net.ConnectException
 import java.net.ServerSocket
 import java.net.SocketTimeoutException
 import kotlin.coroutines.CoroutineContext
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
@@ -51,6 +64,9 @@ import us.tractat.kuilt.core.Pattern
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.Rendezvous
 import us.tractat.kuilt.mdns.MDNSAdvertisement
+import us.tractat.kuilt.websocket.KtorDeviceProof
+import us.tractat.kuilt.websocket.tls.generateDevTlsIdentity
+import us.tractat.kuilt.websocket.tls.tapTlsConnector
 
 private class FakeWebSocketSession : WebSocketSession {
     private val job = SupervisorJob()
@@ -351,7 +367,9 @@ val MdnsEndpointPolicyTest by testSuite {
                     assertFalse(ws2.closeReason.isCompleted)
 
                     // Reconnecting retired inst-1 must be rejected without closing or replacing inst-2.
-                    seam.handleIncomingConnection(peerA, wsStale, "inst-1")
+                    withTimeout(5.seconds) {
+                        seam.handleIncomingConnection(peerA, wsStale, "inst-1")
+                    }
                     val staleReason = withTimeout(5.seconds) { wsStale.closeReason.await() }
                     assertEquals(KtorCloseReason.Codes.NORMAL.code, staleReason?.code)
                     assertEquals(MDNS_CLOSE_SUPERSEDED_INSTANCE, staleReason?.message)
@@ -379,6 +397,77 @@ val MdnsEndpointPolicyTest by testSuite {
                     ws3.closeFromRemote()
                     seam.close(CloseReason.Normal)
                     loom.close()
+                    LoopbackDiscoveryRegistry.clear()
+                }
+            }
+        }
+
+        @OptIn(ExperimentalEncodingApi::class)
+        test("stops outgoing redial after server closes with Superseded by new instance session.") {
+            withContext(Dispatchers.Default) {
+                LoopbackDiscoveryRegistry.clear()
+                val serverTls = generateDevTlsIdentity(subjectCommonName = "lava-supersede-test")
+                val serverAccepted = CompletableDeferred<Unit>()
+                val server =
+                    embeddedServer(
+                        factory = Netty,
+                        configure = { tapTlsConnector(identity = serverTls, port = 0, host = "127.0.0.1") },
+                        module = {
+                            install(WebSockets)
+                            routing {
+                                get(KtorDeviceProof.NONCE_PATH) {
+                                    call.respondText(
+                                        Base64.UrlSafe.encode(ByteArray(32) { it.toByte() }),
+                                        ContentType.Text.Plain,
+                                    )
+                                }
+                                webSocket("/ws") {
+                                    serverAccepted.complete(Unit)
+                                    close(
+                                        KtorCloseReason(
+                                            KtorCloseReason.Codes.NORMAL,
+                                            MDNS_CLOSE_SUPERSEDED_INSTANCE,
+                                        ),
+                                    )
+                                }
+                            }
+                        },
+                    )
+                        .start(wait = false)
+                val serverPort = server.engine.resolvedConnectors().first().port
+                val loom =
+                    MdnsWebSocketMeshLoom(
+                        selfPeerId = PeerId("z-client-superseded"),
+                        useLoopbackRegistry = true,
+                    )
+                val sessionName = "lava:test:superseded-stop"
+                val pattern = LavaRendezvous.createPairingPattern(sessionName, "token-superseded-stop")
+                val seam = loom.weave(Rendezvous.New(pattern))
+                val peerAd =
+                    MDNSAdvertisement(
+                        host = "127.0.0.1",
+                        port = serverPort,
+                        serverPeerId = PeerId("a-server-superseded"),
+                        sessionName = sessionName,
+                        roomKey = pattern.roomKey,
+                        wsPath = "/ws",
+                        txtExtensions =
+                            mapOf(
+                                "session" to sessionName,
+                                MDNS_TXT_INSTANCE to "srv-inst-1",
+                                "tlsPin" to serverTls.fingerprintSha256,
+                            ),
+                    )
+                try {
+                    LoopbackDiscoveryRegistry.register(peerAd)
+                    withTimeout(5.seconds) { serverAccepted.await() }
+                    delay(500)
+                    assertEquals(1L, loom.outgoingDialAttemptCount.get())
+                } finally {
+                    LoopbackDiscoveryRegistry.unregister(peerAd)
+                    seam.close(CloseReason.Normal)
+                    loom.close()
+                    server.stop(gracePeriodMillis = 10, timeoutMillis = 100)
                     LoopbackDiscoveryRegistry.clear()
                 }
             }

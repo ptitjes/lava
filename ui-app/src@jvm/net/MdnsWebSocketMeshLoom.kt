@@ -382,9 +382,7 @@ internal class MdnsWebSocketMeshLoom(
                 clientPeerId != seam.selfId &&
                 (targetPeerId == null || targetPeerId == seam.selfId) &&
                 (querySession == null || seam.sessionName == querySession) &&
-                (queryRoom == null ||
-                    seam.roomKey == queryRoom ||
-                    (seam.roomKey.isNullOrEmpty() && queryRoom.isEmpty()))
+                (queryRoom == null || roomKeysMatch(seam.roomKey, queryRoom))
         }
             ?: if (querySession == null && targetPeerId == null) {
                 activeSeams.lastOrNull { !it.isClosed.get() && clientPeerId != it.selfId }
@@ -734,8 +732,7 @@ internal class MdnsWebSocketMeshSeam(
                     ad.sessionName == sessionName ||
                         ad.sessionName.startsWith("$sessionName (") ||
                         ad.txtExtensions["session"] == sessionName
-                val roomMatches =
-                    (roomKey.isNullOrEmpty() && ad.roomKey.isNullOrEmpty()) || ad.roomKey == roomKey
+                val roomMatches = roomKeysMatch(roomKey, ad.roomKey)
                 if (ad.serverPeerId != selfId && sessionMatches && roomMatches) {
                     if (discoveryState.retiredPeerIds.contains(ad.serverPeerId)) {
                         return@collect
@@ -807,11 +804,32 @@ internal class MdnsWebSocketMeshSeam(
         isOutgoing: Boolean,
         remoteInstanceId: String? = null,
     ): Boolean {
-        if (isClosed.get() || !wsSession.isActive || wsSession.incoming.isClosedForReceive) {
-            runSuspendCatching {
-                wsSession.close(KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Seam closed"))
+        if (isClosed.get()) {
+            withContext(NonCancellable) {
+                runSuspendCatching {
+                    withTimeoutOrNull(200) {
+                        wsSession.close(
+                            KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Seam closed"),
+                        )
+                    }
+                }
             }
             return false
+        }
+        if (!wsSession.isActive || wsSession.incoming.isClosedForReceive) {
+            withContext(NonCancellable) {
+                runSuspendCatching {
+                    withTimeoutOrNull(200) {
+                        wsSession.close(
+                            KtorCloseReason(
+                                KtorCloseReason.Codes.NORMAL,
+                                "Session already closed",
+                            ),
+                        )
+                    }
+                }
+            }
+            return true
         }
 
         var shouldCloseSession = false
@@ -820,47 +838,28 @@ internal class MdnsWebSocketMeshSeam(
         var replacedRestartedRemote = false
         var supersededSession: WebSocketSession? = null
         var supersededReason: String? = null
-        linkMutex.withLock {
-            if (isClosed.get()) {
-                shouldCloseSession = true
-                closeReasonMessage = "Seam closed"
-            } else if (
-                !shouldAcceptIncomingInstance(remoteInstanceId, discoveryState.retiredInstances)
-            ) {
-                shouldCloseSession = true
-                closeReasonMessage = MDNS_CLOSE_SUPERSEDED_INSTANCE
-            } else {
-                val existing = links[peerId]
-                var insertedLink: PeerLink? = null
-                if (existing != null) {
-                    val existingInstanceId = existing.remoteInstanceId
-                    if (
-                        remoteInstanceId != null &&
-                            existingInstanceId != null &&
-                            existingInstanceId != remoteInstanceId
-                    ) {
-                        replacedRestartedRemote = true
-                        discoveryState.retiredInstances.add(existingInstanceId)
-                        val newLink =
-                            PeerLink(
-                                wsSession,
-                                isOutgoing = isOutgoing,
-                                remoteInstanceId = remoteInstanceId,
-                            )
-                        links[peerId] = newLink
-                        insertedLink = newLink
-                        _peers.update { (setOf(selfId) + links.keys) - peerId }
-                        if (!isClosed.get()) {
-                            _state.value =
-                                if (links.isEmpty()) SeamState.Weaving else SeamState.Woven
-                        }
-                        supersededSession = existing.wsSession
-                        supersededReason = MDNS_CLOSE_SUPERSEDED_INSTANCE
-                    } else if (existing.isOutgoing == isOutgoing) {
-                        shouldCloseSession = true
-                    } else {
-                        val preferOutgoing = selfId.value > peerId.value
-                        if (isOutgoing == preferOutgoing) {
+        withContext(NonCancellable) {
+            linkMutex.withLock {
+                if (isClosed.get()) {
+                    shouldCloseSession = true
+                    closeReasonMessage = "Seam closed"
+                } else if (
+                    !shouldAcceptIncomingInstance(remoteInstanceId, discoveryState.retiredInstances)
+                ) {
+                    shouldCloseSession = true
+                    closeReasonMessage = MDNS_CLOSE_SUPERSEDED_INSTANCE
+                } else {
+                    val existing = links[peerId]
+                    var insertedLink: PeerLink? = null
+                    if (existing != null) {
+                        val existingInstanceId = existing.remoteInstanceId
+                        if (
+                            remoteInstanceId != null &&
+                                existingInstanceId != null &&
+                                existingInstanceId != remoteInstanceId
+                        ) {
+                            replacedRestartedRemote = true
+                            discoveryState.retiredInstances.add(existingInstanceId)
                             val newLink =
                                 PeerLink(
                                     wsSession,
@@ -869,71 +868,96 @@ internal class MdnsWebSocketMeshSeam(
                                 )
                             links[peerId] = newLink
                             insertedLink = newLink
-                            _peers.update { setOf(selfId) + links.keys }
+                            _peers.update { (setOf(selfId) + links.keys) - peerId }
                             if (!isClosed.get()) {
-                                _state.value = SeamState.Woven
+                                _state.value =
+                                    if (links.isEmpty()) SeamState.Weaving else SeamState.Woven
                             }
                             supersededSession = existing.wsSession
-                            supersededReason = MDNS_CLOSE_SUPERSEDED_TIE_BREAK
-                        } else {
+                            supersededReason = MDNS_CLOSE_SUPERSEDED_INSTANCE
+                        } else if (existing.isOutgoing == isOutgoing) {
                             shouldCloseSession = true
+                        } else {
+                            val preferOutgoing = selfId.value > peerId.value
+                            if (isOutgoing == preferOutgoing) {
+                                val newLink =
+                                    PeerLink(
+                                        wsSession,
+                                        isOutgoing = isOutgoing,
+                                        remoteInstanceId = remoteInstanceId,
+                                    )
+                                links[peerId] = newLink
+                                insertedLink = newLink
+                                _peers.update { setOf(selfId) + links.keys }
+                                if (!isClosed.get()) {
+                                    _state.value = SeamState.Woven
+                                }
+                                supersededSession = existing.wsSession
+                                supersededReason = MDNS_CLOSE_SUPERSEDED_TIE_BREAK
+                            } else {
+                                shouldCloseSession = true
+                            }
+                        }
+                    } else {
+                        val newLink =
+                            PeerLink(
+                                wsSession,
+                                isOutgoing = isOutgoing,
+                                remoteInstanceId = remoteInstanceId,
+                            )
+                        links[peerId] = newLink
+                        insertedLink = newLink
+                        _peers.update { setOf(selfId) + links.keys }
+                        if (!isClosed.get()) {
+                            _state.value = SeamState.Woven
                         }
                     }
-                } else {
-                    val newLink =
-                        PeerLink(
-                            wsSession,
-                            isOutgoing = isOutgoing,
-                            remoteInstanceId = remoteInstanceId,
+                    if (insertedLink != null && isClosed.get()) {
+                        if (links.remove(peerId, insertedLink)) {
+                            shouldCloseSession = true
+                            closeReasonMessage = "Seam closed"
+                        } else {
+                            drainedByClose = true
+                        }
+                    }
+                }
+            }
+
+            if (supersededSession != null) {
+                mdnsLogger.info(
+                    "ws superseded for peer=$peerId (outgoing=$isOutgoing): $supersededReason",
+                )
+                runSuspendCatching {
+                    withTimeoutOrNull(200) {
+                        supersededSession.close(
+                            KtorCloseReason(
+                                KtorCloseReason.Codes.NORMAL,
+                                supersededReason.orEmpty(),
+                            ),
                         )
-                    links[peerId] = newLink
-                    insertedLink = newLink
-                    _peers.update { setOf(selfId) + links.keys }
-                    if (!isClosed.get()) {
-                        _state.value = SeamState.Woven
-                    }
-                }
-                if (insertedLink != null && isClosed.get()) {
-                    if (links.remove(peerId, insertedLink)) {
-                        shouldCloseSession = true
-                        closeReasonMessage = "Seam closed"
-                    } else {
-                        drainedByClose = true
                     }
                 }
             }
-        }
 
-        if (supersededSession != null) {
-            mdnsLogger.info(
-                "ws superseded for peer=$peerId (outgoing=$isOutgoing): $supersededReason",
-            )
-            runSuspendCatching {
-                supersededSession.close(
-                    KtorCloseReason(
-                        KtorCloseReason.Codes.NORMAL,
-                        supersededReason.orEmpty(),
-                    ),
+            if (shouldCloseSession) {
+                mdnsLogger.info(
+                    "ws closed for peer=$peerId (outgoing=$isOutgoing) " +
+                        "self=$selfId reason=$closeReasonMessage",
                 )
+                runSuspendCatching {
+                    withTimeoutOrNull(200) {
+                        wsSession.close(
+                            KtorCloseReason(
+                                KtorCloseReason.Codes.NORMAL,
+                                closeReasonMessage,
+                            ),
+                        )
+                    }
+                }
             }
         }
 
-        if (drainedByClose) {
-            return false
-        }
-
-        if (shouldCloseSession) {
-            mdnsLogger.info(
-                "ws deduplicated/closed for peer=$peerId (outgoing=$isOutgoing) self=$selfId",
-            )
-            runSuspendCatching {
-                wsSession.close(
-                    KtorCloseReason(
-                        KtorCloseReason.Codes.NORMAL,
-                        closeReasonMessage,
-                    ),
-                )
-            }
+        if (drainedByClose || shouldCloseSession) {
             return false
         }
 
@@ -942,19 +966,18 @@ internal class MdnsWebSocketMeshSeam(
                 "self=$selfId",
         )
 
-        if (replacedRestartedRemote) {
-            delay(20)
-            linkMutex.withLock {
-                _peers.update { setOf(selfId) + links.keys }
-                if (!isClosed.get()) {
-                    _state.value = if (links.isEmpty()) SeamState.Weaving else SeamState.Woven
-                }
-            }
-        }
-
         var cancelled = false
         var shouldRetryAfterClose = true
         try {
+            if (replacedRestartedRemote) {
+                delay(20)
+                linkMutex.withLock {
+                    _peers.update { setOf(selfId) + links.keys }
+                    if (!isClosed.get()) {
+                        _state.value = if (links.isEmpty()) SeamState.Weaving else SeamState.Woven
+                    }
+                }
+            }
             runSuspendCatching {
                 for (frame in wsSession.incoming) {
                     if (frame is Frame.Binary) {
@@ -998,6 +1021,16 @@ internal class MdnsWebSocketMeshSeam(
                 if (removedCurrent) {
                     if (isClosed.get()) {
                         shouldRetryAfterClose = false
+                        runSuspendCatching {
+                            withTimeoutOrNull(200) {
+                                wsSession.close(
+                                    KtorCloseReason(
+                                        KtorCloseReason.Codes.NORMAL,
+                                        "Seam closed",
+                                    ),
+                                )
+                            }
+                        }
                     } else {
                         val remoteReason =
                             (wsSession as? DefaultWebSocketSession)?.let { defaultSession ->
@@ -1192,6 +1225,12 @@ private class MdnsOutgoingConnector(
                 }
             }
         outgoingConnectJobs[ad.serverPeerId] = job
+        if (isClosed.get()) {
+            outgoingConnectJobs.remove(ad.serverPeerId, job)
+            inFlightConnects.remove(ad.serverPeerId)
+            job.cancel()
+            return
+        }
         job.start()
     }
 
