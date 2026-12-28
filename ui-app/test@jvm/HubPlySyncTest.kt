@@ -40,7 +40,6 @@ import java.io.File
 import java.net.InetAddress
 import java.nio.file.Files
 import java.security.KeyStore
-import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.net.ssl.KeyManagerFactory
@@ -67,6 +66,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import us.tractat.kuilt.core.CloseReason
@@ -95,6 +96,52 @@ private class PinnedTlsRelayHarness(
     val sessions: CopyOnWriteArrayList<io.ktor.websocket.WebSocketSession>,
 )
 
+private fun io.ktor.server.routing.Route.installTestHubRelay(
+    hubSessions: CopyOnWriteArrayList<io.ktor.websocket.WebSocketSession>,
+) {
+    val activeSessionHellos =
+        ConcurrentHashMap<io.ktor.websocket.WebSocketSession, ByteArray>()
+    val relayMutex = Mutex()
+    webSocket("/ws") {
+        // Replay existing peers' initial MeshHello frames before registering this session for live
+        // broadcasts, so no Data frame can overtake a peer's Hello and no stale Data frame replays.
+        relayMutex.withLock {
+            for ((other, hello) in activeSessionHellos) {
+                if (other != this) {
+                    val _ = runCatching { send(Frame.Binary(fin = true, data = hello)) }
+                }
+            }
+            hubSessions.add(this)
+        }
+        var isFirstFrame = true
+        try {
+            for (frame in incoming) {
+                if (frame is Frame.Binary) {
+                    val data = frame.readBytes()
+                    relayMutex.withLock {
+                        if (isFirstFrame) {
+                            isFirstFrame = false
+                            activeSessionHellos[this] = data
+                        }
+                        for (other in hubSessions) {
+                            if (other != this) {
+                                val _ = runCatching {
+                                    other.send(Frame.Binary(fin = true, data = data))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            relayMutex.withLock {
+                hubSessions.remove(this)
+                activeSessionHellos.remove(this)
+            }
+        }
+    }
+}
+
 private suspend fun startPinnedTlsRelayServer(): PinnedTlsRelayHarness {
     val serverCa =
         HostCertificateAuthority.mint(
@@ -122,8 +169,6 @@ private suspend fun startPinnedTlsRelayServer(): PinnedTlsRelayHarness {
         )
 
     val hubSessions = CopyOnWriteArrayList<io.ktor.websocket.WebSocketSession>()
-    val activeSessionFrames =
-        ConcurrentHashMap<io.ktor.websocket.WebSocketSession, MutableList<ByteArray>>()
     val server =
         embeddedServer(
                 factory = Netty,
@@ -133,37 +178,7 @@ private suspend fun startPinnedTlsRelayServer(): PinnedTlsRelayHarness {
                 module = {
                     install(ServerWebSockets)
                     routing {
-                        webSocket("/ws") {
-                            val ownFrames = Collections.synchronizedList(mutableListOf<ByteArray>())
-                            activeSessionFrames[this] = ownFrames
-                            hubSessions.add(this)
-                            try {
-                                for ((other, frames) in activeSessionFrames) {
-                                    if (other != this) {
-                                        val snapshot = synchronized(frames) { frames.toList() }
-                                        for (past in snapshot) {
-                                            send(Frame.Binary(fin = true, data = past))
-                                        }
-                                    }
-                                }
-                                for (frame in incoming) {
-                                    if (frame is Frame.Binary) {
-                                        val data = frame.readBytes()
-                                        ownFrames.add(data)
-                                        for (other in hubSessions) {
-                                            if (other != this) {
-                                                val _ = runCatching {
-                                                    other.send(Frame.Binary(fin = true, data = data))
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            } finally {
-                                hubSessions.remove(this)
-                                activeSessionFrames.remove(this)
-                            }
-                        }
+                        installTestHubRelay(hubSessions)
                     }
                 },
             )
@@ -274,43 +289,11 @@ val HubPlySyncTest by testSuite {
 
     test("End-to-end multi-peer room and CRDT sync over Ktor WebSocket Hub relay") {
         val hubSessions = CopyOnWriteArrayList<io.ktor.websocket.WebSocketSession>()
-        val activeSessionFrames =
-            ConcurrentHashMap<io.ktor.websocket.WebSocketSession, MutableList<ByteArray>>()
         val server =
             embeddedServer(CIO, host = "127.0.0.1", port = 0) {
                 install(ServerWebSockets)
                 routing {
-                    webSocket("/ws") {
-                        val ownFrames = Collections.synchronizedList(mutableListOf<ByteArray>())
-                        activeSessionFrames[this] = ownFrames
-                        hubSessions.add(this)
-                        try {
-                            for ((other, frames) in activeSessionFrames) {
-                                if (other != this) {
-                                    val snapshot = synchronized(frames) { frames.toList() }
-                                    for (past in snapshot) {
-                                        send(Frame.Binary(fin = true, data = past))
-                                    }
-                                }
-                            }
-                            for (frame in incoming) {
-                                if (frame is Frame.Binary) {
-                                    val data = frame.readBytes()
-                                    ownFrames.add(data)
-                                    for (other in hubSessions) {
-                                        if (other != this) {
-                                            val _ = runCatching {
-                                                other.send(Frame.Binary(fin = true, data = data))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        } finally {
-                            hubSessions.remove(this)
-                            activeSessionFrames.remove(this)
-                        }
-                    }
+                    installTestHubRelay(hubSessions)
                 }
             }.start(wait = false)
 
@@ -347,20 +330,22 @@ val HubPlySyncTest by testSuite {
                     deviceKeyStore = InMemoryDeviceKeyStore(),
                 )
 
-            val channelId = "lava:root:hub-sync-test"
-            val jobA = async { roomA.getOrCreateRoom(channelId) }
-            val jobB = async { roomB.getOrCreateRoom(channelId) }
+            try {
+                val channelId = "lava:root:hub-sync-test"
+                val jobA = async { roomA.getOrCreateRoom(channelId) }
+                val jobB = async { roomB.getOrCreateRoom(channelId) }
 
-            val roomInstanceA = jobA.await()
-            val roomInstanceB = jobB.await()
+                val roomInstanceA = jobA.await()
+                val roomInstanceB = jobB.await()
 
-            assertNotNull(roomInstanceA)
-            assertNotNull(roomInstanceB)
-
-            roomA.closeSuspending()
-            roomB.closeSuspending()
-            loomA.close()
-            loomB.close()
+                assertNotNull(roomInstanceA)
+                assertNotNull(roomInstanceB)
+            } finally {
+                roomA.closeSuspending()
+                roomB.closeSuspending()
+                loomA.close()
+                loomB.close()
+            }
         } finally {
             server.stop(1000, 2000)
         }

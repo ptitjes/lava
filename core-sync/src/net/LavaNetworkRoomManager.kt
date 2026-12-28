@@ -557,7 +557,8 @@ public class LavaNetworkRoomManager(
                     val joinTimeout =
                         when {
                             justSteppedDown -> candidateTimeout
-                            silentPeerBackoffMs != null -> minOf(candidateTimeout, 1.seconds)
+                            silentPeerBackoffMs != null ->
+                                minOf(maxOf(candidateTimeout, 500.milliseconds), 1.seconds)
                             justFastReelect -> minOf(candidateTimeout, 100.milliseconds)
                             justLostHost -> minOf(candidateTimeout, 300.milliseconds)
                             else -> candidateTimeout
@@ -566,8 +567,7 @@ public class LavaNetworkRoomManager(
                     justFastReelect = false
                     justLostHost = false
                     silentPeerBackoffMs = null
-                    val attemptInstanceId = Random.nextBytes(8).toHexString()
-                    val roomFactory =
+                    fun createAttemptRoomFactory(): SeamRoomFactory =
                         SeamRoomFactory.systemClock(
                             loom = loom,
                             scope = roomScope,
@@ -581,8 +581,9 @@ public class LavaNetworkRoomManager(
                                     timeout = 1500.milliseconds,
                                     reconnectWindow = 1500.milliseconds,
                                 ),
-                            instance = attemptInstanceId,
+                            instance = Random.nextBytes(8).toHexString(),
                         )
+                    val roomFactory = createAttemptRoomFactory()
 
                     // 1. First, attempt to join an already-hosted active room
                     var joinedRoom: Room? = null
@@ -590,11 +591,11 @@ public class LavaNetworkRoomManager(
                     val joinCompleted =
                         runWithRoomKey(roomKeyFlow, rKey) {
                             try {
-                                val activeCandidate =
-                                    roomFactory.join(tag, memberName = effectiveMemberName)
-                                candidate = activeCandidate
-                                val admitted =
+                                val admittedRoom =
                                     withTimeoutOrNull(joinTimeout) {
+                                        val activeCandidate =
+                                            roomFactory.join(tag, memberName = effectiveMemberName)
+                                        candidate = activeCandidate
                                         val firstEvent = CompletableDeferred<Boolean>()
                                         val job = launch {
                                             activeCandidate.events.collect { event ->
@@ -617,10 +618,10 @@ public class LavaNetworkRoomManager(
                                         val success = firstEvent.await()
                                         job.cancel()
                                         rosterJob.cancel()
-                                        success
-                                    } ?: false
-                                if (admitted) {
-                                    joinedRoom = candidate
+                                        if (success) activeCandidate else null
+                                    }
+                                if (admittedRoom != null) {
+                                    joinedRoom = admittedRoom
                                 }
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
@@ -669,9 +670,12 @@ public class LavaNetworkRoomManager(
                     var adoptedRoom: Room? = null
                     val lobbyCompleted =
                         runWithRoomKey(roomKeyFlow, rKey) {
+                            // Use a distinct instance id so electLobby never collides with a dying
+                            // join seam.
+                            val lobbyFactory = createAttemptRoomFactory()
                             val lobby =
                                 try {
-                                    roomFactory.electLobby(
+                                    lobbyFactory.electLobby(
                                         pattern = pattern,
                                         priority = electionPriority,
                                     )
