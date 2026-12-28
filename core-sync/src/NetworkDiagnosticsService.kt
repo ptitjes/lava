@@ -11,6 +11,7 @@ import us.tractat.kuilt.crdt.ReplicaId
 public interface NetworkDiagnosticsService : AutoCloseable {
     public val syncState: StateFlow<NetworkSyncState>
     public val peerMetrics: StateFlow<Map<ReplicaId, PeerMetricsState>>
+    public val channelMetrics: StateFlow<List<ChannelSyncMetricsState>>
 
     public suspend fun forceResync(rootId: RootId? = null)
 

@@ -107,5 +107,67 @@ val RemotePresenceLifecycleAndMotionTest by testSuite {
 
             service.close()
         }
+
+        test("suppresses PresenceState emissions on heartbeat-only timestamp bumps while keeping raw presence updated.") {
+            val service = LavaPresenceService(localPeerId = ReplicaId("peer-local"))
+            val docId = DocId("doc-heartbeat-eq")
+            val remotePeer = ReplicaId("peer-remote")
+            val stateFlow = service.observePresenceState(docId)
+            val rawFlow = service.observePresence(docId)
+            val emissions = mutableListOf<io.github.ptitjes.lava.core.sync.PresenceState>()
+            val collector = launch { stateFlow.collect { emissions.add(it) } }
+            try {
+                until(2.seconds) { emissions.size == 1 }
+
+                service.updateRemotePresence(
+                    docId,
+                    PeerPresence(
+                        peerId = remotePeer,
+                        cursor = CursorPosition(index = 12),
+                        updatedAt = 1_000L,
+                        displayName = "Alice",
+                        personaId = "persona:alice",
+                    ),
+                )
+                until(2.seconds) { emissions.size == 2 }
+                assertEquals(1_000L, stateFlow.value.remoteCarets.single().lastActiveTimestamp)
+
+                // Heartbeat-only timestamp bumps: raw presence updates, PresenceState does not emit.
+                for (ts in listOf(1_100L, 1_200L, 1_300L)) {
+                    service.updateRemotePresence(
+                        docId,
+                        PeerPresence(
+                            peerId = remotePeer,
+                            cursor = CursorPosition(index = 12),
+                            updatedAt = ts,
+                            displayName = "Alice",
+                            personaId = "persona:alice",
+                        ),
+                    )
+                }
+                delay(50.milliseconds)
+                assertEquals(1_300L, rawFlow.value[remotePeer]?.updatedAt)
+                assertEquals(2, emissions.size, "Heartbeat-only updates must not emit new PresenceState")
+                assertEquals(1_000L, stateFlow.value.remoteCarets.single().lastActiveTimestamp)
+
+                // Semantic cursor move emits with updated timestamp.
+                service.updateRemotePresence(
+                    docId,
+                    PeerPresence(
+                        peerId = remotePeer,
+                        cursor = CursorPosition(index = 15),
+                        updatedAt = 1_400L,
+                        displayName = "Alice",
+                        personaId = "persona:alice",
+                    ),
+                )
+                until(2.seconds) { emissions.size == 3 }
+                assertEquals(15, stateFlow.value.remoteCarets.single().offset)
+                assertEquals(1_400L, stateFlow.value.remoteCarets.single().lastActiveTimestamp)
+            } finally {
+                collector.cancel()
+                service.close()
+            }
+        }
     }
 }

@@ -219,38 +219,49 @@ public class LavaPresenceService(
     }
 
     private fun updateStateFlow(docId: DocId, currentMap: Map<ReplicaId, PeerPresence>) {
-        val remoteCarets =
-            currentMap.values
-                .filter { it.peerId != localPeerId }
-                .map { p ->
-                    PresenceCaret(
-                        peerId = p.peerId,
-                        displayName =
-                            p.displayName?.takeIf { it.isNotBlank() }
-                                ?: p.personaId
-                                ?: p.peerId.value,
-                        offset = p.cursor.index,
-                        selectionStart = p.selection?.start,
-                        selectionEnd = p.selection?.end,
-                        colorIndex = 0,
-                        lastActiveTimestamp = p.updatedAt,
-                        caretAnchor = p.cursor.anchor,
-                        selectionStartAnchor = p.selection?.startAnchor,
-                        selectionEndAnchor = p.selection?.endAnchor,
-                        personaId = p.personaId,
-                        actingForPersonaId = p.actingForPersonaId,
-                        actingForDisplayName = p.actingForDisplayName,
-                    )
-                }
         val flow = getOrCreateStateFlow(docId)
-        val nextState =
+        flow.update { current ->
+            val previousByPeer = current.remoteCarets.associateBy { it.peerId }
+            val remoteCarets =
+                currentMap.values
+                    .filter { it.peerId != localPeerId }
+                    .map { p ->
+                        val candidate =
+                            PresenceCaret(
+                                peerId = p.peerId,
+                                displayName =
+                                    p.displayName?.takeIf { it.isNotBlank() }
+                                        ?: p.personaId
+                                        ?: p.peerId.value,
+                                offset = p.cursor.index,
+                                selectionStart = p.selection?.start,
+                                selectionEnd = p.selection?.end,
+                                colorIndex = 0,
+                                lastActiveTimestamp = p.updatedAt,
+                                caretAnchor = p.cursor.anchor,
+                                selectionStartAnchor = p.selection?.startAnchor,
+                                selectionEndAnchor = p.selection?.endAnchor,
+                                personaId = p.personaId,
+                                actingForPersonaId = p.actingForPersonaId,
+                                actingForDisplayName = p.actingForDisplayName,
+                            )
+                        val previous = previousByPeer[p.peerId]
+                        if (
+                            previous != null &&
+                                candidate.copy(
+                                    lastActiveTimestamp = previous.lastActiveTimestamp,
+                                ) == previous
+                        ) {
+                            previous
+                        } else {
+                            candidate
+                        }
+                    }
             PresenceState(
                 docId = docId,
                 localPeerId = localPeerId,
                 remoteCarets = remoteCarets,
             )
-        if (flow.value != nextState) {
-            flow.value = nextState
         }
     }
 

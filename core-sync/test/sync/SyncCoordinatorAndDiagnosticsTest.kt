@@ -13,6 +13,7 @@ import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.identity.DevicePairingState
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
+import io.github.ptitjes.lava.core.net.ChannelTrafficStats
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
@@ -21,7 +22,9 @@ import io.github.ptitjes.lava.core.text.TextRope
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.session.Room
 import us.tractat.kuilt.crdt.ReplicaId
@@ -259,7 +262,6 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                     activeRooms = emptyList(),
                     transportMode = NetworkTransportMode.Offline,
                     pendingSyncOperations = 0,
-                    channelMetrics = emptyList(),
                 ),
             )
             val room = mock<Room>(MockMode.autofill) {
@@ -346,8 +348,8 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                         val stateB = wsB.networkDiagnosticsService.syncState.value
                         val peersA = wsA.networkDiagnosticsService.peerMetrics.value
                         val peersB = wsB.networkDiagnosticsService.peerMetrics.value
-                        val chanA = stateA.channelMetrics.find { it.channelId == channelId }
-                        val chanB = stateB.channelMetrics.find { it.channelId == channelId }
+                        val chanA = wsA.networkDiagnosticsService.channelMetrics.value.find { it.channelId == channelId }
+                        val chanB = wsB.networkDiagnosticsService.channelMetrics.value.find { it.channelId == channelId }
                         val presenceA = wsA.presenceService.observePresenceState(DocId("doc-diag-1")).value
 
                         peersA.containsKey(keyB) &&
@@ -374,6 +376,72 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
             } finally {
                 wsA.close()
                 wsB.close()
+            }
+        }
+
+        test("channelTraffic ticks update channelMetrics without emitting syncState or peerMetrics.") {
+            val channelId = NetworkRoomManager.rootChannelId(RootId("root-diag-iso"))
+            val syncStateFlow = MutableStateFlow(NetworkSyncState())
+            val trafficFlow = MutableStateFlow<Map<String, ChannelTrafficStats>>(emptyMap())
+            val room = mock<Room>(MockMode.autofill) {
+                every { roster } returns MutableStateFlow(emptySet())
+            }
+            val activeRoomsFlow = MutableStateFlow<Map<String, Room>>(mapOf(channelId to room))
+
+            val syncCoordinator = mock<SyncCoordinator>(MockMode.autofill) {
+                every { syncState } returns syncStateFlow
+            }
+            val networkRoomManager = mock<NetworkRoomManager>(MockMode.autofill) {
+                every { activeRooms } returns activeRoomsFlow
+                every { channelTraffic } returns trafficFlow
+            }
+            val treeStore = mock<TreeStore>(MockMode.autofill)
+            val settingsStore = LavaSettingsStore(InMemoryDurableStore(), LavaIdentityStore(InMemoryDurableStore()))
+
+            val diagService = LavaNetworkDiagnosticsService(
+                syncCoordinator = syncCoordinator,
+                networkRoomManager = networkRoomManager,
+                treeStore = treeStore,
+                settingsStore = settingsStore,
+            )
+
+            val syncEmissions = mutableListOf<NetworkSyncState>()
+            val peerEmissions = mutableListOf<Map<ReplicaId, PeerMetricsState>>()
+            try {
+                until(5.seconds) {
+                    diagService.syncState.value.activeRooms.contains(channelId) &&
+                        diagService.channelMetrics.value.any { it.channelId == channelId }
+                }
+
+                val syncJob = launch { diagService.syncState.collect { syncEmissions.add(it) } }
+                val peerJob = launch { diagService.peerMetrics.collect { peerEmissions.add(it) } }
+                try {
+                    until(2.seconds) { syncEmissions.size == 1 && peerEmissions.size == 1 }
+
+                    for (tick in 1L..5L) {
+                        trafficFlow.value = mapOf(
+                            channelId to ChannelTrafficStats(
+                                messagesSent = tick,
+                                messagesReceived = tick * 2,
+                            ),
+                        )
+                    }
+
+                    until(5.seconds) {
+                        diagService.channelMetrics.value
+                            .firstOrNull { it.channelId == channelId }
+                            ?.messagesSent == 5L
+                    }
+                    delay(50)
+
+                    assertEquals(1, syncEmissions.size, "channelTraffic ticks must not emit syncState")
+                    assertEquals(1, peerEmissions.size, "channelTraffic ticks must not emit peerMetrics")
+                } finally {
+                    syncJob.cancel()
+                    peerJob.cancel()
+                }
+            } finally {
+                diagService.close()
             }
         }
     }
