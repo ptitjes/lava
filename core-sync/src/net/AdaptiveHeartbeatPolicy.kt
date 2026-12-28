@@ -281,7 +281,7 @@ internal class AdaptiveHeartbeatController(
             val current = snapshot[channelId] ?: ChannelState()
             val (nextState, update) = transform(current)
             val nextSnapshot =
-                if (nextState == current && channelId in snapshot) {
+                if (nextState == current) {
                     snapshot
                 } else {
                     snapshot + (channelId to nextState)

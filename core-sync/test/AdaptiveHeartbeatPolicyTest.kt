@@ -477,6 +477,102 @@ val AdaptiveHeartbeatPolicyTest by testSuite {
                 InMemoryMeshLoom.reset()
             }
         }
+
+        test("Host Idle->Active->Idle transition broadcasts restart without HostLost and ignores unknown channels.") {
+            InMemoryMeshLoom.reset()
+            val fastAdaptive =
+                AdaptiveHeartbeatConfig(
+                    idle = HeartbeatConfig(interval = 200.milliseconds, timeout = 1.seconds, reconnectWindow = 1.seconds),
+                    active = HeartbeatConfig(interval = 50.milliseconds, timeout = 200.milliseconds, reconnectWindow = 200.milliseconds),
+                    rampDownHysteresis = 400.milliseconds,
+                    minModeSwitchCooldown = 100.milliseconds,
+                )
+            val mgrDesktop =
+                LavaNetworkRoomManager(
+                    loom = InMemoryMeshLoom(selfPeerId = PeerId("peer-desk-host-adapt")),
+                    peerId = "peer-desk-host-adapt",
+                    config =
+                        CoreConfig(
+                            electionPriority = PlatformPriority.DESKTOP,
+                            joinAttemptTimeoutMs = 100L,
+                        ),
+                    heartbeatConfig = fastAdaptive,
+                )
+            val mgrMobile =
+                LavaNetworkRoomManager(
+                    loom = InMemoryMeshLoom(selfPeerId = PeerId("peer-mob-host-adapt")),
+                    peerId = "peer-mob-host-adapt",
+                    config =
+                        CoreConfig(
+                            electionPriority = PlatformPriority.MOBILE,
+                            joinAttemptTimeoutMs = 100L,
+                        ),
+                    heartbeatConfig = fastAdaptive,
+                )
+            try {
+                // Unknown/closed channel activity must not create a leaked entry
+                mgrDesktop.recordChannelCollaborationActivity("lava:user:unknown-channel")
+                assertEquals(emptyMap(), mgrDesktop.channelLivenessModes.value)
+
+                val roomKey = "adaptive-host-restart-key"
+                val handleDesktop = mgrDesktop.openUserRoom("alice-host-adapt", roomKey)
+                val channelId = handleDesktop.channelId
+                val initialMuxDesktop = handleDesktop.muxSeam
+                val handleMobile = mgrMobile.openUserRoom("alice-host-adapt", roomKey)
+                val initialMuxMobile = handleMobile.muxSeam
+                until(5.seconds) {
+                    mgrDesktop.activeRooms.value[channelId]?.roster?.value?.isNotEmpty() == true &&
+                        mgrMobile.activeRooms.value[channelId]?.roster?.value?.isNotEmpty() == true &&
+                        mgrDesktop.activeRooms.value[channelId]?.role?.value == SessionRole.Host
+                }
+
+                // Trigger collaboration activity on the HOST (Desktop) and track Joiner HostLost events
+                val initialDesktopRoom = mgrDesktop.activeRooms.value[channelId]
+                val mobileHostLostCount = AtomicInt(0)
+                val observeJob =
+                    CoroutineScope(Dispatchers.Default + SupervisorJob()).launch {
+                        mgrMobile.activeRooms.value[channelId]?.events?.collect { event ->
+                            if (event is us.tractat.kuilt.session.MembershipEvent.HostLost) {
+                                val _ = mobileHostLostCount.fetchAndIncrement()
+                            }
+                        }
+                    }
+                try {
+                    mgrDesktop.recordChannelCollaborationActivity(channelId)
+                    assertEquals(RoomLivenessMode.Active, mgrDesktop.channelLivenessModes.value[channelId])
+
+                    withClue("Desktop Host swaps to a fresh SeamRoom and stays connected with Mobile") {
+                        until(5.seconds) {
+                            val currentDesk = mgrDesktop.activeRooms.value[channelId]
+                            val currentMob = mgrMobile.activeRooms.value[channelId]
+                            currentDesk != null &&
+                                currentDesk !== initialDesktopRoom &&
+                                currentDesk.role.value == SessionRole.Host &&
+                                currentDesk.roster.value.isNotEmpty() &&
+                                currentMob != null &&
+                                currentMob.roster.value.isNotEmpty()
+                        }
+                    }
+                    assertEquals(0, mobileHostLostCount.load())
+                    assertSame(initialMuxDesktop, mgrDesktop.getOrCreateMuxSeam(channelId))
+                    assertSame(initialMuxMobile, mgrMobile.getOrCreateMuxSeam(channelId))
+
+                    withClue("Desktop Host ramps back down to Idle and stays connected") {
+                        until(5.seconds) {
+                            mgrDesktop.channelLivenessModes.value[channelId] == RoomLivenessMode.Idle &&
+                                mgrDesktop.activeRooms.value[channelId]?.roster?.value?.isNotEmpty() == true &&
+                                mgrMobile.activeRooms.value[channelId]?.roster?.value?.isNotEmpty() == true
+                        }
+                    }
+                } finally {
+                    observeJob.cancel()
+                }
+            } finally {
+                mgrDesktop.closeSuspending()
+                mgrMobile.closeSuspending()
+                InMemoryMeshLoom.reset()
+            }
+        }
     }
 
     testSuite("RoomPresenceReplicator semantic collaboration activity signal") {
