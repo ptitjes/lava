@@ -439,7 +439,7 @@ private fun ChannelTelemetrySection(
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
-    val displayChannels = state.syncState.channelMetrics
+    val displayChannels = state.channelMetrics
 
     SectionCard(
         title = "Active Replication Channels (${displayChannels.size})",

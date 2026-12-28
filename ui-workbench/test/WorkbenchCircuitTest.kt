@@ -3322,6 +3322,7 @@ val WorkbenchCircuitTest by testSuite(testConfig = TestConfig.composeUiTest()) {
             mock<NetworkDiagnosticsService> {
                 every { syncState } returns syncStateFlow
                 every { peerMetrics } returns MutableStateFlow(emptyMap<ReplicaId, PeerMetricsState>())
+                every { channelMetrics } returns MutableStateFlow(emptyList())
             }
 
         val presenter =
@@ -3901,6 +3902,7 @@ private fun mockSearchQueryService(
 private fun mockNetworkDiagnosticsService(): NetworkDiagnosticsService = mock {
     every { syncState } returns MutableStateFlow(NetworkSyncState())
     every { peerMetrics } returns MutableStateFlow(emptyMap<ReplicaId, PeerMetricsState>())
+    every { channelMetrics } returns MutableStateFlow(emptyList())
 }
 
 private fun mockPresenceService(

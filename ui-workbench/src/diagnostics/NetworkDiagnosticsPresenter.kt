@@ -54,6 +54,7 @@ internal class NetworkDiagnosticsPresenter(
 
         val syncState by diagnosticsService.syncState.collectAsRetainedState(NetworkSyncState())
         val peerMetrics by diagnosticsService.peerMetrics.collectAsRetainedState(emptyMap())
+        val channelMetrics by diagnosticsService.channelMetrics.collectAsRetainedState(emptyList())
 
         fun runMaintenance(
             inFlightStatus: NetworkDiagnosticsScreen.MaintenanceStatus,
@@ -83,6 +84,7 @@ internal class NetworkDiagnosticsPresenter(
             isOpen = isOpen,
             syncState = syncState,
             peerMetrics = peerMetrics,
+            channelMetrics = channelMetrics,
             maintenanceStatus = maintenanceStatus,
             selectedPeerId = selectedPeerId,
             eventSink = { event ->
