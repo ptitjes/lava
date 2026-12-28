@@ -150,35 +150,49 @@ public class RealCollaboratorPresenceStateProducer(
                 }
             }
 
-        val jumpToPeer: (ReplicaId) -> Unit = { peerId ->
-            val caret = presenceState.remoteCarets.firstOrNull { it.peerId == peerId }
-            val currentRope = rope
-            if (caret != null && currentRope != null && currentRope.blocks.isNotEmpty()) {
-                val resolved = caret.resolveOffset(currentRope)
-                val targetBlock = currentRope.blockAt(resolved.coerceIn(0, currentRope.length))
-                currentJumpTargetBlockId = targetBlock.id.id.toString()
-                currentFocusPulseTimestamp = Clock.System.now().toEpochMilliseconds()
-                onRevealBlock?.invoke(targetBlock.id)
-            }
-        }
+        val latestRemoteCarets by rememberUpdatedState(presenceState.remoteCarets)
+        val latestRope by rememberUpdatedState(rope)
+        val latestOnRevealBlock by rememberUpdatedState(onRevealBlock)
+        val latestFollowingPeerId by rememberUpdatedState(currentFollowingPeerId)
+        val latestIsIncognito by rememberUpdatedState(isIncognitoMode)
 
-        val followPeer: (ReplicaId) -> Unit = { peerId ->
-            if (currentFollowingPeerId == peerId) {
-                currentFollowingPeerId = null
-            } else {
-                currentFollowingPeerId = peerId
-                jumpToPeer(peerId)
-            }
-        }
-
-        val toggleIncognito: (Boolean) -> Unit = { enabled ->
-            presenceService.setIncognito(enabled)
-            if (enabled) {
-                scope.launch {
-                    presenceService.removePeerPresence(docId, presenceService.localPeerId)
+        val jumpToPeer: (ReplicaId) -> Unit = remember {
+            { peerId ->
+                val caret = latestRemoteCarets.firstOrNull { it.peerId == peerId }
+                val currentRope = latestRope
+                if (caret != null && currentRope != null && currentRope.blocks.isNotEmpty()) {
+                    val resolved = caret.resolveOffset(currentRope)
+                    val targetBlock = currentRope.blockAt(resolved.coerceIn(0, currentRope.length))
+                    currentJumpTargetBlockId = targetBlock.id.id.toString()
+                    currentFocusPulseTimestamp = Clock.System.now().toEpochMilliseconds()
+                    latestOnRevealBlock?.invoke(targetBlock.id)
                 }
             }
         }
+
+        val followPeer: (ReplicaId) -> Unit =
+            remember(jumpToPeer) {
+                { peerId ->
+                    if (latestFollowingPeerId == peerId) {
+                        currentFollowingPeerId = null
+                    } else {
+                        currentFollowingPeerId = peerId
+                        jumpToPeer(peerId)
+                    }
+                }
+            }
+
+        val toggleIncognito: (Boolean) -> Unit =
+            remember(docId, scope, presenceService) {
+                { enabled ->
+                    presenceService.setIncognito(enabled)
+                    if (enabled) {
+                        scope.launch {
+                            presenceService.removePeerPresence(docId, presenceService.localPeerId)
+                        }
+                    }
+                }
+            }
 
         val currentSelectionProvider by rememberUpdatedState(getCurrentSelection)
         val hasSelectionProvider = getCurrentSelection != null
@@ -215,48 +229,60 @@ public class RealCollaboratorPresenceStateProducer(
         var lastBroadcastEndAnchor by retain { mutableStateOf<CaretAnchor?>(null) }
 
         val broadcastCaret: (Int, Int?, Int?, CaretAnchor?, CaretAnchor?, CaretAnchor?) -> Unit =
-            { offset, start, end, anchor, startAnchor, endAnchor ->
-                if (
-                    offset != lastBroadcastOffset ||
-                        start != lastBroadcastStart ||
-                        end != lastBroadcastEnd ||
-                        anchor != lastBroadcastAnchor ||
-                        startAnchor != lastBroadcastStartAnchor ||
-                        endAnchor != lastBroadcastEndAnchor
-                ) {
-                    lastBroadcastOffset = offset
-                    lastBroadcastStart = start
-                    lastBroadcastEnd = end
-                    lastBroadcastAnchor = anchor
-                    lastBroadcastStartAnchor = startAnchor
-                    lastBroadcastEndAnchor = endAnchor
+            remember(docId, scope, presenceService) {
+                { offset, start, end, anchor, startAnchor, endAnchor ->
                     if (
-                        currentFollowingPeerId != null &&
-                            FollowModeCoordinator.shouldDisengage(true)
+                        offset != lastBroadcastOffset ||
+                            start != lastBroadcastStart ||
+                            end != lastBroadcastEnd ||
+                            anchor != lastBroadcastAnchor ||
+                            startAnchor != lastBroadcastStartAnchor ||
+                            endAnchor != lastBroadcastEndAnchor
                     ) {
-                        currentFollowingPeerId = null
-                    }
-                    if (!isIncognitoMode) {
-                        scope.launch {
-                            presenceService.updateLocalCaret(
-                                docId = docId,
-                                offset = offset,
-                                anchor = anchor,
-                                selectionStart = start,
-                                selectionEnd = end,
-                                selectionStartAnchor = startAnchor,
-                                selectionEndAnchor = endAnchor,
-                            )
+                        lastBroadcastOffset = offset
+                        lastBroadcastStart = start
+                        lastBroadcastEnd = end
+                        lastBroadcastAnchor = anchor
+                        lastBroadcastStartAnchor = startAnchor
+                        lastBroadcastEndAnchor = endAnchor
+                        if (
+                            latestFollowingPeerId != null &&
+                                FollowModeCoordinator.shouldDisengage(true)
+                        ) {
+                            currentFollowingPeerId = null
+                        }
+                        if (!latestIsIncognito) {
+                            scope.launch {
+                                presenceService.updateLocalCaret(
+                                    docId = docId,
+                                    offset = offset,
+                                    anchor = anchor,
+                                    selectionStart = start,
+                                    selectionEnd = end,
+                                    selectionStartAnchor = startAnchor,
+                                    selectionEndAnchor = endAnchor,
+                                )
+                            }
                         }
                     }
                 }
             }
 
-        val disengageFollow: () -> Unit = {
-            if (currentFollowingPeerId != null && FollowModeCoordinator.shouldDisengage(true)) {
-                currentFollowingPeerId = null
+        val disengageFollow: () -> Unit = remember {
+            {
+                if (latestFollowingPeerId != null && FollowModeCoordinator.shouldDisengage(true)) {
+                    currentFollowingPeerId = null
+                }
             }
         }
+
+        val stopFollowingCollaborator: () -> Unit = remember { { currentFollowingPeerId = null } }
+        val setPresenceDensity: (PresenceDensity) -> Unit =
+            remember(presenceService) { { presenceService.setPresenceDensity(it) } }
+        val toggleRosterPopover: () -> Unit = remember {
+            { isRosterPopoverOpenState = !isRosterPopoverOpenState }
+        }
+        val clearJumpHighlight: () -> Unit = remember { { currentJumpTargetBlockId = null } }
 
         return State(
             remoteCarets = presenceState.remoteCarets,
@@ -270,11 +296,11 @@ public class RealCollaboratorPresenceStateProducer(
             scrollbarMarkers = filteredMarkers,
             onJumpToCollaborator = jumpToPeer,
             onFollowCollaborator = followPeer,
-            onStopFollowingCollaborator = { currentFollowingPeerId = null },
-            onSetPresenceDensity = { presenceService.setPresenceDensity(it) },
+            onStopFollowingCollaborator = stopFollowingCollaborator,
+            onSetPresenceDensity = setPresenceDensity,
             onToggleIncognito = toggleIncognito,
-            onToggleRosterPopover = { isRosterPopoverOpenState = !isRosterPopoverOpenState },
-            onClearJumpHighlight = { currentJumpTargetBlockId = null },
+            onToggleRosterPopover = toggleRosterPopover,
+            onClearJumpHighlight = clearJumpHighlight,
             onDisengageFollow = disengageFollow,
             broadcastCaret = broadcastCaret,
         )

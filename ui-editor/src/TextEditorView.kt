@@ -277,7 +277,7 @@ public fun TextEditorView(
                     }
                     .testTag("text_editor_viewport"),
         ) {
-            val caretAlpha =
+            val caretAlphaProvider =
                 rememberCaretBlinkAlpha(
                     enabled = mode == EditorMode.Edit && selection.isCollapsed,
                     resetKey = selection.focus.index to imeComposition,
@@ -310,7 +310,8 @@ public fun TextEditorView(
                         items = rope.blocks,
                         key = { block: BlockRange<Unit> -> block.id.toString() },
                     ) { block ->
-                        val blockText = rope.text(block.charRange)
+                        val blockText =
+                            remember(rope, block.charRange) { rope.text(block.charRange) }
                         val styledRuns =
                             remember(rope, block) {
                                 controller.styleProvider.provideStyledRuns(rope, block)
@@ -356,7 +357,7 @@ public fun TextEditorView(
                             layoutCache = controller.layoutCache,
                             layoutRegistry = layoutRegistry,
                             modifier = pulseMod,
-                            caretAlpha = caretAlpha,
+                            caretAlphaProvider = caretAlphaProvider,
                         )
                     }
 

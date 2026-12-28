@@ -87,7 +87,6 @@ public data class DocumentEditorScreen(
         val rootId: RootId,
         val docTypeId: DocTypeId = DocTypeIds.MarkdownLd,
         val title: String,
-        val text: String,
         val stageController: StageEditorController,
         val stageAdapter: DocumentStageAdapter? = null,
         val mode: EditorMode = EditorMode.Edit,
