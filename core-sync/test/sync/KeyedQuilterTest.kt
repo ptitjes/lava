@@ -3,13 +3,20 @@ package io.github.ptitjes.lava.core.sync
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import io.kotest.assertions.nondeterministic.until
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Delay
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.InternalCoroutinesApi
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -19,6 +26,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
@@ -77,6 +86,8 @@ private class TestEntityStore(
 ) : KeyedEntityProvider<String> {
     val states = mutableMapOf<String, TestSetState>()
     val compactedCuts = mutableListOf<Pair<String, CutFrontier>>()
+    var listSummariesCalls = 0
+    var openBindingCalls = 0
 
     fun get(key: String): TestSetState = states[key] ?: TestSetState()
 
@@ -87,17 +98,20 @@ private class TestEntityStore(
         return DefaultKeyedQuiltCbor.encodeToByteArray(TestSetState.serializer(), delta)
     }
 
-    override fun listSummaries(): Map<String, EntitySyncSummary> =
-        states.mapValues { (k, s) ->
+    override fun listSummaries(): Map<String, EntitySyncSummary> {
+        listSummariesCalls++
+        return states.mapValues { (k, s) ->
             EntitySyncSummary(
                 priority = priorities[k] ?: 2,
                 watermark = s.toWatermark(),
                 stateRoot = s.stateRoot(),
             )
         }
+    }
 
-    override suspend fun openBinding(key: String): EntityBinding =
-        TypedEntityBinding(
+    override suspend fun openBinding(key: String): EntityBinding {
+        openBindingCalls++
+        return TypedEntityBinding(
             serializer = TestSetState.serializer(),
             getState = { get(key) },
             mergeState = { incoming ->
@@ -124,6 +138,7 @@ private class TestEntityStore(
                 }
             },
         )
+    }
 }
 
 private suspend fun awaitUntil(timeoutMs: Long = 10_000L, condition: () -> Boolean) {
@@ -505,4 +520,377 @@ val KeyedQuilterTest by testSuite {
             }
         }
     }
+
+    testSuite("Idle loops and empty-peer anti-entropy") {
+        @OptIn(ExperimentalCoroutinesApi::class, InternalCoroutinesApi::class)
+        test("skips anti-entropy broadcasts and summary refreshes when no remote peers are present.") {
+            val scheduler = TestCoroutineScheduler()
+            val baseDispatcher = StandardTestDispatcher(scheduler)
+            val dispatcher = CountingDispatcher(baseDispatcher, baseDispatcher as Delay)
+            val scope = CoroutineScope(SupervisorJob() + dispatcher)
+            val selfId = PeerId("peer-self")
+            val seam = RecordingSeam(selfId = selfId, initialPeers = emptySet())
+            val mux = MuxSeam(seam, scope)
+            val store = TestEntityStore()
+            store.putLocal("doc:1", "alpha", ReplicaId("self"), 1L)
+            val quilter =
+                KeyedQuilter(
+                    selfReplicaId = ReplicaId("self"),
+                    muxSeam = mux,
+                    keySerializer = String.serializer(),
+                    provider = store,
+                    scope = scope,
+                    dispatcher = dispatcher,
+                )
+            try {
+                scheduler.runCurrent()
+                store.listSummariesCalls = 0
+                store.openBindingCalls = 0
+                seam.broadcasts.clear()
+                seam.sends.clear()
+                dispatcher.dispatchCount = 0
+
+                scheduler.advanceTimeBy(60.seconds)
+                scheduler.runCurrent()
+
+                assertEquals(0, store.listSummariesCalls)
+                assertEquals(0, store.openBindingCalls)
+                assertEquals(0, seam.broadcasts.size)
+                assertEquals(0, seam.sends.size)
+                assertEquals(0, dispatcher.dispatchCount)
+
+                // A room containing only selfId still has no remote peers.
+                seam.peersFlow.value = setOf(selfId)
+                scheduler.runCurrent()
+                store.listSummariesCalls = 0
+                seam.broadcasts.clear()
+                dispatcher.dispatchCount = 0
+
+                scheduler.advanceTimeBy(60.seconds)
+                scheduler.runCurrent()
+
+                assertEquals(0, store.listSummariesCalls)
+                assertEquals(0, store.openBindingCalls)
+                assertEquals(0, seam.broadcasts.size)
+                assertEquals(0, seam.sends.size)
+                assertEquals(0, dispatcher.dispatchCount)
+            } finally {
+                quilter.close()
+                scope.cancel()
+            }
+        }
+
+        @OptIn(ExperimentalCoroutinesApi::class, InternalCoroutinesApi::class)
+        test("starts anti-entropy when a remote peer joins and stops when it leaves.") {
+            val scheduler = TestCoroutineScheduler()
+            val baseDispatcher = StandardTestDispatcher(scheduler)
+            val dispatcher = CountingDispatcher(baseDispatcher, baseDispatcher as Delay)
+            val scope = CoroutineScope(SupervisorJob() + dispatcher)
+            val selfId = PeerId("peer-self")
+            val peerB = PeerId("peer-b")
+            val peerC = PeerId("peer-c")
+            val seam = RecordingSeam(selfId = selfId, initialPeers = setOf(selfId))
+            val mux = MuxSeam(seam, scope)
+            val store = TestEntityStore()
+            store.putLocal("doc:1", "alpha", ReplicaId("self"), 1L)
+            val quilter =
+                KeyedQuilter(
+                    selfReplicaId = ReplicaId("self"),
+                    muxSeam = mux,
+                    keySerializer = String.serializer(),
+                    provider = store,
+                    scope = scope,
+                    dispatcher = dispatcher,
+                    config = KeyedQuilterConfig(antiEntropyInterval = 500.milliseconds),
+                )
+            try {
+                scheduler.runCurrent()
+                store.listSummariesCalls = 0
+                seam.broadcasts.clear()
+
+                scheduler.advanceTimeBy(5.seconds)
+                scheduler.runCurrent()
+                assertEquals(0, store.listSummariesCalls)
+                assertEquals(0, seam.broadcasts.size)
+
+                // Peer B joins -> immediate CollectionDigest
+                seam.peersFlow.value = setOf(selfId, peerB)
+                scheduler.runCurrent()
+                assertEquals(1, store.listSummariesCalls)
+                assertEquals(1, seam.broadcasts.size)
+                assertTrue(decodeMuxMessage(seam.broadcasts.last()) is KeyedQuiltMessage.CollectionDigest)
+
+                // Periodic anti-entropy fires while peer B is connected
+                scheduler.advanceTimeBy(500.milliseconds)
+                scheduler.runCurrent()
+                assertEquals(2, store.listSummariesCalls)
+                assertEquals(2, seam.broadcasts.size)
+
+                // Peer B leaves -> anti-entropy pauses with zero wakeups
+                seam.peersFlow.value = setOf(selfId)
+                scheduler.runCurrent()
+                val refreshesAfterLeave = store.listSummariesCalls
+                val broadcastsAfterLeave = seam.broadcasts.size
+                dispatcher.dispatchCount = 0
+
+                scheduler.advanceTimeBy(10.seconds)
+                scheduler.runCurrent()
+                assertEquals(refreshesAfterLeave, store.listSummariesCalls)
+                assertEquals(broadcastsAfterLeave, seam.broadcasts.size)
+                assertEquals(0, dispatcher.dispatchCount)
+
+                // Peer C joins -> immediate CollectionDigest resumes
+                seam.peersFlow.value = setOf(selfId, peerC)
+                scheduler.runCurrent()
+                assertEquals(refreshesAfterLeave + 1, store.listSummariesCalls)
+                assertEquals(broadcastsAfterLeave + 1, seam.broadcasts.size)
+            } finally {
+                quilter.close()
+                scope.cancel()
+            }
+        }
+
+        @OptIn(ExperimentalCoroutinesApi::class, InternalCoroutinesApi::class)
+        test("skips periodic anti-entropy if the remote peer disconnects during the interval delay.") {
+            val scheduler = TestCoroutineScheduler()
+            val baseDispatcher = StandardTestDispatcher(scheduler)
+            val scope = CoroutineScope(SupervisorJob() + baseDispatcher)
+            val selfId = PeerId("peer-self")
+            val peerB = PeerId("peer-b")
+            val seam = RecordingSeam(selfId = selfId, initialPeers = setOf(selfId))
+            val mux = MuxSeam(seam, scope)
+            val store = TestEntityStore()
+            val quilter =
+                KeyedQuilter(
+                    selfReplicaId = ReplicaId("self"),
+                    muxSeam = mux,
+                    keySerializer = String.serializer(),
+                    provider = store,
+                    scope = scope,
+                    dispatcher = baseDispatcher,
+                    config = KeyedQuilterConfig(antiEntropyInterval = 500.milliseconds),
+                )
+            try {
+                scheduler.runCurrent()
+                store.listSummariesCalls = 0
+                seam.broadcasts.clear()
+
+                seam.peersFlow.value = setOf(selfId, peerB)
+                scheduler.runCurrent()
+                assertEquals(1, seam.broadcasts.size)
+
+                scheduler.advanceTimeBy(250.milliseconds)
+                seam.peersFlow.value = setOf(selfId)
+                scheduler.advanceTimeBy(10.seconds)
+                scheduler.runCurrent()
+
+                assertEquals(1, store.listSummariesCalls)
+                assertEquals(1, seam.broadcasts.size)
+            } finally {
+                quilter.close()
+                scope.cancel()
+            }
+        }
+
+        @OptIn(ExperimentalCoroutinesApi::class, InternalCoroutinesApi::class)
+        test("batches inbound ACKs on demand and stays idle afterward.") {
+            val scheduler = TestCoroutineScheduler()
+            val baseDispatcher = StandardTestDispatcher(scheduler)
+            val dispatcher = CountingDispatcher(baseDispatcher, baseDispatcher as Delay)
+            val scope = CoroutineScope(SupervisorJob() + dispatcher)
+            val selfId = PeerId("peer-self")
+            val remotePeer = PeerId("peer-b")
+            val remoteReplica = ReplicaId("b")
+            val seam = RecordingSeam(selfId = selfId, initialPeers = setOf(selfId, remotePeer))
+            val mux = MuxSeam(seam, scope)
+            val store = TestEntityStore()
+            val quilter =
+                KeyedQuilter(
+                    selfReplicaId = ReplicaId("self"),
+                    muxSeam = mux,
+                    keySerializer = String.serializer(),
+                    provider = store,
+                    scope = scope,
+                    dispatcher = dispatcher,
+                    config = KeyedQuilterConfig(
+                        ackBatchInterval = 50.milliseconds,
+                        antiEntropyInterval = 1.hours,
+                        deliveredGossipInterval = 1.hours,
+                    ),
+                )
+            try {
+                scheduler.runCurrent()
+                seam.sends.clear()
+
+                val d1 =
+                    DefaultKeyedQuiltCbor.encodeToByteArray(
+                        TestSetState.serializer(),
+                        TestSetState(setOf("one"), mapOf("b" to 1L)),
+                    )
+                val d2 =
+                    DefaultKeyedQuiltCbor.encodeToByteArray(
+                        TestSetState.serializer(),
+                        TestSetState(setOf("two"), mapOf("b" to 2L)),
+                    )
+                seam.incomingChannel.trySend(
+                    Swatch(
+                        sender = remotePeer,
+                        payload = encodeMuxMessage(KeyedQuiltMessage.Delta("doc:1", remoteReplica, 1L, d1)),
+                    ),
+                )
+                scheduler.advanceTimeBy(10.milliseconds)
+                scheduler.runCurrent()
+                seam.incomingChannel.trySend(
+                    Swatch(
+                        sender = remotePeer,
+                        payload = encodeMuxMessage(KeyedQuiltMessage.Delta("doc:1", remoteReplica, 2L, d2)),
+                    ),
+                )
+                scheduler.runCurrent()
+
+                // Not flushed yet during the batching window
+                assertTrue(seam.sends.none { decodeMuxMessage(it.second) is KeyedQuiltMessage.AckBatch })
+
+                scheduler.advanceTimeBy(45.milliseconds)
+                scheduler.runCurrent()
+
+                val ackBatches =
+                    seam.sends.mapNotNull { (peer, bytes) ->
+                        (decodeMuxMessage(bytes) as? KeyedQuiltMessage.AckBatch)?.let { peer to it }
+                    }
+                assertEquals(1, ackBatches.size)
+                assertEquals(remotePeer, ackBatches[0].first)
+                assertEquals(listOf(KeySeqAck("doc:1", remoteReplica, 2L)), ackBatches[0].second.acks)
+
+                dispatcher.dispatchCount = 0
+                scheduler.advanceTimeBy(60.seconds)
+                scheduler.runCurrent()
+
+                assertEquals(0, dispatcher.dispatchCount)
+                assertEquals(
+                    1,
+                    seam.sends.count { decodeMuxMessage(it.second) is KeyedQuiltMessage.AckBatch },
+                )
+            } finally {
+                quilter.close()
+                scope.cancel()
+            }
+        }
+
+        @OptIn(ExperimentalCoroutinesApi::class, InternalCoroutinesApi::class)
+        test("batches delivered gossip on demand and stays idle afterward.") {
+            val scheduler = TestCoroutineScheduler()
+            val baseDispatcher = StandardTestDispatcher(scheduler)
+            val dispatcher = CountingDispatcher(baseDispatcher, baseDispatcher as Delay)
+            val scope = CoroutineScope(SupervisorJob() + dispatcher)
+            val selfId = PeerId("peer-self")
+            val remotePeer = PeerId("peer-b")
+            val seam = RecordingSeam(selfId = selfId, initialPeers = setOf(selfId, remotePeer))
+            val mux = MuxSeam(seam, scope)
+            val store = TestEntityStore()
+            val quilter =
+                KeyedQuilter(
+                    selfReplicaId = ReplicaId("self"),
+                    muxSeam = mux,
+                    keySerializer = String.serializer(),
+                    provider = store,
+                    scope = scope,
+                    dispatcher = dispatcher,
+                    config = KeyedQuilterConfig(
+                        deliveredGossipInterval = 250.milliseconds,
+                        antiEntropyInterval = 1.hours,
+                        ackBatchInterval = 1.hours,
+                    ),
+                )
+            try {
+                scheduler.runCurrent()
+                seam.broadcasts.clear()
+
+                quilter.apply("doc:1", store.putLocal("doc:1", "one", ReplicaId("self"), 1L))
+                scheduler.advanceTimeBy(100.milliseconds)
+                scheduler.runCurrent()
+                quilter.apply("doc:2", store.putLocal("doc:2", "two", ReplicaId("self"), 1L))
+                scheduler.runCurrent()
+
+                // Not gossiped yet during the batching window
+                assertTrue(seam.broadcasts.none { decodeMuxMessage(it) is KeyedQuiltMessage.Delivered })
+
+                scheduler.advanceTimeBy(160.milliseconds)
+                scheduler.runCurrent()
+
+                val delivered =
+                    seam.broadcasts.mapNotNull { decodeMuxMessage(it) as? KeyedQuiltMessage.Delivered }
+                assertEquals(1, delivered.size)
+                assertEquals(setOf("doc:1", "doc:2"), delivered[0].delivered.keys)
+
+                dispatcher.dispatchCount = 0
+                scheduler.advanceTimeBy(60.seconds)
+                scheduler.runCurrent()
+
+                assertEquals(0, dispatcher.dispatchCount)
+                assertEquals(
+                    1,
+                    seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.Delivered },
+                )
+            } finally {
+                quilter.close()
+                scope.cancel()
+            }
+        }
+    }
 }
+
+@OptIn(InternalCoroutinesApi::class)
+private class CountingDispatcher(
+    private val delegate: CoroutineDispatcher,
+    private val delayDelegate: Delay,
+) : CoroutineDispatcher(), Delay by delayDelegate {
+    var dispatchCount = 0
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        dispatchCount++
+        delegate.dispatch(context, block)
+    }
+}
+
+private class RecordingSeam(
+    override val selfId: PeerId,
+    initialPeers: Set<PeerId> = emptySet(),
+) : Seam {
+    val peersFlow = MutableStateFlow(initialPeers)
+    val incomingChannel = Channel<Swatch>(Channel.UNLIMITED)
+    private val _state = MutableStateFlow<SeamState>(SeamState.Woven)
+    val broadcasts = mutableListOf<ByteArray>()
+    val sends = mutableListOf<Pair<PeerId, ByteArray>>()
+
+    override val peers: StateFlow<Set<PeerId>> = peersFlow.asStateFlow()
+
+    override val state: StateFlow<SeamState> = _state.asStateFlow()
+    override val incoming: Flow<Swatch> = incomingChannel.receiveAsFlow()
+
+    override suspend fun broadcast(payload: ByteArray) {
+        broadcasts.add(payload)
+    }
+
+    override suspend fun sendTo(peer: PeerId, payload: ByteArray) {
+        sends.add(peer to payload)
+    }
+
+    override suspend fun close(reason: CloseReason) {
+        _state.value = SeamState.Torn(reason)
+        incomingChannel.close()
+    }
+}
+
+@OptIn(ExperimentalSerializationApi::class)
+private fun encodeMuxMessage(msg: KeyedQuiltMessage<String>): ByteArray {
+    val body = DefaultKeyedQuiltCbor.encodeToByteArray(KeyedQuiltMessage.serializer(String.serializer()), msg)
+    return byteArrayOf(0x00.toByte()) + body
+}
+
+@OptIn(ExperimentalSerializationApi::class)
+private fun decodeMuxMessage(payload: ByteArray): KeyedQuiltMessage<String> =
+    DefaultKeyedQuiltCbor.decodeFromByteArray(
+        KeyedQuiltMessage.serializer(String.serializer()),
+        payload.copyOfRange(1, payload.size),
+    )

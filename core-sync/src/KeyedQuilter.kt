@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
@@ -127,9 +129,11 @@ internal class KeyedQuilter<K>(
 
     // Ack batching
     private val pendingAcks = mutableMapOf<OriginKey<K>, Pair<PeerId, Long>>()
+    private val ackBatchSignal = Channel<Unit>(Channel.CONFLATED)
 
     // Dirty-batch Delivered gossip & W1/W2 CutFrontier state
     private val dirtyDeliveredKeys = mutableSetOf<K>()
+    private val deliveredGossipSignal = Channel<Unit>(Channel.CONFLATED)
     private val peerDelivered = mutableMapOf<PeerId, MutableMap<K, VersionVector>>()
     private val frontierMax = mutableMapOf<K, VersionVector>()
     private val lastCutFrontier = mutableMapOf<K, CutFrontier>()
@@ -216,7 +220,7 @@ internal class KeyedQuilter<K>(
         }
 
         engineScope.launch {
-            while (isActive) {
+            for (ignored in ackBatchSignal) {
                 delay(config.ackBatchInterval)
                 runSuspendCatching { flushAckBatch() }
             }
@@ -224,21 +228,28 @@ internal class KeyedQuilter<K>(
 
         engineScope.launch {
             seam.peers.collect { peers ->
-                if (peers.isNotEmpty()) {
+                if (hasRemotePeers(peers)) {
                     runSuspendCatching { broadcastCollectionDigest() }
                 }
             }
         }
 
         engineScope.launch {
-            while (isActive) {
-                delay(config.antiEntropyInterval)
-                runSuspendCatching { broadcastCollectionDigest() }
-            }
+            seam.peers
+                .map { hasRemotePeers(it) }
+                .distinctUntilChanged()
+                .collectLatest { hasPeers ->
+                    while (isActive && hasPeers) {
+                        delay(config.antiEntropyInterval)
+                        if (hasRemotePeers()) {
+                            runSuspendCatching { broadcastCollectionDigest() }
+                        }
+                    }
+                }
         }
 
         engineScope.launch {
-            while (isActive) {
+            for (ignored in deliveredGossipSignal) {
                 delay(config.deliveredGossipInterval)
                 runSuspendCatching { flushDeliveredGossip() }
             }
@@ -261,6 +272,7 @@ internal class KeyedQuilter<K>(
             enqueuePendingDeltaLocked(key, seq, bytes, signature)
             refreshSummaryLocked(key)
             dirtyDeliveredKeys.add(key)
+            deliveredGossipSignal.trySend(Unit)
             KeyedQuiltMessage.Delta(key, selfReplicaId, seq, bytes, signature)
         }
         onLocalCommit?.invoke(key, bytes, signature)
@@ -383,9 +395,11 @@ internal class KeyedQuilter<K>(
                     }
                     nextExpectedSeq[ok] = next
                     pendingAcks[ok] = sender to (next - 1L)
+                    ackBatchSignal.trySend(Unit)
                 }
                 msg.seq < expected -> {
                     pendingAcks[ok] = sender to (expected - 1L)
+                    ackBatchSignal.trySend(Unit)
                 }
                 else -> {
                     if (config.maxPendingInboundEntries > 0) {
@@ -428,6 +442,7 @@ internal class KeyedQuilter<K>(
                     updateSummaryLocked(msg.key, latestSummary)
                     if (anyChanged) {
                         dirtyDeliveredKeys.add(msg.key)
+                        deliveredGossipSignal.trySend(Unit)
                     }
                 }
                 for (sig in changedSignatures) {
@@ -503,6 +518,7 @@ internal class KeyedQuilter<K>(
 
     private suspend fun flushAckBatch() {
         val batch = stateMutex.withLock {
+            ackBatchSignal.tryReceive()
             if (pendingAcks.isEmpty()) return
             val byPeer = mutableMapOf<PeerId, MutableList<KeySeqAck<K>>>()
             for ((ok, pair) in pendingAcks) {
@@ -656,6 +672,7 @@ internal class KeyedQuilter<K>(
             updateSummaryLocked(msg.key, outcome.summary)
             if (outcome.changed) {
                 dirtyDeliveredKeys.add(msg.key)
+                deliveredGossipSignal.trySend(Unit)
             }
         }
         if (outcome.changed) {
@@ -665,6 +682,7 @@ internal class KeyedQuilter<K>(
 
     private suspend fun flushDeliveredGossip() {
         val payload = stateMutex.withLock {
+            deliveredGossipSignal.tryReceive()
             if (dirtyDeliveredKeys.isEmpty()) return
             val map = mutableMapOf<K, VersionVector>()
             for (key in dirtyDeliveredKeys) {
@@ -784,10 +802,16 @@ internal class KeyedQuilter<K>(
         runSuspendCatching { seam.sendTo(peer, bytes) }
     }
 
+    private fun hasRemotePeers(peers: Set<PeerId> = seam.peers.value): Boolean = peers.any {
+        it != seam.selfId
+    }
+
     override fun close() {
         job.cancel()
         inboundSyncSignal.close()
         outboundSyncSignal.close()
+        ackBatchSignal.close()
+        deliveredGossipSignal.close()
     }
 
     private fun entryHash(key: K, summary: EntitySyncSummary): Long {
