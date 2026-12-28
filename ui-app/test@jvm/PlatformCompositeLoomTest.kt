@@ -1007,10 +1007,10 @@ val PlatformCompositeLoomTest by testSuite {
                             doc2?.currentView?.text()?.contains("Hello") == true
                         }
                     }
-                    while (!s2.text.contains("Hello")) {
+                    while (!s2.stageController.baseController.rope.value.text().contains("Hello")) {
                         s2 = awaitItem()
                     }
-                    assertTrue(s2.text.contains("Some bold text"))
+                    assertTrue(s2.stageController.baseController.rope.value.text().contains("Some bold text"))
                     cancelAndIgnoreRemainingEvents()
                 }
                 cancelAndIgnoreRemainingEvents()
