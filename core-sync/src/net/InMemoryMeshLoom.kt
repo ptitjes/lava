@@ -7,12 +7,15 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.fetchAndIncrement
 import kotlin.concurrent.atomics.update
 import kotlin.random.Random
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
 import us.tractat.kuilt.core.CloseReason
 import us.tractat.kuilt.core.DeliveryPolicy
 import us.tractat.kuilt.core.FabricAvailability
@@ -81,44 +84,47 @@ public class InMemoryMeshLoom(
     private data class HubKey(val sessionName: String, val roomKey: String?)
 
     private class VirtualMeshHub(val key: HubKey) {
-        private val seams = AtomicReference<Map<PeerId, InMemoryMeshSeam>>(emptyMap())
+        private class SeamSnapshot(
+            val version: Long,
+            val seams: Map<PeerId, InMemoryMeshSeam>,
+        )
+
+        private val state = AtomicReference(SeamSnapshot(0L, emptyMap()))
 
         fun register(selfId: PeerId, policy: DeliveryPolicy): InMemoryMeshSeam {
             val newSeam = InMemoryMeshSeam(selfId, this, policy)
             var displaced: InMemoryMeshSeam? = null
-            var snapshot: Map<PeerId, InMemoryMeshSeam> = emptyMap()
-            seams.update { current ->
-                displaced = current[selfId]?.takeIf { !it.isClosed }
-                val cleaned = current.filterValues { !it.isClosed && it !== displaced }
-                val next = cleaned + (selfId to newSeam)
-                snapshot = next
-                next
+            state.update { current ->
+                displaced = current.seams[selfId]?.takeIf { !it.isClosed }
+                val cleaned = current.seams.filterValues { !it.isClosed && it !== displaced }
+                SeamSnapshot(current.version + 1L, cleaned + (selfId to newSeam))
             }
             displaced?.markTornLocalOnly(CloseReason.Normal)
-            updatePeerSets(snapshot)
+            publishPeerSets()
             return newSeam
         }
 
         fun unregister(seam: InMemoryMeshSeam) {
             var removed = false
-            var snapshot: Map<PeerId, InMemoryMeshSeam> = emptyMap()
-            seams.update { current ->
-                if (current[seam.selfId] === seam) {
+            var emptyAfter = false
+            state.update { current ->
+                if (current.seams[seam.selfId] === seam) {
                     removed = true
-                    val next = current - seam.selfId
-                    snapshot = next
-                    next
+                    val next = current.seams - seam.selfId
+                    emptyAfter = next.values.none { !it.isClosed }
+                    SeamSnapshot(current.version + 1L, next)
                 } else {
-                    snapshot = current
+                    removed = false
+                    emptyAfter = current.seams.values.none { !it.isClosed }
                     current
                 }
             }
             if (removed) {
-                updatePeerSets(snapshot)
+                publishPeerSets()
             }
-            if (snapshot.values.none { !it.isClosed }) {
+            if (emptyAfter) {
                 hubs.update { current ->
-                    if (current[key] === this && seams.load().values.none { !it.isClosed }) {
+                    if (current[key] === this && state.load().seams.values.none { !it.isClosed }) {
                         current - key
                     } else {
                         current
@@ -127,16 +133,17 @@ public class InMemoryMeshLoom(
             }
         }
 
-        private fun updatePeerSets(snapshot: Map<PeerId, InMemoryMeshSeam>) {
-            val active = snapshot.values.filter { !it.isClosed }
+        private fun publishPeerSets() {
+            val snapshot = state.load()
+            val active = snapshot.seams.values.filter { !it.isClosed }
             val allPeers = active.map { it.selfId }.toSet()
             for (seam in active) {
-                seam.updatePeers(allPeers)
+                seam.updatePeers(snapshot.version, allPeers)
             }
         }
 
         fun dispatch(sender: PeerId, target: PeerId?, payload: ByteArray) {
-            val snapshot = seams.load()
+            val snapshot = state.load().seams
             val targets =
                 if (target == null) {
                     snapshot.filterKeys { it != sender }.values.filter { !it.isClosed }
@@ -152,7 +159,12 @@ public class InMemoryMeshLoom(
         }
 
         fun closeAll() {
-            val snapshot = seams.exchange(emptyMap())
+            var previous: SeamSnapshot? = null
+            state.update { current ->
+                previous = current
+                SeamSnapshot(current.version + 1L, emptyMap())
+            }
+            val snapshot = previous?.seams.orEmpty()
             for (seam in snapshot.values) {
                 seam.markTornLocalOnly(CloseReason.Normal)
             }
@@ -181,16 +193,40 @@ public class InMemoryMeshLoom(
                         Overflow.FAIL -> kotlinx.coroutines.channels.BufferOverflow.DROP_LATEST
                     },
             )
-        private val _peers = MutableStateFlow(setOf(selfId))
-        override val peers: StateFlow<Set<PeerId>> = _peers.asStateFlow()
+
+        private class VersionedPeers(val version: Long, val peers: Set<PeerId>)
+
+        private val peerState = MutableStateFlow(VersionedPeers(-1L, setOf(selfId)))
+        @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+        override val peers: StateFlow<Set<PeerId>> =
+            object : StateFlow<Set<PeerId>> {
+                override val replayCache: List<Set<PeerId>>
+                    get() = listOf(value)
+
+                override val value: Set<PeerId>
+                    get() = peerState.value.peers
+
+                override suspend fun collect(collector: FlowCollector<Set<PeerId>>): Nothing {
+                    var last: Set<PeerId>? = null
+                    peerState.collect { entry ->
+                        val next = entry.peers
+                        if (next != last) {
+                            last = next
+                            collector.emit(next)
+                        }
+                    }
+                }
+            }
 
         private val _state = MutableStateFlow<SeamState>(SeamState.Woven)
         override val state: StateFlow<SeamState> = _state.asStateFlow()
 
         override val incoming: Flow<Swatch> = channel.receiveAsFlow()
 
-        fun updatePeers(newPeers: Set<PeerId>) {
-            _peers.value = newPeers
+        fun updatePeers(version: Long, newPeers: Set<PeerId>) {
+            peerState.update { current ->
+                if (version > current.version) VersionedPeers(version, newPeers) else current
+            }
         }
 
         fun deliver(sender: PeerId, payload: ByteArray) {

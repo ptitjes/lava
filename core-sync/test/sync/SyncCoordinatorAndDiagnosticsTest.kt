@@ -119,6 +119,49 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                 wsB.close()
             }
         }
+
+        test("drops connectedPeerCount to zero when a peer leaves even as root updates trigger sync state refresh.") {
+            val loomA = InMemoryMeshLoom(PeerId("peer-drop-a"))
+            val loomB = InMemoryMeshLoom(PeerId("peer-drop-b"))
+            val wsA = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-drop-a", loom = loomA)
+            val wsB = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-drop-b", loom = loomB)
+
+            try {
+                val identA = wsA.identityStore.getOrCreateIdentity()
+                val identB = wsB.identityStore.getOrCreateIdentity()
+                val rootId = RootId("root-drop-1")
+                wsA.treeStore.createRoot("Shared", rootId = rootId)
+                wsA.accessPolicyStore.grantAccess(rootId, identA.userId, AccessRole.Owner)
+                wsA.accessPolicyStore.grantAccess(rootId, identB.userId, AccessRole.Editor)
+                val inviteUri = wsA.syncCoordinator.hostSharedRoot(rootId)
+                val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
+                wsB.syncCoordinator.joinSharedRoot(parsedInvite)
+
+                withClue("Peer A observes Peer B connected") {
+                    until(15.seconds) { wsA.syncCoordinator.syncState.value.connectedPeerCount == 1 }
+                }
+
+                wsB.close()
+
+                withClue("Peer A observes connectedPeerCount drop to 0 after Peer B closes") {
+                    until(15.seconds) { wsA.syncCoordinator.syncState.value.connectedPeerCount == 0 }
+                }
+
+                // Trigger observeTreesAndSharedRoots() -> rootKeyedQuilters mutation + updateSyncState()
+                val secondRoot = wsA.treeStore.createRoot("Another", rootId = RootId("root-drop-2"))
+                wsA.treeStore.setRootShared(secondRoot.rootId, true)
+                withClue("connectedPeerCount remains 0 after subsequent root room creation") {
+                    until(5.seconds) {
+                        val state = wsA.syncCoordinator.syncState.value
+                        state.activeRooms.contains(NetworkRoomManager.rootChannelId(secondRoot.rootId)) &&
+                            state.connectedPeerCount == 0
+                    }
+                }
+            } finally {
+                wsB.close()
+                wsA.close()
+            }
+        }
     }
 
     testSuite("Key Epoch Rotation Cutover") {

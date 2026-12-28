@@ -74,7 +74,6 @@ import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.session.Member
-import us.tractat.kuilt.session.Room
 
 /**
  * Concrete implementation of [SyncCoordinator] coordinating replication services reactively over
@@ -194,49 +193,36 @@ public class LavaSyncCoordinator(
                         combine(roomFlows) { pairs -> pairs.toMap() }
                     }
                 }
-                .collect { roomsWithRosters ->
-                    updateSyncState(roomsWithRosters)
+                .collect {
+                    updateSyncState()
                 }
         }
     }
 
-    private fun updateSyncState(
-        roomsWithRosters: Map<String, Pair<Room, Set<Member>>>? = null,
-    ) {
+    private suspend fun updateSyncState() {
+        mutex.withLock { updateSyncStateLocked() }
+    }
+
+    private fun updateSyncStateLocked() {
         val rootRooms = rootKeyedQuilters.keys.map { NetworkRoomManager.rootChannelId(it) }
         val userRooms = userKeyedQuilters.keys.map { NetworkRoomManager.userChannelId(it) }
-        val effectiveRoomKeys = roomsWithRosters?.keys ?: networkRoomManager.activeRooms.value.keys
-        val allActive = (effectiveRoomKeys + rootRooms + userRooms).distinct()
-
+        val liveRooms = networkRoomManager.activeRooms.value
+        val allActive = (liveRooms.keys + rootRooms + userRooms).distinct()
         val remotePeerCount =
-            if (roomsWithRosters != null) {
-                roomsWithRosters.values
-                    .flatMap { (room, roster) ->
-                        (roster + room.roster.value).map { member ->
-                            member.persona?.value ?: member.key.value
-                        }
-                    }
-                    .distinct()
-                    .size
-            } else {
-                val liveRoster =
-                    networkRoomManager.activeRooms.value.values
-                        .flatMap {
-                            it.roster.value.map { member ->
-                                member.persona?.value ?: member.key.value
-                            }
-                        }
-                        .distinct()
-                        .size
-                maxOf(_syncState.value.connectedPeerCount, liveRoster)
-            }
+            liveRooms.values
+                .flatMap { room ->
+                    room.roster.value.map { member -> member.persona?.value ?: member.key.value }
+                }
+                .distinct()
+                .size
 
-        _syncState.value =
-            _syncState.value.copy(
+        _syncState.update { current ->
+            current.copy(
                 activeRooms = allActive,
                 isConnected = allActive.isNotEmpty(),
                 connectedPeerCount = remotePeerCount,
             )
+        }
     }
 
     @OptIn(ExperimentalSerializationApi::class)
@@ -1012,7 +998,7 @@ public class LavaSyncCoordinator(
             rootLocalDeltaFlows.remove(rootId.value)
 
             createRootQuilterAndPresenceLocked(rootId, overrideRoomKey = roomKey)
-            updateSyncState()
+            updateSyncStateLocked()
             rootProviders[rootId.value]
         }
         newProvider?.refreshSummaries()

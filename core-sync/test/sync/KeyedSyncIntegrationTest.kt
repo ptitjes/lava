@@ -10,6 +10,7 @@ import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.kotest.assertions.nondeterministic.until
+import io.kotest.assertions.withClue
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -130,7 +131,16 @@ val KeyedSyncIntegrationTest by testSuite {
             }
 
             // Wait for wsB1's async room teardown to propagate to wsA before editing offline & reconnecting
-            until(15.seconds) { wsA.syncCoordinator.syncState.value.connectedPeerCount == 0 }
+            withClue({
+                val syncState = wsA.syncCoordinator.syncState.value
+                val roomsDesc =
+                    wsA.networkRoomManager.activeRooms.value.entries.joinToString { (k, r) ->
+                        "$k(role=${r.role.value},roster=${r.roster.value.map { it.id.value to it.liveness }})"
+                    }
+                "Expected wsA connectedPeerCount to drop to 0 after wsB1.close() (syncState=$syncState, rooms=[$roomsDesc])"
+            }) {
+                until(15.seconds) { wsA.syncCoordinator.syncState.value.connectedPeerCount == 0 }
+            }
 
             // Peer A edits while Peer B is offline
             wsA.documentStore.insertText(docId, 6, " & After")
