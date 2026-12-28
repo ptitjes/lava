@@ -18,6 +18,7 @@ import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.foundation.di.PlatformPriority
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
@@ -56,6 +57,8 @@ import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.MuxSeam
 import us.tractat.kuilt.core.Pattern
 import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.core.Rendezvous
+import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.core.Tag
 import us.tractat.kuilt.core.TransportRole
 import us.tractat.kuilt.crdt.ReplicaId
@@ -166,6 +169,14 @@ public class LavaNetworkRoomManager(
         val roomJob: Job,
         val proxy: RoomChannelSeamProxy,
     )
+
+    private class SeamObservingLoom(
+        private val delegate: Loom,
+        private val onSeamWoven: (Seam) -> Unit,
+    ) : Loom by delegate {
+        override suspend fun weave(rendezvous: Rendezvous): Seam =
+            delegate.weave(rendezvous).also(onSeamWoven)
+    }
 
     override suspend fun openUserRoom(userId: String, roomKey: String?): RoomHandle {
         val channelId = NetworkRoomManager.userChannelId(userId)
@@ -283,6 +294,9 @@ public class LavaNetworkRoomManager(
         val steppedDownForHandoff = AtomicBoolean(false)
         val fastReelectForHandoff = AtomicBoolean(false)
         val lostHostForSession = AtomicBoolean(false)
+        val admissionFailedForSession = AtomicBoolean(false)
+        val soloHostUnadmittedExitForSession = AtomicBoolean(false)
+        val unadmittedPeerRejoinBackoffMs = AtomicLong(0L)
         var lastHandoffAt: TimeSource.Monotonic.ValueTimeMark? = null
         var currentSessionExit: CompletableDeferred<Unit>? = null
         val roomKeyFlow = MutableStateFlow(channelRoomKeys.load()[channelId])
@@ -396,11 +410,17 @@ public class LavaNetworkRoomManager(
         }
 
         roomScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            suspend fun runActiveRoomSession(room: Room, expectedRoomKey: String?) {
+            suspend fun runActiveRoomSession(
+                room: Room,
+                expectedRoomKey: String?,
+                adoptedSeam: Seam? = null,
+            ) {
                 handoffTriggered.store(false)
                 steppedDownForHandoff.store(false)
                 fastReelectForHandoff.store(false)
                 lostHostForSession.store(false)
+                admissionFailedForSession.store(false)
+                soloHostUnadmittedExitForSession.store(false)
                 peerPriorities.store(emptyMap())
                 val sessionExit = CompletableDeferred<Unit>()
                 currentSessionExit = sessionExit
@@ -430,6 +450,7 @@ public class LavaNetworkRoomManager(
                                     sessionExit.complete(Unit)
                                 }
                                 is MembershipEvent.AdmissionFailed -> {
+                                    admissionFailedForSession.store(true)
                                     sessionExit.complete(Unit)
                                 }
                                 is MembershipEvent.Joined,
@@ -471,21 +492,62 @@ public class LavaNetworkRoomManager(
 
                     val soloHostRejoinJob =
                         if (
-                            TransportRole.WifiLan in loom.capability().roles &&
+                            adoptedSeam != null &&
+                                TransportRole.WifiLan in loom.capability().roles &&
                                 electionPriority < PlatformPriority.DESKTOP
                         ) {
                             launch {
-                                room.roster.collectLatest { roster ->
-                                    if (room.role.value == SessionRole.Host && roster.isEmpty()) {
-                                        delay(SOLO_HOST_REJOIN_INTERVAL)
+                                var sawRemoteUnadmitted = false
+                                combine(room.roster, adoptedSeam.peers) { roster, seamPeers ->
+                                        roster to seamPeers
+                                    }
+                                    .collectLatest { (roster, seamPeers) ->
+                                        val remoteUnadmitted = seamPeers - room.selfId
+                                        if (
+                                            room.role.value != SessionRole.Host ||
+                                                roster.isNotEmpty()
+                                        ) {
+                                            sawRemoteUnadmitted = false
+                                            unadmittedPeerRejoinBackoffMs.store(0L)
+                                            return@collectLatest
+                                        }
+                                        if (remoteUnadmitted.isEmpty()) {
+                                            if (sawRemoteUnadmitted) {
+                                                sawRemoteUnadmitted = false
+                                                unadmittedPeerRejoinBackoffMs.store(0L)
+                                            }
+                                            return@collectLatest
+                                        }
+                                        sawRemoteUnadmitted = true
+                                        val currentBackoff = unadmittedPeerRejoinBackoffMs.load()
+                                        val baseDelay =
+                                            if (currentBackoff > 0L) {
+                                                currentBackoff.milliseconds
+                                            } else {
+                                                soloHostUnadmittedPeerGrace(
+                                                    config.joinAttemptTimeoutMs,
+                                                )
+                                            }
+                                        val minRemote = remoteUnadmitted.minByOrNull { it.value }
+                                        val waitDuration =
+                                            if (
+                                                minRemote != null &&
+                                                    room.selfId.value < minRemote.value
+                                            ) {
+                                                baseDelay * 2
+                                            } else {
+                                                baseDelay
+                                            }
+                                        delay(waitDuration)
                                         if (
                                             room.role.value == SessionRole.Host &&
-                                                room.roster.value.isEmpty()
+                                                room.roster.value.isEmpty() &&
+                                                (adoptedSeam.peers.value - room.selfId).isNotEmpty()
                                         ) {
+                                            soloHostUnadmittedExitForSession.store(true)
                                             sessionExit.complete(Unit)
                                         }
                                     }
-                                }
                             }
                         } else {
                             null
@@ -516,6 +578,7 @@ public class LavaNetworkRoomManager(
                 var silentPeerBackoffMs: Long? = null
                 var silentPeerBackoffCount = 0
                 var failedAttemptBackoffMs = 0L
+                var rapidHostLossCount = 0
                 while (isActive) {
                     val rKey = roomKeyFlow.value
                     val pendingSilentBackoffMs = silentPeerBackoffMs
@@ -535,6 +598,8 @@ public class LavaNetworkRoomManager(
                             silentPeerBackoffMs = null
                             silentPeerBackoffCount = 0
                             failedAttemptBackoffMs = 0L
+                            rapidHostLossCount = 0
+                            unadmittedPeerRejoinBackoffMs.store(0L)
                             continue
                         }
                     }
@@ -557,16 +622,21 @@ public class LavaNetworkRoomManager(
                             silentPeerBackoffMs != null ->
                                 minOf(maxOf(candidateTimeout, 500.milliseconds), 1.seconds)
                             justFastReelect -> minOf(candidateTimeout, 100.milliseconds)
-                            justLostHost -> minOf(candidateTimeout, 300.milliseconds)
+                            justLostHost ->
+                                if (TransportRole.WifiLan in loom.capability().roles) {
+                                    candidateTimeout
+                                } else {
+                                    minOf(candidateTimeout, 300.milliseconds)
+                                }
                             else -> candidateTimeout
                         }
                     justSteppedDown = false
                     justFastReelect = false
                     justLostHost = false
                     silentPeerBackoffMs = null
-                    fun createAttemptRoomFactory(): SeamRoomFactory =
+                    fun createAttemptRoomFactory(targetLoom: Loom = loom): SeamRoomFactory =
                         SeamRoomFactory.systemClock(
-                            loom = loom,
+                            loom = targetLoom,
                             scope = roomScope,
                             deviceKeyStore = deviceKeyStore,
                             actAs = { resolvedActAs },
@@ -649,6 +719,8 @@ public class LavaNetworkRoomManager(
                         }
                         silentPeerBackoffCount = 0
                         failedAttemptBackoffMs = 0L
+                        rapidHostLossCount = 0
+                        unadmittedPeerRejoinBackoffMs.store(0L)
                         continue
                     }
 
@@ -656,20 +728,47 @@ public class LavaNetworkRoomManager(
                     if (activeJoined != null) {
                         silentPeerBackoffCount = 0
                         failedAttemptBackoffMs = 0L
+                        val sessionStartedAt = TimeSource.Monotonic.markNow()
                         runActiveRoomSession(activeJoined, rKey)
+                        val sessionElapsed = sessionStartedAt.elapsedNow()
                         val steppedDown = steppedDownForHandoff.exchange(false)
                         val fastReelect = fastReelectForHandoff.exchange(false)
                         val lostHost = lostHostForSession.exchange(false)
+                        val admissionFailed = admissionFailedForSession.exchange(false)
+                        val _ = soloHostUnadmittedExitForSession.exchange(false)
                         if (roomKeyFlow.value == rKey) {
                             justSteppedDown = steppedDown
                             justFastReelect = fastReelect
                             justLostHost = lostHost
+                            if (steppedDown || fastReelect) {
+                                rapidHostLossCount = 0
+                                unadmittedPeerRejoinBackoffMs.store(0L)
+                            } else if (admissionFailed) {
+                                rapidHostLossCount = 0
+                                failedAttemptBackoffMs =
+                                    nextFailedAttemptBackoffMs(failedAttemptBackoffMs)
+                            } else if (lostHost && sessionElapsed < STABLE_SESSION_THRESHOLD) {
+                                rapidHostLossCount++
+                                if (rapidHostLossCount >= 2) {
+                                    failedAttemptBackoffMs =
+                                        nextFailedAttemptBackoffMs(failedAttemptBackoffMs)
+                                }
+                            } else {
+                                rapidHostLossCount = 0
+                            }
+                        } else {
+                            rapidHostLossCount = 0
+                            unadmittedPeerRejoinBackoffMs.store(0L)
                         }
                         continue
                     }
 
                     // 2. If no host exists, form room via electLobby
-                    val electRoomFactory = createAttemptRoomFactory()
+                    var wovenElectSeam: Seam? = null
+                    val electRoomFactory =
+                        createAttemptRoomFactory(
+                            targetLoom = SeamObservingLoom(loom) { wovenElectSeam = it },
+                        )
                     var adoptedRoom: Room? = null
                     val lobbyCompleted =
                         runWithRoomKey(roomKeyFlow, rKey) {
@@ -791,6 +890,8 @@ public class LavaNetworkRoomManager(
                         }
                         silentPeerBackoffCount = 0
                         failedAttemptBackoffMs = 0L
+                        rapidHostLossCount = 0
+                        unadmittedPeerRejoinBackoffMs.store(0L)
                         continue
                     }
 
@@ -798,14 +899,46 @@ public class LavaNetworkRoomManager(
                     if (activeAdopted != null) {
                         silentPeerBackoffCount = 0
                         failedAttemptBackoffMs = 0L
-                        runActiveRoomSession(activeAdopted, rKey)
+                        val sessionStartedAt = TimeSource.Monotonic.markNow()
+                        runActiveRoomSession(activeAdopted, rKey, wovenElectSeam)
+                        val sessionElapsed = sessionStartedAt.elapsedNow()
                         val steppedDown = steppedDownForHandoff.exchange(false)
                         val fastReelect = fastReelectForHandoff.exchange(false)
                         val lostHost = lostHostForSession.exchange(false)
+                        val admissionFailed = admissionFailedForSession.exchange(false)
+                        val soloHostUnadmittedExit =
+                            soloHostUnadmittedExitForSession.exchange(false)
                         if (roomKeyFlow.value == rKey) {
                             justSteppedDown = steppedDown
                             justFastReelect = fastReelect
                             justLostHost = lostHost
+                            if (steppedDown || fastReelect) {
+                                rapidHostLossCount = 0
+                                unadmittedPeerRejoinBackoffMs.store(0L)
+                            } else if (soloHostUnadmittedExit) {
+                                rapidHostLossCount = 0
+                                unadmittedPeerRejoinBackoffMs.store(
+                                    nextSoloHostRejoinBackoffMs(
+                                        unadmittedPeerRejoinBackoffMs.load(),
+                                        config.joinAttemptTimeoutMs,
+                                    ),
+                                )
+                            } else if (admissionFailed) {
+                                rapidHostLossCount = 0
+                                failedAttemptBackoffMs =
+                                    nextFailedAttemptBackoffMs(failedAttemptBackoffMs)
+                            } else if (lostHost && sessionElapsed < STABLE_SESSION_THRESHOLD) {
+                                rapidHostLossCount++
+                                if (rapidHostLossCount >= 2) {
+                                    failedAttemptBackoffMs =
+                                        nextFailedAttemptBackoffMs(failedAttemptBackoffMs)
+                                }
+                            } else {
+                                rapidHostLossCount = 0
+                            }
+                        } else {
+                            rapidHostLossCount = 0
+                            unadmittedPeerRejoinBackoffMs.store(0L)
                         }
                     } else if (silentPeerBackoffMs == null) {
                         failedAttemptBackoffMs = nextFailedAttemptBackoffMs(failedAttemptBackoffMs)
@@ -911,9 +1044,23 @@ public class LavaNetworkRoomManager(
     }
 
     private companion object {
-        val SOLO_HOST_REJOIN_INTERVAL = 10.seconds
+        const val MIN_SOLO_HOST_UNADMITTED_GRACE_MS = 300L
+        const val MAX_SOLO_HOST_REJOIN_BACKOFF_MS = 30_000L
+        val STABLE_SESSION_THRESHOLD = 1.seconds
         const val INITIAL_FAILED_ATTEMPT_BACKOFF_MS = 50L
         const val MAX_FAILED_ATTEMPT_BACKOFF_MS = 1_000L
+
+        fun soloHostUnadmittedPeerGrace(joinAttemptTimeoutMs: Long) =
+            maxOf(joinAttemptTimeoutMs, MIN_SOLO_HOST_UNADMITTED_GRACE_MS).milliseconds
+
+        fun nextSoloHostRejoinBackoffMs(currentMs: Long, joinAttemptTimeoutMs: Long): Long {
+            val baseMs = maxOf(joinAttemptTimeoutMs, MIN_SOLO_HOST_UNADMITTED_GRACE_MS)
+            return if (currentMs <= 0L) {
+                minOf(baseMs * 2L, MAX_SOLO_HOST_REJOIN_BACKOFF_MS)
+            } else {
+                minOf(currentMs * 2L, MAX_SOLO_HOST_REJOIN_BACKOFF_MS)
+            }
+        }
 
         fun nextFailedAttemptBackoffMs(currentMs: Long): Long =
             if (currentMs <= 0L) {
