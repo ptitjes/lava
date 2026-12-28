@@ -113,8 +113,8 @@ internal class RoomPresenceReplicator(
                     is LocalPresenceEvent.Updated -> {
                         if (docFilter(event.docId)) {
                             lastActivityMs = clock()
-                            onCollaborationActivity?.invoke()
                             publishLocalUpdate(event.docId, event.presence)
+                            onCollaborationActivity?.invoke()
                         }
                     }
                     is LocalPresenceEvent.Cleared -> {

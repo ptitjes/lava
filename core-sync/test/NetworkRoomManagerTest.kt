@@ -189,6 +189,20 @@ private class HandoffEntityStore : KeyedEntityProvider<String> {
         )
 }
 
+private suspend fun <T> kotlinx.coroutines.test.TestCoroutineScheduler.awaitWithPumping(
+    deferred: kotlinx.coroutines.Deferred<T>,
+    step: kotlin.time.Duration = 100.milliseconds,
+): T {
+    while (!deferred.isCompleted) {
+        advanceTimeBy(step)
+        runCurrent()
+        if (!deferred.isCompleted) {
+            withContext(Dispatchers.Default) { delay(5.milliseconds) }
+        }
+    }
+    return deferred.await()
+}
+
 @OptIn(TestOnlyKeyScheme::class, ExperimentalSerializationApi::class, ExperimentalAtomicApi::class)
 val NetworkRoomManagerTest by testSuite {
 
@@ -1001,11 +1015,8 @@ val NetworkRoomManagerTest by testSuite {
             try {
                 val rootHandleDeferred = testScope.async { mgr.openSharedRootRoom(RootId("root-idle"), "rk-root") }
                 val userHandleDeferred = testScope.async { mgr.openUserRoom("alice-idle", "rk-user") }
-                scheduler.advanceTimeBy(1.seconds)
-                scheduler.runCurrent()
-
-                val rootHandle = rootHandleDeferred.await()
-                val userHandle = userHandleDeferred.await()
+                val rootHandle = scheduler.awaitWithPumping(rootHandleDeferred)
+                val userHandle = scheduler.awaitWithPumping(userHandleDeferred)
                 assertEquals(SessionRole.Host, rootHandle.room.role.value)
                 assertEquals(SessionRole.Host, userHandle.room.role.value)
                 assertTrue(rootHandle.room.roster.value.isEmpty())
@@ -1036,7 +1047,11 @@ val NetworkRoomManagerTest by testSuite {
                 assertEquals(userSelfId, userHandle.room.selfId)
             } finally {
                 testScope.cancel()
-                mgr.closeSuspending()
+                val closeJob =
+                    kotlinx.coroutines.CoroutineScope(Dispatchers.Default).async {
+                        mgr.closeSuspending()
+                    }
+                scheduler.awaitWithPumping(closeJob)
                 delegate.close()
                 InMemoryMeshLoom.reset()
             }
@@ -1080,9 +1095,7 @@ val NetworkRoomManagerTest by testSuite {
                 )
             try {
                 val handleDeferred = testScope.async { mgr.openSharedRootRoom(RootId("root-restart"), "rk-restart") }
-                scheduler.advanceTimeBy(1.seconds)
-                scheduler.runCurrent()
-                val handle = handleDeferred.await()
+                val handle = scheduler.awaitWithPumping(handleDeferred)
                 assertEquals(SessionRole.Host, handle.room.role.value)
 
                 val baselineExisting = existingWeaves.load()
@@ -1106,7 +1119,11 @@ val NetworkRoomManagerTest by testSuite {
                 assertSame(restartedRoom, mgr.activeRooms.value[handle.channelId])
             } finally {
                 testScope.cancel()
-                mgr.closeSuspending()
+                val closeJob =
+                    kotlinx.coroutines.CoroutineScope(Dispatchers.Default).async {
+                        mgr.closeSuspending()
+                    }
+                scheduler.awaitWithPumping(closeJob)
                 delegate.close()
                 InMemoryMeshLoom.reset()
             }
@@ -1188,9 +1205,7 @@ val NetworkRoomManagerTest by testSuite {
                 )
             try {
                 val handleDeferred = testScope.async { mgr.openSharedRootRoom(RootId("root-unadmitted"), "rk-unadmitted") }
-                scheduler.advanceTimeBy(1.seconds)
-                scheduler.runCurrent()
-                val handle = handleDeferred.await()
+                val handle = scheduler.awaitWithPumping(handleDeferred)
                 assertEquals(SessionRole.Host, handle.room.role.value)
 
                 val soloExisting = existingWeaves.load()
@@ -1233,7 +1248,11 @@ val NetworkRoomManagerTest by testSuite {
                 assertEquals(quietNew, newWeaves.load())
             } finally {
                 testScope.cancel()
-                mgr.closeSuspending()
+                val closeJob =
+                    kotlinx.coroutines.CoroutineScope(Dispatchers.Default).async {
+                        mgr.closeSuspending()
+                    }
+                scheduler.awaitWithPumping(closeJob)
             }
         }
 
@@ -1492,12 +1511,19 @@ val NetworkRoomManagerTest by testSuite {
                 )
             try {
                 val hostDeferred = testScope.async { mgrHost.openSharedRootRoom(RootId("root-reject"), "rk-reject") }
-                scheduler.advanceTimeBy(500.milliseconds)
-                scheduler.runCurrent()
-                val hostHandle = hostDeferred.await()
+                val hostHandle = scheduler.awaitWithPumping(hostDeferred)
                 assertEquals(SessionRole.Host, hostHandle.room.role.value)
 
                 val joinerDeferred = testScope.async { mgrJoiner.openSharedRootRoom(RootId("root-reject"), "rk-reject") }
+                var waitTicks = 0
+                while (joinerNewWeaves.load() == 0 && waitTicks < 200) {
+                    scheduler.advanceTimeBy(50.milliseconds)
+                    scheduler.runCurrent()
+                    if (joinerNewWeaves.load() == 0) {
+                        withContext(Dispatchers.Default) { delay(5.milliseconds) }
+                    }
+                    waitTicks++
+                }
                 scheduler.advanceTimeBy(5.seconds)
                 scheduler.runCurrent()
                 val after5s = joinerNewWeaves.load()
@@ -1508,8 +1534,12 @@ val NetworkRoomManagerTest by testSuite {
                 joinerDeferred.cancel()
             } finally {
                 testScope.cancel()
-                mgrJoiner.closeSuspending()
-                mgrHost.closeSuspending()
+                val closeJob =
+                    kotlinx.coroutines.CoroutineScope(Dispatchers.Default).async {
+                        mgrJoiner.closeSuspending()
+                        mgrHost.closeSuspending()
+                    }
+                scheduler.awaitWithPumping(closeJob)
                 hostDelegate.close()
                 joinerDelegate.close()
                 InMemoryMeshLoom.reset()
