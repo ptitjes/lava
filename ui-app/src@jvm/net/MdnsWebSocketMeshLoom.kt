@@ -271,13 +271,16 @@ internal class MdnsWebSocketMeshLoom(
         val effectiveSelfId = rendezvous.selfId ?: selfPeerId
         val (seam, reused) =
             synchronized(activeSeams) {
-                val existing = activeSeams.firstOrNull { candidate ->
-                    !candidate.isClosed.get() &&
-                        candidate.selfId == effectiveSelfId &&
-                        candidate.sessionName == sessionName &&
-                        ((candidate.roomKey.isNullOrEmpty() && roomKey.isNullOrEmpty()) ||
-                            candidate.roomKey == roomKey)
-                }
+                check(!closed.get()) { "MdnsWebSocketMeshLoom is closed" }
+                val existing =
+                    findReusableMdnsSeam(
+                        seams = activeSeams,
+                        selfId = effectiveSelfId.value,
+                        sessionName = sessionName,
+                        roomKey = roomKey,
+                        isClosed = { it.isClosed.get() },
+                        keyOf = { MdnsSeamKey(it.selfId.value, it.sessionName, it.roomKey) },
+                    )
                 if (existing != null) {
                     existing to true
                 } else {
@@ -296,7 +299,11 @@ internal class MdnsWebSocketMeshLoom(
                             getPinnedClient = ::getPinnedClient,
                             jmdns = jmdnsLazy.value,
                             useLoopbackRegistry = useLoopbackRegistry,
-                            onClosed = { activeSeams.remove(it) },
+                            onClosed = { closedSeam ->
+                                synchronized(activeSeams) {
+                                    activeSeams.remove(closedSeam)
+                                }
+                            },
                             onOutgoingDialAttempt = { outgoingDialAttemptCount.incrementAndGet() },
                             onReconnectDelay = { reconnectDelayCount.incrementAndGet() },
                             onLinkPumpCancelled = { linkPumpCancellationCount.incrementAndGet() },
@@ -387,8 +394,10 @@ internal class MdnsWebSocketMeshLoom(
 
     override fun close() {
         if (closed.compareAndSet(false, true)) {
-            val toClose = activeSeams.toList()
-            activeSeams.clear()
+            val toClose =
+                synchronized(activeSeams) {
+                    activeSeams.toList().also { activeSeams.clear() }
+                }
             for (seam in toClose) {
                 seam.closeSync(CloseReason.Normal)
             }
@@ -565,7 +574,7 @@ internal class MdnsWebSocketMeshSeam(
     internal val isClosed = AtomicBoolean(false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sequenceCounter = AtomicLong(0L)
-    private val instanceId = UUID.randomUUID().toString().take(8)
+    internal val instanceId = UUID.randomUUID().toString().take(8)
     private val tlsFingerprint = tlsIdentity.fingerprintSha256
 
     private val txtExtensions = buildMap {
@@ -806,7 +815,7 @@ internal class MdnsWebSocketMeshSeam(
         }
 
         var shouldCloseSession = false
-        var closeReasonMessage = "Deduplicated connection in favor of existing link"
+        var closeReasonMessage = MDNS_CLOSE_DEDUPLICATED
         var drainedByClose = false
         var replacedRestartedRemote = false
         var supersededSession: WebSocketSession? = null
@@ -815,17 +824,23 @@ internal class MdnsWebSocketMeshSeam(
             if (isClosed.get()) {
                 shouldCloseSession = true
                 closeReasonMessage = "Seam closed"
+            } else if (
+                !shouldAcceptIncomingInstance(remoteInstanceId, discoveryState.retiredInstances)
+            ) {
+                shouldCloseSession = true
+                closeReasonMessage = MDNS_CLOSE_SUPERSEDED_INSTANCE
             } else {
                 val existing = links[peerId]
                 var insertedLink: PeerLink? = null
                 if (existing != null) {
-                    val isRestartedRemote =
+                    val existingInstanceId = existing.remoteInstanceId
+                    if (
                         remoteInstanceId != null &&
-                            existing.remoteInstanceId != null &&
-                            existing.remoteInstanceId != remoteInstanceId
-                    if (isRestartedRemote) {
+                            existingInstanceId != null &&
+                            existingInstanceId != remoteInstanceId
+                    ) {
                         replacedRestartedRemote = true
-                        existing.remoteInstanceId?.let { discoveryState.retiredInstances.add(it) }
+                        discoveryState.retiredInstances.add(existingInstanceId)
                         val newLink =
                             PeerLink(
                                 wsSession,
@@ -840,7 +855,7 @@ internal class MdnsWebSocketMeshSeam(
                                 if (links.isEmpty()) SeamState.Weaving else SeamState.Woven
                         }
                         supersededSession = existing.wsSession
-                        supersededReason = "Superseded by new instance session"
+                        supersededReason = MDNS_CLOSE_SUPERSEDED_INSTANCE
                     } else if (existing.isOutgoing == isOutgoing) {
                         shouldCloseSession = true
                     } else {
@@ -859,7 +874,7 @@ internal class MdnsWebSocketMeshSeam(
                                 _state.value = SeamState.Woven
                             }
                             supersededSession = existing.wsSession
-                            supersededReason = "Superseded by tie-break preferred connection"
+                            supersededReason = MDNS_CLOSE_SUPERSEDED_TIE_BREAK
                         } else {
                             shouldCloseSession = true
                         }
@@ -1002,15 +1017,12 @@ internal class MdnsWebSocketMeshSeam(
                             }
                         }
                         val shouldRedial =
-                            remoteReason == null ||
-                                (remoteReason.code != KtorCloseReason.Codes.NORMAL.code &&
-                                    remoteReason.code !=
-                                        KtorCloseReason.Codes.TRY_AGAIN_LATER.code) ||
-                                remoteReason.message ==
-                                    "Superseded by tie-break preferred connection" ||
-                                remoteReason.message == "Superseded by new instance session" ||
-                                remoteReason.message ==
-                                    "Deduplicated connection in favor of existing link"
+                            shouldRedialAfterClose(
+                                code = remoteReason?.code,
+                                message = remoteReason?.message,
+                                normalCode = KtorCloseReason.Codes.NORMAL.code,
+                                tryAgainLaterCode = KtorCloseReason.Codes.TRY_AGAIN_LATER.code,
+                            )
                         shouldRetryAfterClose = shouldRedial
                         mdnsLogger.info(
                             "ws closed for peer=$peerId (outgoing=$isOutgoing) " +
@@ -1408,7 +1420,7 @@ private fun hasNewerAdTarget(
     val afterInstance = afterAd.txtExtensions["instance"]
     val instanceChanged =
         previousInstance != null && afterInstance != null && afterInstance != previousInstance
-    return instanceChanged || afterAd.port != previousAd.port
+    return instanceChanged || afterAd.port != previousAd.port || afterAd.host != previousAd.host
 }
 
 private fun isSupersededAd(
