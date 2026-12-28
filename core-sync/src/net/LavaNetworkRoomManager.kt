@@ -22,6 +22,7 @@ import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
+import kotlin.coroutines.coroutineContext
 import kotlin.random.Random
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -40,6 +41,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -155,8 +157,12 @@ public class LavaNetworkRoomManager(
     private val muxSeams = AtomicReference<Map<String, MuxSeam>>(emptyMap())
     private val channelRoomKeys = AtomicReference<Map<String, String>>(emptyMap())
     private val channelActAs = AtomicReference<Map<String, ActAs>>(emptyMap())
+
+    private data class LivenessCheckEntry(val job: Job, val pendingDelay: Duration? = null)
+
     private val livenessController = AdaptiveHeartbeatController(heartbeatConfig)
-    private val livenessCheckJobs = AtomicReference<Map<String, Job>>(emptyMap())
+    private val livenessCheckJobs = AtomicReference<Map<String, LivenessCheckEntry>>(emptyMap())
+    private val livenessRestartHandlers = AtomicReference<Map<String, () -> Unit>>(emptyMap())
 
     private val _activeRoomsState = MutableStateFlow<Map<String, Room>>(emptyMap())
     override val activeRooms: StateFlow<Map<String, Room>> = _activeRoomsState.asStateFlow()
@@ -187,7 +193,8 @@ public class LavaNetworkRoomManager(
     }
 
     override fun recordChannelCollaborationActivity(channelId: String) {
-        val activeRoom = roomFlows.load()[channelId]?.value
+        val roomFlow = roomFlows.load()[channelId] ?: return
+        val activeRoom = roomFlow.value
         val hasRemotePeers = activeRoom != null && activeRoom.roster.value.isNotEmpty()
         val update =
             livenessController.recordActivity(
@@ -207,69 +214,95 @@ public class LavaNetworkRoomManager(
             ensureLivenessCheckScheduled(channelId, nextDelay)
         }
         if (update.shouldRestart) {
-            roomSessionExits.load()[channelId]?.complete(Unit)
+            triggerLivenessRestart(channelId)
         }
     }
 
+    private fun triggerLivenessRestart(channelId: String) {
+        livenessRestartHandlers.load()[channelId]?.invoke()
+            ?: roomSessionExits.load()[channelId]?.complete(Unit)
+    }
+
     private fun ensureLivenessCheckScheduled(channelId: String, initialDelay: Duration) {
-        val existing = livenessCheckJobs.load()[channelId]
-        if (existing != null && existing.isActive) return
-        val newJob =
-            scope.launch(start = CoroutineStart.LAZY) {
-                var delayDuration: Duration? = initialDelay
-                try {
-                    while (isActive && delayDuration != null) {
-                        delay(delayDuration)
-                        val activeRoom = roomFlows.load()[channelId]?.value
-                        val hasRemotePeers =
-                            activeRoom != null && activeRoom.roster.value.isNotEmpty()
-                        val nextUpdate =
-                            livenessController.onScheduledCheck(
-                                channelId = channelId,
-                                now = clock(),
-                                hasRemotePeers = hasRemotePeers,
-                            )
-                        _channelLivenessModes.value = livenessController.allModes()
-                        if (nextUpdate.shouldRestart) {
-                            roomSessionExits.load()[channelId]?.complete(Unit)
-                        }
-                        delayDuration = nextUpdate.nextCheckDelay
-                    }
-                } finally {
-                    val self = coroutineContext[Job]
-                    if (self != null) {
-                        livenessCheckJobs.update { current ->
-                            if (current[channelId] === self) current - channelId else current
-                        }
-                    }
-                }
-            }
-        var installed = false
         while (true) {
             val snapshot = livenessCheckJobs.load()
-            val currentJob = snapshot[channelId]
-            if (currentJob != null && currentJob.isActive) {
-                break
+            val existing = snapshot[channelId]
+            if (existing != null && existing.job.isActive) {
+                val updated = existing.copy(pendingDelay = initialDelay)
+                if (livenessCheckJobs.compareAndSet(snapshot, snapshot + (channelId to updated))) {
+                    return
+                }
+                continue
             }
-            if (livenessCheckJobs.compareAndSet(snapshot, snapshot + (channelId to newJob))) {
-                installed = true
-                break
+            val newJob =
+                scope.launch(start = CoroutineStart.LAZY) {
+                    runLivenessCheckLoop(channelId, initialDelay)
+                }
+            val entry = LivenessCheckEntry(job = newJob, pendingDelay = null)
+            if (livenessCheckJobs.compareAndSet(snapshot, snapshot + (channelId to entry))) {
+                newJob.start()
+                return
             }
-        }
-        if (installed) {
-            newJob.start()
-        } else {
             newJob.cancel()
         }
     }
 
-    private fun cancelLivenessCheck(channelId: String) {
-        var cancelled: Job? = null
-        livenessCheckJobs.update { current ->
-            cancelled = current[channelId]
-            current - channelId
+    private suspend fun runLivenessCheckLoop(channelId: String, initialDelay: Duration) {
+        val self = coroutineContext[Job] ?: return
+        var delayDuration: Duration? = initialDelay
+        try {
+            while (currentCoroutineContext().isActive && delayDuration != null) {
+                delay(delayDuration)
+                val activeRoom = roomFlows.load()[channelId]?.value
+                val hasRemotePeers = activeRoom != null && activeRoom.roster.value.isNotEmpty()
+                val nextUpdate =
+                    livenessController.onScheduledCheck(
+                        channelId = channelId,
+                        now = clock(),
+                        hasRemotePeers = hasRemotePeers,
+                    )
+                _channelLivenessModes.value = livenessController.allModes()
+                if (nextUpdate.shouldRestart) {
+                    triggerLivenessRestart(channelId)
+                }
+                delayDuration =
+                    nextUpdate.nextCheckDelay ?: consumePendingLivenessDelay(channelId, self)
+            }
+        } finally {
+            livenessCheckJobs.update { current ->
+                if (current[channelId]?.job === self) current - channelId else current
+            }
         }
-        cancelled?.cancel()
+    }
+
+    private fun consumePendingLivenessDelay(channelId: String, self: Job): Duration? {
+        while (true) {
+            val snapshot = livenessCheckJobs.load()
+            val entry = snapshot[channelId] ?: return null
+            if (entry.job !== self) return null
+            val pending = entry.pendingDelay
+            if (pending != null) {
+                val cleared = entry.copy(pendingDelay = null)
+                if (livenessCheckJobs.compareAndSet(snapshot, snapshot + (channelId to cleared))) {
+                    return pending
+                }
+            } else {
+                if (livenessCheckJobs.compareAndSet(snapshot, snapshot - channelId)) {
+                    return null
+                }
+            }
+        }
+    }
+
+    private fun cancelLivenessCheck(channelId: String) {
+        while (true) {
+            val snapshot = livenessCheckJobs.load()
+            val entry = snapshot[channelId] ?: return
+            if (livenessCheckJobs.compareAndSet(snapshot, snapshot - channelId)) {
+                entry.job.cancel()
+                return
+            }
+        }
     }
 
     /**
@@ -375,6 +408,7 @@ public class LavaNetworkRoomManager(
                 channelRoomKeys.update { it - channelId }
                 _channelTraffic.update { it - channelId }
                 cancelLivenessCheck(channelId)
+                livenessRestartHandlers.update { it - channelId }
                 livenessController.remove(channelId)
                 _channelLivenessModes.value = livenessController.allModes()
                 updateActiveRoomsState()
@@ -414,6 +448,7 @@ public class LavaNetworkRoomManager(
         val handoffTriggered = AtomicBoolean(false)
         val steppedDownForHandoff = AtomicBoolean(false)
         val fastReelectForHandoff = AtomicBoolean(false)
+        val livenessRestartForSession = AtomicBoolean(false)
         val lostHostForSession = AtomicBoolean(false)
         val admissionFailedForSession = AtomicBoolean(false)
         val soloHostUnadmittedExitForSession = AtomicBoolean(false)
@@ -511,6 +546,17 @@ public class LavaNetworkRoomManager(
                                     currentSessionExit?.complete(Unit)
                                 }
                             }
+                            is RoomControlMessage.HostRestartingForLiveness -> {
+                                val currentRoom = roomFlow.value
+                                if (
+                                    currentRoom != null &&
+                                        currentRoom.role.value == SessionRole.Joiner
+                                ) {
+                                    livenessRestartForSession.store(true)
+                                    fastReelectForHandoff.store(true)
+                                    currentSessionExit?.complete(Unit)
+                                }
+                            }
                         }
                         true
                     } else {
@@ -546,6 +592,37 @@ public class LavaNetworkRoomManager(
                 val sessionExit = CompletableDeferred<Unit>()
                 currentSessionExit = sessionExit
                 roomSessionExits.update { it + (channelId to sessionExit) }
+                val livenessRestartTriggered = AtomicBoolean(false)
+                val livenessRestartHandler: () -> Unit = {
+                    if (room.role.value == SessionRole.Host) {
+                        if (
+                            livenessRestartTriggered.compareAndSet(
+                                expectedValue = false,
+                                newValue = true,
+                            )
+                        ) {
+                            roomScope.launch {
+                                proxy.flush()
+                                runSuspendCatching {
+                                    room.broadcast(
+                                        RoomControlMessage.encode(
+                                            RoomControlMessage.HostRestartingForLiveness(
+                                                electionPriority,
+                                            ),
+                                        ),
+                                    )
+                                }
+                                delay(50.milliseconds)
+                                livenessRestartForSession.store(true)
+                                sessionExit.complete(Unit)
+                            }
+                        }
+                    } else {
+                        livenessRestartForSession.store(true)
+                        sessionExit.complete(Unit)
+                    }
+                }
+                livenessRestartHandlers.update { it + (channelId to livenessRestartHandler) }
                 if (channelRoomKeys.load()[channelId] != expectedRoomKey) {
                     sessionExit.complete(Unit)
                 }
@@ -695,6 +772,13 @@ public class LavaNetworkRoomManager(
                     }
                 } finally {
                     withContext(NonCancellable) {
+                        livenessRestartHandlers.update { current ->
+                            if (current[channelId] === livenessRestartHandler) {
+                                current - channelId
+                            } else {
+                                current
+                            }
+                        }
                         proxy.flush()
                         proxy.detachRoom()
                         roomFlow.value = null
@@ -1033,15 +1117,16 @@ public class LavaNetworkRoomManager(
                         val sessionElapsed = sessionStartedAt.elapsedNow()
                         val steppedDown = steppedDownForHandoff.exchange(false)
                         val fastReelect = fastReelectForHandoff.exchange(false)
-                        val lostHost = lostHostForSession.exchange(false)
+                        val livenessRestart = livenessRestartForSession.exchange(false)
+                        val lostHost = lostHostForSession.exchange(false) && !livenessRestart
                         val admissionFailed = admissionFailedForSession.exchange(false)
                         val soloHostUnadmittedExit =
                             soloHostUnadmittedExitForSession.exchange(false)
                         if (roomKeyFlow.value == rKey) {
                             justSteppedDown = steppedDown
-                            justFastReelect = fastReelect
+                            justFastReelect = fastReelect || livenessRestart
                             justLostHost = lostHost
-                            if (steppedDown || fastReelect) {
+                            if (steppedDown || fastReelect || livenessRestart) {
                                 rapidHostLossCount = 0
                                 unadmittedPeerRejoinBackoffMs.store(0L)
                             } else if (soloHostUnadmittedExit) {
@@ -1098,7 +1183,8 @@ public class LavaNetworkRoomManager(
             }
             channelActAs.store(emptyMap())
             channelRoomKeys.store(emptyMap())
-            livenessCheckJobs.exchange(emptyMap()).values.forEach { it.cancel() }
+            livenessRestartHandlers.store(emptyMap())
+            livenessCheckJobs.exchange(emptyMap()).values.forEach { it.job.cancel() }
             livenessController.clear()
             _channelLivenessModes.value = emptyMap()
             updateActiveRoomsState()
@@ -1131,7 +1217,6 @@ public class LavaNetworkRoomManager(
     )
 
     override fun close() {
-        scope.cancel()
         val muxList = muxSeams.exchange(emptyMap()).values.toList()
         val runtimeList = roomRuntimes.exchange(emptyMap()).values.toList()
         val roomList = roomFlows.exchange(emptyMap()).values.mapNotNull { it.value }
@@ -1140,10 +1225,12 @@ public class LavaNetworkRoomManager(
         roomKeyFlows.store(emptyMap())
         channelActAs.store(emptyMap())
         channelRoomKeys.store(emptyMap())
-        livenessCheckJobs.exchange(emptyMap()).values.forEach { it.cancel() }
+        livenessRestartHandlers.store(emptyMap())
+        livenessCheckJobs.exchange(emptyMap()).values.forEach { it.job.cancel() }
         livenessController.clear()
         _channelLivenessModes.value = emptyMap()
         updateActiveRoomsState()
+        scope.cancel()
         val cleanupScope = CoroutineScope(SupervisorJob() + dispatcher)
         for (room in roomList) {
             cleanupScope.launch { runSuspendCatching { room.leave(LeaveReason.Normal) } }
@@ -1190,11 +1277,7 @@ public class LavaNetworkRoomManager(
 
         fun nextSoloHostRejoinBackoffMs(currentMs: Long, joinAttemptTimeoutMs: Long): Long {
             val baseMs = maxOf(joinAttemptTimeoutMs, MIN_SOLO_HOST_UNADMITTED_GRACE_MS)
-            return if (currentMs <= 0L) {
-                minOf(baseMs * 2L, MAX_SOLO_HOST_REJOIN_BACKOFF_MS)
-            } else {
-                minOf(currentMs * 2L, MAX_SOLO_HOST_REJOIN_BACKOFF_MS)
-            }
+            return minOf(maxOf(currentMs, baseMs) * 2L, MAX_SOLO_HOST_REJOIN_BACKOFF_MS)
         }
 
         fun nextFailedAttemptBackoffMs(currentMs: Long): Long =

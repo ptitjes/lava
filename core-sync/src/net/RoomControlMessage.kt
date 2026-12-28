@@ -20,32 +20,37 @@ internal sealed interface RoomControlMessage {
      */
     public data class HostSteppingDown(public val higherPriority: Int) : RoomControlMessage
 
+    /**
+     * Broadcast by an active host right before restarting its room session to switch heartbeat
+     * liveness mode (`Idle <-> Active`) so joiners rejoin cleanly without recording `HostLost`.
+     */
+    public data class HostRestartingForLiveness(public val priority: Int) : RoomControlMessage
+
     public companion object {
         private const val CONTROL_TAG: Byte = 0xFE.toByte()
         private const val TYPE_PRIORITY_ANNOUNCEMENT: Byte = 0x01
         private const val TYPE_HOST_STEPPING_DOWN: Byte = 0x02
+        private const val TYPE_HOST_RESTARTING_FOR_LIVENESS: Byte = 0x03
 
         public fun encode(message: RoomControlMessage): ByteArray =
             when (message) {
                 is PriorityAnnouncement ->
-                    byteArrayOf(
-                        CONTROL_TAG,
-                        TYPE_PRIORITY_ANNOUNCEMENT,
-                        (message.priority ushr 24).toByte(),
-                        (message.priority ushr 16).toByte(),
-                        (message.priority ushr 8).toByte(),
-                        message.priority.toByte(),
-                    )
+                    encodeWithPriority(TYPE_PRIORITY_ANNOUNCEMENT, message.priority)
                 is HostSteppingDown ->
-                    byteArrayOf(
-                        CONTROL_TAG,
-                        TYPE_HOST_STEPPING_DOWN,
-                        (message.higherPriority ushr 24).toByte(),
-                        (message.higherPriority ushr 16).toByte(),
-                        (message.higherPriority ushr 8).toByte(),
-                        message.higherPriority.toByte(),
-                    )
+                    encodeWithPriority(TYPE_HOST_STEPPING_DOWN, message.higherPriority)
+                is HostRestartingForLiveness ->
+                    encodeWithPriority(TYPE_HOST_RESTARTING_FOR_LIVENESS, message.priority)
             }
+
+        private fun encodeWithPriority(type: Byte, priority: Int): ByteArray =
+            byteArrayOf(
+                CONTROL_TAG,
+                type,
+                (priority ushr 24).toByte(),
+                (priority ushr 16).toByte(),
+                (priority ushr 8).toByte(),
+                priority.toByte(),
+            )
 
         public fun decode(payload: ByteArray): RoomControlMessage? {
             if (payload.size < 6 || payload[0] != CONTROL_TAG) return null
@@ -57,6 +62,7 @@ internal sealed interface RoomControlMessage {
             return when (payload[1]) {
                 TYPE_PRIORITY_ANNOUNCEMENT -> PriorityAnnouncement(p)
                 TYPE_HOST_STEPPING_DOWN -> HostSteppingDown(p)
+                TYPE_HOST_RESTARTING_FOR_LIVENESS -> HostRestartingForLiveness(p)
                 else -> null
             }
         }
