@@ -515,29 +515,26 @@ public class LavaNetworkRoomManager(
                 var justLostHost = false
                 var silentPeerBackoffMs: Long? = null
                 var silentPeerBackoffCount = 0
+                var failedAttemptBackoffMs = 0L
                 while (isActive) {
                     val rKey = roomKeyFlow.value
-                    if (justSteppedDown) {
-                        val completed =
-                            runWithRoomKey(roomKeyFlow, rKey) { delay(150.milliseconds) }
-                        if (!completed) {
-                            justSteppedDown = false
-                            justFastReelect = false
-                            justLostHost = false
-                            silentPeerBackoffMs = null
-                            silentPeerBackoffCount = 0
-                            continue
+                    val pendingSilentBackoffMs = silentPeerBackoffMs
+                    val preAttemptDelay =
+                        when {
+                            justSteppedDown -> 150.milliseconds
+                            pendingSilentBackoffMs != null -> pendingSilentBackoffMs.milliseconds
+                            failedAttemptBackoffMs > 0L -> failedAttemptBackoffMs.milliseconds
+                            else -> null
                         }
-                    } else if (silentPeerBackoffMs != null) {
-                        val delayMs = silentPeerBackoffMs
-                        val completed =
-                            runWithRoomKey(roomKeyFlow, rKey) { delay(delayMs.milliseconds) }
+                    if (preAttemptDelay != null) {
+                        val completed = runWithRoomKey(roomKeyFlow, rKey) { delay(preAttemptDelay) }
                         if (!completed) {
                             justSteppedDown = false
                             justFastReelect = false
                             justLostHost = false
                             silentPeerBackoffMs = null
                             silentPeerBackoffCount = 0
+                            failedAttemptBackoffMs = 0L
                             continue
                         }
                     }
@@ -583,9 +580,9 @@ public class LavaNetworkRoomManager(
                                 ),
                             instance = Random.nextBytes(8).toHexString(),
                         )
-                    val roomFactory = createAttemptRoomFactory()
 
                     // 1. First, attempt to join an already-hosted active room
+                    val joinRoomFactory = createAttemptRoomFactory()
                     var joinedRoom: Room? = null
                     var candidate: Room? = null
                     val joinCompleted =
@@ -594,7 +591,10 @@ public class LavaNetworkRoomManager(
                                 val admittedRoom =
                                     withTimeoutOrNull(joinTimeout) {
                                         val activeCandidate =
-                                            roomFactory.join(tag, memberName = effectiveMemberName)
+                                            joinRoomFactory.join(
+                                                tag,
+                                                memberName = effectiveMemberName,
+                                            )
                                         candidate = activeCandidate
                                         val firstEvent = CompletableDeferred<Boolean>()
                                         val job = launch {
@@ -648,12 +648,14 @@ public class LavaNetworkRoomManager(
                             }
                         }
                         silentPeerBackoffCount = 0
+                        failedAttemptBackoffMs = 0L
                         continue
                     }
 
                     val activeJoined = joinedRoom
                     if (activeJoined != null) {
                         silentPeerBackoffCount = 0
+                        failedAttemptBackoffMs = 0L
                         runActiveRoomSession(activeJoined, rKey)
                         val steppedDown = steppedDownForHandoff.exchange(false)
                         val fastReelect = fastReelectForHandoff.exchange(false)
@@ -667,22 +669,19 @@ public class LavaNetworkRoomManager(
                     }
 
                     // 2. If no host exists, form room via electLobby
+                    val electRoomFactory = createAttemptRoomFactory()
                     var adoptedRoom: Room? = null
                     val lobbyCompleted =
                         runWithRoomKey(roomKeyFlow, rKey) {
-                            // Use a distinct instance id so electLobby never collides with a dying
-                            // join seam.
-                            val lobbyFactory = createAttemptRoomFactory()
                             val lobby =
                                 try {
-                                    lobbyFactory.electLobby(
+                                    electRoomFactory.electLobby(
                                         pattern = pattern,
                                         priority = electionPriority,
                                     )
                                 } catch (e: kotlinx.coroutines.CancellationException) {
                                     throw e
                                 } catch (_: Exception) {
-                                    delay(100.milliseconds)
                                     return@runWithRoomKey
                                 }
 
@@ -791,12 +790,14 @@ public class LavaNetworkRoomManager(
                             }
                         }
                         silentPeerBackoffCount = 0
+                        failedAttemptBackoffMs = 0L
                         continue
                     }
 
                     val activeAdopted = adoptedRoom
                     if (activeAdopted != null) {
                         silentPeerBackoffCount = 0
+                        failedAttemptBackoffMs = 0L
                         runActiveRoomSession(activeAdopted, rKey)
                         val steppedDown = steppedDownForHandoff.exchange(false)
                         val fastReelect = fastReelectForHandoff.exchange(false)
@@ -806,6 +807,8 @@ public class LavaNetworkRoomManager(
                             justFastReelect = fastReelect
                             justLostHost = lostHost
                         }
+                    } else if (silentPeerBackoffMs == null) {
+                        failedAttemptBackoffMs = nextFailedAttemptBackoffMs(failedAttemptBackoffMs)
                     }
                 }
             } finally {
@@ -909,5 +912,14 @@ public class LavaNetworkRoomManager(
 
     private companion object {
         val SOLO_HOST_REJOIN_INTERVAL = 10.seconds
+        const val INITIAL_FAILED_ATTEMPT_BACKOFF_MS = 50L
+        const val MAX_FAILED_ATTEMPT_BACKOFF_MS = 1_000L
+
+        fun nextFailedAttemptBackoffMs(currentMs: Long): Long =
+            if (currentMs <= 0L) {
+                INITIAL_FAILED_ATTEMPT_BACKOFF_MS
+            } else {
+                minOf(currentMs * 2L, MAX_FAILED_ATTEMPT_BACKOFF_MS)
+            }
     }
 }
