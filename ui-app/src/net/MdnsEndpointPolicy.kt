@@ -6,7 +6,67 @@ internal const val MDNS_TXT_INSTANCE: String = "instance"
 internal const val MDNS_MAX_REFUSED_ATTEMPTS: Int = 4
 internal const val MDNS_EVICTED_ENDPOINT_LIMIT: Int = 128
 
+internal const val MDNS_CLOSE_SUPERSEDED_INSTANCE: String = "Superseded by new instance session"
+internal const val MDNS_CLOSE_SUPERSEDED_TIE_BREAK: String =
+    "Superseded by tie-break preferred connection"
+internal const val MDNS_CLOSE_DEDUPLICATED: String =
+    "Deduplicated connection in favor of existing link"
+
 private val MDNS_REFUSED_BACKOFF_MS: LongArray = longArrayOf(250L, 500L, 1_000L, 2_000L)
+
+internal data class MdnsSeamKey(
+    val selfId: String,
+    val sessionName: String,
+    val roomKey: String?,
+) {
+    fun matches(otherSelfId: String, otherSessionName: String, otherRoomKey: String?): Boolean =
+        selfId == otherSelfId &&
+            sessionName == otherSessionName &&
+            roomKeysMatch(roomKey, otherRoomKey)
+}
+
+internal fun roomKeysMatch(first: String?, second: String?): Boolean =
+    (first.isNullOrEmpty() && second.isNullOrEmpty()) || first == second
+
+internal fun <S : Any> findReusableMdnsSeam(
+    seams: Iterable<S>,
+    selfId: String,
+    sessionName: String,
+    roomKey: String?,
+    isClosed: (S) -> Boolean,
+    keyOf: (S) -> MdnsSeamKey,
+): S? = seams.firstOrNull { candidate ->
+    !isClosed(candidate) &&
+        keyOf(candidate)
+            .matches(
+                otherSelfId = selfId,
+                otherSessionName = sessionName,
+                otherRoomKey = roomKey,
+            )
+}
+
+internal fun shouldAcceptIncomingInstance(
+    remoteInstanceId: String?,
+    retiredInstances: Set<String>,
+): Boolean = remoteInstanceId == null || remoteInstanceId !in retiredInstances
+
+internal fun shouldRedialAfterClose(
+    code: Short?,
+    message: String?,
+    normalCode: Short,
+    tryAgainLaterCode: Short,
+): Boolean {
+    if (message == MDNS_CLOSE_SUPERSEDED_INSTANCE) {
+        return false
+    }
+    if (code == null) {
+        return true
+    }
+    if (code != normalCode && code != tryAgainLaterCode) {
+        return true
+    }
+    return message == MDNS_CLOSE_SUPERSEDED_TIE_BREAK || message == MDNS_CLOSE_DEDUPLICATED
+}
 
 internal data class MdnsEndpointKey(
     val serverPeerId: String,
