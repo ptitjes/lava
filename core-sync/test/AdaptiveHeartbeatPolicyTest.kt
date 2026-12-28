@@ -107,6 +107,7 @@ val AdaptiveHeartbeatPolicyTest by testSuite {
             assertEquals(3.seconds, cfg.active.timeout)
             assertEquals(3.seconds, cfg.active.reconnectWindow)
             assertTrue(cfg.isAdaptive)
+            assertFalse(cfg.restartOnModeSwitch)
             assertEquals(cfg.idle, cfg.configFor(RoomLivenessMode.Idle))
             assertEquals(cfg.active, cfg.configFor(RoomLivenessMode.Active))
         }
@@ -139,6 +140,7 @@ val AdaptiveHeartbeatPolicyTest by testSuite {
                 AdaptiveHeartbeatConfig(
                     rampDownHysteresis = 30.seconds,
                     minModeSwitchCooldown = 10.seconds,
+                    restartOnModeSwitch = true,
                 )
             val controller = AdaptiveHeartbeatController(cfg)
             val t0 = Instant.fromEpochMilliseconds(0L)
@@ -176,6 +178,7 @@ val AdaptiveHeartbeatPolicyTest by testSuite {
                 AdaptiveHeartbeatConfig(
                     rampDownHysteresis = 5.seconds,
                     minModeSwitchCooldown = 10.seconds,
+                    restartOnModeSwitch = true,
                 )
             val controller = AdaptiveHeartbeatController(cfg)
             val t0 = Instant.fromEpochMilliseconds(0L)
@@ -210,6 +213,7 @@ val AdaptiveHeartbeatPolicyTest by testSuite {
                 AdaptiveHeartbeatConfig(
                     rampDownHysteresis = 30.seconds,
                     minModeSwitchCooldown = 10.seconds,
+                    restartOnModeSwitch = true,
                 )
             val controller = AdaptiveHeartbeatController(cfg)
             val t0 = Instant.fromEpochMilliseconds(0L)
@@ -240,6 +244,7 @@ val AdaptiveHeartbeatPolicyTest by testSuite {
                 AdaptiveHeartbeatConfig(
                     rampDownHysteresis = 30.seconds,
                     minModeSwitchCooldown = 10.seconds,
+                    restartOnModeSwitch = true,
                 )
             val controller = AdaptiveHeartbeatController(cfg)
             val t0 = Instant.fromEpochMilliseconds(0L)
@@ -256,6 +261,7 @@ val AdaptiveHeartbeatPolicyTest by testSuite {
                 AdaptiveHeartbeatConfig(
                     rampDownHysteresis = 5.seconds,
                     minModeSwitchCooldown = 10.seconds,
+                    restartOnModeSwitch = true,
                 )
             val controller = AdaptiveHeartbeatController(cfg)
             val t0 = Instant.fromEpochMilliseconds(0L)
@@ -396,6 +402,7 @@ val AdaptiveHeartbeatPolicyTest by testSuite {
                     active = HeartbeatConfig(interval = 1.seconds, timeout = 3.seconds, reconnectWindow = 3.seconds),
                     rampDownHysteresis = 250.milliseconds,
                     minModeSwitchCooldown = 100.milliseconds,
+                    restartOnModeSwitch = true,
                 )
             val mgrDesktop =
                 LavaNetworkRoomManager(
@@ -486,6 +493,7 @@ val AdaptiveHeartbeatPolicyTest by testSuite {
                     active = HeartbeatConfig(interval = 50.milliseconds, timeout = 200.milliseconds, reconnectWindow = 200.milliseconds),
                     rampDownHysteresis = 400.milliseconds,
                     minModeSwitchCooldown = 100.milliseconds,
+                    restartOnModeSwitch = true,
                 )
             val mgrDesktop =
                 LavaNetworkRoomManager(
