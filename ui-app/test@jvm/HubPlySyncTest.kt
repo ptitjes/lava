@@ -29,25 +29,30 @@ import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.ktor.server.netty.NettyApplicationEngine
+import io.ktor.server.routing.Route
 import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSockets as ServerWebSockets
 import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.CloseReason as WsCloseReason
 import io.ktor.websocket.Frame
+import io.ktor.websocket.WebSocketExtension
+import io.ktor.websocket.WebSocketSession
 import io.ktor.websocket.close
 import io.ktor.websocket.readBytes
 import java.io.File
 import java.net.InetAddress
 import java.nio.file.Files
 import java.security.KeyStore
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.logging.Logger
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLServerSocket
 import kotlin.concurrent.thread
+import kotlin.coroutines.CoroutineContext
 import kotlin.io.encoding.Base64
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -57,14 +62,24 @@ import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ClosedReceiveChannelException
+import kotlinx.coroutines.channels.ClosedSendChannelException
+import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -88,59 +103,129 @@ import us.tractat.kuilt.websocket.tls.LeafLifetime
 import us.tractat.kuilt.websocket.tls.PermittedNames
 import us.tractat.kuilt.websocket.tls.hostTlsConnector
 
+private class TestHubRelay {
+    private class RelaySession(
+        val ws: WebSocketSession,
+        val sendMutex: Mutex = Mutex(),
+        var firstHello: ByteArray? = null,
+        val knownPeers: MutableSet<RelaySession> = mutableSetOf(),
+        @Volatile var closed: Boolean = false,
+    )
+
+    private val stateLock = Any()
+    private val sessions = LinkedHashMap<WebSocketSession, RelaySession>()
+
+    val errors: CopyOnWriteArrayList<Throwable> = CopyOnWriteArrayList()
+
+    val sessionCount: Int
+        get() = synchronized(stateLock) { sessions.size }
+
+    fun activeSessionsSnapshot(): List<WebSocketSession> =
+        synchronized(stateLock) { sessions.values.filter { !it.closed }.map { it.ws } }
+
+    suspend fun handleSession(ws: WebSocketSession) {
+        val relaySession = RelaySession(ws)
+        try {
+            relaySession.sendMutex.withLock {
+                val initialHellos =
+                    synchronized(stateLock) {
+                        sessions[ws] = relaySession
+                        sessions.values
+                            .filter { it !== relaySession && !it.closed && it.firstHello != null }
+                            .mapNotNull { peer ->
+                                peer.knownPeers.add(relaySession)
+                                peer.firstHello
+                            }
+                    }
+                for (hello in initialHellos) {
+                    sendBinaryLocked(relaySession, hello)
+                }
+            }
+
+            var isFirstFrame = true
+            for (frame in ws.incoming) {
+                if (frame is Frame.Binary) {
+                    val data = frame.readBytes()
+                    val targets =
+                        if (isFirstFrame) {
+                            isFirstFrame = false
+                            synchronized(stateLock) {
+                                relaySession.firstHello = data
+                                sessions.values.filter {
+                                    it !== relaySession && !it.closed && relaySession.knownPeers.add(it)
+                                }
+                            }
+                        } else {
+                            synchronized(stateLock) {
+                                sessions.values.filter { it !== relaySession && !it.closed }
+                            }
+                        }
+                    for (target in targets) {
+                        sendBinary(target, data)
+                    }
+                }
+            }
+        } finally {
+            synchronized(stateLock) {
+                relaySession.closed = true
+                sessions.remove(ws)
+                for (peer in sessions.values) {
+                    peer.knownPeers.remove(relaySession)
+                }
+            }
+        }
+    }
+
+    private suspend fun sendBinary(target: RelaySession, data: ByteArray) {
+        target.sendMutex.withLock {
+            sendBinaryLocked(target, data)
+        }
+    }
+
+    private suspend fun sendBinaryLocked(target: RelaySession, data: ByteArray) {
+        if (target.closed) return
+        try {
+            target.ws.send(Frame.Binary(fin = true, data = data))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ClosedSendChannelException) {
+            if (!target.closed && target.ws.isActive) {
+                recordError(e)
+            }
+        } catch (e: ClosedReceiveChannelException) {
+            if (!target.closed && target.ws.isActive) {
+                recordError(e)
+            }
+        } catch (e: Exception) {
+            recordError(e)
+        }
+    }
+
+    private fun recordError(error: Throwable) {
+        errors.add(error)
+        logger.warning("TestHubRelay send error: $error")
+    }
+
+    private companion object {
+        val logger: Logger = Logger.getLogger("TestHubRelay")
+    }
+}
+
+private fun Route.installTestHubRelay(
+    path: String = "/ws",
+    relay: TestHubRelay = TestHubRelay(),
+): TestHubRelay {
+    webSocket(path) { relay.handleSession(this) }
+    return relay
+}
+
 private class PinnedTlsRelayHarness(
     val server: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>,
     val wssUrl: String,
     val matchingPem: String,
     val mismatchedPem: String,
-    val sessions: CopyOnWriteArrayList<io.ktor.websocket.WebSocketSession>,
+    val relay: TestHubRelay,
 )
-
-private fun io.ktor.server.routing.Route.installTestHubRelay(
-    hubSessions: CopyOnWriteArrayList<io.ktor.websocket.WebSocketSession>,
-) {
-    val activeSessionHellos =
-        ConcurrentHashMap<io.ktor.websocket.WebSocketSession, ByteArray>()
-    val relayMutex = Mutex()
-    webSocket("/ws") {
-        // Replay existing peers' initial MeshHello frames before registering this session for live
-        // broadcasts, so no Data frame can overtake a peer's Hello and no stale Data frame replays.
-        relayMutex.withLock {
-            for ((other, hello) in activeSessionHellos) {
-                if (other != this) {
-                    val _ = runCatching { send(Frame.Binary(fin = true, data = hello)) }
-                }
-            }
-            hubSessions.add(this)
-        }
-        var isFirstFrame = true
-        try {
-            for (frame in incoming) {
-                if (frame is Frame.Binary) {
-                    val data = frame.readBytes()
-                    relayMutex.withLock {
-                        if (isFirstFrame) {
-                            isFirstFrame = false
-                            activeSessionHellos[this] = data
-                        }
-                        for (other in hubSessions) {
-                            if (other != this) {
-                                val _ = runCatching {
-                                    other.send(Frame.Binary(fin = true, data = data))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } finally {
-            relayMutex.withLock {
-                hubSessions.remove(this)
-                activeSessionHellos.remove(this)
-            }
-        }
-    }
-}
 
 private suspend fun startPinnedTlsRelayServer(): PinnedTlsRelayHarness {
     val serverCa =
@@ -168,7 +253,7 @@ private suspend fun startPinnedTlsRelayServer(): PinnedTlsRelayHarness {
             clock = Clock.System,
         )
 
-    val hubSessions = CopyOnWriteArrayList<io.ktor.websocket.WebSocketSession>()
+    val relay = TestHubRelay()
     val server =
         embeddedServer(
                 factory = Netty,
@@ -178,7 +263,7 @@ private suspend fun startPinnedTlsRelayServer(): PinnedTlsRelayHarness {
                 module = {
                     install(ServerWebSockets)
                     routing {
-                        installTestHubRelay(hubSessions)
+                        installTestHubRelay("/ws", relay)
                     }
                 },
             )
@@ -190,7 +275,7 @@ private suspend fun startPinnedTlsRelayServer(): PinnedTlsRelayHarness {
         wssUrl = "wss://127.0.0.1:$port/ws",
         matchingPem = serverCa.certificatePem(),
         mismatchedPem = untrustedCa.certificatePem(),
-        sessions = hubSessions,
+        relay = relay,
     )
 }
 
@@ -288,12 +373,12 @@ val HubPlySyncTest by testSuite {
     }
 
     test("End-to-end multi-peer room and CRDT sync over Ktor WebSocket Hub relay") {
-        val hubSessions = CopyOnWriteArrayList<io.ktor.websocket.WebSocketSession>()
+        val relay = TestHubRelay()
         val server =
             embeddedServer(CIO, host = "127.0.0.1", port = 0) {
                 install(ServerWebSockets)
                 routing {
-                    installTestHubRelay(hubSessions)
+                    installTestHubRelay("/ws", relay)
                 }
             }.start(wait = false)
 
@@ -330,19 +415,51 @@ val HubPlySyncTest by testSuite {
                     deviceKeyStore = InMemoryDeviceKeyStore(),
                 )
 
+            val channelId = "lava:root:hub-sync-test"
+            val jobA = async { roomA.getOrCreateRoom(channelId) }
+            val jobB = async { roomB.getOrCreateRoom(channelId) }
             try {
-                val channelId = "lava:root:hub-sync-test"
-                val jobA = async { roomA.getOrCreateRoom(channelId) }
-                val jobB = async { roomB.getOrCreateRoom(channelId) }
-
-                val roomInstanceA = jobA.await()
-                val roomInstanceB = jobB.await()
+                val (roomInstanceA, roomInstanceB) =
+                    try {
+                        withContext(Dispatchers.Default) {
+                            withTimeout(15.seconds) {
+                                jobA.await() to jobB.await()
+                            }
+                        }
+                    } catch (e: TimeoutCancellationException) {
+                        val formatRooms: (LavaNetworkRoomManager) -> String = { mgr ->
+                            mgr.activeRooms.value.entries.joinToString(
+                                prefix = "[",
+                                postfix = "]",
+                            ) { (id, room) ->
+                                "$id(role=${room.role.value}, selfId=${room.selfId}, " +
+                                    "roster=${room.roster.value.map { it.id }})"
+                            }
+                        }
+                        throw AssertionError(
+                            "Timed out waiting for multi-peer Hub relay rooms: " +
+                                "jobA.isCompleted=${jobA.isCompleted}, " +
+                                "jobB.isCompleted=${jobB.isCompleted}, " +
+                                "roomA.activeRooms=${formatRooms(roomA)}, " +
+                                "roomB.activeRooms=${formatRooms(roomB)}, " +
+                                "relay.sessionCount=${relay.sessionCount}, " +
+                                "relay.errors=${relay.errors}",
+                            e,
+                        )
+                    }
 
                 assertNotNull(roomInstanceA)
                 assertNotNull(roomInstanceB)
+                withClue("Expected no TestHubRelay errors during ws:// room sync: ${relay.errors}") {
+                    assertTrue(relay.errors.isEmpty())
+                }
             } finally {
-                roomA.closeSuspending()
-                roomB.closeSuspending()
+                withContext(NonCancellable) {
+                    jobA.cancelAndJoin()
+                    jobB.cancelAndJoin()
+                    roomA.closeSuspending()
+                    roomB.closeSuspending()
+                }
                 loomA.close()
                 loomB.close()
             }
@@ -788,6 +905,9 @@ val HubPlySyncTest by testSuite {
                         }
                     }
                     assertEquals("Hello over pinned Hub TLS & synced back", hostDocState.text)
+                    withClue("Expected no TestHubRelay errors during wss:// sync: ${harness.relay.errors}") {
+                        assertTrue(harness.relay.errors.isEmpty())
+                    }
                 } finally {
                     joinerRecvJob.cancel()
                     hostRecvJob.cancel()
@@ -877,7 +997,7 @@ val HubPlySyncTest by testSuite {
                 }
 
                 // Wait for old relay sessions to drain before opening the second pair
-                until(5.seconds) { harness.sessions.isEmpty() }
+                until(5.seconds) { harness.relay.sessionCount == 0 }
 
                 // 2. Unexpected remote teardown -> Error
                 statusesA.clear()
@@ -887,7 +1007,7 @@ val HubPlySyncTest by testSuite {
                 val seamB2 = seamB2Job.await()
                 assertEquals(HubConnectionStatus.Connected, statusesA.last())
 
-                for (session in harness.sessions.toList()) {
+                for (session in harness.relay.activeSessionsSnapshot()) {
                     session.close(WsCloseReason(WsCloseReason.Codes.GOING_AWAY, "Hub shutting down"))
                 }
                 withClue("Unexpected remote teardown transitions HubConnectionStatus away from Connected to Error") {
@@ -1152,5 +1272,105 @@ val HubPlySyncTest by testSuite {
             lanLoom.close()
             fallbackLoom.close()
         }
+    }
+
+    test("TestHubRelay replays only active peers' initial frame once and surfaces unexpected send errors.") {
+        class FakeRelaySession(
+            private val scopeJob: Job = SupervisorJob(),
+            private val sendFailure: Exception? = null,
+        ) : WebSocketSession {
+            val incomingChannel = Channel<Frame>(Channel.UNLIMITED)
+            val outgoingChannel = Channel<Frame>(Channel.UNLIMITED)
+            val sentBytes = CopyOnWriteArrayList<ByteArray>()
+
+            override val coroutineContext: CoroutineContext = scopeJob + Dispatchers.Default
+            override var masking: Boolean = false
+            override var maxFrameSize: Long = Long.MAX_VALUE
+            override val incoming: ReceiveChannel<Frame> = incomingChannel
+            override val outgoing: SendChannel<Frame> = outgoingChannel
+            override val extensions: List<WebSocketExtension<*>> = emptyList()
+
+            override suspend fun send(frame: Frame) {
+                sendFailure?.let { throw it }
+                if (frame is Frame.Binary) {
+                    sentBytes.add(frame.readBytes())
+                }
+            }
+
+            override suspend fun flush() = Unit
+
+            @Deprecated("Deprecated in WebSocketSession", replaceWith = ReplaceWith("cancel()"))
+            override fun terminate() {
+                scopeJob.cancel()
+            }
+        }
+
+        val relay = TestHubRelay()
+        val helloA = byteArrayOf(0x01, 0x0A)
+        val dataA = byteArrayOf(0x02, 0x0A)
+        val helloGone = byteArrayOf(0x01, 0x0D)
+        val helloB = byteArrayOf(0x01, 0x0B)
+
+        val sessionA = FakeRelaySession()
+        val sessionGone = FakeRelaySession()
+        val sessionB = FakeRelaySession()
+        val failingSession = FakeRelaySession(sendFailure = IllegalStateException("simulated send failure"))
+
+        val jobA = launch { relay.handleSession(sessionA) }
+        val jobGone = launch { relay.handleSession(sessionGone) }
+
+        withContext(Dispatchers.Default) {
+            until(5.seconds) { relay.sessionCount == 2 }
+            // Peer A sends its initial hello followed by a Data frame; Peer Gone sends its hello then disconnects
+            sessionA.incomingChannel.send(Frame.Binary(fin = true, data = helloA))
+            sessionA.incomingChannel.send(Frame.Binary(fin = true, data = dataA))
+            sessionGone.incomingChannel.send(Frame.Binary(fin = true, data = helloGone))
+            until(5.seconds) { sessionGone.sentBytes.size == 2 && sessionA.sentBytes.size == 1 }
+
+            sessionGone.incomingChannel.close()
+            jobGone.join()
+            assertEquals(1, relay.sessionCount)
+
+            // Late-joining Peer B must receive ONLY active Peer A's initial hello (once), never Data or Gone's hello
+            val jobB = launch { relay.handleSession(sessionB) }
+            try {
+                until(5.seconds) { relay.sessionCount == 2 && sessionB.sentBytes.size == 1 }
+                assertContentEquals(helloA, sessionB.sentBytes[0])
+
+                // Sending Peer B's hello and another Peer A data frame must not duplicate helloA
+                sessionB.incomingChannel.send(Frame.Binary(fin = true, data = helloB))
+                sessionA.incomingChannel.send(Frame.Binary(fin = true, data = byteArrayOf(0x02, 0x0C)))
+                until(5.seconds) { sessionA.sentBytes.size == 2 && sessionB.sentBytes.size == 2 }
+                assertContentEquals(byteArrayOf(0x02, 0x0C), sessionB.sentBytes[1])
+                assertEquals(
+                    1,
+                    sessionB.sentBytes.count { it.contentEquals(helloA) },
+                    "Initial hello frame from active peer must never be duplicated",
+                )
+                assertTrue(
+                    sessionB.sentBytes.none { it.contentEquals(helloGone) },
+                    "Disconnected peer frames must never be replayed",
+                )
+                assertTrue(
+                    sessionB.sentBytes.none { it.contentEquals(dataA) },
+                    "Historical Data frames must never be replayed",
+                )
+
+                // Unexpected send errors must be surfaced in relay.errors rather than swallowed
+                val jobFailing = launch { relay.handleSession(failingSession) }
+                try {
+                    until(5.seconds) { relay.errors.isNotEmpty() }
+                    assertTrue(relay.errors.any { it is IllegalStateException && it.message == "simulated send failure" })
+                } finally {
+                    failingSession.incomingChannel.close()
+                    jobFailing.join()
+                }
+            } finally {
+                sessionB.incomingChannel.close()
+                jobB.join()
+            }
+        }
+        sessionA.incomingChannel.close()
+        jobA.join()
     }
 }
