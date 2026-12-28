@@ -393,7 +393,6 @@ public class LavaNetworkRoomManager(
         withContext(dispatcher) {
             val resources = mutex.withLock {
                 val j = roomJobs.load()[channelId]
-                j?.cancel()
                 roomJobs.update { it - channelId }
                 val rt = roomRuntimes.load()[channelId]
                 roomRuntimes.update { it - channelId }
@@ -414,13 +413,16 @@ public class LavaNetworkRoomManager(
                 updateActiveRoomsState()
                 ClosedRoomResources(j, rt, activeRoom, mux)
             }
-            resources.activeRoom?.let { room ->
-                runSuspendCatching { room.leave(LeaveReason.Normal) }
-            }
-            resources.muxSeam?.let { runSuspendCatching { it.closeBase() } }
-            resources.job?.let { runSuspendCatching { it.cancelAndJoin() } }
-            resources.runtime?.let { rt ->
-                runSuspendCatching { rt.proxy.close(CloseReason.Normal) }
+            withContext(NonCancellable) {
+                resources.activeRoom?.let { room ->
+                    leaveRoomGracefully(room)
+                }
+                resources.job?.cancel()
+                resources.muxSeam?.let { runSuspendCatching { it.closeBase() } }
+                resources.job?.let { runSuspendCatching { it.cancelAndJoin() } }
+                resources.runtime?.let { rt ->
+                    runSuspendCatching { rt.proxy.close(CloseReason.Normal) }
+                }
             }
         }
 
@@ -1203,11 +1205,8 @@ public class LavaNetworkRoomManager(
             val muxes = muxSeams.exchange(emptyMap()).values.toList()
             val rts = roomRuntimes.exchange(emptyMap()).values.toList()
             val rooms = roomFlows.exchange(emptyMap()).values.mapNotNull { it.value }
-            roomSessionExits.exchange(emptyMap()).values.forEach { it.complete(Unit) }
+            roomSessionExits.store(emptyMap())
             roomKeyFlows.store(emptyMap())
-            for (job in jobs) {
-                job.cancel()
-            }
             channelActAs.store(emptyMap())
             channelRoomKeys.store(emptyMap())
             livenessRestartHandlers.store(emptyMap())
@@ -1219,8 +1218,13 @@ public class LavaNetworkRoomManager(
         }
         withContext(NonCancellable) {
             withTimeoutOrNull(2.seconds) {
+                // Leave while roomJobs (parents of SeamRoom scopes) are still active so control
+                // frames flush.
                 for (room in resources.rooms) {
-                    runSuspendCatching { room.leave(LeaveReason.Normal) }
+                    leaveRoomGracefully(room)
+                }
+                for (job in resources.jobs) {
+                    job.cancel()
                 }
                 for (mux in resources.muxes) {
                     runSuspendCatching { mux.closeBase() }
@@ -1234,6 +1238,24 @@ public class LavaNetworkRoomManager(
             }
         }
         scope.cancel()
+    }
+
+    private suspend fun leaveRoomGracefully(room: Room) {
+        if (room.role.value == SessionRole.Host && room.roster.value.isNotEmpty()) {
+            withTimeoutOrNull(250.milliseconds) {
+                runSuspendCatching {
+                    room.broadcast(
+                        RoomControlMessage.encode(
+                            RoomControlMessage.HostSteppingDown(higherPriority = -1),
+                        ),
+                    )
+                }
+            }
+            delay(50.milliseconds)
+        }
+        withTimeoutOrNull(500.milliseconds) {
+            runSuspendCatching { room.leave(LeaveReason.Normal) }
+        }
     }
 
     private class ClosedAllResources(

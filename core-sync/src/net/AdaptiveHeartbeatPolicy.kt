@@ -21,15 +21,21 @@ public enum class RoomLivenessMode {
  * Adaptive heartbeat configuration aligned with ADR-0003 §6.
  *
  * Because Kuilt `0.7.9`'s `HeartbeatPartitionDetector` captures an immutable [HeartbeatConfig] per
- * `SeamRoom`, transitions between [idle] and [active] profiles are guarded by [rampDownHysteresis]
- * (preventing churn during brief editing pauses) and [minModeSwitchCooldown] (preventing reconnect
- * storms under rapid activity oscillation).
+ * `SeamRoom`, live mid-session switching requires tearing down and rebuilding the `SeamRoom` (which
+ * disrupts active WebSocket editing sessions and can drop ephemeral presence frames). By default
+ * [restartOnModeSwitch] is `false`: rooms start on [idle] (`15s / 45s`, preventing brief-pause
+ * false positives), [RoomLivenessMode] still tracks [idle]/[active] transitions with
+ * [rampDownHysteresis] and [minModeSwitchCooldown], and any room created or re-adopted while
+ * [RoomLivenessMode.Active] picks up [active] (`1s / 3s`). Set [restartOnModeSwitch] to `true` only
+ * when explicit live `SeamRoom` swaps are desired (or until Kuilt supports mutable heartbeat
+ * configs in place).
  */
 public data class AdaptiveHeartbeatConfig(
     public val idle: HeartbeatConfig = DEFAULT_IDLE,
     public val active: HeartbeatConfig = DEFAULT_ACTIVE,
     public val rampDownHysteresis: Duration = DEFAULT_RAMP_DOWN_HYSTERESIS,
     public val minModeSwitchCooldown: Duration = DEFAULT_MIN_MODE_SWITCH_COOLDOWN,
+    public val restartOnModeSwitch: Boolean = false,
 ) {
     init {
         require(!rampDownHysteresis.isNegative()) {
@@ -161,7 +167,7 @@ internal class AdaptiveHeartbeatController(
                     next to
                         ChannelLivenessUpdate(
                             appliedMode = RoomLivenessMode.Active,
-                            shouldRestart = true,
+                            shouldRestart = config.restartOnModeSwitch,
                             nextCheckDelay = config.rampDownHysteresis,
                         )
                 } else {
@@ -222,7 +228,7 @@ internal class AdaptiveHeartbeatController(
                     next to
                         ChannelLivenessUpdate(
                             appliedMode = RoomLivenessMode.Active,
-                            shouldRestart = true,
+                            shouldRestart = config.restartOnModeSwitch,
                             nextCheckDelay = hysteresisRemaining,
                         )
                 } else {
@@ -353,7 +359,7 @@ private fun transitionWithCooldown(
         current.copy(appliedMode = targetMode, lastAppliedAt = now) to
             ChannelLivenessUpdate(
                 appliedMode = targetMode,
-                shouldRestart = true,
+                shouldRestart = config.restartOnModeSwitch,
                 nextCheckDelay = nextCheckDelayAfterSwitch,
             )
     } else {
