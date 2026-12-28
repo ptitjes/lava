@@ -64,7 +64,7 @@ internal class DocumentLeaseManager(
     )
 
     private val managedDocuments = AtomicReference<Map<DocId, ManagedDocument>>(emptyMap())
-    private val pendingEvictionFlushes = AtomicReference<Set<ManagedDocument>>(emptySet())
+    private val pendingEvictionFlushes = AtomicReference<Set<Any>>(emptySet())
 
     private fun updateActiveLeases() {
         _activeLeases.value = managedDocuments.load().keys
@@ -210,43 +210,42 @@ internal class DocumentLeaseManager(
                 managed.evictionJob =
                     scope.launch(dispatcher) {
                         delay(evictionTimeoutMs)
-                        mutex.withLock {
-                            if (
-                                managed.refCount.load() <= 0 &&
-                                    managedDocuments.load()[managed.docId] === managed
-                            ) {
-                                managed.observationJob?.cancel()
-                                pendingEvictionFlushes.update { it + managed }
-                                try {
-                                    val _ = runSuspendCatching {
-                                        persister.flush(managed.docId, force = false)
-                                    }
-                                } finally {
-                                    persister.unregisterDocument(managed.docId, managed.document)
-                                    pendingEvictionFlushes.update { it - managed }
-                                }
-                                managedDocuments.update { current ->
-                                    if (current[managed.docId] === managed) current - managed.docId
-                                    else current
-                                }
-                                updateActiveLeases()
-                            }
-                        }
+                        evictIfUnreferenced(managed)
                     }
             } else {
-                managed.observationJob?.cancel()
-                pendingEvictionFlushes.update { it + managed }
-                scope.launch(dispatcher) {
-                    try {
-                        val _ = runSuspendCatching {
-                            persister.flush(managed.docId, force = false)
-                        }
-                    } finally {
-                        persister.unregisterDocument(managed.docId, managed.document)
-                        pendingEvictionFlushes.update { it - managed }
+                val token = Any()
+                pendingEvictionFlushes.update { it + token }
+                val job =
+                    scope.launch(dispatcher) {
+                        evictIfUnreferenced(managed)
                     }
+                job.invokeOnCompletion {
+                    pendingEvictionFlushes.update { it - token }
                 }
-                managedDocuments.update { it - managed.docId }
+                managed.evictionJob = job
+            }
+        }
+    }
+
+    private suspend fun evictIfUnreferenced(managed: ManagedDocument) {
+        mutex.withLock {
+            if (
+                managed.refCount.load() <= 0 && managedDocuments.load()[managed.docId] === managed
+            ) {
+                managed.observationJob?.cancel()
+                val token = Any()
+                pendingEvictionFlushes.update { it + token }
+                try {
+                    val _ = runSuspendCatching {
+                        persister.flush(managed.docId, force = false)
+                    }
+                } finally {
+                    persister.unregisterDocument(managed.docId, managed.document)
+                    pendingEvictionFlushes.update { it - token }
+                }
+                managedDocuments.update { current ->
+                    if (current[managed.docId] === managed) current - managed.docId else current
+                }
                 updateActiveLeases()
             }
         }
