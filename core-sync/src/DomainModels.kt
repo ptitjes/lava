@@ -118,7 +118,6 @@ public data class NetworkSyncState(
     val pendingSyncOperations: Int = 0,
     val avgRttMillis: Long = 0L,
     val avgPacketLossRate: Double = 0.0,
-    val channelMetrics: List<ChannelSyncMetricsState> = emptyList(),
     val projectionWatermark: Long = 0L,
     val lastResyncTimestamp: Long = 0L,
     val lastProjectionRebuildTimestamp: Long = 0L,
