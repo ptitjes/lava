@@ -30,13 +30,20 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
+import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.core.Rendezvous
+import us.tractat.kuilt.core.Seam
+import us.tractat.kuilt.core.TransportCapability
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
@@ -680,6 +687,56 @@ val NetworkRoomManagerTest by testSuite {
             } finally {
                 mgr1.closeSuspending()
                 mgr2.closeSuspending()
+            }
+        }
+
+        @OptIn(ExperimentalAtomicApi::class)
+        test("join bounds hung loom.weave and uses a distinct PeerId when falling back to electLobby.") {
+            val scheme = FakeKeyScheme(Random(99))
+            val keyStore = fakePersonaKeyStore(scheme)
+            val personaStore = PersonaStore.open(InMemoryDurableStore(), keyStore)
+            val alice = personaStore.mint(random = Random.Default)
+            val delegate = InMemoryMeshLoom(PeerId("peer-hung-join"))
+            val joinSelfId = AtomicReference<String?>(null)
+            val lobbySelfId = AtomicReference<String?>(null)
+            val hangingJoinLoom =
+                object : Loom {
+                    override fun capability(): TransportCapability = delegate.capability()
+
+                    override suspend fun weave(rendezvous: Rendezvous): Seam =
+                        when (rendezvous) {
+                            is Rendezvous.Existing -> {
+                                joinSelfId.update { it ?: rendezvous.selfId?.value }
+                                awaitCancellation()
+                            }
+                            is Rendezvous.New -> {
+                                lobbySelfId.update { it ?: rendezvous.selfId?.value }
+                                delegate.weave(rendezvous)
+                            }
+                        }
+                }
+            val mgr =
+                LavaNetworkRoomManager(
+                    loom = hangingJoinLoom,
+                    peerId = "peer-hung-join",
+                    deviceKeyStore = keyStore,
+                    roomAdmissionPolicy = RoomAdmissionPolicy.open(deviceKeyStore = keyStore),
+                    config = CoreConfig(joinAttemptTimeoutMs = 100L),
+                    actAsProvider = ActAsProvider { ActAs.Persona(alice, personaStore) },
+                )
+            try {
+                val room =
+                    withContext(Dispatchers.Default) {
+                        withTimeout(3.seconds) { mgr.getOrCreateRoom("lava:root:hung-join-test") }
+                    }
+                assertNotNull(room)
+                assertNotNull(joinSelfId.load())
+                assertNotNull(lobbySelfId.load())
+                assertNotEquals(joinSelfId.load(), lobbySelfId.load())
+            } finally {
+                mgr.closeSuspending()
+                delegate.close()
+                InMemoryMeshLoom.reset()
             }
         }
     }

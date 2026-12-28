@@ -129,7 +129,7 @@ internal class FastTestBindings(
             documentEvictionTimeoutMs = documentEvictionTimeoutMs,
             documentDebounceTimeoutMs = documentDebounceTimeoutMs,
             userId = userId,
-            joinAttemptTimeoutMs = 100L,
+            joinAttemptTimeoutMs = 300L,
         )
 }
 
@@ -177,7 +177,7 @@ internal suspend fun createTestCoreGraph(
                         documentEvictionTimeoutMs = documentEvictionTimeoutMs,
                         documentDebounceTimeoutMs = documentDebounceTimeoutMs,
                         userId = userId,
-                        joinAttemptTimeoutMs = 100L,
+                        joinAttemptTimeoutMs = 300L,
                     ),
             )
     if (autoStart) {
