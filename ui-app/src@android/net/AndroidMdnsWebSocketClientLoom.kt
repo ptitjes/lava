@@ -142,7 +142,6 @@ internal class AndroidMdnsWebSocketClientLoom(
         )
 
     override suspend fun weave(rendezvous: Rendezvous): Seam {
-        check(!closed.get()) { "AndroidMdnsWebSocketClientLoom is closed" }
         val (sessionName, roomKey) =
             when (rendezvous) {
                 is Rendezvous.New -> rendezvous.pattern.sessionName to rendezvous.pattern.roomKey
@@ -150,26 +149,58 @@ internal class AndroidMdnsWebSocketClientLoom(
             }
 
         val effectiveSelfId = rendezvous.selfId ?: selfPeerId
-        val seam =
-            AndroidMdnsWebSocketClientSeam(
-                selfId = effectiveSelfId,
-                sessionName = sessionName,
-                roomKey = roomKey,
-                deviceKeyStore = deviceKeyStore,
-                getPinnedClient = ::getPinnedClient,
-                discoveryCoordinator = discoveryCoordinator,
-                localNetworkAccess = localNetworkAccess,
-                onClosed = { activeSeams.remove(it) },
-            )
-        activeSeams.add(seam)
-        seam.startDiscovery()
+        val (seam, reused) =
+            synchronized(activeSeams) {
+                check(!closed.get()) { "AndroidMdnsWebSocketClientLoom is closed" }
+                val existing =
+                    findReusableMdnsSeam(
+                        seams = activeSeams,
+                        selfId = effectiveSelfId.value,
+                        sessionName = sessionName,
+                        roomKey = roomKey,
+                        isClosed = { it.isClosed.get() },
+                        keyOf = {
+                            MdnsSeamKey(
+                                selfId = it.selfId.value,
+                                sessionName = it.sessionName,
+                                roomKey = it.roomKey,
+                            )
+                        },
+                    )
+                if (existing != null) {
+                    existing to true
+                } else {
+                    val created =
+                        AndroidMdnsWebSocketClientSeam(
+                            selfId = effectiveSelfId,
+                            sessionName = sessionName,
+                            roomKey = roomKey,
+                            deviceKeyStore = deviceKeyStore,
+                            getPinnedClient = ::getPinnedClient,
+                            discoveryCoordinator = discoveryCoordinator,
+                            localNetworkAccess = localNetworkAccess,
+                            onClosed = { closedSeam ->
+                                synchronized(activeSeams) { activeSeams.remove(closedSeam) }
+                            },
+                        )
+                    activeSeams.add(created)
+                    created to false
+                }
+            }
+        if (!reused) {
+            seam.startDiscovery()
+        }
         return seam
     }
 
     override fun close() {
         if (closed.compareAndSet(false, true)) {
-            val toClose = activeSeams.toList()
-            activeSeams.clear()
+            val toClose =
+                synchronized(activeSeams) {
+                    val snapshot = activeSeams.toList()
+                    activeSeams.clear()
+                    snapshot
+                }
             for (seam in toClose) {
                 seam.closeSync(CloseReason.Normal)
             }
@@ -198,7 +229,7 @@ private class AndroidMdnsWebSocketClientSeam(
     private val onClosed: (AndroidMdnsWebSocketClientSeam) -> Unit,
 ) : Seam {
 
-    private val isClosed = AtomicBoolean(false)
+    internal val isClosed = AtomicBoolean(false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sequenceCounter = AtomicLong(0L)
     private val instanceId = UUID.randomUUID().toString().take(8)
@@ -352,9 +383,7 @@ private class AndroidMdnsWebSocketClientSeam(
             ad.sessionName == sessionName ||
                 ad.sessionName.startsWith("$sessionName (") ||
                 ad.txtExtensions["session"] == sessionName
-        val roomMatches =
-            (roomKey.isNullOrEmpty() && ad.roomKey.isNullOrEmpty()) ||
-                ad.roomKey == roomKey
+        val roomMatches = roomKeysMatch(roomKey, ad.roomKey)
         Log.i(
             TAG,
             "discovered peer=${ad.serverPeerId} host=${ad.host}:${ad.port}${ad.wsPath} " +
@@ -419,13 +448,19 @@ private class AndroidMdnsWebSocketClientSeam(
                 }
             }
         outgoingConnectJobs[ad.serverPeerId] = job
+        if (isClosed.get()) {
+            outgoingConnectJobs.remove(ad.serverPeerId, job)
+            inFlightConnects.remove(ad.serverPeerId)
+            job.cancel()
+            return
+        }
         job.start()
     }
 
     private suspend fun runConnectLoop(ad: MDNSAdvertisement) {
         while (!isClosed.get()) {
             val latestAd = latestAds[ad.serverPeerId] ?: break
-            val latestInstance = latestAd.txtExtensions["instance"]
+            val latestInstance = latestAd.txtExtensions[MDNS_TXT_INSTANCE]
             val currentLink = links[latestAd.serverPeerId]
             val stillRestarted =
                 currentLink != null &&
@@ -435,7 +470,7 @@ private class AndroidMdnsWebSocketClientSeam(
             if (currentLink == null || stillRestarted) {
                 connectToPeer(latestAd)
                 val newest = latestAds[ad.serverPeerId]
-                val newestInstance = newest?.txtExtensions?.get("instance")
+                val newestInstance = newest?.txtExtensions?.get(MDNS_TXT_INSTANCE)
                 if (
                     newest != null &&
                         (newest.host != latestAd.host ||
@@ -609,23 +644,44 @@ private class AndroidMdnsWebSocketClientSeam(
         return newest.host != ad.host || newest.port != ad.port || newestInstance != adInstance
     }
 
-    @Suppress("TooGenericExceptionCaught")
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "TooGenericExceptionCaught")
     private suspend fun pumpSessionFrames(
         peerId: PeerId,
         wsSession: WebSocketSession,
         remoteInstanceId: String?,
     ): Boolean {
+        if (isClosed.get() || !wsSession.isActive || wsSession.incoming.isClosedForReceive) {
+            runSuspendCatching {
+                wsSession.close(KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Seam closed"))
+            }
+            return false
+        }
+
+        var shouldCloseSession = false
+        var drainedByClose = false
         var supersededSession: WebSocketSession? = null
         linkMutex.withLock {
-            val existing = links[peerId]
-            if (existing != null) {
-                supersededSession = existing.wsSession
-            }
-            links[peerId] = WebSocketLink(wsSession = wsSession, remoteInstanceId = remoteInstanceId)
-            _peers.update { setOf(selfId) + links.keys }
-            if (!isClosed.get()) {
-                _state.value = SeamState.Woven
-                discoveryCoordinator.onLinkStateChanged(this, hasConnectedLink = true)
+            if (isClosed.get()) {
+                shouldCloseSession = true
+            } else {
+                val existing = links[peerId]
+                if (existing != null) {
+                    supersededSession = existing.wsSession
+                }
+                val insertedLink =
+                    WebSocketLink(wsSession = wsSession, remoteInstanceId = remoteInstanceId)
+                links[peerId] = insertedLink
+                if (isClosed.get()) {
+                    if (links.remove(peerId, insertedLink)) {
+                        shouldCloseSession = true
+                    } else {
+                        drainedByClose = true
+                    }
+                } else {
+                    _peers.update { setOf(selfId) + links.keys }
+                    _state.value = SeamState.Woven
+                    discoveryCoordinator.onLinkStateChanged(this, hasConnectedLink = true)
+                }
             }
         }
 
@@ -634,10 +690,23 @@ private class AndroidMdnsWebSocketClientSeam(
                 old.close(
                     KtorCloseReason(
                         KtorCloseReason.Codes.NORMAL,
-                        "Superseded by new instance session",
+                        MDNS_CLOSE_SUPERSEDED_INSTANCE,
                     ),
                 )
             }
+        }
+
+        if (drainedByClose) {
+            return false
+        }
+
+        if (shouldCloseSession) {
+            runSuspendCatching {
+                wsSession.close(
+                    KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Seam closed"),
+                )
+            }
+            return false
         }
 
         var shouldRetryAfterClose = true
@@ -700,12 +769,12 @@ private class AndroidMdnsWebSocketClientSeam(
                             }
                         }
                         shouldRetryAfterClose =
-                            remoteReason == null ||
-                                (remoteReason.code != KtorCloseReason.Codes.NORMAL.code &&
-                                    remoteReason.code != KtorCloseReason.Codes.TRY_AGAIN_LATER.code) ||
-                                remoteReason.message == "Superseded by tie-break preferred connection" ||
-                                remoteReason.message == "Superseded by new instance session" ||
-                                remoteReason.message == "Deduplicated connection in favor of existing link"
+                            shouldRedialAfterClose(
+                                code = remoteReason?.code,
+                                message = remoteReason?.message,
+                                normalCode = KtorCloseReason.Codes.NORMAL.code,
+                                tryAgainLaterCode = KtorCloseReason.Codes.TRY_AGAIN_LATER.code,
+                            )
                     }
                 }
             }
@@ -733,7 +802,36 @@ private class AndroidMdnsWebSocketClientSeam(
     }
 
     override suspend fun close(reason: CloseReason) {
-        closeSync(reason)
+        if (isClosed.compareAndSet(false, true)) {
+            discoveryCoordinator.unregisterSeam(this)
+            onClosed(this)
+            _state.value = SeamState.Torn(reason)
+            _peers.value = setOf(selfId)
+            outgoingConnectJobs.values.forEach { it.cancel() }
+            outgoingConnectJobs.clear()
+            inFlightConnects.clear()
+            val toClose =
+                withContext(NonCancellable) {
+                    linkMutex.withLock {
+                        val snapshot = links.values.toList()
+                        links.clear()
+                        snapshot
+                    }
+                }
+            incomingChannel.close()
+            withContext(NonCancellable) {
+                for (link in toClose) {
+                    runSuspendCatching {
+                        withTimeoutOrNull(200) {
+                            link.wsSession.close(
+                                KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Seam closed"),
+                            )
+                        }
+                    }
+                }
+            }
+            scope.cancel()
+        }
     }
 
     internal fun closeSync(reason: CloseReason) {
@@ -746,8 +844,11 @@ private class AndroidMdnsWebSocketClientSeam(
             outgoingConnectJobs.values.forEach { it.cancel() }
             outgoingConnectJobs.clear()
             inFlightConnects.clear()
-            val toClose = links.values.toList()
-            links.clear()
+            val toClose = buildList {
+                for (key in links.keys.toList()) {
+                    links.remove(key)?.let(::add)
+                }
+            }
             val closeJob =
                 scope.launch(Dispatchers.IO) {
                     for (link in toClose) {
