@@ -322,6 +322,11 @@ public class LavaSyncCoordinator(
                                             roster = roster,
                                         )
                                     },
+                                    onCollaborationActivity = {
+                                        networkRoomManager.recordChannelCollaborationActivity(
+                                            userChannelId,
+                                        )
+                                    },
                                 )
                             userPersonaGraphReplicators[userId] =
                                 PersonaGraphReplicator(
@@ -483,6 +488,9 @@ public class LavaSyncCoordinator(
                         settingsStore = settingsStore,
                         roster = roster,
                     )
+                },
+                onCollaborationActivity = {
+                    networkRoomManager.recordChannelCollaborationActivity(channelId)
                 },
             )
         @OptIn(ExperimentalCoroutinesApi::class)

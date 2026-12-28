@@ -63,6 +63,7 @@ internal class RoomPresenceReplicator(
     private val delegationAttributionResolver:
         (suspend (PersonaId) -> VerifiedDelegationDisplay?)? =
         null,
+    private val onCollaborationActivity: (() -> Unit)? = null,
 ) : AutoCloseable {
 
     private val replicatorJob = SupervisorJob(scope.coroutineContext[Job])
@@ -112,6 +113,7 @@ internal class RoomPresenceReplicator(
                     is LocalPresenceEvent.Updated -> {
                         if (docFilter(event.docId)) {
                             lastActivityMs = clock()
+                            onCollaborationActivity?.invoke()
                             publishLocalUpdate(event.docId, event.presence)
                         }
                     }
@@ -184,30 +186,16 @@ internal class RoomPresenceReplicator(
 
     private suspend fun handleIncomingFrame(sender: PeerId?, frame: RoomPresenceFrame) {
         val senderMember = sender?.let(memberLookup)
-        val (snapshots, removedPeers, hasNewRemotePeer) =
-            mutex.withLock {
-                val tracker = getOrCreateTrackerLocked(frame.docId)
-                val prevPeers = knownRemotePeers[frame.docId].orEmpty()
-                recordSenderMembersLocked(senderMember, frame)
-                tracker.received(frame.update)
-                val currentRemote = tracker.live().filterKeys { it != localPeerId }
-                knownRemotePeers[frame.docId] = currentRemote.keys
+        val frameResult = mutex.withLock { applyIncomingFrameLocked(senderMember, frame) }
 
-                val captured = currentRemote.map { (peerId, presence) ->
-                    val member =
-                        memberByReplica[peerId]
-                            ?: senderMember?.takeIf { peerId in frame.update.entries }
-                    Triple(peerId, presence, member)
-                }
-                val removed =
-                    prevPeers.filter { it !in currentRemote }.onEach { memberByReplica.remove(it) }
-                val hasNew = currentRemote.keys.any { it !in prevPeers }
-                Triple(captured, removed, hasNew)
-            }
-
-        val resolved = snapshots.map { (peerId, presence, member) ->
-            peerId to resolveRemotePresence(presence, member)
+        if (frameResult.hasSemanticRemoteActivity) {
+            onCollaborationActivity?.invoke()
         }
+
+        val resolved =
+            frameResult.snapshots.map { (peerId, presence, member) ->
+                peerId to resolveRemotePresence(presence, member)
+            }
 
         val (toUpdate, toRemove) =
             mutex.withLock {
@@ -221,7 +209,7 @@ internal class RoomPresenceReplicator(
                         null
                     }
                 }
-                val validRemovals = removedPeers.filter { it !in latestRemote }
+                val validRemovals = frameResult.removedPeers.filter { it !in latestRemote }
                 validUpdates to validRemovals
             }
 
@@ -232,12 +220,39 @@ internal class RoomPresenceReplicator(
             presenceService.removePeerPresence(frame.docId, peerId)
         }
 
-        if (hasNewRemotePeer && docFilter(frame.docId)) {
+        if (frameResult.hasNewRemotePeer && docFilter(frame.docId)) {
             val localPresence = presenceService.currentLocalPresence()[frame.docId]
             if (localPresence != null) {
                 publishLocalUpdate(frame.docId, localPresence)
             }
         }
+    }
+
+    private fun applyIncomingFrameLocked(
+        senderMember: Member?,
+        frame: RoomPresenceFrame,
+    ): RemoteFrameResult {
+        val tracker = getOrCreateTrackerLocked(frame.docId)
+        val prevRemote = tracker.live().filterKeys { it != localPeerId }
+        val prevPeers = knownRemotePeers[frame.docId].orEmpty()
+        recordSenderMembersLocked(senderMember, frame)
+        tracker.received(frame.update)
+        val currentRemote = tracker.live().filterKeys { it != localPeerId }
+        knownRemotePeers[frame.docId] = currentRemote.keys
+
+        val captured = currentRemote.map { (peerId, presence) ->
+            val member =
+                memberByReplica[peerId] ?: senderMember?.takeIf { peerId in frame.update.entries }
+            Triple(peerId, presence, member)
+        }
+        val removed =
+            prevPeers.filter { it !in currentRemote }.onEach { memberByReplica.remove(it) }
+        val hasNew = currentRemote.keys.any { it !in prevPeers }
+        val hasSemanticActivity = currentRemote.any { (peerId, presence) ->
+            val prev = prevRemote[peerId]
+            prev != null && (prev.cursor != presence.cursor || prev.selection != presence.selection)
+        }
+        return RemoteFrameResult(captured, removed, hasNew, hasSemanticActivity)
     }
 
     private fun recordSenderMembersLocked(senderMember: Member?, frame: RoomPresenceFrame) {
@@ -330,6 +345,13 @@ internal class RoomPresenceReplicator(
         val bytes = Cbor.encodeToByteArray(RoomPresenceFrame.serializer(), frame)
         runSuspendCatching { presenceSeam.broadcast(bytes) }
     }
+
+    private data class RemoteFrameResult(
+        val snapshots: List<Triple<ReplicaId, PeerPresence, Member?>>,
+        val removedPeers: List<ReplicaId>,
+        val hasNewRemotePeer: Boolean,
+        val hasSemanticRemoteActivity: Boolean,
+    )
 
     override fun close() {
         replicatorJob.cancel()
