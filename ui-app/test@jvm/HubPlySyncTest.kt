@@ -131,10 +131,11 @@ private class TestHubRelay {
                     synchronized(stateLock) {
                         sessions[ws] = relaySession
                         sessions.values
-                            .filter { it !== relaySession && !it.closed && it.firstHello != null }
+                            .filter { it !== relaySession && !it.closed }
                             .mapNotNull { peer ->
+                                val hello = peer.firstHello ?: return@mapNotNull null
                                 peer.knownPeers.add(relaySession)
-                                peer.firstHello
+                                hello
                             }
                     }
                 for (hello in initialHellos) {
@@ -168,6 +169,8 @@ private class TestHubRelay {
         } finally {
             synchronized(stateLock) {
                 relaySession.closed = true
+                relaySession.firstHello = null
+                relaySession.knownPeers.clear()
                 sessions.remove(ws)
                 for (peer in sessions.values) {
                     peer.knownPeers.remove(relaySession)
@@ -459,9 +462,9 @@ val HubPlySyncTest by testSuite {
                     jobB.cancelAndJoin()
                     roomA.closeSuspending()
                     roomB.closeSuspending()
+                    loomA.close()
+                    loomB.close()
                 }
-                loomA.close()
-                loomB.close()
             }
         } finally {
             server.stop(1000, 2000)
@@ -1318,59 +1321,73 @@ val HubPlySyncTest by testSuite {
 
         val jobA = launch { relay.handleSession(sessionA) }
         val jobGone = launch { relay.handleSession(sessionGone) }
+        try {
+            withContext(Dispatchers.Default) {
+                until(5.seconds) { relay.sessionCount == 2 }
+                // Peer A sends its initial hello followed by a Data frame; Peer Gone sends its hello then disconnects
+                sessionA.incomingChannel.send(Frame.Binary(fin = true, data = helloA))
+                sessionA.incomingChannel.send(Frame.Binary(fin = true, data = dataA))
+                sessionGone.incomingChannel.send(Frame.Binary(fin = true, data = helloGone))
+                until(5.seconds) { sessionGone.sentBytes.size == 2 && sessionA.sentBytes.size == 1 }
 
-        withContext(Dispatchers.Default) {
-            until(5.seconds) { relay.sessionCount == 2 }
-            // Peer A sends its initial hello followed by a Data frame; Peer Gone sends its hello then disconnects
-            sessionA.incomingChannel.send(Frame.Binary(fin = true, data = helloA))
-            sessionA.incomingChannel.send(Frame.Binary(fin = true, data = dataA))
-            sessionGone.incomingChannel.send(Frame.Binary(fin = true, data = helloGone))
-            until(5.seconds) { sessionGone.sentBytes.size == 2 && sessionA.sentBytes.size == 1 }
+                sessionGone.incomingChannel.close()
+                jobGone.join()
+                assertEquals(1, relay.sessionCount)
 
-            sessionGone.incomingChannel.close()
-            jobGone.join()
-            assertEquals(1, relay.sessionCount)
-
-            // Late-joining Peer B must receive ONLY active Peer A's initial hello (once), never Data or Gone's hello
-            val jobB = launch { relay.handleSession(sessionB) }
-            try {
-                until(5.seconds) { relay.sessionCount == 2 && sessionB.sentBytes.size == 1 }
-                assertContentEquals(helloA, sessionB.sentBytes[0])
-
-                // Sending Peer B's hello and another Peer A data frame must not duplicate helloA
-                sessionB.incomingChannel.send(Frame.Binary(fin = true, data = helloB))
-                sessionA.incomingChannel.send(Frame.Binary(fin = true, data = byteArrayOf(0x02, 0x0C)))
-                until(5.seconds) { sessionA.sentBytes.size == 2 && sessionB.sentBytes.size == 2 }
-                assertContentEquals(byteArrayOf(0x02, 0x0C), sessionB.sentBytes[1])
-                assertEquals(
-                    1,
-                    sessionB.sentBytes.count { it.contentEquals(helloA) },
-                    "Initial hello frame from active peer must never be duplicated",
-                )
-                assertTrue(
-                    sessionB.sentBytes.none { it.contentEquals(helloGone) },
-                    "Disconnected peer frames must never be replayed",
-                )
-                assertTrue(
-                    sessionB.sentBytes.none { it.contentEquals(dataA) },
-                    "Historical Data frames must never be replayed",
-                )
-
-                // Unexpected send errors must be surfaced in relay.errors rather than swallowed
-                val jobFailing = launch { relay.handleSession(failingSession) }
+                // Late-joining Peer B must receive ONLY active Peer A's initial hello (once), never Data or Gone's hello
+                val jobB = launch { relay.handleSession(sessionB) }
                 try {
-                    until(5.seconds) { relay.errors.isNotEmpty() }
-                    assertTrue(relay.errors.any { it is IllegalStateException && it.message == "simulated send failure" })
+                    until(5.seconds) { relay.sessionCount == 2 && sessionB.sentBytes.size == 1 }
+                    assertContentEquals(helloA, sessionB.sentBytes[0])
+
+                    // Sending Peer B's hello and another Peer A data frame must not duplicate helloA
+                    sessionB.incomingChannel.send(Frame.Binary(fin = true, data = helloB))
+                    sessionA.incomingChannel.send(Frame.Binary(fin = true, data = byteArrayOf(0x02, 0x0C)))
+                    until(5.seconds) { sessionA.sentBytes.size == 2 && sessionB.sentBytes.size == 2 }
+                    assertContentEquals(byteArrayOf(0x02, 0x0C), sessionB.sentBytes[1])
+                    assertEquals(
+                        1,
+                        sessionB.sentBytes.count { it.contentEquals(helloA) },
+                        "Initial hello frame from active peer must never be duplicated",
+                    )
+                    assertTrue(
+                        sessionB.sentBytes.none { it.contentEquals(helloGone) },
+                        "Disconnected peer frames must never be replayed",
+                    )
+                    assertTrue(
+                        sessionB.sentBytes.none { it.contentEquals(dataA) },
+                        "Historical Data frames must never be replayed",
+                    )
+
+                    // Unexpected send errors must be surfaced in relay.errors rather than swallowed
+                    val jobFailing = launch { relay.handleSession(failingSession) }
+                    try {
+                        until(5.seconds) { relay.errors.isNotEmpty() }
+                        assertTrue(relay.errors.any { it is IllegalStateException && it.message == "simulated send failure" })
+                    } finally {
+                        withContext(NonCancellable) {
+                            failingSession.incomingChannel.close()
+                            jobFailing.join()
+                        }
+                    }
                 } finally {
-                    failingSession.incomingChannel.close()
-                    jobFailing.join()
+                    withContext(NonCancellable) {
+                        sessionB.incomingChannel.close()
+                        jobB.join()
+                    }
                 }
-            } finally {
-                sessionB.incomingChannel.close()
-                jobB.join()
+            }
+        } finally {
+            withContext(NonCancellable) {
+                sessionGone.incomingChannel.close()
+                sessionA.incomingChannel.close()
+                jobGone.join()
+                jobA.join()
+                sessionA.cancel()
+                sessionGone.cancel()
+                sessionB.cancel()
+                failingSession.cancel()
             }
         }
-        sessionA.incomingChannel.close()
-        jobA.join()
     }
 }

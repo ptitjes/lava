@@ -841,8 +841,8 @@ val NetworkRoomManagerTest by testSuite {
                     deviceKeyStore = InMemoryDeviceKeyStore(),
                     config = CoreConfig(joinAttemptTimeoutMs = 100L),
                 )
+            val roomJob = async { mgr.getOrCreateRoom("lava:root:backoff-exception-test") }
             try {
-                val roomJob = async { mgr.getOrCreateRoom("lava:root:backoff-exception-test") }
                 val (attemptsIn250ms, attemptsIn750ms) =
                     withContext(Dispatchers.Default) {
                         delay(250.milliseconds)
@@ -865,6 +865,7 @@ val NetworkRoomManagerTest by testSuite {
                 assertNotNull(room)
                 assertEquals(SessionRole.Host, room.role.value)
             } finally {
+                roomJob.cancel()
                 mgr.closeSuspending()
                 delegate.close()
                 InMemoryMeshLoom.reset()
@@ -919,8 +920,8 @@ val NetworkRoomManagerTest by testSuite {
                     deviceKeyStore = InMemoryDeviceKeyStore(),
                     config = CoreConfig(joinAttemptTimeoutMs = 100L),
                 )
+            val roomJob = async { mgr.getOrCreateRoom("lava:root:backoff-torn-test") }
             try {
-                val roomJob = async { mgr.getOrCreateRoom("lava:root:backoff-torn-test") }
                 val (attemptsIn250ms, attemptsIn750ms) =
                     withContext(Dispatchers.Default) {
                         delay(250.milliseconds)
@@ -943,6 +944,7 @@ val NetworkRoomManagerTest by testSuite {
                 assertNotNull(room)
                 assertEquals(SessionRole.Host, room.role.value)
             } finally {
+                roomJob.cancel()
                 mgr.closeSuspending()
                 delegate.close()
                 InMemoryMeshLoom.reset()
