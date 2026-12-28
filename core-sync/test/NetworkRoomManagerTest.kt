@@ -14,6 +14,7 @@ import io.github.ptitjes.lava.core.sync.KeyedQuilterConfig
 import io.github.ptitjes.lava.core.foundation.sync.TypedEntityBinding
 import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
+import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -30,19 +31,29 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
+import us.tractat.kuilt.core.CloseReason
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.Rendezvous
 import us.tractat.kuilt.core.Seam
+import us.tractat.kuilt.core.SeamState
+import us.tractat.kuilt.core.Swatch
 import us.tractat.kuilt.core.TransportCapability
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
@@ -169,7 +180,7 @@ private class HandoffEntityStore : KeyedEntityProvider<String> {
         )
 }
 
-@OptIn(TestOnlyKeyScheme::class, ExperimentalSerializationApi::class)
+@OptIn(TestOnlyKeyScheme::class, ExperimentalSerializationApi::class, ExperimentalAtomicApi::class)
 val NetworkRoomManagerTest by testSuite {
 
     testSuite("Channel URI formatting") {
@@ -733,6 +744,204 @@ val NetworkRoomManagerTest by testSuite {
                 assertNotNull(joinSelfId.load())
                 assertNotNull(lobbySelfId.load())
                 assertNotEquals(joinSelfId.load(), lobbySelfId.load())
+            } finally {
+                mgr.closeSuspending()
+                delegate.close()
+                InMemoryMeshLoom.reset()
+            }
+        }
+    }
+
+    testSuite("Failure bounding and retry backoff") {
+        test("bounds hanging join weave by joinAttemptTimeoutMs and falls back with a distinct Persona selfId.") {
+            val scheme = FakeKeyScheme(Random(99))
+            val keyStore = fakePersonaKeyStore(scheme)
+            val personaStore = PersonaStore.open(InMemoryDurableStore(), keyStore)
+            val alice = personaStore.mint(random = Random.Default)
+            val delegate = InMemoryMeshLoom(PeerId("peer-hang-join"))
+            val existingSelfId = AtomicReference<PeerId?>(null)
+            val newSelfId = AtomicReference<PeerId?>(null)
+            val loom =
+                object : Loom {
+                    override fun capability(): TransportCapability = delegate.capability()
+
+                    override suspend fun weave(rendezvous: Rendezvous): Seam =
+                        when (rendezvous) {
+                            is Rendezvous.Existing -> {
+                                existingSelfId.store(rendezvous.selfId)
+                                awaitCancellation()
+                            }
+                            is Rendezvous.New -> {
+                                newSelfId.store(rendezvous.selfId)
+                                delegate.weave(rendezvous)
+                            }
+                        }
+                }
+            val mgr =
+                LavaNetworkRoomManager(
+                    loom = loom,
+                    peerId = "peer-hang-join",
+                    deviceKeyStore = keyStore,
+                    roomAdmissionPolicy = RoomAdmissionPolicy.open(deviceKeyStore = keyStore),
+                    config = CoreConfig(joinAttemptTimeoutMs = 150L),
+                    actAsProvider = ActAsProvider { ActAs.Persona(alice, personaStore) },
+                )
+            try {
+                val roomKey = LavaRendezvous.derivePersonalRoomKey(alice.id, byteArrayOf(5, 6, 7, 8))
+                val handle =
+                    withContext(Dispatchers.Default) {
+                        withTimeout(3.seconds) { mgr.openUserRoom(alice.id.value, roomKey) }
+                    }
+                val joinId = assertNotNull(existingSelfId.load(), "Expected join weave to be attempted")
+                val electId = assertNotNull(newSelfId.load(), "Expected electLobby weave fallback")
+                assertNotEquals(
+                    joinId,
+                    electId,
+                    "electLobby must use a fresh SeamRoomFactory instance id distinct from the timed-out join seam",
+                )
+                assertEquals(electId, handle.room.selfId)
+            } finally {
+                mgr.closeSuspending()
+                delegate.close()
+                InMemoryMeshLoom.reset()
+            }
+        }
+
+        test("rate-limits repeated immediate join and electLobby exceptions with bounded backoff and recovers.") {
+            val delegate = InMemoryMeshLoom(PeerId("peer-backoff-ex"))
+            val shouldFail = AtomicBoolean(true)
+            val existingAttempts = AtomicInt(0)
+            val newAttempts = AtomicInt(0)
+            val loom =
+                object : Loom {
+                    override fun capability(): TransportCapability = delegate.capability()
+
+                    override suspend fun weave(rendezvous: Rendezvous): Seam =
+                        when (rendezvous) {
+                            is Rendezvous.Existing -> {
+                                val _ = existingAttempts.fetchAndIncrement()
+                                if (shouldFail.load()) {
+                                    throw IllegalStateException("simulated join weave failure")
+                                }
+                                delegate.weave(rendezvous)
+                            }
+                            is Rendezvous.New -> {
+                                val _ = newAttempts.fetchAndIncrement()
+                                if (shouldFail.load()) {
+                                    throw IllegalStateException("simulated elect weave failure")
+                                }
+                                delegate.weave(rendezvous)
+                            }
+                        }
+                }
+            val mgr =
+                LavaNetworkRoomManager(
+                    loom = loom,
+                    peerId = "peer-backoff-ex",
+                    deviceKeyStore = InMemoryDeviceKeyStore(),
+                    config = CoreConfig(joinAttemptTimeoutMs = 100L),
+                )
+            try {
+                val roomJob = async { mgr.getOrCreateRoom("lava:root:backoff-exception-test") }
+                val (attemptsIn250ms, attemptsIn750ms) =
+                    withContext(Dispatchers.Default) {
+                        delay(250.milliseconds)
+                        val first = newAttempts.load()
+                        delay(500.milliseconds)
+                        first to newAttempts.load()
+                    }
+                assertTrue(
+                    attemptsIn250ms in 1..5,
+                    "Expected bounded retry attempts in 250ms, got $attemptsIn250ms " +
+                        "(existing=${existingAttempts.load()})",
+                )
+                assertTrue(
+                    attemptsIn750ms <= 6,
+                    "Expected exponential backoff to keep attempts <= 6 in 750ms, got $attemptsIn750ms",
+                )
+
+                shouldFail.store(false)
+                val room = withContext(Dispatchers.Default) { withTimeout(5.seconds) { roomJob.await() } }
+                assertNotNull(room)
+                assertEquals(SessionRole.Host, room.role.value)
+            } finally {
+                mgr.closeSuspending()
+                delegate.close()
+                InMemoryMeshLoom.reset()
+            }
+        }
+
+        test("rate-limits repeated torn-lobby attempts with bounded backoff and recovers.") {
+            val delegate = InMemoryMeshLoom(PeerId("peer-backoff-torn"))
+            val shouldFail = AtomicBoolean(true)
+            val newAttempts = AtomicInt(0)
+            val loom =
+                object : Loom {
+                    override fun capability(): TransportCapability = delegate.capability()
+
+                    override suspend fun weave(rendezvous: Rendezvous): Seam =
+                        when (rendezvous) {
+                            is Rendezvous.Existing -> {
+                                if (shouldFail.load()) {
+                                    throw IllegalStateException("no host available")
+                                }
+                                delegate.weave(rendezvous)
+                            }
+                            is Rendezvous.New -> {
+                                val _ = newAttempts.fetchAndIncrement()
+                                if (shouldFail.load()) {
+                                    val selfId = rendezvous.selfId ?: PeerId("peer-backoff-torn")
+                                    object : Seam {
+                                        override val selfId: PeerId = selfId
+                                        override val peers: StateFlow<Set<PeerId>> =
+                                            MutableStateFlow(setOf(selfId)).asStateFlow()
+                                        override val state: StateFlow<SeamState> =
+                                            MutableStateFlow<SeamState>(SeamState.Torn(CloseReason.Normal))
+                                                .asStateFlow()
+                                        override val incoming: Flow<Swatch> = emptyFlow()
+
+                                        override suspend fun sendTo(peer: PeerId, payload: ByteArray) = Unit
+
+                                        override suspend fun broadcast(payload: ByteArray) = Unit
+
+                                        override suspend fun close(reason: CloseReason) = Unit
+                                    }
+                                } else {
+                                    delegate.weave(rendezvous)
+                                }
+                            }
+                        }
+                }
+            val mgr =
+                LavaNetworkRoomManager(
+                    loom = loom,
+                    peerId = "peer-backoff-torn",
+                    deviceKeyStore = InMemoryDeviceKeyStore(),
+                    config = CoreConfig(joinAttemptTimeoutMs = 100L),
+                )
+            try {
+                val roomJob = async { mgr.getOrCreateRoom("lava:root:backoff-torn-test") }
+                val (attemptsIn250ms, attemptsIn750ms) =
+                    withContext(Dispatchers.Default) {
+                        delay(250.milliseconds)
+                        val first = newAttempts.load()
+                        delay(500.milliseconds)
+                        first to newAttempts.load()
+                    }
+                assertTrue(
+                    attemptsIn250ms in 1..5,
+                    "Expected bounded retry attempts on torn lobby in 250ms, got $attemptsIn250ms",
+                )
+                assertTrue(
+                    attemptsIn750ms <= 6,
+                    "Expected exponential backoff on torn lobby to keep attempts <= 6 in 750ms, " +
+                        "got $attemptsIn750ms",
+                )
+
+                shouldFail.store(false)
+                val room = withContext(Dispatchers.Default) { withTimeout(5.seconds) { roomJob.await() } }
+                assertNotNull(room)
+                assertEquals(SessionRole.Host, room.role.value)
             } finally {
                 mgr.closeSuspending()
                 delegate.close()
