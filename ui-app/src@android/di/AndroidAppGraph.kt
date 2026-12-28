@@ -104,6 +104,7 @@ public object AndroidAppGraphs {
         deviceKeyStore: DeviceKeyStore = InMemoryDeviceKeyStore(),
         enableHubPly: Boolean = settingsStore != null,
         localNetworkAccess: StateFlow<Boolean>? = null,
+        discoveryEnabled: StateFlow<Boolean> = MutableStateFlow(true),
         onLocalNetworkGranted: (() -> Unit)? = null,
     ): Loom {
         val sessionSuffix = java.util.UUID.randomUUID().toString().take(8)
@@ -119,6 +120,7 @@ public object AndroidAppGraphs {
                     nsdManager = it,
                     deviceKeyStore = deviceKeyStore,
                     localNetworkAccess = activeLocalNetworkAccess,
+                    discoveryEnabled = discoveryEnabled,
                 )
             }
         val inMemoryFallback =
@@ -214,6 +216,7 @@ public object AndroidAppGraphs {
         deviceKeyStore: DeviceKeyStore? = null,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
         localNetworkAccess: StateFlow<Boolean>? = null,
+        discoveryEnabled: StateFlow<Boolean> = MutableStateFlow(true),
     ): Pair<CoreGraph, AppGraph> {
         val dirPath = Path(filesDir)
         withContext(Dispatchers.IO) { SystemFileSystem.createDirectories(dirPath) }
@@ -244,6 +247,7 @@ public object AndroidAppGraphs {
                             deviceKeyStore = activeDeviceKeyStore,
                             enableHubPly = true,
                             localNetworkAccess = localNetworkAccess,
+                            discoveryEnabled = discoveryEnabled,
                             onLocalNetworkGranted = { roomManagerRef.get()?.restartSoloHostRooms() },
                         )
                         .also { createdDefaultLoom = it }
