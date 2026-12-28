@@ -448,7 +448,9 @@ public class LavaNetworkRoomManager(
         val handoffTriggered = AtomicBoolean(false)
         val steppedDownForHandoff = AtomicBoolean(false)
         val fastReelectForHandoff = AtomicBoolean(false)
-        val livenessRestartForSession = AtomicBoolean(false)
+        val hostLivenessRestartForSession = AtomicBoolean(false)
+        val joinerLivenessRestartForSession = AtomicBoolean(false)
+        val hostRestartNoticeReceived = AtomicBoolean(false)
         val lostHostForSession = AtomicBoolean(false)
         val admissionFailedForSession = AtomicBoolean(false)
         val soloHostUnadmittedExitForSession = AtomicBoolean(false)
@@ -552,8 +554,8 @@ public class LavaNetworkRoomManager(
                                     currentRoom != null &&
                                         currentRoom.role.value == SessionRole.Joiner
                                 ) {
-                                    livenessRestartForSession.store(true)
-                                    fastReelectForHandoff.store(true)
+                                    hostRestartNoticeReceived.store(true)
+                                    joinerLivenessRestartForSession.store(true)
                                     currentSessionExit?.complete(Unit)
                                 }
                             }
@@ -585,6 +587,9 @@ public class LavaNetworkRoomManager(
                 handoffTriggered.store(false)
                 steppedDownForHandoff.store(false)
                 fastReelectForHandoff.store(false)
+                hostLivenessRestartForSession.store(false)
+                joinerLivenessRestartForSession.store(false)
+                hostRestartNoticeReceived.store(false)
                 lostHostForSession.store(false)
                 admissionFailedForSession.store(false)
                 soloHostUnadmittedExitForSession.store(false)
@@ -613,12 +618,12 @@ public class LavaNetworkRoomManager(
                                     )
                                 }
                                 delay(50.milliseconds)
-                                livenessRestartForSession.store(true)
+                                hostLivenessRestartForSession.store(true)
                                 sessionExit.complete(Unit)
                             }
                         }
                     } else {
-                        livenessRestartForSession.store(true)
+                        joinerLivenessRestartForSession.store(true)
                         sessionExit.complete(Unit)
                     }
                 }
@@ -791,6 +796,8 @@ public class LavaNetworkRoomManager(
             try {
                 var justSteppedDown = false
                 var justFastReelect = false
+                var justHostLivenessRestart = false
+                var justJoinerHostLivenessRestart = false
                 var justLostHost = false
                 var silentPeerBackoffMs: Long? = null
                 var silentPeerBackoffCount = 0
@@ -801,7 +808,7 @@ public class LavaNetworkRoomManager(
                     val pendingSilentBackoffMs = silentPeerBackoffMs
                     val preAttemptDelay =
                         when {
-                            justSteppedDown -> 150.milliseconds
+                            justSteppedDown || justJoinerHostLivenessRestart -> 150.milliseconds
                             pendingSilentBackoffMs != null -> pendingSilentBackoffMs.milliseconds
                             failedAttemptBackoffMs > 0L -> failedAttemptBackoffMs.milliseconds
                             else -> null
@@ -811,6 +818,8 @@ public class LavaNetworkRoomManager(
                         if (!completed) {
                             justSteppedDown = false
                             justFastReelect = false
+                            justHostLivenessRestart = false
+                            justJoinerHostLivenessRestart = false
                             justLostHost = false
                             silentPeerBackoffMs = null
                             silentPeerBackoffCount = 0
@@ -833,9 +842,10 @@ public class LavaNetworkRoomManager(
                     val isEphemeral = resolvedActAs is ActAs.Ephemeral
                     val effectiveMemberName = if (isEphemeral) null else peerId
                     val candidateTimeout = config.joinAttemptTimeoutMs.milliseconds
+                    val skipInitialJoinForHostLiveness = justHostLivenessRestart
                     val joinTimeout =
                         when {
-                            justSteppedDown -> candidateTimeout
+                            justSteppedDown || justJoinerHostLivenessRestart -> candidateTimeout
                             silentPeerBackoffMs != null ->
                                 minOf(maxOf(candidateTimeout, 500.milliseconds), 1.seconds)
                             justFastReelect -> minOf(candidateTimeout, 100.milliseconds)
@@ -849,6 +859,8 @@ public class LavaNetworkRoomManager(
                         }
                     justSteppedDown = false
                     justFastReelect = false
+                    justHostLivenessRestart = false
+                    justJoinerHostLivenessRestart = false
                     justLostHost = false
                     silentPeerBackoffMs = null
                     fun createAttemptRoomFactory(targetLoom: Loom = loom): SeamRoomFactory =
@@ -869,53 +881,57 @@ public class LavaNetworkRoomManager(
                     var joinedRoom: Room? = null
                     var candidate: Room? = null
                     val joinCompleted =
-                        runWithRoomKey(roomKeyFlow, rKey) {
-                            try {
-                                val admittedRoom =
-                                    withTimeoutOrNull(joinTimeout) {
-                                        val activeCandidate =
-                                            joinRoomFactory.join(
-                                                tag,
-                                                memberName = effectiveMemberName,
-                                            )
-                                        candidate = activeCandidate
-                                        val firstEvent = CompletableDeferred<Boolean>()
-                                        val job = launch {
-                                            activeCandidate.events.collect { event ->
-                                                when (event) {
-                                                    is MembershipEvent.Joined,
-                                                    is MembershipEvent.Resumed,
-                                                    is MembershipEvent.Readmitted ->
-                                                        firstEvent.complete(true)
-                                                    is MembershipEvent.AdmissionFailed,
-                                                    is MembershipEvent.HostLost ->
-                                                        firstEvent.complete(false)
-                                                    else -> {}
+                        if (skipInitialJoinForHostLiveness) {
+                            true
+                        } else {
+                            runWithRoomKey(roomKeyFlow, rKey) {
+                                try {
+                                    val admittedRoom =
+                                        withTimeoutOrNull(joinTimeout) {
+                                            val activeCandidate =
+                                                joinRoomFactory.join(
+                                                    tag,
+                                                    memberName = effectiveMemberName,
+                                                )
+                                            candidate = activeCandidate
+                                            val firstEvent = CompletableDeferred<Boolean>()
+                                            val job = launch {
+                                                activeCandidate.events.collect { event ->
+                                                    when (event) {
+                                                        is MembershipEvent.Joined,
+                                                        is MembershipEvent.Resumed,
+                                                        is MembershipEvent.Readmitted ->
+                                                            firstEvent.complete(true)
+                                                        is MembershipEvent.AdmissionFailed,
+                                                        is MembershipEvent.HostLost ->
+                                                            firstEvent.complete(false)
+                                                        else -> {}
+                                                    }
                                                 }
                                             }
+                                            val rosterJob = launch {
+                                                activeCandidate.roster.first { it.isNotEmpty() }
+                                                firstEvent.complete(true)
+                                            }
+                                            val success = firstEvent.await()
+                                            job.cancel()
+                                            rosterJob.cancel()
+                                            if (success) activeCandidate else null
                                         }
-                                        val rosterJob = launch {
-                                            activeCandidate.roster.first { it.isNotEmpty() }
-                                            firstEvent.complete(true)
-                                        }
-                                        val success = firstEvent.await()
-                                        job.cancel()
-                                        rosterJob.cancel()
-                                        if (success) activeCandidate else null
+                                    if (admittedRoom != null) {
+                                        joinedRoom = admittedRoom
                                     }
-                                if (admittedRoom != null) {
-                                    joinedRoom = admittedRoom
-                                }
-                            } catch (e: kotlinx.coroutines.CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                joinedRoom = null
-                            } finally {
-                                val unjoinedCandidate = candidate
-                                if (joinedRoom == null && unjoinedCandidate != null) {
-                                    withContext(NonCancellable) {
-                                        runSuspendCatching {
-                                            unjoinedCandidate.leave(LeaveReason.Normal)
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    joinedRoom = null
+                                } finally {
+                                    val unjoinedCandidate = candidate
+                                    if (joinedRoom == null && unjoinedCandidate != null) {
+                                        withContext(NonCancellable) {
+                                            runSuspendCatching {
+                                                unjoinedCandidate.leave(LeaveReason.Normal)
+                                            }
                                         }
                                     }
                                 }
@@ -946,14 +962,20 @@ public class LavaNetworkRoomManager(
                         val sessionElapsed = sessionStartedAt.elapsedNow()
                         val steppedDown = steppedDownForHandoff.exchange(false)
                         val fastReelect = fastReelectForHandoff.exchange(false)
-                        val lostHost = lostHostForSession.exchange(false)
+                        val hostLivenessRestart = hostLivenessRestartForSession.exchange(false)
+                        val joinerLivenessRestart = joinerLivenessRestartForSession.exchange(false)
+                        val gotHostRestartNotice = hostRestartNoticeReceived.exchange(false)
+                        val livenessRestart = hostLivenessRestart || joinerLivenessRestart
+                        val lostHost = lostHostForSession.exchange(false) && !livenessRestart
                         val admissionFailed = admissionFailedForSession.exchange(false)
                         val _ = soloHostUnadmittedExitForSession.exchange(false)
                         if (roomKeyFlow.value == rKey) {
                             justSteppedDown = steppedDown
                             justFastReelect = fastReelect
+                            justHostLivenessRestart = hostLivenessRestart
+                            justJoinerHostLivenessRestart = gotHostRestartNotice
                             justLostHost = lostHost
-                            if (steppedDown || fastReelect) {
+                            if (steppedDown || fastReelect || livenessRestart) {
                                 rapidHostLossCount = 0
                                 unadmittedPeerRejoinBackoffMs.store(0L)
                             } else if (admissionFailed) {
@@ -1117,14 +1139,19 @@ public class LavaNetworkRoomManager(
                         val sessionElapsed = sessionStartedAt.elapsedNow()
                         val steppedDown = steppedDownForHandoff.exchange(false)
                         val fastReelect = fastReelectForHandoff.exchange(false)
-                        val livenessRestart = livenessRestartForSession.exchange(false)
+                        val hostLivenessRestart = hostLivenessRestartForSession.exchange(false)
+                        val joinerLivenessRestart = joinerLivenessRestartForSession.exchange(false)
+                        val gotHostRestartNotice = hostRestartNoticeReceived.exchange(false)
+                        val livenessRestart = hostLivenessRestart || joinerLivenessRestart
                         val lostHost = lostHostForSession.exchange(false) && !livenessRestart
                         val admissionFailed = admissionFailedForSession.exchange(false)
                         val soloHostUnadmittedExit =
                             soloHostUnadmittedExitForSession.exchange(false)
                         if (roomKeyFlow.value == rKey) {
                             justSteppedDown = steppedDown
-                            justFastReelect = fastReelect || livenessRestart
+                            justFastReelect = fastReelect
+                            justHostLivenessRestart = hostLivenessRestart
+                            justJoinerHostLivenessRestart = gotHostRestartNotice
                             justLostHost = lostHost
                             if (steppedDown || fastReelect || livenessRestart) {
                                 rapidHostLossCount = 0
