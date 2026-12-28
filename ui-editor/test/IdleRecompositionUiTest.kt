@@ -40,6 +40,7 @@ import io.github.ptitjes.lava.ui.testing.composeUiTest
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import us.tractat.kuilt.crdt.FugueId
@@ -125,8 +126,7 @@ val IdleRecompositionUiTest by
                     inactiveBlockReads,
                     "Non-caret block must never read caretAlphaProvider across blink ticks",
                 )
-                assertEquals(
-                    true,
+                assertTrue(
                     caretBlockReads > initialCaretReads,
                     "Caret block draw scope must observe blink ticks",
                 )
@@ -197,7 +197,11 @@ val IdleRecompositionUiTest by
                         }
                         val firstJump = state.onJumpToCollaborator
                         val firstFollow = state.onFollowCollaborator
+                        val firstStopFollowing = state.onStopFollowingCollaborator
+                        val firstSetDensity = state.onSetPresenceDensity
                         val firstToggleIncognito = state.onToggleIncognito
+                        val firstToggleRoster = state.onToggleRosterPopover
+                        val firstClearJump = state.onClearJumpHighlight
                         val firstBroadcast = state.broadcastCaret
                         val firstDisengage = state.onDisengageFollow
 
@@ -230,7 +234,11 @@ val IdleRecompositionUiTest by
                         assertEquals(8, updated.remoteCarets.single().offset)
                         assertSame(firstJump, updated.onJumpToCollaborator)
                         assertSame(firstFollow, updated.onFollowCollaborator)
+                        assertSame(firstStopFollowing, updated.onStopFollowingCollaborator)
+                        assertSame(firstSetDensity, updated.onSetPresenceDensity)
                         assertSame(firstToggleIncognito, updated.onToggleIncognito)
+                        assertSame(firstToggleRoster, updated.onToggleRosterPopover)
+                        assertSame(firstClearJump, updated.onClearJumpHighlight)
                         assertSame(firstBroadcast, updated.broadcastCaret)
                         assertSame(firstDisengage, updated.onDisengageFollow)
 

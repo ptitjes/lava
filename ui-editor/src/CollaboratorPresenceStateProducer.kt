@@ -59,10 +59,10 @@ public class RealCollaboratorPresenceStateProducer(
 
         val currentDensity by presenceService.presenceDensity.collectAsRetainedState()
         val isIncognitoMode by presenceService.isIncognito.collectAsRetainedState()
-        var currentFollowingPeerId by retain { mutableStateOf<ReplicaId?>(null) }
-        var currentJumpTargetBlockId by retain { mutableStateOf<String?>(null) }
-        var currentFocusPulseTimestamp by retain { mutableStateOf(0L) }
-        var isRosterPopoverOpenState by retain { mutableStateOf(false) }
+        var currentFollowingPeerId by retain(docId) { mutableStateOf<ReplicaId?>(null) }
+        var currentJumpTargetBlockId by retain(docId) { mutableStateOf<String?>(null) }
+        var currentFocusPulseTimestamp by retain(docId) { mutableStateOf(0L) }
+        var isRosterPopoverOpenState by retain(docId) { mutableStateOf(false) }
 
         // Follow mode leader scroll tracking
         LaunchedEffect(currentFollowingPeerId, presenceState.remoteCarets, rope) {
@@ -156,22 +156,24 @@ public class RealCollaboratorPresenceStateProducer(
         val latestFollowingPeerId by rememberUpdatedState(currentFollowingPeerId)
         val latestIsIncognito by rememberUpdatedState(isIncognitoMode)
 
-        val jumpToPeer: (ReplicaId) -> Unit = remember {
-            { peerId ->
-                val caret = latestRemoteCarets.firstOrNull { it.peerId == peerId }
-                val currentRope = latestRope
-                if (caret != null && currentRope != null && currentRope.blocks.isNotEmpty()) {
-                    val resolved = caret.resolveOffset(currentRope)
-                    val targetBlock = currentRope.blockAt(resolved.coerceIn(0, currentRope.length))
-                    currentJumpTargetBlockId = targetBlock.id.id.toString()
-                    currentFocusPulseTimestamp = Clock.System.now().toEpochMilliseconds()
-                    latestOnRevealBlock?.invoke(targetBlock.id)
+        val jumpToPeer: (ReplicaId) -> Unit =
+            remember(docId) {
+                { peerId ->
+                    val caret = latestRemoteCarets.firstOrNull { it.peerId == peerId }
+                    val currentRope = latestRope
+                    if (caret != null && currentRope != null && currentRope.blocks.isNotEmpty()) {
+                        val resolved = caret.resolveOffset(currentRope)
+                        val targetBlock =
+                            currentRope.blockAt(resolved.coerceIn(0, currentRope.length))
+                        currentJumpTargetBlockId = targetBlock.id.id.toString()
+                        currentFocusPulseTimestamp = Clock.System.now().toEpochMilliseconds()
+                        latestOnRevealBlock?.invoke(targetBlock.id)
+                    }
                 }
             }
-        }
 
         val followPeer: (ReplicaId) -> Unit =
-            remember(jumpToPeer) {
+            remember(docId, jumpToPeer) {
                 { peerId ->
                     if (latestFollowingPeerId == peerId) {
                         currentFollowingPeerId = null
@@ -221,12 +223,12 @@ public class RealCollaboratorPresenceStateProducer(
             }
         }
 
-        var lastBroadcastOffset by retain { mutableStateOf(-1) }
-        var lastBroadcastStart by retain { mutableStateOf<Int?>(null) }
-        var lastBroadcastEnd by retain { mutableStateOf<Int?>(null) }
-        var lastBroadcastAnchor by retain { mutableStateOf<CaretAnchor?>(null) }
-        var lastBroadcastStartAnchor by retain { mutableStateOf<CaretAnchor?>(null) }
-        var lastBroadcastEndAnchor by retain { mutableStateOf<CaretAnchor?>(null) }
+        var lastBroadcastOffset by retain(docId) { mutableStateOf(-1) }
+        var lastBroadcastStart by retain(docId) { mutableStateOf<Int?>(null) }
+        var lastBroadcastEnd by retain(docId) { mutableStateOf<Int?>(null) }
+        var lastBroadcastAnchor by retain(docId) { mutableStateOf<CaretAnchor?>(null) }
+        var lastBroadcastStartAnchor by retain(docId) { mutableStateOf<CaretAnchor?>(null) }
+        var lastBroadcastEndAnchor by retain(docId) { mutableStateOf<CaretAnchor?>(null) }
 
         val broadcastCaret: (Int, Int?, Int?, CaretAnchor?, CaretAnchor?, CaretAnchor?) -> Unit =
             remember(docId, scope, presenceService) {
@@ -268,21 +270,24 @@ public class RealCollaboratorPresenceStateProducer(
                 }
             }
 
-        val disengageFollow: () -> Unit = remember {
-            {
-                if (latestFollowingPeerId != null && FollowModeCoordinator.shouldDisengage(true)) {
-                    currentFollowingPeerId = null
+        val disengageFollow: () -> Unit =
+            remember(docId) {
+                {
+                    if (
+                        latestFollowingPeerId != null && FollowModeCoordinator.shouldDisengage(true)
+                    ) {
+                        currentFollowingPeerId = null
+                    }
                 }
             }
-        }
 
-        val stopFollowingCollaborator: () -> Unit = remember { { currentFollowingPeerId = null } }
+        val stopFollowingCollaborator: () -> Unit =
+            remember(docId) { { currentFollowingPeerId = null } }
         val setPresenceDensity: (PresenceDensity) -> Unit =
             remember(presenceService) { { presenceService.setPresenceDensity(it) } }
-        val toggleRosterPopover: () -> Unit = remember {
-            { isRosterPopoverOpenState = !isRosterPopoverOpenState }
-        }
-        val clearJumpHighlight: () -> Unit = remember { { currentJumpTargetBlockId = null } }
+        val toggleRosterPopover: () -> Unit =
+            remember(docId) { { isRosterPopoverOpenState = !isRosterPopoverOpenState } }
+        val clearJumpHighlight: () -> Unit = remember(docId) { { currentJumpTargetBlockId = null } }
 
         return State(
             remoteCarets = presenceState.remoteCarets,

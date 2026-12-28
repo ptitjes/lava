@@ -124,7 +124,7 @@ internal fun rememberCaretBlinkAlpha(
     resetKey: Any? = null,
 ): () -> Float {
     if (!enabled) return remember { { 0f } }
-    val caretAlpha = remember(resetKey) { mutableFloatStateOf(1f) }
+    val caretAlpha = remember { mutableFloatStateOf(1f) }
     LaunchedEffect(resetKey) {
         caretAlpha.floatValue = 1f
         while (true) {
