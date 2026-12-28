@@ -63,14 +63,18 @@ internal fun DocumentEditorView(
     modifier: Modifier = Modifier,
 ) {
     val layoutRegistry = remember(state.docId) { VisibleBlockLayoutRegistry() }
+    val latestState by rememberUpdatedState(state)
 
-    val presenceTrailingActions: @Composable RowScope.() -> Unit = {
-        if (state.collaborators.isNotEmpty()) {
-            CollaboratorHeaderRoster(
-                collaborators = state.collaborators,
-                isPopoverOpen = state.isRosterPopoverOpen,
-                eventSink = state.eventSink,
-            )
+    val presenceTrailingActions: @Composable RowScope.() -> Unit = remember {
+        {
+            val current = latestState
+            if (current.collaborators.isNotEmpty()) {
+                CollaboratorHeaderRoster(
+                    collaborators = current.collaborators,
+                    isPopoverOpen = current.isRosterPopoverOpen,
+                    eventSink = current.eventSink,
+                )
+            }
         }
     }
 
@@ -98,49 +102,65 @@ internal fun DocumentEditorView(
                 }
             }
         }
+    val latestResolvedRemoteCarets by rememberUpdatedState(resolvedRemoteCarets)
+    val latestRope by rememberUpdatedState(rope)
 
-    val presenceViewportOverlay: @Composable BoxScope.() -> Unit = {
-        if (resolvedRemoteCarets.isNotEmpty()) {
-            val caretRects =
-                remember(layoutRegistry.layoutRevision, resolvedRemoteCarets) {
-                    val map = HashMap<ReplicaId, Rect>()
-                    for (resolved in resolvedRemoteCarets) {
-                        val rect =
-                            layoutRegistry.cursorRectInViewport(rope, resolved.resolvedOffset)
-                        if (rect != null) {
-                            map[resolved.caret.peerId] = rect
+    val presenceViewportOverlay: @Composable BoxScope.() -> Unit =
+        remember(layoutRegistry) {
+            {
+                val current = latestState
+                val currentResolved = latestResolvedRemoteCarets
+                val currentRope = latestRope
+                if (currentResolved.isNotEmpty()) {
+                    val caretRects =
+                        remember(layoutRegistry.layoutRevision, currentResolved) {
+                            val map = HashMap<ReplicaId, Rect>()
+                            for (resolved in currentResolved) {
+                                val rect =
+                                    layoutRegistry.cursorRectInViewport(
+                                        currentRope,
+                                        resolved.resolvedOffset,
+                                    )
+                                if (rect != null) {
+                                    map[resolved.caret.peerId] = rect
+                                }
+                            }
+                            map
+                        }
+                    PresenceOverlay(
+                        carets = current.remoteCarets,
+                        caretRects = caretRects,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                if (current.scrollbarMarkers.isNotEmpty()) {
+                    val onMarkerClick: (String) -> Unit = remember {
+                        { peerOrBlock ->
+                            val s = latestState
+                            val peer =
+                                s.collaborators
+                                    .firstOrNull {
+                                        it.activeBlockId == peerOrBlock ||
+                                            it.peerId.value == peerOrBlock
+                                    }
+                                    ?.peerId ?: ReplicaId(peerOrBlock)
+                            s.eventSink(JumpToCollaborator(peer))
                         }
                     }
-                    map
+                    ScrollbarAwarenessTrack(
+                        markers = current.scrollbarMarkers,
+                        modifier =
+                            Modifier.align(Alignment.CenterEnd)
+                                .windowInsetsPadding(
+                                    WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical),
+                                )
+                                .padding(end = 2.dp),
+                        onMarkerClick = onMarkerClick,
+                    )
                 }
-            PresenceOverlay(
-                carets = state.remoteCarets,
-                caretRects = caretRects,
-                modifier = Modifier.fillMaxSize(),
-            )
+            }
         }
-
-        if (state.scrollbarMarkers.isNotEmpty()) {
-            ScrollbarAwarenessTrack(
-                markers = state.scrollbarMarkers,
-                modifier =
-                    Modifier.align(Alignment.CenterEnd)
-                        .windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical),
-                        )
-                        .padding(end = 2.dp),
-                onMarkerClick = { peerOrBlock ->
-                    val peer =
-                        state.collaborators
-                            .firstOrNull {
-                                it.activeBlockId == peerOrBlock || it.peerId.value == peerOrBlock
-                            }
-                            ?.peerId ?: ReplicaId(peerOrBlock)
-                    state.eventSink(JumpToCollaborator(peer))
-                },
-            )
-        }
-    }
 
     if (!state.isLoaded) {
         Box(modifier = modifier.fillMaxSize().background(LavaTheme.colors.surface))

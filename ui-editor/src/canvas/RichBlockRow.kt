@@ -87,7 +87,7 @@ internal fun RichBlockRow(
     highlightedSpanId: SpanId? = null,
     highlightPulseAlpha: Float = 0f,
     isBlockPulsed: Boolean = false,
-    caretAlpha: Float = 1f,
+    caretAlphaProvider: () -> Float = { 1f },
     modifier: Modifier = Modifier,
 ) {
     val colors = LavaTheme.colors
@@ -286,7 +286,7 @@ internal fun RichBlockRow(
                                 layoutRegistry = layoutRegistry,
                                 highlightedSpanId = highlightedSpanId,
                                 highlightPulseAlpha = highlightPulseAlpha,
-                                caretAlpha = caretAlpha,
+                                caretAlphaProvider = caretAlphaProvider,
                             )
                         }
                     }
@@ -327,7 +327,7 @@ internal fun RichBlockRow(
                                 layoutRegistry = layoutRegistry,
                                 highlightedSpanId = highlightedSpanId,
                                 highlightPulseAlpha = highlightPulseAlpha,
-                                caretAlpha = caretAlpha,
+                                caretAlphaProvider = caretAlphaProvider,
                             )
                         }
                     }
@@ -361,7 +361,7 @@ internal fun RichBlockRow(
                             placeholderText = placeholder,
                             highlightedSpanId = highlightedSpanId,
                             highlightPulseAlpha = highlightPulseAlpha,
-                            caretAlpha = caretAlpha,
+                            caretAlphaProvider = caretAlphaProvider,
                         )
                     }
                 }

@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +70,7 @@ import io.github.ptitjes.lava.core.text.md.MdBlockKind
 import io.github.ptitjes.lava.core.text.md.MdBlockWrapper
 import io.github.ptitjes.lava.core.text.md.MdSpanStyle
 import io.github.ptitjes.lava.core.text.mdld.MdLdBlock
+import io.github.ptitjes.lava.core.text.mdld.MdLdPayload
 import io.github.ptitjes.lava.core.text.mdld.MdLdSemanticRole
 import io.github.ptitjes.lava.core.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.ui.contracts.BlockBadgeKind
@@ -424,11 +426,27 @@ public fun MdLdEditorView(
                     }
                     .testTag("mdld_editor_viewport"),
         ) {
-            val caretAlpha =
+            val caretAlphaProvider =
                 rememberCaretBlinkAlpha(
                     enabled = mode == EditorMode.Edit && selection.isCollapsed,
                     resetKey = selection.focus.index to imeComposition,
                 )
+            val latestMode by rememberUpdatedState(mode)
+            val onToggleTaskChecked: (BlockId) -> Unit =
+                remember(controller) { { bId -> controller.toggleTaskChecked(bId) } }
+            val onCopyCodeBlock: (String) -> Unit =
+                remember(clipboardManager) {
+                    { code -> clipboardManager.setText(AnnotatedString(code)) }
+                }
+            val onClickBlockLdBadge: (BlockId, MdLdPayload) -> Unit =
+                remember(controller) {
+                    { bId, _ ->
+                        controller.openQuadInspectorForBlock(
+                            bId,
+                            forceReadOnly = latestMode == EditorMode.View,
+                        )
+                    }
+                }
 
             val editorContentPadding =
                 editorContentPadding(
@@ -500,7 +518,8 @@ public fun MdLdEditorView(
                         items = rope.blocks,
                         key = { block: BlockRange<MdLdBlock> -> block.id.toString() },
                     ) { block ->
-                        val blockText = rope.text(block.charRange)
+                        val blockText =
+                            remember(rope, block.charRange) { rope.text(block.charRange) }
                         val styledRuns =
                             remember(rope, block) {
                                 controller.styleProvider.provideStyledRuns(rope, block)
@@ -519,6 +538,22 @@ public fun MdLdEditorView(
                             pulsedBlockId == block.id &&
                                 pulsedSpanId == null &&
                                 pulseAlpha.value > 0.01f
+                        val currentBlockKind = block.attributes.kind
+                        val onOpenCodeLanguagePicker: (BlockId) -> Unit =
+                            remember(controller, currentBlockKind) {
+                                { bId ->
+                                    val lang =
+                                        (currentBlockKind as? MdBlockKind.CodeBlock)
+                                            ?.language
+                                            .orEmpty()
+                                    controller.openOverlay(
+                                        ActiveEditorOverlay.CodeLanguagePicker(
+                                            blockId = bId,
+                                            currentLanguage = lang,
+                                        ),
+                                    )
+                                }
+                            }
 
                         RichBlockRow(
                             blockId = block.id,
@@ -531,32 +566,14 @@ public fun MdLdEditorView(
                             imeOverlay = blockIme,
                             layoutCache = controller.layoutCache,
                             layoutRegistry = layoutRegistry,
-                            onToggleTaskChecked = { controller.toggleTaskChecked(it) },
-                            onOpenCodeLanguagePicker = { bId ->
-                                val lang =
-                                    (block.attributes.kind as? MdBlockKind.CodeBlock)
-                                        ?.language
-                                        .orEmpty()
-                                controller.openOverlay(
-                                    ActiveEditorOverlay.CodeLanguagePicker(
-                                        blockId = bId,
-                                        currentLanguage = lang,
-                                    ),
-                                )
-                            },
-                            onCopyCodeBlock = { code ->
-                                clipboardManager.setText(AnnotatedString(code))
-                            },
-                            onClickBlockLdBadge = { bId, _ ->
-                                controller.openQuadInspectorForBlock(
-                                    bId,
-                                    forceReadOnly = mode == EditorMode.View,
-                                )
-                            },
+                            onToggleTaskChecked = onToggleTaskChecked,
+                            onOpenCodeLanguagePicker = onOpenCodeLanguagePicker,
+                            onCopyCodeBlock = onCopyCodeBlock,
+                            onClickBlockLdBadge = onClickBlockLdBadge,
                             highlightedSpanId = pulsedSpanId,
                             highlightPulseAlpha = pulseAlpha.value,
                             isBlockPulsed = isBlockPulsed,
-                            caretAlpha = caretAlpha,
+                            caretAlphaProvider = caretAlphaProvider,
                         )
                     }
 

@@ -216,32 +216,32 @@ val DocumentEditorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest
 
                 presenter.test {
                     var state = awaitItem()
-                    while (!state.isLoaded || state.text != "Hello World") {
+                    while (!state.isLoaded || state.stageController.baseController.rope.value.text() != "Hello World") {
                         state = awaitItem()
                     }
-                    assertEquals("Hello World", state.text)
+                    assertEquals("Hello World", state.stageController.baseController.rope.value.text())
 
                     // Insert text
                     state.eventSink(InsertText(offset = 5, text = " Collaborative"))
-                    while (state.text != "Hello Collaborative World") {
+                    while (state.stageController.baseController.rope.value.text() != "Hello Collaborative World") {
                         state = awaitItem()
                     }
-                    assertEquals("Hello Collaborative World", state.text)
+                    assertEquals("Hello Collaborative World", state.stageController.baseController.rope.value.text())
 
                     // Delete text
                     state.eventSink(DeleteText(offset = 5, length = 14))
-                    while (state.text != "Hello World") {
+                    while (state.stageController.baseController.rope.value.text() != "Hello World") {
                         state = awaitItem()
                     }
 
                     // Undo & Redo
                     state.eventSink(Undo)
-                    while (state.text != "Hello Collaborative World") {
+                    while (state.stageController.baseController.rope.value.text() != "Hello Collaborative World") {
                         state = awaitItem()
                     }
 
                     state.eventSink(Redo)
-                    while (state.text != "Hello World") {
+                    while (state.stageController.baseController.rope.value.text() != "Hello World") {
                         state = awaitItem()
                     }
 
@@ -305,7 +305,7 @@ val DocumentEditorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest
                         state = awaitItem()
                     }
                     assertEquals("LiveDoc.md", state.title)
-                    assertEquals("", state.text)
+                    assertEquals("", state.stageController.baseController.rope.value.text())
 
                     try {
                         @Suppress("UNCHECKED_CAST")
@@ -328,10 +328,10 @@ val DocumentEditorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest
                             ),
                         )
 
-                        while (state.text != "Synced over CRDT!" || state.remoteCarets.none { it.peerId == ReplicaId("peer-editor-b") && it.offset == 7 }) {
+                        while (state.stageController.baseController.rope.value.text() != "Synced over CRDT!" || state.remoteCarets.none { it.peerId == ReplicaId("peer-editor-b") && it.offset == 7 }) {
                             state = awaitItem()
                         }
-                        assertEquals("Synced over CRDT!", state.text)
+                        assertEquals("Synced over CRDT!", state.stageController.baseController.rope.value.text())
                         assertEquals(1, state.remoteCarets.size)
                         assertEquals(ReplicaId("peer-editor-b"), state.remoteCarets.first().peerId)
                         assertEquals(7, state.remoteCarets.first().offset)
@@ -369,7 +369,6 @@ val DocumentEditorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest
                 rootId = RootId("root-1"),
                 docTypeId = DocTypeIds.Markdown,
                 title = "doc-1.md",
-                text = "Collab text",
                 stageAdapter = MarkdownDocumentStageAdapter(),
                 stageController = StageEditorController.MarkdownStage(mdCtrl),
                 collaborators = listOf(bob),
@@ -823,7 +822,7 @@ val DocumentEditorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest
 
             plainPresenter.test {
                 var state = awaitItem()
-                while (!state.isLoaded || state.text != "Initial plain text") {
+                while (!state.isLoaded || state.stageController.baseController.rope.value.text() != "Initial plain text") {
                     state = awaitItem()
                 }
                 assertTrue(state.stageController is StageEditorController.TextStage)
@@ -833,22 +832,22 @@ val DocumentEditorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest
 
                 // Edit Plain Text
                 state.eventSink(InsertText(0, "Prefixed: "))
-                while (state.text != "Prefixed: Initial plain text") {
+                while (state.stageController.baseController.rope.value.text() != "Prefixed: Initial plain text") {
                     state = awaitItem()
                 }
 
                 state.eventSink(DeleteText(0, 10))
-                while (state.text != "Initial plain text") {
+                while (state.stageController.baseController.rope.value.text() != "Initial plain text") {
                     state = awaitItem()
                 }
 
                 state.eventSink(Undo)
-                while (state.text != "Prefixed: Initial plain text") {
+                while (state.stageController.baseController.rope.value.text() != "Prefixed: Initial plain text") {
                     state = awaitItem()
                 }
 
                 state.eventSink(Redo)
-                while (state.text != "Initial plain text") {
+                while (state.stageController.baseController.rope.value.text() != "Initial plain text") {
                     state = awaitItem()
                 }
 
@@ -1432,7 +1431,6 @@ val DocumentEditorCircuitTest by testSuite(testConfig = TestConfig.composeUiTest
                             rootId = rootId,
                             docTypeId = DocTypeIds.Text,
                             title = docId.value,
-                            text = "",
                             stageController = ctrl,
                             stageAdapter = adapter,
                             isLoaded = true,

@@ -8,10 +8,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -124,19 +122,19 @@ internal fun computeCaretLineGeometry(
 internal fun rememberCaretBlinkAlpha(
     enabled: Boolean = true,
     resetKey: Any? = null,
-): Float {
-    if (!enabled) return 0f
-    var caretAlpha by remember(resetKey) { mutableFloatStateOf(1f) }
+): () -> Float {
+    if (!enabled) return remember { { 0f } }
+    val caretAlpha = remember(resetKey) { mutableFloatStateOf(1f) }
     LaunchedEffect(resetKey) {
-        caretAlpha = 1f
+        caretAlpha.floatValue = 1f
         while (true) {
             delay(CARET_BLINK_INTERVAL_MS)
-            caretAlpha = 0f
+            caretAlpha.floatValue = 0f
             delay(CARET_BLINK_INTERVAL_MS)
-            caretAlpha = 1f
+            caretAlpha.floatValue = 1f
         }
     }
-    return caretAlpha
+    return remember(caretAlpha) { { caretAlpha.floatValue } }
 }
 
 /**
@@ -168,7 +166,7 @@ internal fun BlockTextCanvas(
     placeholderText: String? = null,
     highlightedSpanId: SpanId? = null,
     highlightPulseAlpha: Float = 0f,
-    caretAlpha: Float = 1f,
+    caretAlphaProvider: () -> Float = { 1f },
     textMeasurer: TextMeasurer = rememberTextMeasurer(),
 ) {
     val colors = LavaTheme.colors
@@ -503,35 +501,38 @@ internal fun BlockTextCanvas(
             }
 
             // 4. Draw blinking caret bar when in Edit mode and collapsed caret is in this block
-            if (caretInThisBlock && caretAlpha > 0.05f) {
-                val imeShift =
-                    if (
-                        imeOverlay != null &&
-                            selection.focus.index - blockStart >= imeOverlay.offsetInBlock
-                    ) {
-                        imeOverlay.composingText.length
-                    } else {
-                        0
-                    }
-                val localCaretOffset =
-                    ((selection.focus.index - blockStart) + imeShift).coerceIn(
-                        0,
-                        textLayoutResult.layoutInput.text.length,
+            if (caretInThisBlock) {
+                val caretAlpha = caretAlphaProvider()
+                if (caretAlpha > 0.05f) {
+                    val imeShift =
+                        if (
+                            imeOverlay != null &&
+                                selection.focus.index - blockStart >= imeOverlay.offsetInBlock
+                        ) {
+                            imeOverlay.composingText.length
+                        } else {
+                            0
+                        }
+                    val localCaretOffset =
+                        ((selection.focus.index - blockStart) + imeShift).coerceIn(
+                            0,
+                            textLayoutResult.layoutInput.text.length,
+                        )
+                    val cursorRect = textLayoutResult.getCursorRect(localCaretOffset)
+                    val geometry =
+                        computeCaretLineGeometry(
+                            cursorRect = cursorRect,
+                            strokeWidth = DEFAULT_CARET_WIDTH_DP.dp.toPx(),
+                            minHeight = DEFAULT_CARET_MIN_HEIGHT_DP.dp.toPx(),
+                            maxX = size.width,
+                        )
+                    drawLine(
+                        color = colors.accentPrimary.copy(alpha = caretAlpha),
+                        start = Offset(geometry.x, geometry.top),
+                        end = Offset(geometry.x, geometry.bottom),
+                        strokeWidth = geometry.strokeWidth,
                     )
-                val cursorRect = textLayoutResult.getCursorRect(localCaretOffset)
-                val geometry =
-                    computeCaretLineGeometry(
-                        cursorRect = cursorRect,
-                        strokeWidth = DEFAULT_CARET_WIDTH_DP.dp.toPx(),
-                        minHeight = DEFAULT_CARET_MIN_HEIGHT_DP.dp.toPx(),
-                        maxX = size.width,
-                    )
-                drawLine(
-                    color = colors.accentPrimary.copy(alpha = caretAlpha),
-                    start = Offset(geometry.x, geometry.top),
-                    end = Offset(geometry.x, geometry.bottom),
-                    strokeWidth = geometry.strokeWidth,
-                )
+                }
             }
         }
     }

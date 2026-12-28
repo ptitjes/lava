@@ -7,6 +7,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import com.slack.circuit.codegen.annotations.CircuitInject
 import com.slack.circuit.retained.collectAsRetainedState
@@ -20,6 +21,7 @@ import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.document.DocumentState
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.editor.model.EditorMode
+import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.text.base.BlockId
 import io.github.ptitjes.lava.core.tree.TreeNodeItemState
@@ -245,13 +247,18 @@ public class DocumentEditorPresenter(
             }
         }
 
+        val onRevealBlock: (BlockId) -> Unit =
+            remember(baseController) { { blockId -> baseController.revealBlock(blockId) } }
+        val getCurrentSelection: (() -> EditorSelection)? =
+            remember(baseController, docState.isLoaded) {
+                if (docState.isLoaded) ({ baseController.selection.value }) else null
+            }
         val presence =
             collaboratorPresenceProducer.produce(
                 docId = screen.docId,
                 rope = rope,
-                onRevealBlock = { baseController.revealBlock(it) },
-                getCurrentSelection =
-                    if (docState.isLoaded) ({ baseController.selection.value }) else null,
+                onRevealBlock = onRevealBlock,
+                getCurrentSelection = getCurrentSelection,
             )
 
         DisposableEffect(baseController, presence.isIncognito) {
@@ -289,20 +296,74 @@ public class DocumentEditorPresenter(
         val effectiveTitle =
             localTitleOverride ?: treeTitle?.ifBlank { docState.title } ?: docState.title
         val hasLiveDoc = documentStore.peekDocument(screen.docId) != null
-        val effectiveText = if (hasLiveDoc) rope.text() else docState.text
         val effectiveCanUndo =
             if (hasLiveDoc) baseController.canUndo.collectAsState().value else docState.canUndo
         val effectiveCanRedo =
             if (hasLiveDoc) baseController.canRedo.collectAsState().value else docState.canRedo
         val initialScrollPosition =
             remember(screen.docId) { scrollPositionRegistry.get(screen.docId) }
+        val latestTreeNodes by rememberUpdatedState(treeNodes)
+        val latestPresence by rememberUpdatedState(presence)
+        val latestActiveFragment by rememberUpdatedState(currentActiveFragment)
+        val eventSink: (DocumentEditorScreen.Event) -> Unit =
+            remember(screen.docId, session, scrollPositionRegistry) {
+                { event ->
+                    val currentPresence = latestPresence
+                    handleEditingMutation(session, event, currentPresence.onDisengageFollow)
+                    when (event) {
+                        is UpdateCaret ->
+                            handleCaretUpdate(
+                                session,
+                                event,
+                                currentPresence.isIncognito,
+                                currentPresence.onDisengageFollow,
+                            )
+                        is RenameDocument -> {
+                            val trimmed = event.newTitle.trim()
+                            if (trimmed.isNotBlank()) {
+                                localTitleOverride = trimmed
+                                session.renameDocument(trimmed, latestTreeNodes)
+                            }
+                        }
+                        is JumpToCollaborator -> currentPresence.onJumpToCollaborator(event.peerId)
+                        is FollowCollaborator -> currentPresence.onFollowCollaborator(event.peerId)
+                        is StopFollowingCollaborator ->
+                            currentPresence.onStopFollowingCollaborator()
+                        is SetPresenceDensity -> currentPresence.onSetPresenceDensity(event.density)
+                        is ToggleIncognito -> currentPresence.onToggleIncognito(event.enabled)
+                        is ToggleRosterPopover -> currentPresence.onToggleRosterPopover()
+                        is ClearJumpHighlight -> {
+                            currentPresence.onClearJumpHighlight()
+                            session.clearRevealRequest()
+                        }
+                        is UpdateActiveHeading -> currentActiveHeading = event.heading
+                        is UpdateScrollPosition ->
+                            scrollPositionRegistry.update(
+                                docId = screen.docId,
+                                position =
+                                    EditorScrollPosition(
+                                        firstVisibleItemIndex = event.firstVisibleItemIndex,
+                                        firstVisibleItemScrollOffset =
+                                            event.firstVisibleItemScrollOffset,
+                                    ),
+                            )
+                        else ->
+                            handleNavigationAction(
+                                session = session,
+                                event = event,
+                                currentActiveFragment = latestActiveFragment,
+                                onUpdateActiveFragment = { currentActiveFragment = it },
+                                onUpdateCopiedUrl = { lastCopiedUrlState = it },
+                            )
+                    }
+                }
+            }
 
         return DocumentEditorScreen.State(
             docId = screen.docId,
             rootId = screen.rootId,
             docTypeId = docState.docTypeId,
             title = effectiveTitle,
-            text = effectiveText,
             stageController = stageController,
             stageAdapter = stageAdapter,
             mode = mode,
@@ -330,54 +391,7 @@ public class DocumentEditorPresenter(
             activeFragment = currentActiveFragment,
             lastCopiedUrl = lastCopiedUrlState,
             initialScrollPosition = initialScrollPosition,
-            eventSink = { event ->
-                handleEditingMutation(session, event, presence.onDisengageFollow)
-                when (event) {
-                    is UpdateCaret ->
-                        handleCaretUpdate(
-                            session,
-                            event,
-                            presence.isIncognito,
-                            presence.onDisengageFollow,
-                        )
-                    is RenameDocument -> {
-                        val trimmed = event.newTitle.trim()
-                        if (trimmed.isNotBlank()) {
-                            localTitleOverride = trimmed
-                            session.renameDocument(trimmed, treeNodes)
-                        }
-                    }
-                    is JumpToCollaborator -> presence.onJumpToCollaborator(event.peerId)
-                    is FollowCollaborator -> presence.onFollowCollaborator(event.peerId)
-                    is StopFollowingCollaborator -> presence.onStopFollowingCollaborator()
-                    is SetPresenceDensity -> presence.onSetPresenceDensity(event.density)
-                    is ToggleIncognito -> presence.onToggleIncognito(event.enabled)
-                    is ToggleRosterPopover -> presence.onToggleRosterPopover()
-                    is ClearJumpHighlight -> {
-                        presence.onClearJumpHighlight()
-                        session.clearRevealRequest()
-                    }
-                    is UpdateActiveHeading -> currentActiveHeading = event.heading
-                    is UpdateScrollPosition ->
-                        scrollPositionRegistry.update(
-                            docId = screen.docId,
-                            position =
-                                EditorScrollPosition(
-                                    firstVisibleItemIndex = event.firstVisibleItemIndex,
-                                    firstVisibleItemScrollOffset =
-                                        event.firstVisibleItemScrollOffset,
-                                ),
-                        )
-                    else ->
-                        handleNavigationAction(
-                            session = session,
-                            event = event,
-                            currentActiveFragment = currentActiveFragment,
-                            onUpdateActiveFragment = { currentActiveFragment = it },
-                            onUpdateCopiedUrl = { lastCopiedUrlState = it },
-                        )
-                }
-            },
+            eventSink = eventSink,
         )
     }
 }

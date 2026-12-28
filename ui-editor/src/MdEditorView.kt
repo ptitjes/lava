@@ -363,11 +363,17 @@ public fun MdEditorView(
                     }
                     .testTag("md_editor_viewport"),
         ) {
-            val caretAlpha =
+            val caretAlphaProvider =
                 rememberCaretBlinkAlpha(
                     enabled = mode == EditorMode.Edit && selection.isCollapsed,
                     resetKey = selection.focus.index to imeComposition,
                 )
+            val onToggleTaskChecked: (BlockId) -> Unit =
+                remember(controller) { { bId -> controller.toggleTaskChecked(bId) } }
+            val onCopyCodeBlock: (String) -> Unit =
+                remember(clipboardManager) {
+                    { code -> clipboardManager.setText(AnnotatedString(code)) }
+                }
 
             val editorContentPadding =
                 editorContentPadding(
@@ -412,7 +418,8 @@ public fun MdEditorView(
                         items = rope.blocks,
                         key = { block: BlockRange<MdBlock> -> block.id.toString() },
                     ) { block ->
-                        val blockText = rope.text(block.charRange)
+                        val blockText =
+                            remember(rope, block.charRange) { rope.text(block.charRange) }
                         val styledRuns =
                             remember(rope, block) {
                                 controller.styleProvider.provideStyledRuns(rope, block)
@@ -428,6 +435,22 @@ public fun MdEditorView(
                                 null
                             }
                         val isPulsed = pulsedBlockId == block.id && pulseAlpha.value > 0.01f
+                        val currentBlockKind = block.attributes.kind
+                        val onOpenCodeLanguagePicker: (BlockId) -> Unit =
+                            remember(controller, currentBlockKind) {
+                                { bId ->
+                                    val lang =
+                                        (currentBlockKind as? MdBlockKind.CodeBlock)
+                                            ?.language
+                                            .orEmpty()
+                                    controller.openOverlay(
+                                        ActiveEditorOverlay.CodeLanguagePicker(
+                                            blockId = bId,
+                                            currentLanguage = lang,
+                                        ),
+                                    )
+                                }
+                            }
 
                         RichBlockRow(
                             blockId = block.id,
@@ -440,25 +463,12 @@ public fun MdEditorView(
                             imeOverlay = blockIme,
                             layoutCache = controller.layoutCache,
                             layoutRegistry = layoutRegistry,
-                            onToggleTaskChecked = { controller.toggleTaskChecked(it) },
-                            onOpenCodeLanguagePicker = { bId ->
-                                val lang =
-                                    (block.attributes.kind as? MdBlockKind.CodeBlock)
-                                        ?.language
-                                        .orEmpty()
-                                controller.openOverlay(
-                                    ActiveEditorOverlay.CodeLanguagePicker(
-                                        blockId = bId,
-                                        currentLanguage = lang,
-                                    ),
-                                )
-                            },
-                            onCopyCodeBlock = { code ->
-                                clipboardManager.setText(AnnotatedString(code))
-                            },
+                            onToggleTaskChecked = onToggleTaskChecked,
+                            onOpenCodeLanguagePicker = onOpenCodeLanguagePicker,
+                            onCopyCodeBlock = onCopyCodeBlock,
                             highlightPulseAlpha = if (isPulsed) pulseAlpha.value else 0f,
                             isBlockPulsed = isPulsed,
-                            caretAlpha = caretAlpha,
+                            caretAlphaProvider = caretAlphaProvider,
                         )
                     }
 
