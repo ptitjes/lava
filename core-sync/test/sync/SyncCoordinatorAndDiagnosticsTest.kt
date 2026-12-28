@@ -32,6 +32,7 @@ import us.tractat.kuilt.store.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 val SyncCoordinatorAndDiagnosticsTest by testSuite {
@@ -432,7 +433,7 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                             .firstOrNull { it.channelId == channelId }
                             ?.messagesSent == 5L
                     }
-                    delay(50)
+                    delay(50.milliseconds)
 
                     assertEquals(1, syncEmissions.size, "channelTraffic ticks must not emit syncState")
                     assertEquals(1, peerEmissions.size, "channelTraffic ticks must not emit peerMetrics")
