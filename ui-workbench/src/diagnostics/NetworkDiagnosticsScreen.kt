@@ -5,6 +5,7 @@ import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
 import com.slack.circuit.serialization.CircuitSerializable
 import dev.zacsweers.metro.AppScope
+import io.github.ptitjes.lava.core.sync.ChannelSyncMetricsState
 import io.github.ptitjes.lava.core.sync.NetworkSyncState
 import io.github.ptitjes.lava.core.sync.PeerMetricsState
 import us.tractat.kuilt.crdt.ReplicaId
@@ -53,6 +54,7 @@ public data class NetworkDiagnosticsScreen(val tag: String = "") : Screen {
         val isOpen: Boolean = true,
         val syncState: NetworkSyncState = NetworkSyncState(),
         val peerMetrics: Map<ReplicaId, PeerMetricsState> = emptyMap(),
+        val channelMetrics: List<ChannelSyncMetricsState> = emptyList(),
         val maintenanceStatus: MaintenanceStatus = MaintenanceStatus.Idle,
         val selectedPeerId: ReplicaId? = null,
         val eventSink: (Event) -> Unit,

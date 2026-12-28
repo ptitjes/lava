@@ -55,6 +55,7 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
             val diagnosticsService = mock<NetworkDiagnosticsService> {
                 every { syncState } returns syncStateFlow
                 every { peerMetrics } returns peerMetricsFlow
+                every { channelMetrics } returns MutableStateFlow(emptyList())
             }
             val presenter = NetworkDiagnosticsPresenter(diagnosticsService)
 
@@ -98,6 +99,7 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
             val diagnosticsService = mock<NetworkDiagnosticsService> {
                 every { syncState } returns MutableStateFlow(NetworkSyncState())
                 every { peerMetrics } returns MutableStateFlow(emptyMap())
+                every { channelMetrics } returns MutableStateFlow(emptyList())
                 everySuspend { forceResync(any()) } returns Unit
             }
             val presenter = NetworkDiagnosticsPresenter(diagnosticsService)
@@ -135,6 +137,7 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
             val failingRepo = object : NetworkDiagnosticsService {
                 override val syncState: StateFlow<NetworkSyncState> = MutableStateFlow(NetworkSyncState())
                 override val peerMetrics: StateFlow<Map<ReplicaId, PeerMetricsState>> = MutableStateFlow(emptyMap())
+                override val channelMetrics: StateFlow<List<ChannelSyncMetricsState>> = MutableStateFlow(emptyList())
                 override suspend fun forceResync(rootId: RootId?): Unit = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     throw IllegalStateException("Merkle sync negotiation timeout")
                 }
@@ -173,6 +176,7 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
             val diagnosticsService = mock<NetworkDiagnosticsService> {
                 every { syncState } returns MutableStateFlow(NetworkSyncState())
                 every { peerMetrics } returns MutableStateFlow(emptyMap())
+                every { channelMetrics } returns MutableStateFlow(emptyList())
             }
             val projectionService = mock<ProjectionService> {
                 everySuspend { rebuildAll() } returns Unit
@@ -211,6 +215,7 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
             val diagnosticsService = mock<NetworkDiagnosticsService> {
                 every { syncState } returns MutableStateFlow(NetworkSyncState())
                 every { peerMetrics } returns MutableStateFlow(emptyMap())
+                every { channelMetrics } returns MutableStateFlow(emptyList())
             }
             val projectionService = mock<ProjectionService> {
                 everySuspend { rebuildAll() } throws IllegalStateException("SQLite disk full")
@@ -249,6 +254,7 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
             val cancellingRepo = object : NetworkDiagnosticsService {
                 override val syncState: StateFlow<NetworkSyncState> = MutableStateFlow(NetworkSyncState())
                 override val peerMetrics: StateFlow<Map<ReplicaId, PeerMetricsState>> = MutableStateFlow(emptyMap())
+                override val channelMetrics: StateFlow<List<ChannelSyncMetricsState>> = MutableStateFlow(emptyList())
                 override suspend fun forceResync(rootId: RootId?) {
                     throw CancellationException("Simulated UI scope cancellation")
                 }
@@ -343,7 +349,7 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
             val state = NetworkDiagnosticsScreen.State(
                 isOpen = true,
                 peerMetrics = emptyMap(),
-                syncState = NetworkSyncState(channelMetrics = emptyList()),
+                channelMetrics = emptyList(),
                 eventSink = {},
             )
 
@@ -376,16 +382,14 @@ val NetworkDiagnosticsCircuitTest by testSuite(testConfig = TestConfig.composeUi
                         activeChannels = listOf("lava:root:team:tree"),
                     ),
                 ),
-                syncState = NetworkSyncState(
-                    channelMetrics = listOf(
-                        ChannelSyncMetricsState(
-                            channelId = "lava:root:team:tree",
-                            channelType = "Team Document Tree",
-                            messagesSent = 10L,
-                            messagesReceived = 8L,
-                            pendingOps = 1,
-                            syncStatus = "Syncing",
-                        ),
+                channelMetrics = listOf(
+                    ChannelSyncMetricsState(
+                        channelId = "lava:root:team:tree",
+                        channelType = "Team Document Tree",
+                        messagesSent = 10L,
+                        messagesReceived = 8L,
+                        pendingOps = 1,
+                        syncStatus = "Syncing",
                     ),
                 ),
                 eventSink = {},

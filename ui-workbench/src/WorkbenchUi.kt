@@ -47,6 +47,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -1242,24 +1243,29 @@ private fun EditorGridContent(
         @Composable
         (screen: Screen, key: String?, onNavEvent: (NavEvent) -> Unit) -> Unit,
 ) {
+    val latestEventSink by rememberUpdatedState(state.eventSink)
+    val onNavEvent: (NavEvent) -> Unit = remember {
+        { navEvent ->
+            val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
+            if (targetScreen is DocumentEditorScreen) {
+                latestEventSink(
+                    WorkbenchScreen.Event.SelectDocument(
+                        rootId = targetScreen.rootId.value.ifEmpty { null },
+                        docId = targetScreen.docId.value.ifEmpty { null },
+                        initialFragment = targetScreen.initialFragment,
+                    ),
+                )
+            }
+        }
+    }
     childContent(
         EditorGridScreen(
             initialRootId = state.activeRootId,
             initialDocId = state.activeDocId,
         ),
         "editor-grid",
-    ) { navEvent ->
-        val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
-        if (targetScreen is DocumentEditorScreen) {
-            state.eventSink(
-                WorkbenchScreen.Event.SelectDocument(
-                    rootId = targetScreen.rootId.value.ifEmpty { null },
-                    docId = targetScreen.docId.value.ifEmpty { null },
-                    initialFragment = targetScreen.initialFragment,
-                ),
-            )
-        }
-    }
+        onNavEvent,
+    )
 }
 
 @Composable
