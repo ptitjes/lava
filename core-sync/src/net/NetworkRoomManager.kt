@@ -35,6 +35,9 @@ public interface NetworkRoomManager : AutoCloseable {
     public val channelTraffic: StateFlow<Map<String, ChannelTrafficStats>>
         get() = MutableStateFlow(emptyMap())
 
+    public val channelLivenessModes: StateFlow<Map<String, RoomLivenessMode>>
+        get() = MutableStateFlow(emptyMap())
+
     override fun close() {}
 
     /** Atomically opens or retrieves the Personal Sync Room (`lava:user:<userId>`). */
@@ -64,6 +67,12 @@ public interface NetworkRoomManager : AutoCloseable {
 
     /** Associates or clears an encrypted room key for [channelId]. */
     public fun setChannelRoomKey(channelId: String, roomKey: String?) {}
+
+    /**
+     * Signals semantic collaborative editing activity on [channelId] so adaptive liveness can ramp
+     * heartbeats from the idle background sync profile to the active collaboration profile.
+     */
+    public fun recordChannelCollaborationActivity(channelId: String) {}
 
     public companion object {
         public fun userChannelId(personaId: PersonaId): String = userChannelId(personaId.value)
