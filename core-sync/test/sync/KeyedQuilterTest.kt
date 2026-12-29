@@ -1085,7 +1085,7 @@ val KeyedQuilterTest by testSuite {
         }
 
         @OptIn(ExperimentalCoroutinesApi::class)
-        test("backs off CollectionDigest cadence exponentially in steady state up to 30s and resets immediately on peer join, mismatch, and local mutation.") {
+        test("backs off CollectionDigest cadence exponentially in steady state up to 30s and resets immediately on peer join, local mutation, explicit trigger, and state-changing SyncResponse.") {
             val scheduler = TestCoroutineScheduler()
             val dispatcher = StandardTestDispatcher(scheduler)
             val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -1172,35 +1172,252 @@ val KeyedQuilterTest by testSuite {
                 scheduler.runCurrent()
                 assertEquals(11, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
 
-                // Let it back off again to 1s, 2s
+                // Let it back off through 1s, 2s, 4s, 8s, 16s, 30s
+                scheduler.advanceTimeBy(1.seconds + 2.seconds + 4.seconds + 8.seconds + 16.seconds + 30.seconds)
+                scheduler.runCurrent()
+                assertEquals(17, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+
+                // Reset case 2: Explicit triggerAntiEntropy() broadcasts once and resets next interval to 500ms
+                quilter.triggerAntiEntropy()
+                scheduler.runCurrent()
+                assertEquals(18, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+
+                scheduler.advanceTimeBy(499.milliseconds)
+                scheduler.runCurrent()
+                assertEquals(18, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+                scheduler.advanceTimeBy(1.milliseconds)
+                scheduler.runCurrent()
+                assertEquals(19, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+
+                // Back off to 1s
                 scheduler.advanceTimeBy(1.seconds)
                 scheduler.runCurrent()
-                assertEquals(12, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
-
-                // Reset case 2: Incoming mismatch digest immediately resets backoff
-                val mismatchDigest = KeyedQuiltMessage.CollectionDigest<String>(
-                    collectionRoot = 9999L,
-                    inlineSummaries = emptyMap(),
-                )
-                seam.incomingChannel.send(Swatch(encodeMuxMessage(mismatchDigest), remotePeerA))
-                scheduler.runCurrent()
-                assertEquals(13, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
-
-                // Next interval should be 500ms again
-                scheduler.advanceTimeBy(500.milliseconds)
-                scheduler.runCurrent()
-                assertEquals(14, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+                assertEquals(20, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
 
                 // Reset case 3: New peer joining resets backoff and triggers broadcast
                 val remotePeerB = PeerId("peer-b")
                 seam.peersFlow.value = setOf(selfId, remotePeerA, remotePeerB)
                 scheduler.runCurrent()
-                assertEquals(15, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+                assertEquals(21, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
 
                 // Next interval should be 500ms
                 scheduler.advanceTimeBy(500.milliseconds)
                 scheduler.runCurrent()
-                assertEquals(16, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+                assertEquals(22, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+
+                // Back off to 1s, 2s
+                scheduler.advanceTimeBy(1.seconds + 2.seconds)
+                scheduler.runCurrent()
+                assertEquals(24, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+
+                // Reset case 4: State-changing SyncResponse merge resets backoff and triggers immediate broadcast
+                val changedPayload = LavaCbor.encodeToByteArray(
+                    TestSetState.serializer(),
+                    TestSetState(setOf("remote-item"), mapOf("remote" to 1L)),
+                )
+                val changedResp = KeyedQuiltMessage.SyncResponse(
+                    key = "doc:1",
+                    priority = 2,
+                    payload = changedPayload,
+                    isFullState = true,
+                )
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(changedResp), remotePeerA))
+                scheduler.runCurrent()
+                assertEquals(25, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+
+                // Next interval should be 500ms
+                scheduler.advanceTimeBy(499.milliseconds)
+                scheduler.runCurrent()
+                assertEquals(25, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+                scheduler.advanceTimeBy(1.milliseconds)
+                scheduler.runCurrent()
+                assertEquals(26, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+            } finally {
+                quilter.close()
+                scope.cancel()
+            }
+        }
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        test("backs off exponentially to 30s when repeated CollectionDigest and KeyDigest mismatches only yield no-op SyncResponses.") {
+            val scheduler = TestCoroutineScheduler()
+            val dispatcher = StandardTestDispatcher(scheduler)
+            val scope = CoroutineScope(SupervisorJob() + dispatcher)
+            val selfId = PeerId("peer-self")
+            val remotePeerA = PeerId("peer-a")
+            val seam = RecordingSeam(selfId = selfId, initialPeers = setOf(selfId, remotePeerA))
+            val mux = MuxSeam(seam, scope)
+            val store = TestEntityStore(priorities = mapOf("catalog" to 0, "doc:1" to 2))
+            store.putLocal("catalog", "cat-1", ReplicaId("self"), 1L)
+            store.putLocal("doc:1", "doc-1", ReplicaId("self"), 1L)
+
+            val quilter =
+                KeyedQuilter(
+                    selfReplicaId = ReplicaId("self"),
+                    muxSeam = mux,
+                    keySerializer = String.serializer(),
+                    provider = store,
+                    scope = scope,
+                    dispatcher = dispatcher,
+                    config = KeyedQuilterConfig(
+                        antiEntropyInterval = 500.milliseconds,
+                        maxAntiEntropyInterval = 30.seconds,
+                        deliveredGossipInterval = 1.hours,
+                        ackBatchInterval = 1.hours,
+                    ),
+                )
+            try {
+                fun digestCount() =
+                    seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest }
+
+                fun sendCount(predicate: (KeyedQuiltMessage<String>) -> Boolean) =
+                    seam.sends.count { (peer, bytes) -> peer == remotePeerA && predicate(decodeMuxMessage(bytes)) }
+
+                val emptyNoopPayload = LavaCbor.encodeToByteArray(
+                    TestSetState.serializer(),
+                    TestSetState(),
+                )
+                val mismatchedCatalog = EntitySyncSummary(priority = 0, watermark = CausalWatermark(), stateRoot = 8888L)
+                val mismatchedDoc = EntitySyncSummary(priority = 2, watermark = CausalWatermark(), stateRoot = 7777L)
+                val mismatchCollectionDigest = KeyedQuiltMessage.CollectionDigest(
+                    collectionRoot = 9999L,
+                    inlineSummaries = mapOf("catalog" to mismatchedCatalog),
+                )
+                val mismatchKeyDigest = KeyedQuiltMessage.KeyDigest(
+                    summaries = mapOf("doc:1" to mismatchedDoc),
+                )
+
+                // Initial broadcast at t = 0
+                scheduler.runCurrent()
+                assertEquals(1, digestCount())
+
+                // Receive mismatched CollectionDigest + KeyDigest and reply with no-op SyncResponses
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(mismatchCollectionDigest), remotePeerA))
+                scheduler.runCurrent()
+                assertEquals(1, sendCount { it is KeyedQuiltMessage.KeyDigestRequest })
+                assertEquals(1, sendCount { it is KeyedQuiltMessage.SyncRequest && it.key == "catalog" })
+                assertEquals(1, digestCount())
+
+                seam.incomingChannel.send(
+                    Swatch(
+                        encodeMuxMessage(
+                            KeyedQuiltMessage.SyncResponse("catalog", 0, emptyNoopPayload, isFullState = false),
+                        ),
+                        remotePeerA,
+                    ),
+                )
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(mismatchKeyDigest), remotePeerA))
+                scheduler.runCurrent()
+                assertEquals(1, sendCount { it is KeyedQuiltMessage.SyncRequest && it.key == "doc:1" })
+                assertEquals(1, digestCount())
+
+                seam.incomingChannel.send(
+                    Swatch(
+                        encodeMuxMessage(
+                            KeyedQuiltMessage.SyncResponse("doc:1", 2, emptyNoopPayload, isFullState = false),
+                        ),
+                        remotePeerA,
+                    ),
+                )
+                scheduler.runCurrent()
+                assertEquals(1, digestCount())
+
+                // Despite unresolved mismatches and no-op responses, cadence must back off 500ms -> 1s -> 2s -> 4s -> 8s -> 16s -> 30s -> 30s
+                val expectedIntervals = listOf(
+                    500.milliseconds,
+                    1.seconds,
+                    2.seconds,
+                    4.seconds,
+                    8.seconds,
+                    16.seconds,
+                    30.seconds,
+                    30.seconds,
+                )
+                var expectedBroadcasts = 1
+                for ((idx, interval) in expectedIntervals.withIndex()) {
+                    scheduler.advanceTimeBy(interval - 1.milliseconds)
+                    scheduler.runCurrent()
+                    assertEquals(expectedBroadcasts, digestCount(), "Should not broadcast before $interval (round $idx)")
+
+                    scheduler.advanceTimeBy(1.milliseconds)
+                    scheduler.runCurrent()
+                    expectedBroadcasts++
+                    assertEquals(expectedBroadcasts, digestCount(), "Should broadcast at $interval (round $idx)")
+
+                    // Simulate another round of mismatched digests + no-op SyncResponses (and root-only mismatch)
+                    seam.incomingChannel.send(Swatch(encodeMuxMessage(mismatchCollectionDigest), remotePeerA))
+                    scheduler.runCurrent()
+                    seam.incomingChannel.send(
+                        Swatch(
+                            encodeMuxMessage(
+                                KeyedQuiltMessage.SyncResponse("catalog", 0, emptyNoopPayload, isFullState = false),
+                            ),
+                            remotePeerA,
+                        ),
+                    )
+                    seam.incomingChannel.send(Swatch(encodeMuxMessage(mismatchKeyDigest), remotePeerA))
+                    scheduler.runCurrent()
+                    seam.incomingChannel.send(
+                        Swatch(
+                            encodeMuxMessage(
+                                KeyedQuiltMessage.SyncResponse("doc:1", 2, emptyNoopPayload, isFullState = false),
+                            ),
+                            remotePeerA,
+                        ),
+                    )
+                    scheduler.runCurrent()
+                    assertEquals(
+                        expectedBroadcasts,
+                        digestCount(),
+                        "No-op mismatch round $idx must not immediately trigger an extra CollectionDigest",
+                    )
+                }
+
+                // Targeted lookups still ran across rounds once prior in-flight entries cleared
+                assertEquals(expectedIntervals.size + 1, sendCount { it is KeyedQuiltMessage.KeyDigestRequest })
+                assertEquals(expectedIntervals.size + 1, sendCount { it is KeyedQuiltMessage.SyncRequest && it.key == "catalog" })
+                assertEquals(expectedIntervals.size + 1, sendCount { it is KeyedQuiltMessage.SyncRequest && it.key == "doc:1" })
+
+                // A root-only mismatch (no inline mismatch, no in-flight SyncRequest) must also NOT reset backoff
+                val rootOnlyMismatch = KeyedQuiltMessage.CollectionDigest<String>(
+                    collectionRoot = 12345L,
+                    inlineSummaries = emptyMap(),
+                )
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(rootOnlyMismatch), remotePeerA))
+                scheduler.runCurrent()
+                assertEquals(expectedBroadcasts, digestCount())
+                scheduler.advanceTimeBy(29.seconds)
+                scheduler.runCurrent()
+                assertEquals(expectedBroadcasts, digestCount())
+                scheduler.advanceTimeBy(1.seconds)
+                scheduler.runCurrent()
+                expectedBroadcasts++
+                assertEquals(expectedBroadcasts, digestCount())
+
+                // A state-changing SyncResponse immediately breaks out of 30s backoff and resets interval to 500ms
+                val changedPayload = LavaCbor.encodeToByteArray(
+                    TestSetState.serializer(),
+                    TestSetState(setOf("doc-2"), mapOf("remote" to 1L)),
+                )
+                seam.incomingChannel.send(
+                    Swatch(
+                        encodeMuxMessage(
+                            KeyedQuiltMessage.SyncResponse("doc:1", 2, changedPayload, isFullState = false),
+                        ),
+                        remotePeerA,
+                    ),
+                )
+                scheduler.runCurrent()
+                expectedBroadcasts++
+                assertEquals(expectedBroadcasts, digestCount())
+
+                scheduler.advanceTimeBy(499.milliseconds)
+                scheduler.runCurrent()
+                assertEquals(expectedBroadcasts, digestCount())
+                scheduler.advanceTimeBy(1.milliseconds)
+                scheduler.runCurrent()
+                expectedBroadcasts++
+                assertEquals(expectedBroadcasts, digestCount())
             } finally {
                 quilter.close()
                 scope.cancel()
