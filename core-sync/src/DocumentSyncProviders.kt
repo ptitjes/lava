@@ -439,7 +439,7 @@ internal class UserSyncEntityProvider(
                     stateRoot = treeBytes?.contentHashCode()?.toLong() ?: 0L,
                 )
 
-            val docIds = treeStore.docIdsForRoot(rootId)
+            val docIds = treeStore.docIdsIncludingTrash(rootId)
             val docSummaries = documentStore.listSyncSummaries(docIds)
             for (docId in docIds) {
                 val docSummary = docSummaries[docId] ?: continue
@@ -578,7 +578,7 @@ internal class RootSyncEntityProvider(
                     stateRoot = treeBytes?.contentHashCode()?.toLong() ?: 0L,
                 )
 
-            val docIds = treeStore.docIdsForRoot(rootId)
+            val docIds = treeStore.docIdsIncludingTrash(rootId)
             val docSummaries = documentStore.listSyncSummaries(docIds)
             for (docId in docIds) {
                 val docSummary = docSummaries[docId] ?: continue

@@ -764,7 +764,7 @@ public class LavaSyncCoordinator(
                     val roots = treeStore.roots.value
                     val allSharedIds = mutex.withLock { rootKeyedQuilters.keys.toSet() }
                     for (root in roots) {
-                        val docIds = treeStore.docIdsForRoot(root.rootId)
+                        val docIds = treeStore.docIdsIncludingTrash(root.rootId)
                         if (event.docId in docIds) {
                             val isSharedRoot = root.isShared || root.rootId.value in allSharedIds
                             if (isSharedRoot) {

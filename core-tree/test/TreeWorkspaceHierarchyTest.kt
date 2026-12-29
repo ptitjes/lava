@@ -476,4 +476,63 @@ val TreeWorkspaceHierarchyTest by testSuite {
             treeStore.close()
         }
     }
+
+    testSuite("Trash-inclusive document enumeration") {
+        test("docIdsIncludingTrash enumerates directly trashed docs and descendants of trashed folders.") {
+            val store = InMemoryDurableStore()
+            val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-test-1"))
+            val root = treeStore.createRoot("Docs Root", rootId = RootId("root-trash-test"))
+            val folder = treeStore.createFolder(root.rootId, "Archive")
+            val topDoc =
+                treeStore.createDocRef(
+                    rootId = root.rootId,
+                    docId = DocId("doc-top"),
+                    name = "Top",
+                    docTypeId = DocTypeIds.Markdown,
+                )
+            val nestedDoc =
+                treeStore.createDocRef(
+                    rootId = root.rootId,
+                    docId = DocId("doc-nested"),
+                    name = "Nested",
+                    docTypeId = DocTypeIds.Markdown,
+                    parentFolderId = folder.nodeId,
+                )
+            val activeDoc =
+                treeStore.createDocRef(
+                    rootId = root.rootId,
+                    docId = DocId("doc-active"),
+                    name = "Active",
+                    docTypeId = DocTypeIds.Markdown,
+                )
+
+            // Initially all 3 documents are in both docIds and docIdsIncludingTrash
+            assertEquals(
+                setOf(DocId("doc-top"), DocId("doc-nested"), DocId("doc-active")),
+                treeStore.docIdsForRoot(root.rootId),
+            )
+            assertEquals(
+                setOf(DocId("doc-top"), DocId("doc-nested"), DocId("doc-active")),
+                treeStore.docIdsIncludingTrash(root.rootId),
+            )
+
+            // Trash topDoc directly and trash folder (which contains nestedDoc)
+            assertTrue(treeStore.deleteNode(root.rootId, topDoc.nodeId))
+            assertTrue(treeStore.deleteNode(root.rootId, folder.nodeId))
+
+            // docIdsForRoot excludes directly trashed topDoc
+            assertEquals(
+                setOf(DocId("doc-active"), DocId("doc-nested")),
+                treeStore.docIdsForRoot(root.rootId),
+            )
+
+            // docIdsIncludingTrash contains all 3 documents (directly trashed doc, nested folder doc, and active doc)
+            assertEquals(
+                setOf(DocId("doc-top"), DocId("doc-nested"), DocId("doc-active")),
+                treeStore.docIdsIncludingTrash(root.rootId),
+            )
+
+            treeStore.close()
+        }
+    }
 }

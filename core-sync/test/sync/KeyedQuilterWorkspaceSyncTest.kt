@@ -31,6 +31,7 @@ import io.github.ptitjes.lava.core.tree.TreeStore
 import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -59,6 +60,7 @@ val KeyedQuilterWorkspaceSyncTest by testSuite {
         val treeStore = mock<TreeStore>(MockMode.autofill) {
             every { roots } returns rootsFlow
             everySuspend { docIdsForRoot(rootId) } returns setOf(docId)
+            everySuspend { docIdsIncludingTrash(rootId) } returns setOf(docId)
             everySuspend { getRootCatalog() } returns LWWMap.empty()
         }
         val deviceRegistryStore = mock<DeviceRegistryStore>(MockMode.autofill) {
@@ -248,6 +250,98 @@ val KeyedQuilterWorkspaceSyncTest by testSuite {
             }
             leaseA.release()
             leaseB.release()
+        } finally {
+            wsA.close()
+            wsB.close()
+        }
+    }
+
+    test("replicates directly trashed documents and descendants of trashed folders across peers via KeyedQuilter.") {
+        val loomA = InMemoryMeshLoom(PeerId("peer-trash-a"))
+        val loomB = InMemoryMeshLoom(PeerId("peer-trash-b"))
+        val wsA = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-trash-a", loom = loomA)
+        val wsB = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-trash-b", loom = loomB)
+        try {
+            val idA = wsA.identityStore.getOrCreateIdentity()
+            val idB = wsB.identityStore.getOrCreateIdentity()
+            val kpA = wsA.identityStore.getLocalDeviceKeyPair()
+            val kpB = wsB.identityStore.getLocalDeviceKeyPair()
+            val pairingKeyB = wsB.identityStore.getOrCreatePairingDeviceKey()
+            val personaA = checkNotNull(wsA.identityStore.getActivePersona())
+            val personaStoreA = wsA.identityStore.getPersonaStore()
+            personaStoreA.endorse(
+                persona = personaA.id,
+                by = personaA.key,
+                key = pairingKeyB.id,
+                sealingKey = us.tractat.kuilt.identity.PersonaSealingKey(pairingKeyB.id.compressedPoint()),
+                rank = us.tractat.kuilt.identity.DeviceRank.Trusted,
+            )
+            val statementsWireHex = checkNotNull(personaStoreA.graph(personaA.id)).statements.map { it.wire.toHexString() }
+            wsB.identityStore.setPersonalSyncSecret(wsA.identityStore.getPersonalSyncSecret())
+            wsB.identityStore.adoptPersonaStatements(statementsWireHex)
+            wsA.deviceRegistryStore.enrollDevice(
+                deviceName = "Peer B",
+                signingPubKeyHex = kpB.didKey.value,
+                encryptionPubKeyHex = idB.deviceEncryptionPublicKeyHex ?: "",
+            )
+            wsB.deviceRegistryStore.enrollDevice(
+                deviceName = "Peer A",
+                signingPubKeyHex = kpA.didKey.value,
+                encryptionPubKeyHex = idA.deviceEncryptionPublicKeyHex ?: "",
+            )
+
+            val root = wsA.treeStore.createRoot("Personal Root", rootId = RootId("root-trash-sync-1"))
+            val folder = wsA.treeStore.createFolder(root.rootId, "Archive Folder")
+            val docDirect = DocId("doc-direct-trash")
+            val docNested = DocId("doc-nested-trash")
+
+            val refDirect = wsA.treeStore.createDocRef(
+                rootId = root.rootId,
+                docId = docDirect,
+                name = "Direct.md",
+                docTypeId = DocTypeIds.Markdown,
+            )
+            val refNested = wsA.treeStore.createDocRef(
+                rootId = root.rootId,
+                docId = docNested,
+                name = "Nested.md",
+                docTypeId = DocTypeIds.Markdown,
+                parentFolderId = folder.nodeId,
+            )
+
+            // Edit both documents on Peer A before trashing
+            val leaseDirect = wsA.documentStore.acquireLease(docDirect)
+            @Suppress("UNCHECKED_CAST") (leaseDirect.document as MdRichText).edit { insert(0, "Direct Trashed Content") }
+            leaseDirect.release()
+
+            val leaseNested = wsA.documentStore.acquireLease(docNested)
+            @Suppress("UNCHECKED_CAST") (leaseNested.document as MdRichText).edit { insert(0, "Nested Trashed Content") }
+            leaseNested.release()
+
+            // Trash direct document and trash archive folder (containing nested document) on Peer A
+            assertTrue(wsA.treeStore.deleteNode(root.rootId, refDirect.nodeId))
+            assertTrue(wsA.treeStore.deleteNode(root.rootId, folder.nodeId))
+
+            // Peer A docIdsForRoot excludes directly trashed docDirect, but docIdsIncludingTrash contains both
+            assertFalse(wsA.treeStore.docIdsForRoot(root.rootId).contains(docDirect))
+            assertEquals(setOf(docDirect, docNested), wsA.treeStore.docIdsIncludingTrash(root.rootId))
+
+            // Peer B should synchronize the root and both trashed documents into its document store
+            withClue("Peer B receives both directly trashed and folder-descendant trashed documents") {
+                until(10.seconds) {
+                    val leaseBDirect = wsB.documentStore.acquireLease(docDirect)
+                    val directText = (leaseBDirect.document as MdRichText).currentView.text()
+                    leaseBDirect.release()
+
+                    val leaseBNested = wsB.documentStore.acquireLease(docNested)
+                    val nestedText = (leaseBNested.document as MdRichText).currentView.text()
+                    leaseBNested.release()
+
+                    directText.contains("Direct Trashed Content") &&
+                        nestedText.contains("Nested Trashed Content") &&
+                        wsB.treeStore.docIdsIncludingTrash(root.rootId) == setOf(docDirect, docNested)
+                }
+            }
         } finally {
             wsA.close()
             wsB.close()

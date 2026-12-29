@@ -836,6 +836,380 @@ val KeyedQuilterTest by testSuite {
                 scope.cancel()
             }
         }
+
+        test("deduplicates in-flight SyncRequests for the same (sender, key) across repeated CollectionDigest and KeyDigest mismatches.") {
+            val scope = CoroutineScope(SupervisorJob())
+            val selfId = PeerId("peer-self")
+            val remotePeer = PeerId("peer-remote")
+            val seam = RecordingSeam(selfId = selfId, initialPeers = setOf(selfId, remotePeer))
+            val mux = MuxSeam(seam, scope)
+            val store = TestEntityStore()
+            val quilter =
+                KeyedQuilter(
+                    selfReplicaId = ReplicaId("self"),
+                    muxSeam = mux,
+                    keySerializer = String.serializer(),
+                    provider = store,
+                    scope = scope,
+                    config = KeyedQuilterConfig(
+                        syncRequestTimeout = 10.seconds,
+                        antiEntropyInterval = 1.hours,
+                    ),
+                )
+            try {
+                // Remote peer has a doc with stateRoot = 999L (mismatched)
+                val inlineMismatchDigest = KeyedQuiltMessage.CollectionDigest(
+                    collectionRoot = 999L,
+                    inlineSummaries = mapOf(
+                        "doc:inline" to EntitySyncSummary(
+                            priority = 1,
+                            watermark = CausalWatermark(),
+                            stateRoot = 999L,
+                        ),
+                    ),
+                )
+
+                // Send 3 duplicate CollectionDigest messages
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(inlineMismatchDigest), remotePeer))
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(inlineMismatchDigest), remotePeer))
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(inlineMismatchDigest), remotePeer))
+
+                until(2.seconds) {
+                    seam.sends.count { (_, bytes) ->
+                        val msg = decodeMuxMessage(bytes)
+                        msg is KeyedQuiltMessage.SyncRequest && msg.key == "doc:inline"
+                    } == 1
+                }
+
+                // Also send repeated KeyDigest messages for non-inline doc:key
+                val keyDigestMismatch = KeyedQuiltMessage.KeyDigest(
+                    summaries = mapOf(
+                        "doc:key" to EntitySyncSummary(
+                            priority = 2,
+                            watermark = CausalWatermark(),
+                            stateRoot = 888L,
+                        ),
+                    ),
+                )
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(keyDigestMismatch), remotePeer))
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(keyDigestMismatch), remotePeer))
+
+                until(2.seconds) {
+                    seam.sends.count { (_, bytes) ->
+                        val msg = decodeMuxMessage(bytes)
+                        msg is KeyedQuiltMessage.SyncRequest && msg.key == "doc:key"
+                    } == 1
+                }
+
+                // Now receive SyncResponse for doc:inline
+                val respPayload = LavaCbor.encodeToByteArray(
+                    TestSetState.serializer(),
+                    TestSetState(setOf("v1"), mapOf("remote" to 1L)),
+                )
+                val syncResp = KeyedQuiltMessage.SyncResponse(
+                    key = "doc:inline",
+                    payload = respPayload,
+                    isFullState = true,
+                    priority = 1,
+                )
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(syncResp), remotePeer))
+
+                until(2.seconds) { store.get("doc:inline").items == setOf("v1") }
+
+                // After receiving SyncResponse, a new mismatch digest CAN enqueue a new SyncRequest
+                val newMismatchDigest = KeyedQuiltMessage.CollectionDigest(
+                    collectionRoot = 111L,
+                    inlineSummaries = mapOf(
+                        "doc:inline" to EntitySyncSummary(
+                            priority = 1,
+                            watermark = CausalWatermark(),
+                            stateRoot = 111L,
+                        ),
+                    ),
+                )
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(newMismatchDigest), remotePeer))
+
+                until(2.seconds) {
+                    seam.sends.count { (_, bytes) ->
+                        val msg = decodeMuxMessage(bytes)
+                        msg is KeyedQuiltMessage.SyncRequest && msg.key == "doc:inline"
+                    } == 2
+                }
+            } finally {
+                quilter.close()
+                scope.cancel()
+            }
+        }
+
+        test("offloads handleSyncResponse decode and merge to inbound sync worker pool without blocking incoming frame loop.") {
+            val scope = CoroutineScope(SupervisorJob())
+            val selfId = PeerId("peer-self")
+            val remotePeer = PeerId("peer-remote")
+            val seam = RecordingSeam(selfId = selfId, initialPeers = setOf(selfId, remotePeer))
+            val mux = MuxSeam(seam, scope)
+
+            val mergeStarted = Channel<Unit>(1)
+            val unblockMerge = Channel<Unit>(1)
+            val store = TestEntityStore(
+                onMerge = { key ->
+                    if (key == "doc:slow") {
+                        mergeStarted.trySend(Unit)
+                        kotlinx.coroutines.runBlocking { unblockMerge.receive() }
+                    }
+                },
+            )
+
+            val quilter =
+                KeyedQuilter(
+                    selfReplicaId = ReplicaId("self"),
+                    muxSeam = mux,
+                    keySerializer = String.serializer(),
+                    provider = store,
+                    scope = scope,
+                    config = KeyedQuilterConfig(
+                        antiEntropyInterval = 1.hours,
+                    ),
+                )
+            try {
+                // Send a slow SyncResponse
+                val respPayload = LavaCbor.encodeToByteArray(
+                    TestSetState.serializer(),
+                    TestSetState(setOf("slow-data"), mapOf("remote" to 1L)),
+                )
+                val slowSyncResp = KeyedQuiltMessage.SyncResponse(
+                    key = "doc:slow",
+                    payload = respPayload,
+                    isFullState = true,
+                    priority = 2,
+                )
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(slowSyncResp), remotePeer))
+
+                // Wait until merge starts inside worker pool
+                until(2.seconds) { mergeStarted.tryReceive().isSuccess }
+
+                // While merge is blocked, send an AckBatch and a Delta for another doc
+                val ackMsg = KeyedQuiltMessage.AckBatch<String>(emptyList())
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(ackMsg), remotePeer))
+
+                val fastDeltaPayload = LavaCbor.encodeToByteArray(
+                    TestSetState.serializer(),
+                    TestSetState(setOf("fast-data"), mapOf("remote" to 1L)),
+                )
+                val fastDeltaMsg = KeyedQuiltMessage.Delta(
+                    key = "doc:fast",
+                    origin = ReplicaId("remote"),
+                    seq = 1L,
+                    payload = fastDeltaPayload,
+                )
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(fastDeltaMsg), remotePeer))
+
+                // Fast delta merges immediately because incoming loop is NOT blocked!
+                until(2.seconds) { store.get("doc:fast").items == setOf("fast-data") }
+
+                // Unblock slow merge
+                unblockMerge.send(Unit)
+                until(2.seconds) { store.get("doc:slow").items == setOf("slow-data") }
+            } finally {
+                quilter.close()
+                scope.cancel()
+            }
+        }
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        test("backs off CollectionDigest cadence exponentially in steady state up to 30s and resets immediately on peer join, mismatch, and local mutation.") {
+            val scheduler = TestCoroutineScheduler()
+            val dispatcher = StandardTestDispatcher(scheduler)
+            val scope = CoroutineScope(SupervisorJob() + dispatcher)
+            val selfId = PeerId("peer-self")
+            val remotePeerA = PeerId("peer-a")
+            val seam = RecordingSeam(selfId = selfId, initialPeers = setOf(selfId, remotePeerA))
+            val mux = MuxSeam(seam, scope)
+            val store = TestEntityStore()
+
+            val quilter =
+                KeyedQuilter(
+                    selfReplicaId = ReplicaId("self"),
+                    muxSeam = mux,
+                    keySerializer = String.serializer(),
+                    provider = store,
+                    scope = scope,
+                    dispatcher = dispatcher,
+                    config = KeyedQuilterConfig(
+                        antiEntropyInterval = 500.milliseconds,
+                        maxAntiEntropyInterval = 30.seconds,
+                        deliveredGossipInterval = 1.hours,
+                        ackBatchInterval = 1.hours,
+                    ),
+                )
+            try {
+                // Initial broadcast at t=0
+                scheduler.runCurrent()
+                val countAtStart = seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest }
+                assertEquals(1, countAtStart)
+
+                // Steady state: 1st interval is 500ms
+                scheduler.advanceTimeBy(499.milliseconds)
+                scheduler.runCurrent()
+                assertEquals(1, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+                scheduler.advanceTimeBy(1.milliseconds) // t = 500ms
+                scheduler.runCurrent()
+                assertEquals(2, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+
+                // 2nd interval is 1s (t = 1500ms)
+                scheduler.advanceTimeBy(999.milliseconds)
+                scheduler.runCurrent()
+                assertEquals(2, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+                scheduler.advanceTimeBy(1.milliseconds) // t = 1500ms
+                scheduler.runCurrent()
+                assertEquals(3, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+
+                // 3rd interval is 2s (t = 3500ms)
+                scheduler.advanceTimeBy(2.seconds)
+                scheduler.runCurrent()
+                assertEquals(4, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+
+                // 4th interval is 4s (t = 7500ms)
+                scheduler.advanceTimeBy(4.seconds)
+                scheduler.runCurrent()
+                assertEquals(5, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+
+                // 5th interval is 8s (t = 15500ms)
+                scheduler.advanceTimeBy(8.seconds)
+                scheduler.runCurrent()
+                assertEquals(6, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+
+                // 6th interval is 16s (t = 31500ms)
+                scheduler.advanceTimeBy(16.seconds)
+                scheduler.runCurrent()
+                assertEquals(7, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+
+                // 7th interval is capped at 30s (t = 61500ms)
+                scheduler.advanceTimeBy(30.seconds)
+                scheduler.runCurrent()
+                assertEquals(8, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+
+                // 8th interval is still 30s
+                scheduler.advanceTimeBy(30.seconds)
+                scheduler.runCurrent()
+                assertEquals(9, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+
+                // Reset case 1: Local mutation immediately resets backoff to 500ms and triggers broadcast
+                quilter.apply("doc:1", store.putLocal("doc:1", "item1", ReplicaId("self"), 1L))
+                scheduler.runCurrent()
+                assertEquals(10, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+
+                // Next interval should be 500ms (not 30s)
+                scheduler.advanceTimeBy(500.milliseconds)
+                scheduler.runCurrent()
+                assertEquals(11, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+
+                // Let it back off again to 1s, 2s
+                scheduler.advanceTimeBy(1.seconds)
+                scheduler.runCurrent()
+                assertEquals(12, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+
+                // Reset case 2: Incoming mismatch digest immediately resets backoff
+                val mismatchDigest = KeyedQuiltMessage.CollectionDigest<String>(
+                    collectionRoot = 9999L,
+                    inlineSummaries = emptyMap(),
+                )
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(mismatchDigest), remotePeerA))
+                scheduler.runCurrent()
+                assertEquals(13, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+
+                // Next interval should be 500ms again
+                scheduler.advanceTimeBy(500.milliseconds)
+                scheduler.runCurrent()
+                assertEquals(14, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+
+                // Reset case 3: New peer joining resets backoff and triggers broadcast
+                val remotePeerB = PeerId("peer-b")
+                seam.peersFlow.value = setOf(selfId, remotePeerA, remotePeerB)
+                scheduler.runCurrent()
+                assertEquals(15, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+
+                // Next interval should be 500ms
+                scheduler.advanceTimeBy(500.milliseconds)
+                scheduler.runCurrent()
+                assertEquals(16, seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest })
+            } finally {
+                quilter.close()
+                scope.cancel()
+            }
+        }
+
+        test("bypasses pendingDeltas for oversized payloads without evicting smaller cached deltas and advances minRetainedSeq.") {
+            val scope = CoroutineScope(SupervisorJob())
+            val selfId = PeerId("peer-self")
+            val remotePeer = PeerId("peer-remote")
+            val seam = RecordingSeam(selfId = selfId, initialPeers = setOf(selfId, remotePeer))
+            val mux = MuxSeam(seam, scope)
+            val store = TestEntityStore()
+
+            val quilter =
+                KeyedQuilter(
+                    selfReplicaId = ReplicaId("self"),
+                    muxSeam = mux,
+                    keySerializer = String.serializer(),
+                    provider = store,
+                    scope = scope,
+                    config = KeyedQuilterConfig(
+                        maxPendingDeltaEntries = 10,
+                        maxPendingDeltaBytes = 1024L * 1024L,
+                        maxPendingDeltaEntryBytes = 100, // 100 bytes max per entry
+                        antiEntropyInterval = 1.hours,
+                    ),
+                )
+            try {
+                // 1. Emit small delta (seq 1, 20 bytes)
+                val smallDelta1 = store.putLocal("doc:1", "small1", ReplicaId("self"), 1L)
+                val seq1 = quilter.applyAndTrackSeq("doc:1", smallDelta1)
+                assertEquals(1L, seq1)
+
+                // 2. Emit oversized delta (seq 2, 200 bytes > 100 byte limit)
+                val largeStr = "x".repeat(150)
+                val largeDelta2 = store.putLocal("doc:1", largeStr, ReplicaId("self"), 2L)
+                assertTrue(largeDelta2.size > 100)
+                val seq2 = quilter.applyAndTrackSeq("doc:1", largeDelta2)
+                assertEquals(2L, seq2)
+
+                // 3. Emit small delta (seq 3, 20 bytes)
+                val smallDelta3 = store.putLocal("doc:1", "small3", ReplicaId("self"), 3L)
+                val seq3 = quilter.applyAndTrackSeq("doc:1", smallDelta3)
+                assertEquals(3L, seq3)
+
+                seam.sends.clear()
+
+                // Request resend for seq 1: since seq 2 was oversized and bypassed pendingDeltas,
+                // minRetainedSeq for doc:1 was advanced past seq 2 (to 3L).
+                // So Resend for fromSeq=1 cannot be satisfied by deltas alone -> fallback to full-state SyncResponse
+                val resendFrom1 = KeyedQuiltMessage.Resend("doc:1", ReplicaId("self"), 1L)
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(resendFrom1), remotePeer))
+
+                until(2.seconds) {
+                    seam.sends.any { (_, bytes) ->
+                        val msg = decodeMuxMessage(bytes)
+                        msg is KeyedQuiltMessage.SyncResponse && msg.key == "doc:1" && msg.isFullState
+                    }
+                }
+
+                seam.sends.clear()
+
+                // Request resend for seq 3 (which was retained in pendingDeltas) -> returns Delta
+                val resendFrom3 = KeyedQuiltMessage.Resend("doc:1", ReplicaId("self"), 3L)
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(resendFrom3), remotePeer))
+
+                until(2.seconds) {
+                    seam.sends.any { (_, bytes) ->
+                        val msg = decodeMuxMessage(bytes)
+                        msg is KeyedQuiltMessage.Delta && msg.key == "doc:1" && msg.seq == 3L
+                    }
+                }
+            } finally {
+                quilter.close()
+                scope.cancel()
+            }
+        }
     }
 }
 

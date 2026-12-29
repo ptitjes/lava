@@ -342,6 +342,18 @@ public constructor(
         return result
     }
 
+    public fun docIdsIncludingTrash(): Set<DocId> {
+        val result = mutableSetOf<DocId>()
+        for ((_, kind) in tree.getKinds()) {
+            when (kind) {
+                is LavaNodeKind.DocRef -> result.add(kind.docId)
+                is LavaNodeKind.DocAlias -> result.add(kind.docId)
+                else -> {}
+            }
+        }
+        return result
+    }
+
     public fun resolveCanonicalUrl(docId: DocId): CanonicalUrlResolution? {
         for (nodeId in tree.allNodes()) {
             val kind = tree.getKind(nodeId) ?: continue
