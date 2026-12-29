@@ -121,6 +121,7 @@ internal class KeyedQuilter<K>(
 
     // Exponential anti-entropy backoff state
     private var currentAntiEntropyInterval: Duration = config.antiEntropyInterval
+    private var skipNextAntiEntropyBroadcast = false
     private val antiEntropySignal = Channel<Unit>(Channel.CONFLATED)
     private var lastConnectedRemotePeers = emptySet<PeerId>()
 
@@ -260,8 +261,7 @@ internal class KeyedQuilter<K>(
                     val newPeers = remotePeers - lastConnectedRemotePeers
                     lastConnectedRemotePeers = remotePeers
                     if (newPeers.isNotEmpty()) {
-                        currentAntiEntropyInterval = config.antiEntropyInterval
-                        antiEntropySignal.trySend(Unit)
+                        resetAntiEntropyLocked()
                     }
                 }
             }
@@ -273,7 +273,10 @@ internal class KeyedQuilter<K>(
                 .distinctUntilChanged()
                 .collectLatest { hasPeers ->
                     if (!hasPeers) return@collectLatest
-                    antiEntropySignal.trySend(Unit)
+                    stateMutex.withLock {
+                        skipNextAntiEntropyBroadcast = false
+                        antiEntropySignal.trySend(Unit)
+                    }
                     while (isActive && hasRemotePeers()) {
                         val interval = stateMutex.withLock { currentAntiEntropyInterval }
                         val triggered =
@@ -281,6 +284,18 @@ internal class KeyedQuilter<K>(
                                 antiEntropySignal.receive()
                             } != null
                         if (!hasRemotePeers()) break
+                        val shouldSkip =
+                            triggered &&
+                                stateMutex.withLock {
+                                    if (skipNextAntiEntropyBroadcast) {
+                                        skipNextAntiEntropyBroadcast = false
+                                        currentAntiEntropyInterval = config.antiEntropyInterval
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                }
+                        if (shouldSkip) continue
                         runSuspendCatching { broadcastCollectionDigest() }
                         stateMutex.withLock {
                             if (triggered) {
@@ -326,8 +341,7 @@ internal class KeyedQuilter<K>(
                     updateSummaryLocked(key, newSummary)
                     dirtyDeliveredKeys.add(key)
                     deliveredGossipSignal.trySend(Unit)
-                    currentAntiEntropyInterval = config.antiEntropyInterval
-                    antiEntropySignal.trySend(Unit)
+                    resetAntiEntropyLocked()
                     KeyedQuiltMessage.Delta(key, selfReplicaId, seq, bytes, signature)
                 }
             }
@@ -346,8 +360,16 @@ internal class KeyedQuilter<K>(
     public suspend fun triggerAntiEntropy() {
         stateMutex.withLock {
             currentAntiEntropyInterval = config.antiEntropyInterval
+            skipNextAntiEntropyBroadcast = true
+            antiEntropySignal.trySend(Unit)
         }
         broadcastCollectionDigest()
+    }
+
+    private fun resetAntiEntropyLocked() {
+        currentAntiEntropyInterval = config.antiEntropyInterval
+        skipNextAntiEntropyBroadcast = false
+        antiEntropySignal.trySend(Unit)
     }
 
     public suspend fun triggerDeliveredGossip() {
@@ -673,12 +695,9 @@ internal class KeyedQuilter<K>(
                 collectionRoot to localSummaries.toMap()
             }
 
-        var hasMismatch = false
-
         for ((key, remoteSummary) in msg.inlineSummaries) {
             val local = localInline[key]
             if (local == null || local.stateRoot != remoteSummary.stateRoot) {
-                hasMismatch = true
                 enqueueSyncRequestIfAbsent(
                     sender = sender,
                     key = key,
@@ -694,7 +713,6 @@ internal class KeyedQuilter<K>(
                 .sortedBy { localInline[it]?.priority ?: 0 }
         for (key in inlineKeysByPriority) {
             if (key !in msg.inlineSummaries) {
-                hasMismatch = true
                 val binding = provider.openBinding(key)
                 if (binding != null) {
                     val (payload, summary) = binding.use { it.encodeFullState() to it.summary() }
@@ -714,18 +732,7 @@ internal class KeyedQuilter<K>(
         }
 
         if (msg.collectionRoot != localRoot) {
-            hasMismatch = true
             sendMessage(sender, KeyedQuiltMessage.KeyDigestRequest(keys = null))
-        }
-
-        if (hasMismatch) {
-            val shouldSignal = stateMutex.withLock {
-                currentAntiEntropyInterval = config.antiEntropyInterval
-                inFlightSyncRequests.keys.none { (peer, _) -> peer == sender }
-            }
-            if (shouldSignal) {
-                antiEntropySignal.trySend(Unit)
-            }
         }
     }
 
@@ -745,26 +752,15 @@ internal class KeyedQuilter<K>(
 
     private suspend fun handleKeyDigest(sender: PeerId, msg: KeyedQuiltMessage.KeyDigest<K>) {
         val local = stateMutex.withLock { localSummaries.toMap() }
-        var hasMismatch = false
         for ((key, remoteSummary) in msg.summaries) {
             val localSummary = local[key]
             if (localSummary == null || localSummary.stateRoot != remoteSummary.stateRoot) {
-                hasMismatch = true
                 enqueueSyncRequestIfAbsent(
                     sender = sender,
                     key = key,
                     priority = remoteSummary.priority,
                     watermark = localSummary?.watermark,
                 )
-            }
-        }
-        if (hasMismatch) {
-            val shouldSignal = stateMutex.withLock {
-                currentAntiEntropyInterval = config.antiEntropyInterval
-                inFlightSyncRequests.keys.none { (peer, _) -> peer == sender }
-            }
-            if (shouldSignal) {
-                antiEntropySignal.trySend(Unit)
             }
         }
     }
@@ -820,6 +816,7 @@ internal class KeyedQuilter<K>(
                             if (res.changed) {
                                 dirtyDeliveredKeys.add(msg.key)
                                 deliveredGossipSignal.trySend(Unit)
+                                resetAntiEntropyLocked()
                             }
                         }
                         res
