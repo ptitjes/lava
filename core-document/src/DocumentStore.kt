@@ -17,6 +17,7 @@ import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.text.Document
 import io.github.ptitjes.lava.core.text.TextEditor
 import io.github.ptitjes.lava.core.text.TextRope
+import io.github.ptitjes.lava.core.text.crdt.fnv1a64
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -402,20 +403,33 @@ public class LavaDocumentStore(
         coldSummaryCache.load()[docId]?.let {
             return it
         }
+        val rawContentBytes = store.read(DurableStoreKeys.docContent(docId))
         val decoded = runSuspendCatching {
             store.read(DurableStoreKeys.docSyncSummary(docId))
         }
             .getOrNull()
-        if (decoded != null) {
-            coldSummaryCache.update { it + (docId to decoded) }
-            return decoded
+        if (decoded != null && rawContentBytes != null) {
+            val actualSize = rawContentBytes.size.toLong()
+            val actualHash = fnv1a64(rawContentBytes)
+            if (decoded.contentByteSize == actualSize && decoded.contentHash == actualHash) {
+                coldSummaryCache.update { it + (docId to decoded) }
+                return decoded
+            }
         }
-        // One-time atomic backfill for legacy snapshots lacking a sidecar
+        // Missing, stale, or corrupted sidecar — reload document, recompute summary, and persist
+        // sidecar
         val docTypeId =
             metadataAndOfflineResolver.resolvePersistedDocTypeIdOrNull(docId) ?: DocTypeIds.Text
         val handler = typeRegistry.handlerFor(docTypeId) as DocumentTypeHandler<Document<*, *, *>>
         val loaded = handler.loadDocument(store, docId, peerId) ?: return null
-        val summary = handler.computeSyncSummary(loaded)
+        val currentContentBytes = store.read(DurableStoreKeys.docContent(docId))
+        val summary =
+            handler
+                .computeSyncSummary(loaded)
+                .copy(
+                    contentByteSize = currentContentBytes?.size?.toLong() ?: 0L,
+                    contentHash = currentContentBytes?.let { fnv1a64(it) } ?: 0L,
+                )
         store.write(DurableStoreKeys.docSyncSummary(docId), summary)
         coldSummaryCache.update { it + (docId to summary) }
         return summary

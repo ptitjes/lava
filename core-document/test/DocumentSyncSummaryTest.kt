@@ -65,11 +65,76 @@ val DocumentSyncSummaryTest by testSuite {
             val coldMd = assertNotNull(store2.getSyncSummary(mdDocId))
             val coldMdLd = assertNotNull(store2.getSyncSummary(mdldDocId))
 
-            assertEquals(hotText, coldText)
-            assertEquals(hotMd, coldMd)
-            assertEquals(hotMdLd, coldMdLd)
+            assertEquals(hotText.stateRoot, coldText.stateRoot)
+            assertEquals(hotMd.stateRoot, coldMd.stateRoot)
+            assertEquals(hotMdLd.stateRoot, coldMdLd.stateRoot)
+            assertEquals(hotText.watermark, coldText.watermark)
+            assertEquals(hotMd.watermark, coldMd.watermark)
+            assertEquals(hotMdLd.watermark, coldMdLd.watermark)
+            assertTrue(coldText.contentByteSize > 0)
+            assertTrue(coldMd.contentByteSize > 0)
+            assertTrue(coldMdLd.contentByteSize > 0)
+            assertTrue(coldText.contentHash != 0L)
+            assertTrue(coldMd.contentHash != 0L)
+            assertTrue(coldMdLd.contentHash != 0L)
 
             store2.close()
+        }
+    }
+
+    testSuite("Stale and corrupted sidecar recovery") {
+        test("recomputes and rewrites sidecar on contentByteSize mismatch.") {
+            val backingStore = InMemoryDurableStore()
+            val peerId = ReplicaId("peer-size-mismatch")
+            val docId = DocId("doc-size-mismatch")
+
+            val textDoc = Text(replicaId = peerId)
+            textDoc.edit { insert(0, "Content for size mismatch test") }
+            val savedSnapshot = textDoc.save(backingStore, docId)
+            backingStore.write(
+                DurableStoreKeys.docMeta(docId),
+                DocumentMetadata(DocTypeIds.TEXT),
+            )
+
+            // Inject stale sidecar with incorrect contentByteSize
+            val staleSummary = savedSnapshot.syncSummary.copy(contentByteSize = 9999L)
+            backingStore.write(DurableStoreKeys.docSyncSummary(docId), staleSummary)
+
+            val store = LavaDocumentStore(store = backingStore, peerId = peerId)
+            val recovered = assertNotNull(store.getSyncSummary(docId))
+
+            assertEquals(savedSnapshot.syncSummary, recovered)
+            val rewritten = backingStore.read(DurableStoreKeys.docSyncSummary(docId))
+            assertEquals(savedSnapshot.syncSummary, rewritten)
+
+            store.close()
+        }
+
+        test("recomputes and rewrites sidecar on contentHash mismatch.") {
+            val backingStore = InMemoryDurableStore()
+            val peerId = ReplicaId("peer-hash-mismatch")
+            val docId = DocId("doc-hash-mismatch")
+
+            val textDoc = Text(replicaId = peerId)
+            textDoc.edit { insert(0, "Content for hash mismatch test") }
+            val savedSnapshot = textDoc.save(backingStore, docId)
+            backingStore.write(
+                DurableStoreKeys.docMeta(docId),
+                DocumentMetadata(DocTypeIds.TEXT),
+            )
+
+            // Inject corrupted sidecar with incorrect contentHash
+            val corruptedSummary = savedSnapshot.syncSummary.copy(contentHash = 0x1234567890ABCDEFL)
+            backingStore.write(DurableStoreKeys.docSyncSummary(docId), corruptedSummary)
+
+            val store = LavaDocumentStore(store = backingStore, peerId = peerId)
+            val recovered = assertNotNull(store.getSyncSummary(docId))
+
+            assertEquals(savedSnapshot.syncSummary, recovered)
+            val rewritten = backingStore.read(DurableStoreKeys.docSyncSummary(docId))
+            assertEquals(savedSnapshot.syncSummary, rewritten)
+
+            store.close()
         }
     }
 

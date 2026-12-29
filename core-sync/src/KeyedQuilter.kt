@@ -658,8 +658,7 @@ internal class KeyedQuilter<K>(
                 hasMismatch = true
                 val binding = provider.openBinding(key)
                 if (binding != null) {
-                    val payload = binding.use { it.encodeFullState() }
-                    val summary = binding.summary()
+                    val (payload, summary) = binding.use { it.encodeFullState() to it.summary() }
                     val signature = signOutbound?.invoke(key, payload)
                     sendMessage(
                         sender,

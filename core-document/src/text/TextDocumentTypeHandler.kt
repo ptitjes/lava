@@ -21,7 +21,6 @@ import io.github.ptitjes.lava.core.foundation.sync.EntitySyncSummary
 import io.github.ptitjes.lava.core.foundation.sync.TypedEntityBinding
 import io.github.ptitjes.lava.core.text.Text
 import io.github.ptitjes.lava.core.text.TextCrdt
-import io.github.ptitjes.lava.core.text.crdt.fnv1a64
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.store.DurableStore
 
@@ -53,11 +52,11 @@ public class TextDocumentTypeHandler : DocumentTypeHandler<Text> {
     ): PersistedDocumentSnapshot = document.save(store, docId)
 
     override fun computeSyncSummary(document: Text): DocSyncSummary {
-        val contentBytes = TextCrdt.encode(document.currentState)
+        val watermark = document.currentState.causalWatermark()
         return DocSyncSummary(
             docTypeId = docTypeId,
-            watermark = document.currentState.causalWatermark(),
-            stateRoot = fnv1a64(contentBytes),
+            watermark = watermark,
+            stateRoot = watermark.stateRoot(),
         )
     }
 
@@ -93,11 +92,11 @@ public class TextDocumentTypeHandler : DocumentTypeHandler<Text> {
                 document.currentState != before
             },
             computeSummary = { state ->
-                val contentBytes = TextCrdt.encode(state)
+                val watermark = state.causalWatermark()
                 EntitySyncSummary(
                     priority = priority,
-                    watermark = state.causalWatermark(),
-                    stateRoot = fnv1a64(contentBytes),
+                    watermark = watermark,
+                    stateRoot = watermark.stateRoot(),
                 )
             },
             onClose = onClose,
