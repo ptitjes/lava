@@ -299,7 +299,13 @@ internal constructor(
                 slicedRecords[id] = slicedPeerMap
             }
         }
-        if (slicedRecords.isEmpty()) return empty()
+        if (slicedRecords.isEmpty()) {
+            val localLamports = authorLamports()
+            val notBehind = deletionLamports.all { (replica, wmLamport) ->
+                (localLamports[replica] ?: Long.MIN_VALUE) >= wmLamport
+            }
+            return if (notBehind) this else empty()
+        }
         return ReversibleDeletions(slicedRecords)
     }
 
