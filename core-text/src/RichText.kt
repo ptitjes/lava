@@ -445,14 +445,14 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 val effectiveNewAttrs: Block =
                     if (attributes is StampedAttribute<*>) {
                         val stamped = attributes as StampedAttribute<Block>
-                        val prevLamport = (existingAttrs as? StampedAttribute<*>)?.lamport ?: 0L
+                        val prevLamport = (previousAttrs as? StampedAttribute<*>)?.lamport ?: 0L
                         val targetLamport =
                             maxOf(
                                 workingState.maxLamport(),
                                 prevLamport,
                                 stamped.lamport,
                             ) + 1L
-                        stamped.stamp(existingAttrs, targetLamport, replicaId)
+                        stamped.stamp(previousAttrs, targetLamport, replicaId)
                     } else {
                         attributes
                     }
@@ -876,6 +876,21 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
         }
     }
 
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> stampRestoredAttribute(
+        restored: T,
+        existing: T?,
+        baseLamport: Long,
+    ): T =
+        if (restored is StampedAttribute<*>) {
+            val stamped = restored as StampedAttribute<T>
+            val existingLamport = (existing as? StampedAttribute<*>)?.lamport ?: 0L
+            val nextLamp = maxOf(baseLamport, existingLamport, stamped.lamport) + 1L
+            stamped.stamp(existing, nextLamp, replicaId)
+        } else {
+            restored
+        }
+
     // -------------------------------------------------------------------------
     // Undo & Redo (O(log N) incremental rope updates)
     // -------------------------------------------------------------------------
@@ -977,31 +992,16 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         val bId = entry.blockId ?: continue
                         val prevAttr = entry.previousBlockAttributes
                         if (prevAttr != null) {
-                            val restoredAttr: Block =
-                                if (prevAttr is StampedAttribute<*> && prevAttr.lamport == 0L) {
-                                    val stamped = prevAttr as StampedAttribute<Block>
-                                    val existing = workingState.blockAttributes[bId]
-                                    val existingLamport =
-                                        (existing as? StampedAttribute<*>)?.lamport ?: 0L
-                                    val nextLamp =
-                                        maxOf(
-                                            workingState.maxLamport(),
-                                            existingLamport,
-                                            stamped.lamport,
-                                        ) + 1L
-                                    stamped.stamp(existing, nextLamp, replicaId)
-                                } else {
-                                    prevAttr
-                                }
-                            val [newBlockAttrs, deltaBlock] =
-                                workingState.blockAttributes.put(bId, restoredAttr)
-                            workingState =
-                                RichTextCrdt(
-                                    fugue = workingState.fugue,
-                                    blockAttributes = newBlockAttrs,
-                                    spanAttributes = workingState.spanAttributes,
+                            val restoredAttr =
+                                stampRestoredAttribute(
+                                    restored = prevAttr,
+                                    existing = workingState.blockAttributes[bId],
+                                    baseLamport = workingState.maxLamport(),
                                 )
-                            accumulatedBlockAttrs = accumulatedBlockAttrs.piece(deltaBlock)
+                            val result = workingState.setBlock(bId, restoredAttr)
+                            workingState = result.state
+                            accumulatedBlockAttrs =
+                                accumulatedBlockAttrs.piece(result.patch.delta.blockAttributes)
                         }
                         modified = true
                     }
@@ -1036,31 +1036,16 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         val sId = entry.spanId ?: continue
                         val prevSpan = entry.previousSpanAttributes
                         if (prevSpan != null) {
-                            val restoredSpan: Span =
-                                if (prevSpan is StampedAttribute<*> && prevSpan.lamport == 0L) {
-                                    val stamped = prevSpan as StampedAttribute<Span>
-                                    val existing = workingState.spanAttributes[sId]
-                                    val existingLamport =
-                                        (existing as? StampedAttribute<*>)?.lamport ?: 0L
-                                    val nextLamp =
-                                        maxOf(
-                                            workingState.maxLamport(),
-                                            existingLamport,
-                                            stamped.lamport,
-                                        ) + 1L
-                                    stamped.stamp(existing, nextLamp, replicaId)
-                                } else {
-                                    prevSpan
-                                }
-                            val [newSpanAttrs, deltaSpan] =
-                                workingState.spanAttributes.put(sId, restoredSpan)
-                            workingState =
-                                RichTextCrdt(
-                                    fugue = workingState.fugue,
-                                    blockAttributes = workingState.blockAttributes,
-                                    spanAttributes = newSpanAttrs,
+                            val restoredSpan =
+                                stampRestoredAttribute(
+                                    restored = prevSpan,
+                                    existing = workingState.spanAttributes[sId],
+                                    baseLamport = workingState.maxLamport(),
                                 )
-                            accumulatedSpanAttrs = accumulatedSpanAttrs.piece(deltaSpan)
+                            val result = workingState.setSpan(sId, restoredSpan)
+                            workingState = result.state
+                            accumulatedSpanAttrs =
+                                accumulatedSpanAttrs.piece(result.patch.delta.spanAttributes)
                         }
                         modified = true
                     }
@@ -1219,31 +1204,16 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         val bId = entry.blockId ?: continue
                         val newAttr = entry.newBlockAttributes
                         if (newAttr != null) {
-                            val restoredAttr: Block =
-                                if (newAttr is StampedAttribute<*> && newAttr.lamport == 0L) {
-                                    val stamped = newAttr as StampedAttribute<Block>
-                                    val existing = workingState.blockAttributes[bId]
-                                    val existingLamport =
-                                        (existing as? StampedAttribute<*>)?.lamport ?: 0L
-                                    val nextLamp =
-                                        maxOf(
-                                            workingState.maxLamport(),
-                                            existingLamport,
-                                            stamped.lamport,
-                                        ) + 1L
-                                    stamped.stamp(existing, nextLamp, replicaId)
-                                } else {
-                                    newAttr
-                                }
-                            val [newBlockAttrs, deltaBlock] =
-                                workingState.blockAttributes.put(bId, restoredAttr)
-                            workingState =
-                                RichTextCrdt(
-                                    fugue = workingState.fugue,
-                                    blockAttributes = newBlockAttrs,
-                                    spanAttributes = workingState.spanAttributes,
+                            val restoredAttr =
+                                stampRestoredAttribute(
+                                    restored = newAttr,
+                                    existing = workingState.blockAttributes[bId],
+                                    baseLamport = workingState.maxLamport(),
                                 )
-                            accumulatedBlockAttrs = accumulatedBlockAttrs.piece(deltaBlock)
+                            val result = workingState.setBlock(bId, restoredAttr)
+                            workingState = result.state
+                            accumulatedBlockAttrs =
+                                accumulatedBlockAttrs.piece(result.patch.delta.blockAttributes)
                         }
                         modified = true
                     }
@@ -1278,31 +1248,16 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         val sId = entry.spanId ?: continue
                         val newSpan = entry.newSpanAttributes
                         if (newSpan != null) {
-                            val restoredSpan: Span =
-                                if (newSpan is StampedAttribute<*> && newSpan.lamport == 0L) {
-                                    val stamped = newSpan as StampedAttribute<Span>
-                                    val existing = workingState.spanAttributes[sId]
-                                    val existingLamport =
-                                        (existing as? StampedAttribute<*>)?.lamport ?: 0L
-                                    val nextLamp =
-                                        maxOf(
-                                            workingState.maxLamport(),
-                                            existingLamport,
-                                            stamped.lamport,
-                                        ) + 1L
-                                    stamped.stamp(existing, nextLamp, replicaId)
-                                } else {
-                                    newSpan
-                                }
-                            val [newSpanAttrs, deltaSpan] =
-                                workingState.spanAttributes.put(sId, restoredSpan)
-                            workingState =
-                                RichTextCrdt(
-                                    fugue = workingState.fugue,
-                                    blockAttributes = workingState.blockAttributes,
-                                    spanAttributes = newSpanAttrs,
+                            val restoredSpan =
+                                stampRestoredAttribute(
+                                    restored = newSpan,
+                                    existing = workingState.spanAttributes[sId],
+                                    baseLamport = workingState.maxLamport(),
                                 )
-                            accumulatedSpanAttrs = accumulatedSpanAttrs.piece(deltaSpan)
+                            val result = workingState.setSpan(sId, restoredSpan)
+                            workingState = result.state
+                            accumulatedSpanAttrs =
+                                accumulatedSpanAttrs.piece(result.patch.delta.spanAttributes)
                         }
                         modified = true
                     }

@@ -335,7 +335,7 @@ val CausalWatermarkSliceTest by testSuite {
             assertFalse(ReplicaId("") in crdt.causalWatermark().attributeLamports)
         }
 
-        test("stamps all registers when updating BlockId.HEAD through MdRichText.edit.") {
+        test("stamps changed register and sentinels unchanged default on BlockId.HEAD update.") {
             val doc = MdRichText(replicaId = alice)
             doc.edit {
                 insert(0, "Heading")
@@ -346,9 +346,116 @@ val CausalWatermarkSliceTest by testSuite {
             assertEquals(MdBlockKind.Heading(2), headBlock.kind)
             assertTrue(headBlock.kindRegister.lamport > 0L)
             assertEquals(alice, headBlock.kindRegister.replicaId)
-            assertTrue(headBlock.wrappersRegister.lamport > 0L)
-            assertEquals(alice, headBlock.wrappersRegister.replicaId)
+            assertTrue(headBlock.wrappersRegister.isSentinel())
             assertFalse(ReplicaId("") in crdt.causalWatermark().attributeLamports)
+        }
+
+        test("concurrent kind and wrappers edits on uninitialized BlockId.HEAD both survive.") {
+            val peerA = MdRichText(replicaId = alice)
+            peerA.edit { insert(0, "Shared") }
+            val peerB = MdRichText(replicaId = bob, initialState = peerA.state.value)
+
+            peerA.edit {
+                updateBlock(BlockId.HEAD, MdBlock.DEFAULT.withKind(MdBlockKind.Heading(1)))
+            }
+            val blockquote = MdBlockWrapper.Blockquote()
+            peerB.edit {
+                updateBlock(BlockId.HEAD, MdBlock.DEFAULT.withWrappers(listOf(blockquote)))
+            }
+
+            // bob > alice lexicographically; both edits must survive in either merge order
+            val mergedAB = peerA.state.value.piece(peerB.state.value)
+            val mergedBA = peerB.state.value.piece(peerA.state.value)
+            assertEquals(mergedAB, mergedBA)
+
+            val mergedHead = assertIs<MdBlock>(mergedAB.blockAttributes[BlockId.HEAD])
+            assertEquals(MdBlockKind.Heading(1), mergedHead.kind)
+            assertEquals(listOf(blockquote), mergedHead.wrappers)
+            assertFalse(ReplicaId("") in mergedAB.causalWatermark().attributeLamports)
+        }
+
+        test("insertBlockBreak and splitBlock stamp DEFAULT.with* and foreign-stamped blocks.") {
+            val base = RichTextCrdt.empty<MdBlock, MdSpan>().insertText(alice, 0, "Hello").state
+
+            // MdBlock.DEFAULT.withKind(...) produces (1L, ReplicaId(""))
+            val defaultWithKind = MdBlock.DEFAULT.withKind(MdBlockKind.Heading(1))
+            val res1 = base.insertBlockBreak(alice, 5, defaultWithKind)
+            val block1 = assertIs<MdBlock>(res1.state.blockAttributes[res1.value])
+            assertTrue(block1.kindRegister.lamport > 0L)
+            assertEquals(alice, block1.kindRegister.replicaId)
+            assertTrue(block1.wrappersRegister.lamport > 0L)
+            assertEquals(alice, block1.wrappersRegister.replicaId)
+            assertFalse(ReplicaId("") in res1.state.causalWatermark().attributeLamports)
+
+            // Foreign-stamped MdBlock must be re-stamped with the inserting peer's replicaId
+            val foreignBlock = MdBlock.heading(2, lamport = 50L, replicaId = bob)
+            val res2 = base.insertBlockBreak(alice, 5, foreignBlock)
+            val block2 = assertIs<MdBlock>(res2.state.blockAttributes[res2.value])
+            assertEquals(alice, block2.kindRegister.replicaId)
+            assertTrue(block2.kindRegister.lamport > 50L)
+            assertEquals(alice, block2.wrappersRegister.replicaId)
+            assertTrue(block2.wrappersRegister.lamport > 50L)
+
+            // MdLdBlock.DEFAULT.withLd(...) produces (1L, ReplicaId(""))
+            val ldBase =
+                RichTextCrdt.empty<MdLdBlock, MdLdSpan>().insertText(alice, 0, "Entity").state
+            val defaultWithLd = MdLdBlock.DEFAULT.withLd(MdLdPayload(iri = "ex:item"))
+            val ldRes = ldBase.insertBlockBreak(alice, 6, defaultWithLd)
+            val ldBlock = assertIs<MdLdBlock>(ldRes.state.blockAttributes[ldRes.value])
+            assertTrue(ldBlock.markdown.kindRegister.lamport > 0L)
+            assertEquals(alice, ldBlock.markdown.kindRegister.replicaId)
+            assertTrue(ldBlock.markdown.wrappersRegister.lamport > 0L)
+            assertEquals(alice, ldBlock.markdown.wrappersRegister.replicaId)
+            assertTrue(ldBlock.ldRegister.lamport > 0L)
+            assertEquals(alice, ldBlock.ldRegister.replicaId)
+            assertTrue(ldBlock.prefixRegister.lamport > 0L)
+            assertEquals(alice, ldBlock.prefixRegister.replicaId)
+            assertFalse(ReplicaId("") in ldRes.state.causalWatermark().attributeLamports)
+
+            // RichText.splitBlock with DEFAULT.withKind(...) stamps all registers
+            val doc = MdRichText(replicaId = alice)
+            doc.edit { insert(0, "Line") }
+            val splitId = doc.edit { splitBlock(4, MdBlock.DEFAULT.withKind(MdBlockKind.Heading(1))) }
+            val splitBlock = assertIs<MdBlock>(doc.state.value.blockAttributes[splitId])
+            assertTrue(splitBlock.kindRegister.lamport > 0L)
+            assertEquals(alice, splitBlock.kindRegister.replicaId)
+            assertTrue(splitBlock.wrappersRegister.lamport > 0L)
+            assertEquals(alice, splitBlock.wrappersRegister.replicaId)
+            assertFalse(ReplicaId("") in doc.state.value.causalWatermark().attributeLamports)
+        }
+
+        test("undo and redo of JOIN_BLOCK and SPLIT_BLOCK on partially unstamped MdBlock leave no empty replicaId.") {
+            val base = RichTextCrdt.empty<MdBlock, MdSpan>().insertText(alice, 0, "FirstSecond").state
+            val breakRes = base.insertBlockBreak(alice, 5, MdBlock.heading(1))
+            val blockId = breakRes.value
+            val partiallyUnstamped =
+                MdBlock(
+                    kindRegister = LWWRegister(MdBlockKind.Heading(1), 5L, alice),
+                    wrappersRegister = LWWRegister(emptyList(), 0L, ReplicaId("")),
+                )
+            val initialCrdt = breakRes.state.setBlock(blockId, partiallyUnstamped).state
+
+            val doc = MdRichText(replicaId = alice, initialState = initialCrdt)
+            doc.edit { assertTrue(joinBlock(blockId)) }
+            assertTrue(doc.undo())
+            assertEquals(
+                MdBlockKind.Heading(1),
+                doc.state.value.blockAttributes[blockId]?.kind,
+            )
+            assertFalse(ReplicaId("") in doc.state.value.causalWatermark().attributeLamports)
+            assertTrue(doc.redo())
+            assertFalse(ReplicaId("") in doc.state.value.causalWatermark().attributeLamports)
+
+            // SPLIT_BLOCK undo and redo also keep no empty replicaId in attributeLamports
+            val splitId =
+                doc.edit { splitBlock(5, MdBlock.DEFAULT.withKind(MdBlockKind.Heading(2))) }
+            assertTrue(doc.undo())
+            assertTrue(doc.redo())
+            val redoneSplit = assertIs<MdBlock>(doc.state.value.blockAttributes[splitId])
+            assertEquals(MdBlockKind.Heading(2), redoneSplit.kind)
+            assertEquals(alice, redoneSplit.kindRegister.replicaId)
+            assertEquals(alice, redoneSplit.wrappersRegister.replicaId)
+            assertFalse(ReplicaId("") in doc.state.value.causalWatermark().attributeLamports)
         }
 
         test("replicates bold and heading formatting across converged peers via sliceSince.") {

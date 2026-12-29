@@ -19,28 +19,30 @@ public data class LWWRegister<V>(
     public val replicaId: ReplicaId = ReplicaId(""),
 ) : Quilted<LWWRegister<V>> {
 
+    /**
+     * Whether this register is an unmodified sentinel emitted during slicing or partial stamping.
+     */
+    public fun isSentinel(): Boolean = lamport == Long.MIN_VALUE && replicaId.value.isEmpty()
+
     /** Whether this register has never been stamped with a real author clock. */
-    public fun isUnstamped(): Boolean = lamport == 0L && replicaId.value.isEmpty()
+    public fun isUnstamped(): Boolean = replicaId.value.isEmpty() && !isSentinel()
 
     /**
-     * Stamp this register with [targetLamport] and [targetReplicaId] if [previous] is `null`,
-     * [previous] is unstamped, the [value] changed, or this register carries a newer Lamport clock
-     * than [previous]; otherwise retain [previous].
+     * Stamp this register with [targetLamport] and [targetReplicaId] if [previous] is `null`, the
+     * [value] changed, or this register carries a newer Lamport clock than [previous]; convert an
+     * unchanged unstamped [previous] to an unmodified sentinel so it cannot clobber concurrent
+     * edits; otherwise retain [previous].
      */
     public fun stampAgainst(
         previous: LWWRegister<V>?,
         targetLamport: Long,
         targetReplicaId: ReplicaId,
     ): LWWRegister<V> =
-        if (
-            previous == null ||
-                previous.isUnstamped() ||
-                value != previous.value ||
-                lamport > previous.lamport
-        ) {
-            LWWRegister(value, targetLamport, targetReplicaId)
-        } else {
-            previous
+        when {
+            previous == null || value != previous.value || lamport > previous.lamport ->
+                LWWRegister(value, targetLamport, targetReplicaId)
+            previous.isUnstamped() -> previous.asUnmodifiedSentinel()
+            else -> previous
         }
 
     override fun piece(other: LWWRegister<V>): LWWRegister<V> {
@@ -73,6 +75,7 @@ public data class LWWRegister<V>(
 
     /** Record this register's `(replicaId, lamport)` into [into] if it is the newest seen. */
     public fun recordAuthorLamport(into: MutableMap<ReplicaId, Long>) {
+        if (isSentinel()) return
         val prev = into[replicaId]
         if (prev == null || lamport > prev) {
             into[replicaId] = lamport
