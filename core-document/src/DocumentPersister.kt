@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.core.document
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
+import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.text.Document
@@ -272,6 +273,8 @@ internal class DocumentPersister(
             val docId = context.docId
             val docTypeId = context.docTypeId
 
+            val previousWatermark = store.read(DurableStoreKeys.docSyncSummary(docId))?.watermark
+
             // Save to DurableStore with single serialization pass
             val saveResult = runSuspendCatching {
                 val snap =
@@ -305,6 +308,7 @@ internal class DocumentPersister(
                         markdownText = snapshot.formattedText,
                         plainText = snapshot.plainText,
                         causalWatermark = doc.lamportClock.toInt(),
+                        previousWatermark = previousWatermark,
                         isLocal = isLocal,
                         docTypeId = docTypeId,
                         quads = quads,

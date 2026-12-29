@@ -754,9 +754,14 @@ public class LavaSyncCoordinator(
                                 val handler =
                                     typeRegistry.handlerFor(event.docTypeId)
                                         as DocumentTypeHandler<Document<*, *, *>>
-                                handler
-                                    .createEntityBinding(lease.document, priority = 2)
-                                    .encodeFullState()
+                                val binding =
+                                    handler.createEntityBinding(lease.document, priority = 2)
+                                val previousWatermark = event.previousWatermark
+                                if (previousWatermark != null) {
+                                    binding.encodeSliceSince(previousWatermark)
+                                } else {
+                                    null
+                                } ?: binding.encodeFullState()
                             }
                         }
                             .getOrNull() ?: return@collect

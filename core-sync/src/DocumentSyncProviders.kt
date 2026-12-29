@@ -102,7 +102,12 @@ private class DocumentStoreEntityBinding<K>(
 
     override suspend fun compact(cut: CutFrontier): ByteArray? =
         documentStore.withDocument(docId, docTypeId) { lease ->
-            handler().createEntityBinding(lease.document, priority = priority).compact(cut)
+            val binding = handler().createEntityBinding(lease.document, priority = priority)
+            val result = binding.compact(cut)
+            if (result != null) {
+                updateCache(binding.summary())
+            }
+            result
         }
 
     override fun close() {}

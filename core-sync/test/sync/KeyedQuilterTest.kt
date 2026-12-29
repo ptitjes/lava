@@ -82,6 +82,7 @@ private class TestEntityStore(
     private val priorities: Map<String, Int> = emptyMap(),
     private val onMerge: ((String) -> Unit)? = null,
     private val onCompact: ((String, CutFrontier) -> ByteArray?)? = null,
+    private val onSlice: ((String, CausalWatermark) -> TestSetState?)? = null,
 ) : KeyedEntityProvider<String> {
     val states = mutableMapOf<String, TestSetState>()
     val compactedCuts = mutableListOf<Pair<String, CutFrontier>>()
@@ -135,6 +136,9 @@ private class TestEntityStore(
                 } else {
                     null
                 }
+            },
+            sliceState = { state, watermark ->
+                onSlice?.invoke(key, watermark)
             },
         )
     }
@@ -934,6 +938,71 @@ val KeyedQuilterTest by testSuite {
                         val msg = decodeMuxMessage(bytes)
                         msg is KeyedQuiltMessage.SyncRequest && msg.key == "doc:inline"
                     } == 2
+                }
+            } finally {
+                quilter.close()
+                scope.cancel()
+            }
+        }
+
+        test("SyncRequest with valid CausalWatermark replies with isFullState = false incremental slice and falls back to isFullState = true for stale watermark.") {
+            val scope = CoroutineScope(SupervisorJob())
+            val selfId = PeerId("peer-self")
+            val remotePeer = PeerId("peer-remote")
+            val seam = RecordingSeam(selfId = selfId, initialPeers = setOf(selfId, remotePeer))
+            val mux = MuxSeam(seam, scope)
+
+            val baselineWatermark = CausalWatermark(delivered = VersionVector(mapOf(ReplicaId("self") to 1L)))
+            val staleWatermark = CausalWatermark()
+
+            val store = TestEntityStore(
+                onSlice = { _, wm ->
+                    if (wm == baselineWatermark) {
+                        TestSetState(setOf("incremental"), mapOf("self" to 2L))
+                    } else {
+                        null // Compaction boundary crossed or unknown baseline -> full state fallback
+                    }
+                },
+            )
+            store.states["doc:1"] = TestSetState(setOf("base", "incremental"), mapOf("self" to 2L))
+
+            val quilter = KeyedQuilter(
+                selfReplicaId = ReplicaId("self"),
+                muxSeam = mux,
+                keySerializer = String.serializer(),
+                provider = store,
+                scope = scope,
+                config = KeyedQuilterConfig(antiEntropyInterval = 1.hours),
+            )
+            try {
+                // 1. SyncRequest with valid baseline watermark
+                val validReq = KeyedQuiltMessage.SyncRequest(
+                    key = "doc:1",
+                    priority = 2,
+                    watermark = baselineWatermark,
+                )
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(validReq), remotePeer))
+
+                until(2.seconds) {
+                    seam.sends.any { (peer, bytes) ->
+                        val msg = decodeMuxMessage(bytes)
+                        peer == remotePeer && msg is KeyedQuiltMessage.SyncResponse && msg.key == "doc:1" && !msg.isFullState
+                    }
+                }
+
+                // 2. SyncRequest with stale watermark (behind compaction boundary)
+                val staleReq = KeyedQuiltMessage.SyncRequest(
+                    key = "doc:1",
+                    priority = 2,
+                    watermark = staleWatermark,
+                )
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(staleReq), remotePeer))
+
+                until(2.seconds) {
+                    seam.sends.any { (peer, bytes) ->
+                        val msg = decodeMuxMessage(bytes)
+                        peer == remotePeer && msg is KeyedQuiltMessage.SyncResponse && msg.key == "doc:1" && msg.isFullState
+                    }
                 }
             } finally {
                 quilter.close()
