@@ -3,7 +3,10 @@
 package io.github.ptitjes.lava.net
 
 import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.os.Build
 import android.util.Log
+import androidx.annotation.RequiresApi
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.ktor.client.HttpClient
@@ -17,9 +20,11 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.WebSocketSession
 import io.ktor.websocket.close
 import io.ktor.websocket.readBytes
+import java.net.Inet4Address
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.io.encoding.Base64
@@ -31,6 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ClosedSendChannelException
@@ -40,6 +46,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -62,7 +69,6 @@ import us.tractat.kuilt.core.TransportRole
 import us.tractat.kuilt.identity.DeviceKeyStore
 import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
 import us.tractat.kuilt.mdns.MDNSAdvertisement
-import us.tractat.kuilt.mdns.MDNSServiceDiscoverer
 import us.tractat.kuilt.mdns.MDNSServiceType
 import us.tractat.kuilt.websocket.DeviceProofDialer
 import us.tractat.kuilt.websocket.KtorDeviceProof
@@ -71,9 +77,10 @@ import us.tractat.kuilt.websocket.tls.pinnedTlsHttpClient
 /**
  * Android mDNS (NSD) + pinned-TLS WebSocket client [Loom] ply.
  *
- * Discovers LAN peers advertising `_lava._tcp` via Android's [NsdManager] (using Kuilt's
- * [MDNSServiceDiscoverer]) and connects to matching peers over pinned TLS WebSockets authenticated
- * with [DeviceProofDialer].
+ * Discovers LAN peers advertising `_lava._tcp` via Android's [NsdManager] (using
+ * [MdnsServiceBrowser] with cancellable API 34+ `ServiceInfoCallback` and a timeout-bounded legacy
+ * `resolveService` fallback) and connects to matching peers over pinned TLS WebSockets
+ * authenticated with [DeviceProofDialer].
  */
 internal class AndroidMdnsWebSocketClientLoom(
     public val selfPeerId: PeerId = PeerId("mdns-android-${UUID.randomUUID()}"),
@@ -89,10 +96,12 @@ internal class AndroidMdnsWebSocketClientLoom(
     private val closed = AtomicBoolean(false)
     private val pinnedClients = ConcurrentHashMap<String, HttpClient>()
 
-    private val discoverer by lazy {
-        MDNSServiceDiscoverer(
-            serviceType = MDNSServiceType(LavaRendezvous.SERVICE_TYPE),
-            nsdManager = nsdManager,
+    private val nsdBrowser by lazy {
+        MdnsServiceBrowser(
+            serviceType = MDNSServiceType(LavaRendezvous.SERVICE_TYPE).forNsd(),
+            platform = AndroidNsdPlatformBackend(nsdManager, discoveryDispatcher.asExecutor()),
+            dispatcher = discoveryDispatcher,
+            onLog = ::logMdns,
         )
     }
 
@@ -100,9 +109,10 @@ internal class AndroidMdnsWebSocketClientLoom(
         MdnsDiscoveryCoordinator(
             source =
                 object : MdnsDiscoverySource<MDNSAdvertisement> {
-                    override fun discoveries(): Flow<MDNSAdvertisement> = discoverer.discoveries()
+                    override fun discoveries(): Flow<MDNSAdvertisement> =
+                        nsdBrowser.discoveries().mapNotNull { it.toAdvertisement() }
 
-                    override fun departures(): Flow<String> = discoverer.departures()
+                    override fun departures(): Flow<String> = nsdBrowser.departures()
                 },
             adPeerId = { it.serverPeerId.value },
             adMatchesEndpoint = { ad, host, port, instanceId ->
@@ -114,13 +124,7 @@ internal class AndroidMdnsWebSocketClientLoom(
             discoveryEnabled = discoveryEnabled,
             schedule = discoverySchedule,
             dispatcher = discoveryDispatcher,
-            onLog = { level, message, error ->
-                when (level) {
-                    "W" -> Log.w(TAG, message, error)
-                    "E" -> Log.e(TAG, message, error)
-                    else -> Log.i(TAG, message, error)
-                }
-            },
+            onLog = ::logMdns,
         )
 
     private fun getPinnedClient(fingerprint: String): HttpClient =
@@ -214,6 +218,163 @@ internal class AndroidMdnsWebSocketClientLoom(
 }
 
 private const val TAG = "LavaMdnsClient"
+
+private fun logMdns(level: MdnsLogLevel, message: String, error: Throwable?) {
+    when (level) {
+        MdnsLogLevel.Warn -> Log.w(TAG, message, error)
+        MdnsLogLevel.Error -> Log.e(TAG, message, error)
+        MdnsLogLevel.Info -> Log.i(TAG, message, error)
+    }
+}
+
+internal val RESERVED_TXT_KEYS: Set<String> =
+    setOf(
+        MDNSAdvertisement.TXT_KEY_PEER_ID,
+        MDNSAdvertisement.TXT_KEY_WS_PATH,
+        MDNSAdvertisement.TXT_KEY_PROTOCOL_VERSION,
+        MDNSAdvertisement.TXT_KEY_HOST_OS,
+        MDNSAdvertisement.TXT_KEY_FABRICS,
+        MDNSAdvertisement.TXT_KEY_MC_PEER,
+        MDNSAdvertisement.TXT_KEY_ROOM,
+    )
+
+internal fun NsdServiceRecord.toAdvertisement(): MDNSAdvertisement? {
+    val peerId = attributes[MDNSAdvertisement.TXT_KEY_PEER_ID] ?: return null
+    val resolvedHost = host ?: return null
+    return MDNSAdvertisement(
+        host = resolvedHost,
+        port = port,
+        serverPeerId = PeerId(peerId),
+        sessionName = serviceName,
+        wsPath = attributes[MDNSAdvertisement.TXT_KEY_WS_PATH] ?: MDNSAdvertisement.DEFAULT_WS_PATH,
+        hostOs =
+            attributes[MDNSAdvertisement.TXT_KEY_HOST_OS]
+                ?.let { MDNSAdvertisement.HostOs.fromTxt(it) },
+        fabrics = attributes[MDNSAdvertisement.TXT_KEY_FABRICS],
+        mcPeer = attributes[MDNSAdvertisement.TXT_KEY_MC_PEER],
+        txtExtensions = attributes.filterKeys { it !in RESERVED_TXT_KEYS },
+        roomKey = attributes[MDNSAdvertisement.TXT_KEY_ROOM],
+    )
+}
+
+private class AndroidNsdServiceHandle(val info: NsdServiceInfo) : NsdServiceHandle {
+    override val name: String = info.serviceName
+}
+
+private class AndroidNsdPlatformBackend(
+    private val nsdManager: NsdManager,
+    private val executor: Executor,
+) : NsdPlatformBackend {
+
+    override val supportsServiceInfoCallback: Boolean
+        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+
+    override fun discover(
+        serviceType: String,
+        listener: NsdPlatformBackend.DiscoveryCallbacks,
+    ): NsdStopHandle {
+        val discoveryListener =
+            object : NsdManager.DiscoveryListener {
+                override fun onDiscoveryStarted(type: String) = Unit
+
+                override fun onDiscoveryStopped(type: String) = Unit
+
+                override fun onStopDiscoveryFailed(type: String, code: Int) = Unit
+
+                override fun onStartDiscoveryFailed(type: String, code: Int) {
+                    listener.onFailed(Exception("NSD discovery failed: $code"))
+                }
+
+                override fun onServiceFound(info: NsdServiceInfo) {
+                    listener.onFound(AndroidNsdServiceHandle(info))
+                }
+
+                override fun onServiceLost(info: NsdServiceInfo) {
+                    listener.onLost(info.serviceName)
+                }
+            }
+        nsdManager.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, discoveryListener)
+        return NsdStopHandle { nsdManager.stopServiceDiscovery(discoveryListener) }
+    }
+
+    override fun registerInfoCallback(
+        service: NsdServiceHandle,
+        listener: NsdPlatformBackend.InfoCallbacks,
+    ): NsdStopHandle {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            error("ServiceInfoCallback requires API 34+")
+        }
+        return registerInfoCallbackApi34((service as AndroidNsdServiceHandle).info, listener)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun registerInfoCallbackApi34(
+        info: NsdServiceInfo,
+        listener: NsdPlatformBackend.InfoCallbacks,
+    ): NsdStopHandle {
+        val callback =
+            object : NsdManager.ServiceInfoCallback {
+                override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {
+                    listener.onRegistrationFailed(errorCode)
+                }
+
+                override fun onServiceUpdated(serviceInfo: NsdServiceInfo) {
+                    listener.onUpdated(serviceInfo.toServiceRecord())
+                }
+
+                override fun onServiceLost() {
+                    listener.onLost()
+                }
+
+                override fun onServiceInfoCallbackUnregistered() {
+                    listener.onUnregistered()
+                }
+            }
+        nsdManager.registerServiceInfoCallback(info, executor, callback)
+        return NsdStopHandle { nsdManager.unregisterServiceInfoCallback(callback) }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun resolveLegacy(
+        service: NsdServiceHandle,
+        listener: NsdPlatformBackend.ResolveCallbacks,
+    ) {
+        val info = (service as AndroidNsdServiceHandle).info
+        nsdManager.resolveService(
+            info,
+            object : NsdManager.ResolveListener {
+                override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                    listener.onFailed(errorCode)
+                }
+
+                override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
+                    listener.onResolved(serviceInfo.toServiceRecord())
+                }
+            },
+        )
+    }
+
+    private fun NsdServiceInfo.toServiceRecord(): NsdServiceRecord {
+        val resolvedHost =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val addresses = hostAddresses
+                addresses.firstOrNull { it is Inet4Address }?.hostAddress
+                    ?: addresses.firstOrNull()?.hostAddress
+            } else {
+                @Suppress("DEPRECATION")
+                host?.hostAddress
+            }
+        return NsdServiceRecord(
+            serviceName = serviceName,
+            port = port,
+            host = resolvedHost,
+            attributes =
+                attributes
+                    .mapNotNull { (key, value) -> value?.decodeToString()?.let { key to it } }
+                    .toMap(),
+        )
+    }
+}
 
 private fun formatUrlHost(rawHost: String): String =
     if (':' in rawHost && !rawHost.startsWith("[")) "[$rawHost]" else rawHost

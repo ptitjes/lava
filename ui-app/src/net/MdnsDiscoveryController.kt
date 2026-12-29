@@ -246,15 +246,21 @@ private data class CoordinatorState(
     val isBrowseRunning: Boolean = false,
 )
 
+internal enum class MdnsLogLevel {
+    Info,
+    Warn,
+    Error,
+}
+
 @OptIn(ExperimentalAtomicApi::class)
-private inline fun <R> mutateCoordinatorState(
-    state: AtomicReference<CoordinatorState>,
-    transform: (CoordinatorState) -> Pair<CoordinatorState, R>,
+internal inline fun <T, R> mutateRef(
+    ref: AtomicReference<T>,
+    transform: (T) -> Pair<T, R>,
 ): R {
     while (true) {
-        val current = state.load()
+        val current = ref.load()
         val (next, result) = transform(current)
-        if (next === current || state.compareAndSet(current, next)) {
+        if (next === current || ref.compareAndSet(current, next)) {
             return result
         }
     }
@@ -276,7 +282,9 @@ internal class MdnsDiscoveryCoordinator<Ad : Any>(
     private val schedule: MdnsDiscoverySchedule = MdnsDiscoverySchedule(),
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val timeSource: TimeSource = TimeSource.Monotonic,
-    private val onLog: (level: String, message: String, error: Throwable?) -> Unit = { _, _, _ -> },
+    private val onLog: (level: MdnsLogLevel, message: String, error: Throwable?) -> Unit =
+        { _, _, _ ->
+        },
 ) : AutoCloseable {
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -342,7 +350,7 @@ internal class MdnsDiscoveryCoordinator<Ad : Any>(
         if (closed.load()) return
         val rendezvous = RendezvousKey(sessionName, roomKey)
         val registered =
-            mutateCoordinatorState(state) { current ->
+            mutateRef(state) { current ->
                 if (closed.load()) {
                     current to false
                 } else {
@@ -396,7 +404,7 @@ internal class MdnsDiscoveryCoordinator<Ad : Any>(
     fun onLinkStateChanged(seamId: Any, hasConnectedLink: Boolean) {
         if (closed.load()) return
         val shouldWake =
-            mutateCoordinatorState(state) { current ->
+            mutateRef(state) { current ->
                 if (!current.seams.containsKey(seamId)) {
                     current to false
                 } else {
@@ -472,7 +480,11 @@ internal class MdnsDiscoveryCoordinator<Ad : Any>(
                                     }
                                 }
                                     .onFailure { err ->
-                                        onLog("W", "mDNS departure discovery failed", err)
+                                        onLog(
+                                            MdnsLogLevel.Warn,
+                                            "mDNS departure discovery failed",
+                                            err,
+                                        )
                                     }
                             } finally {
                                 this@coroutineScope.cancel()
@@ -486,7 +498,7 @@ internal class MdnsDiscoveryCoordinator<Ad : Any>(
                                     }
                                 }
                                     .onFailure { err ->
-                                        onLog("E", "mDNS discovery failed", err)
+                                        onLog(MdnsLogLevel.Error, "mDNS discovery failed", err)
                                     }
                             } finally {
                                 this@coroutineScope.cancel()
@@ -541,7 +553,7 @@ internal class MdnsDiscoveryCoordinator<Ad : Any>(
     }
 
     private fun consumeSnapshot(): LoopSnapshot =
-        mutateCoordinatorState(state) { current ->
+        mutateRef(state) { current ->
             val snapshot =
                 LoopSnapshot(
                     canDiscover =

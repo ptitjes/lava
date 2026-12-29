@@ -32,7 +32,9 @@ On-device testing between an Android peer (FP5) and a JVM desktop peer revealed 
 
 ### 3. Discovery Departures & Bounded Single-Owner Teardown
 
-- Consume Kuilt `MDNSServiceDiscoverer.departures()` on both JVM and Android to remove departed peers from `latestAds` and cancel pending outgoing dial jobs when no active link exists.
+- Consume discovery departures on both JVM and Android to remove departed peers from `latestAds` and cancel pending outgoing dial jobs when no active link exists.
+  - **JVM** continues to consume Kuilt's `MDNSServiceDiscoverer.departures()`.
+  - **Android** replaces `MDNSServiceDiscoverer` with the local single-registration `MdnsServiceBrowser` (using cancellable API 34+ `ServiceInfoCallback` and a timeout-bounded, `onLost()`-releasing legacy `resolveService()` fallback) because `kuilt-mdns-android:0.7.9` (and `main` at `54069ac6`) has three internal NSD defects tracked upstream as `kuilt#4890`, `kuilt#4891`, and `kuilt#4892`. Revisit returning Android to `MDNSServiceDiscoverer` once those upstream fixes ship.
 - Enforce a single close owner per `WebSocketSession`: when `isClosed.get()` is true, `pumpSessionFrames`'s `finally` block skips closing `wsSession` so `closeSync` / `close` owns session shutdown exclusively.
 - On JVM teardown, await `advertiser.unregister()` and `jmdnsInstance.close()` with a bounded `500 ms` timeout before stopping the Netty server so mDNS goodbye packets can leave.
 - Log read exceptions caught in JVM `MdnsWebSocketMeshSeam.pumpSessionFrames` instead of silently swallowing them.
@@ -42,7 +44,7 @@ On-device testing between an Android peer (FP5) and a JVM desktop peer revealed 
 - **Drop `sessionSuffix` / stabilize listening port**: Rejected because unique per-launch `selfPeerId`s avoid collisions in multi-process tests and ephemeral ports avoid local port conflicts.
 - **Persisted monotonic launch counter instead of `startedAt`**: Rejected to avoid plumbing durable storage into `MdnsWebSocketMeshLoom`.
 - **Evict on the very first `ECONNREFUSED` vs. slow retry forever**: Rejected in favor of 4 fast retries to tolerate brief restart races without creating indefinite log/socket storms.
-- **Custom local NSD/JmDNS loss listener vs. Kuilt `departures()`**: Used Kuilt's existing `MDNSServiceDiscoverer.departures()` directly (verified in `kuilt-mdns` `0.7.9`).
+- **Custom local NSD/JmDNS loss listener vs. Kuilt `departures()`**: Initially used Kuilt's `MDNSServiceDiscoverer.departures()` directly on both platforms (verified in `kuilt-mdns` `0.7.9`). Amended 2026-12-29 after on-device Fairphone 5 `dumpsys servicediscovery` captures proved `kuilt-mdns-android:0.7.9`'s internal `NsdManagerBrowser` permanently deadlocks its legacy `resolving` slot (`kuilt#4890`), leaks legacy `ResolutionListener`s instead of using API 34+ `ServiceInfoCallback` (`kuilt#4891`), and opens duplicate `discoverServices()` registrations for `discoveries()` and `departures()` (`kuilt#4892`); JVM remains on `MDNSServiceDiscoverer`.
 
 ## Consequences
 
