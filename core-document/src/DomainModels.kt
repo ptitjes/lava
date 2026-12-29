@@ -6,6 +6,7 @@ import io.github.ptitjes.lava.core.foundation.DocTypeId
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
+import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
 import kotlinx.serialization.Serializable
 
 /** Canonical `DocTypeId` constants for Lava's 3-stage prose document architecture. */
@@ -54,6 +55,7 @@ public sealed class DocumentChangeEvent {
         public val rootId: RootId? = null,
         public val title: String = docId.value,
         public val causalWatermark: Int = 1,
+        public val previousWatermark: CausalWatermark? = null,
         public val docTypeId: DocTypeId = DocTypeIds.MarkdownLd,
         public val quads: List<Quad> = emptyList(),
         override val isLocal: Boolean = true,

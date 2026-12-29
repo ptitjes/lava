@@ -5,6 +5,7 @@ import io.github.ptitjes.lava.core.format.mdld.insertMdLd
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.foundation.storage.read
+import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.text.MdLdRichText
 import io.github.ptitjes.lava.core.text.Text
 import io.kotest.assertions.nondeterministic.until
@@ -205,6 +206,66 @@ val DocumentPersisterTest by testSuite {
 
                 // Test readDocumentText helper on open document
                 assertEquals(persistedText, f.persister.readDocumentText(DocId("doc-mdld")))
+
+                job.cancel()
+            }
+        }
+    }
+
+    testSuite("Watermark Tracking Across Flushes and Cold Starts") {
+        testFixture { PersisterFixture(debounceTimeoutMs = 50L) } closeWith { close() } asParameterForEach {
+            test("attaches null previousWatermark on initial flush and captures previous watermark on consecutive flushes.") { f ->
+                val textDoc = Text(replicaId = ReplicaId("peer-test"))
+                val docId = DocId("doc-wm-1")
+                f.persister.trackDocument(docId, textDoc, DocTypeIds.Text)
+
+                val (events, job) = f.collectEvents(this)
+
+                textDoc.edit { insert(0, "First Edit") }
+                f.persister.flush(docId)
+
+                until(2.seconds) { events.size == 1 }
+                val event1 = events[0] as DocumentChangeEvent.ContentChanged
+                assertNull(event1.previousWatermark)
+
+                val summary1 = f.store.read(DurableStoreKeys.docSyncSummary(docId))
+                assertNotNull(summary1)
+
+                textDoc.edit { insert(length, " Second Edit") }
+                f.persister.flush(docId)
+
+                until(2.seconds) { events.size == 2 }
+                val event2 = events[1] as DocumentChangeEvent.ContentChanged
+                assertNotNull(event2.previousWatermark)
+                assertEquals(summary1.watermark, event2.previousWatermark)
+
+                job.cancel()
+            }
+
+            test("captures on-disk DocSyncSummary watermark on the first flush after cold start.") { f ->
+                val docId = DocId("doc-cold-start")
+                val textDoc1 = Text(replicaId = ReplicaId("peer-test"))
+                textDoc1.edit { insert(0, "Cold content on disk") }
+                val initialSummary = DocSyncSummary(
+                    docTypeId = DocTypeIds.Text,
+                    watermark = textDoc1.currentState.causalWatermark(),
+                    stateRoot = textDoc1.currentState.causalWatermark().stateRoot(),
+                )
+                f.store.write(DurableStoreKeys.docSyncSummary(docId), initialSummary)
+
+                val (events, job) = f.collectEvents(this)
+
+                val textDoc2 = Text(replicaId = ReplicaId("peer-test"))
+                textDoc2.piece(textDoc1.currentState)
+                f.persister.trackDocument(docId, textDoc2, DocTypeIds.Text)
+
+                textDoc2.edit { insert(length, " + local edit") }
+                f.persister.flush(docId)
+
+                until(2.seconds) { events.isNotEmpty() }
+                val event = events.single() as DocumentChangeEvent.ContentChanged
+                assertNotNull(event.previousWatermark)
+                assertEquals(initialSummary.watermark, event.previousWatermark)
 
                 job.cancel()
             }

@@ -19,6 +19,7 @@ import io.github.ptitjes.lava.core.foundation.DocTypeId
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.foundation.sync.EntityBinding
 import io.github.ptitjes.lava.core.foundation.sync.EntitySyncSummary
+import io.github.ptitjes.lava.core.foundation.sync.SliceOutcome
 import io.github.ptitjes.lava.core.foundation.sync.TypedEntityBinding
 import io.github.ptitjes.lava.core.text.MdRichText
 import io.github.ptitjes.lava.core.text.RichTextCrdt
@@ -103,6 +104,21 @@ public class MdDocumentTypeHandler : DocumentTypeHandler<MdRichText> {
                     watermark = watermark,
                     stateRoot = watermark.stateRoot(),
                 )
+            },
+            sliceState = { state, watermark ->
+                when (val outcome = state.sliceSince(watermark)) {
+                    is SliceOutcome.Delta -> outcome.slice
+                    is SliceOutcome.FullState -> null
+                }
+            },
+            compactState = { state, cut ->
+                val (_, patch) = state.compact(cut.stableCut, cut.frontierMax, cut.stableCut)
+                if (patch != null) {
+                    document.compact(cut.stableCut, cut.frontierMax, cut.stableCut)
+                    patch.delta
+                } else {
+                    null
+                }
             },
             onClose = onClose,
         )
