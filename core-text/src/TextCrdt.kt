@@ -11,6 +11,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.crdt.Dot
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
@@ -292,19 +293,15 @@ private constructor(
             Fugue.opSerializer(Char.serializer())
 
         @OptIn(ExperimentalSerializationApi::class)
+        private val TextCrdtDecodeCbor: Cbor = Cbor(from = LavaCbor) { ignoreUnknownKeys = false }
+
+        @OptIn(ExperimentalSerializationApi::class)
         public fun encode(state: TextCrdt): ByteArray =
             LavaCbor.encodeToByteArray(TextCrdtSerializer, state)
 
         @OptIn(ExperimentalSerializationApi::class)
-        public fun decode(bytes: ByteArray): TextCrdt {
-            return try {
-                LavaCbor.decodeFromByteArray(TextCrdtSerializer, bytes)
-            } catch (_: Exception) {
-                val rawFugue =
-                    LavaCbor.decodeFromByteArray(Fugue.wireSerializer(Char.serializer()), bytes)
-                TextCrdt(baseSequence = rawFugue)
-            }
-        }
+        public fun decode(bytes: ByteArray): TextCrdt =
+            TextCrdtDecodeCbor.decodeFromByteArray(TextCrdtSerializer, bytes)
 
         @OptIn(ExperimentalSerializationApi::class)
         public fun encodeOp(op: FugueOp<Char>): ByteArray =

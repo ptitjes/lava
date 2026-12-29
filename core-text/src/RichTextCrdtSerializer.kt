@@ -7,6 +7,7 @@ import io.github.ptitjes.lava.core.text.crdt.AttributeMap
 import io.github.ptitjes.lava.core.text.crdt.ReversibleDeletions
 import io.github.ptitjes.lava.core.text.crdt.ReversibleDeletionsSerializer
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.buildClassSerialDescriptor
 import kotlinx.serialization.encoding.CompositeDecoder
@@ -80,7 +81,12 @@ internal class RichTextCrdtSerializer<Block : Quilted<Block>, Span : Quilted<Spa
                 }
             }
 
-            val finalBase = baseSeq ?: seq ?: Fugue.empty()
+            val finalBase =
+                baseSeq
+                    ?: seq
+                    ?: throw SerializationException(
+                        "Invalid RichTextCrdt payload: missing 'sequence' or 'baseSequence' field.",
+                    )
             val finalDel = del ?: ReversibleDeletions.empty()
             val finalSpanAttr = spanAttr ?: AttributeMap.empty()
             val finalBlockAttr = blockAttr ?: AttributeMap.empty()

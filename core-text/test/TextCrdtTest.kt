@@ -1,12 +1,21 @@
 package io.github.ptitjes.lava.core.text
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.text.crdt.ReversibleDeletions
 import io.github.ptitjes.lava.core.text.crdt.UndoableFugue
+import io.github.ptitjes.lava.core.text.md.MdBlock
+import io.github.ptitjes.lava.core.text.md.MdSpan
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -484,6 +493,87 @@ val TextCrdtTest by testSuite {
             val assoc1 = (compactedA.piece(docB)).piece(docC)
             val assoc2 = compactedA.piece(docB.piece(docC))
             assertEquals(assoc1, assoc2)
+        }
+    }
+
+    testSuite("CBOR encoding and decoding") {
+        @Serializable
+        data class UnrelatedPayload(val foo: String, val count: Int)
+
+        test("round-trips empty TextCrdt snapshot cleanly with LavaCbor.") {
+            val empty = TextCrdt.empty()
+            val encoded = TextCrdt.encode(empty)
+            val decoded = TextCrdt.decode(encoded)
+
+            assertEquals(empty, decoded)
+            assertTrue(decoded.isEmpty())
+            assertEquals("", decoded.text())
+        }
+
+        test("round-trips non-empty TextCrdt snapshot with insertions and deletions cleanly with LavaCbor.") {
+            val peerA = ReplicaId("peer-a")
+            val peerB = ReplicaId("peer-b")
+            val inserted = TextCrdt.empty().insertText(peerA, 0, "Hello World!")
+            val state = inserted.state.deleteById(peerB, inserted.value[5]).state
+
+            val encoded = TextCrdt.encode(state)
+            val decoded = TextCrdt.decode(encoded)
+
+            assertEquals(state, decoded)
+            assertEquals("HelloWorld!", decoded.text())
+            assertEquals(setOf(peerB), decoded.deletingPeers(inserted.value[5]))
+        }
+
+        test("rejects non-empty RichTextCrdt CBOR payload instead of returning empty TextCrdt.") {
+            val mdDoc = MdRichText(replicaId = ReplicaId("peer-a"))
+            mdDoc.edit { insert(0, "Rich text content") }
+            val richBytes = RichTextCrdt.encode(mdDoc.currentState, MdBlock.serializer(), MdSpan.serializer())
+
+            assertFailsWith<SerializationException> {
+                TextCrdt.decode(richBytes)
+            }
+        }
+
+        test("rejects empty RichTextCrdt CBOR payload instead of returning empty TextCrdt.") {
+            val emptyRich = RichTextCrdt.empty<MdBlock, MdSpan>()
+            val richBytes = RichTextCrdt.encode(emptyRich, MdBlock.serializer(), MdSpan.serializer())
+
+            assertFailsWith<SerializationException> {
+                TextCrdt.decode(richBytes)
+            }
+        }
+
+        test("rejects unrelated CBOR map instead of returning empty TextCrdt.") {
+            val bytes = LavaCbor.encodeToByteArray(UnrelatedPayload.serializer(), UnrelatedPayload("bar", 42))
+
+            assertFailsWith<SerializationException> {
+                TextCrdt.decode(bytes)
+            }
+        }
+
+        test("rejects empty CBOR map instead of returning empty TextCrdt.") {
+            val bytes = LavaCbor.encodeToByteArray(MapSerializer(String.serializer(), String.serializer()), emptyMap())
+
+            assertFailsWith<SerializationException> {
+                TextCrdt.decode(bytes)
+            }
+        }
+
+        test("rejects raw Fugue<Char> CBOR payload without TextCrdt envelope.") {
+            val (fugue, _) = Fugue.empty<Char>().insertAt(ReplicaId("peer-a"), 0, 'A')
+            val rawBytes = LavaCbor.encodeToByteArray(Fugue.wireSerializer(Char.serializer()), fugue)
+
+            assertFailsWith<SerializationException> {
+                TextCrdt.decode(rawBytes)
+            }
+        }
+
+        test("rejects corrupted non-CBOR bytes.") {
+            val garbage = byteArrayOf(0xFF.toByte(), 0x01, 0x02, 0x03)
+
+            assertFailsWith<SerializationException> {
+                TextCrdt.decode(garbage)
+            }
         }
     }
 }
