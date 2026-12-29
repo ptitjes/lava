@@ -46,11 +46,14 @@ public suspend fun Text.save(store: DurableStore, docId: DocId): PersistedDocume
     store.write(contentKey, contentBytes)
     store.write(textKey, txt)
     store.write(frontierKey, frontierBytes)
+    val watermark = currentState.causalWatermark()
     val syncSummary =
         DocSyncSummary(
             docTypeId = DocTypeIds.Text,
-            watermark = currentState.causalWatermark(),
-            stateRoot = fnv1a64(contentBytes),
+            watermark = watermark,
+            stateRoot = watermark.stateRoot(),
+            contentByteSize = contentBytes.size.toLong(),
+            contentHash = fnv1a64(contentBytes),
         )
     return PersistedDocumentSnapshot(
         plainText = txt,
@@ -97,11 +100,14 @@ internal suspend fun MdRichText.saveMd(
     store.write(DurableStoreKeys.docContent(docId), bytes)
     store.write(DurableStoreKeys.docText(docId), mdText)
     store.write(DurableStoreKeys.docFrontier(docId), lamportClock.toString().encodeToByteArray())
+    val watermark = currentState.causalWatermark()
     val syncSummary =
         DocSyncSummary(
             docTypeId = DocTypeIds.Markdown,
-            watermark = currentState.causalWatermark(),
-            stateRoot = fnv1a64(bytes),
+            watermark = watermark,
+            stateRoot = watermark.stateRoot(),
+            contentByteSize = bytes.size.toLong(),
+            contentHash = fnv1a64(bytes),
         )
     return PersistedDocumentSnapshot(
         plainText = plainText,
@@ -170,11 +176,14 @@ internal suspend fun MdLdRichText.saveMdLd(
         DurableStoreKeys.docFrontier(docId),
         lamportClock.toString().encodeToByteArray(),
     )
+    val watermark = currentState.causalWatermark()
     val syncSummary =
         DocSyncSummary(
             docTypeId = DocTypeIds.MarkdownLd,
-            watermark = currentState.causalWatermark(),
-            stateRoot = fnv1a64(bytes),
+            watermark = watermark,
+            stateRoot = watermark.stateRoot(),
+            contentByteSize = bytes.size.toLong(),
+            contentHash = fnv1a64(bytes),
         )
     return PersistedDocumentSnapshot(
         plainText = plainText,

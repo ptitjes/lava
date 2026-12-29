@@ -11,4 +11,6 @@ public data class DocSyncSummary(
     public val docTypeId: DocTypeId,
     public val watermark: CausalWatermark,
     public val stateRoot: Long,
+    public val contentByteSize: Long = 0L,
+    public val contentHash: Long = 0L,
 )

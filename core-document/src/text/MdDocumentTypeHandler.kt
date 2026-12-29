@@ -22,7 +22,6 @@ import io.github.ptitjes.lava.core.foundation.sync.EntitySyncSummary
 import io.github.ptitjes.lava.core.foundation.sync.TypedEntityBinding
 import io.github.ptitjes.lava.core.text.MdRichText
 import io.github.ptitjes.lava.core.text.RichTextCrdt
-import io.github.ptitjes.lava.core.text.crdt.fnv1a64
 import io.github.ptitjes.lava.core.text.md.MdBlock
 import io.github.ptitjes.lava.core.text.md.MdSpan
 import us.tractat.kuilt.crdt.ReplicaId
@@ -57,12 +56,11 @@ public class MdDocumentTypeHandler : DocumentTypeHandler<MdRichText> {
     ): PersistedDocumentSnapshot = document.saveMd(store, docId)
 
     override fun computeSyncSummary(document: MdRichText): DocSyncSummary {
-        val contentBytes =
-            RichTextCrdt.encode(document.currentState, MdBlock.serializer(), MdSpan.serializer())
+        val watermark = document.currentState.causalWatermark()
         return DocSyncSummary(
             docTypeId = docTypeId,
-            watermark = document.currentState.causalWatermark(),
-            stateRoot = fnv1a64(contentBytes),
+            watermark = watermark,
+            stateRoot = watermark.stateRoot(),
         )
     }
 
@@ -99,12 +97,11 @@ public class MdDocumentTypeHandler : DocumentTypeHandler<MdRichText> {
                 document.currentState != before
             },
             computeSummary = { state ->
-                val contentBytes =
-                    RichTextCrdt.encode(state, MdBlock.serializer(), MdSpan.serializer())
+                val watermark = state.causalWatermark()
                 EntitySyncSummary(
                     priority = priority,
-                    watermark = state.causalWatermark(),
-                    stateRoot = fnv1a64(contentBytes),
+                    watermark = watermark,
+                    stateRoot = watermark.stateRoot(),
                 )
             },
             onClose = onClose,
