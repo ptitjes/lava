@@ -39,7 +39,7 @@ See [ADR-0026](../adr/0026-multi-module-kmp-architecture.md) for the full `core-
 
 ### 5. Semilattice-Preserving Causal Compaction
 - **Homomorphic Purging**: When `Fugue.compact` evicts causally stable tombstones into `compactedIds`, both `compact(...)` and `piece(other)` must deterministically strip `compactedIds` from `ReversibleDeletions` (and strip `SpanId`s from attributes once both `Start` and `End` anchors are in `compactedIds`). This preserves commutativity, associativity, and idempotence when compacted and uncompacted peers merge.
-- **Dedicated GC Coordinators**: Drive background compaction via `TextGcCoordinator` / `RichTextGcCoordinator` directly against `Quilter<TextCrdt>` / `Quilter<RichTextCrdt<T>>`.
+- **Unified Keyed Compaction**: Drive background compaction via `KeyedQuilter`'s `CutFrontier` delivery gossip calling `EntityBinding.compact(cut)` (`compactState` wired on `TextDocumentTypeHandler`, `MdDocumentTypeHandler`, and `MdLdDocumentTypeHandler` through `Document.compactWithPatch`).
 
 ---
 

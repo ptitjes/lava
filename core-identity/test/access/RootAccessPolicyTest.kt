@@ -932,4 +932,18 @@ val RootAccessPolicyTest by testSuite {
             assertNull(policy.getKeyBox(member.deviceDidKey))
         }
     }
+
+    testSuite("EpochKeyRecord value equality") {
+        test("equals and hashCode compare keyBytes by content.") {
+            val a = EpochKeyRecord(epoch = 2L, keyBytes = byteArrayOf(1, 2, 3, 4))
+            val b = EpochKeyRecord(epoch = 2L, keyBytes = byteArrayOf(1, 2, 3, 4))
+            val differentBytes = EpochKeyRecord(epoch = 2L, keyBytes = byteArrayOf(1, 2, 3, 5))
+            val differentEpoch = EpochKeyRecord(epoch = 3L, keyBytes = byteArrayOf(1, 2, 3, 4))
+
+            assertEquals(a, b)
+            assertEquals(a.hashCode(), b.hashCode())
+            assertFalse(a == differentBytes)
+            assertFalse(a == differentEpoch)
+        }
+    }
 }

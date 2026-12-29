@@ -42,8 +42,8 @@ private val TestEditorSettingsKey =
     )
 
 val NonDocumentEntityBindingSliceTest by testSuite {
-    testSuite("TreeEntityBinding slicing and convergence") {
-        test("returns incremental slice with valid prior watermark, falls back to full state when empty") {
+    testSuite("TreeEntityBinding full-state fallback and convergence") {
+        test("returns null from encodeSliceSince so KeyedQuilter truthfully sends full state") {
             val storeA = InMemoryDurableStore()
             val treeA = LavaTreeStore(storeA, peerId = ReplicaId("peer-tree-a"))
             val docA = LavaDocumentStore(storeA)
@@ -62,21 +62,15 @@ val NonDocumentEntityBindingSliceTest by testSuite {
 
             val bindingA = assertNotNull(providerA.openBinding(UserSyncKey.Root.Tree(rootId)))
 
-            // 1. Empty watermark falls back to full state (returns null)
-            val emptySlice = bindingA.encodeSliceSince(CausalWatermark())
-            assertNull(emptySlice, "Empty watermark must return null to trigger full state fallback")
-
-            // 2. Prior watermark returns an incremental slice
-            val priorWm = treeSummaryA.watermark
-            treeA.createFolder(rootId, "Folder 2")
-            val validSlice = bindingA.encodeSliceSince(priorWm)
-            assertNotNull(validSlice, "Non-empty prior watermark within bounds must return slice bytes")
+            // TreeState wraps MovableTree (private log) + LWWMap (no causal dots), so slicing returns null
+            assertNull(bindingA.encodeSliceSince(CausalWatermark()))
+            assertNull(bindingA.encodeSliceSince(treeSummaryA.watermark))
 
             treeA.close()
             docA.close()
         }
 
-        test("convergence: slice merge produces identical tree state to full state merge") {
+        test("convergence: encodeFullState merge produces identical tree state across peers") {
             val rootId = RootId("root-tree-conv")
 
             val storeA = InMemoryDurableStore()
@@ -89,63 +83,34 @@ val NonDocumentEntityBindingSliceTest by testSuite {
             val docB = LavaDocumentStore(storeB)
             val providerB = UserSyncEntityProvider(documentStore = docB, treeStore = treeB)
 
-            val storeC = InMemoryDurableStore()
-            val treeC = LavaTreeStore(storeC, peerId = ReplicaId("peer-tree-c"))
-            val docC = LavaDocumentStore(storeC)
-            val providerC = UserSyncEntityProvider(documentStore = docC, treeStore = treeC)
-
-            // Initial state on A
             treeA.createRoot("Personal", rootId = rootId)
             val folder1 = treeA.createFolder(rootId, "Folder 1")
-            providerA.refreshSummaries()
-
-            // B syncs initial state via full state
-            val bindingA1 = assertNotNull(providerA.openBinding(UserSyncKey.Root.Tree(rootId)))
-            val fullInitial = bindingA1.encodeFullState()
-            val bindingB1 = assertNotNull(providerB.openBinding(UserSyncKey.Root.Tree(rootId)))
-            bindingB1.decodeAndMerge(fullInitial)
-            providerB.refreshSummaries()
-            val wmB = assertNotNull(providerB.listSummaries()[UserSyncKey.Root.Tree(rootId)]).watermark
-
-            // A adds more mutations
             treeA.createFolder(rootId, "Folder 2", parentFolderId = folder1.nodeId)
             treeA.renameRoot(rootId, "Personal Renamed")
             providerA.refreshSummaries()
 
-            // A produces slice for B since wmB
-            val bindingA2 = assertNotNull(providerA.openBinding(UserSyncKey.Root.Tree(rootId)))
-            val sliceForB = assertNotNull(bindingA2.encodeSliceSince(wmB))
-
-            // B decodes and merges slice
-            val bindingB2 = assertNotNull(providerB.openBinding(UserSyncKey.Root.Tree(rootId)))
-            val outcomeB = bindingB2.decodeAndMerge(sliceForB)
+            val bindingA = assertNotNull(providerA.openBinding(UserSyncKey.Root.Tree(rootId)))
+            val fullBytes = bindingA.encodeFullState()
+            val bindingB = assertNotNull(providerB.openBinding(UserSyncKey.Root.Tree(rootId)))
+            val outcomeB = bindingB.decodeAndMerge(fullBytes)
             assertTrue(outcomeB.changed)
 
-            // C starts empty and merges full state from A
-            val fullFinal = bindingA2.encodeFullState()
-            val bindingC = assertNotNull(providerC.openBinding(UserSyncKey.Root.Tree(rootId)))
-            bindingC.decodeAndMerge(fullFinal)
-
-            // B and C must converge to identical tree nodes
             val nodesA = treeA.observeTree(rootId).first()
             val nodesB = treeB.observeTree(rootId).first()
-            val nodesC = treeC.observeTree(rootId).first()
 
             assertEquals(nodesA.map { it.name }, nodesB.map { it.name })
-            assertEquals(nodesA.map { it.name }, nodesC.map { it.name })
-            assertEquals(nodesB.map { it.nodeId }, nodesC.map { it.nodeId })
+            assertEquals(nodesA.map { it.nodeId }, nodesB.map { it.nodeId })
+            assertEquals(bindingA.summary(), bindingB.summary())
 
             treeA.close()
             treeB.close()
-            treeC.close()
             docA.close()
             docB.close()
-            docC.close()
         }
     }
 
-    testSuite("LwwMapEntityBinding (Catalog, Devices, Contacts) slicing and convergence") {
-        test("populates CausalWatermark and stateRoot in UserSyncEntityProvider summaries") {
+    testSuite("LwwMapEntityBinding (Catalog, Devices, Contacts) hashing and fallback") {
+        test("populates canonical 64-bit compactDigest and matches between summary and refreshSummaries") {
             val storeA = InMemoryDurableStore()
             val idA = LavaIdentityStore(storeA)
             val treeA = LavaTreeStore(storeA, peerId = ReplicaId("peer-lww-a"))
@@ -165,17 +130,29 @@ val NonDocumentEntityBindingSliceTest by testSuite {
             val summaries = providerA.listSummaries()
 
             val catSummary = assertNotNull(summaries[UserSyncKey.Catalog])
+            assertNotEquals(0L, catSummary.watermark.compactDigest)
             assertEquals(catSummary.watermark.stateRoot(), catSummary.stateRoot)
 
             val devSummary = assertNotNull(summaries[UserSyncKey.Devices])
+            assertNotEquals(0L, devSummary.watermark.compactDigest)
             assertEquals(devSummary.watermark.stateRoot(), devSummary.stateRoot)
+
+            val devBinding = assertNotNull(providerA.openBinding(UserSyncKey.Devices))
+            devBinding.encodeFullState()
+            assertEquals(devSummary, devBinding.summary())
+            assertNull(devBinding.encodeSliceSince(CausalWatermark()))
+            assertNull(
+                devBinding.encodeSliceSince(
+                    CausalWatermark(delivered = VersionVector(mapOf(ReplicaId("peer-1") to 1L))),
+                ),
+            )
 
             treeA.close()
             docA.close()
             idA.close()
         }
 
-        test("convergence: slice merge on LWWMap produces identical state to full state merge") {
+        test("convergence: canonical compactDigest matches across peers after merge") {
             val storeA = InMemoryDurableStore()
             val idA = LavaIdentityStore(storeA)
             val devA = LavaDeviceRegistryStore(storeA, idA)
@@ -196,53 +173,41 @@ val NonDocumentEntityBindingSliceTest by testSuite {
                     deviceRegistryStore = devB,
                 )
 
-            val storeC = InMemoryDurableStore()
-            val idC = LavaIdentityStore(storeC)
-            val devC = LavaDeviceRegistryStore(storeC, idC)
-            val providerC =
-                UserSyncEntityProvider(
-                    documentStore = LavaDocumentStore(storeC),
-                    treeStore = LavaTreeStore(storeC),
-                    deviceRegistryStore = devC,
-                )
-
             devA.enrollDevice(EnrolledDevice(deviceId = "dev-1", deviceName = "Laptop"))
-            providerA.refreshSummaries()
-
-            val bindingA1 = assertNotNull(providerA.openBinding(UserSyncKey.Devices))
-
-            // Empty watermark fallback check
-            assertNull(bindingA1.encodeSliceSince(CausalWatermark()))
-
-            // A adds another device
             devA.enrollDevice(EnrolledDevice(deviceId = "dev-2", deviceName = "Phone"))
             providerA.refreshSummaries()
 
-            // Non-empty prior watermark receives slice
-            val priorWatermark = CausalWatermark(delivered = VersionVector(mapOf(ReplicaId("peer-1") to 1L)))
-            val bindingA2 = assertNotNull(providerA.openBinding(UserSyncKey.Devices))
-            val sliceForB = assertNotNull(bindingA2.encodeSliceSince(priorWatermark))
+            val bindingA = assertNotNull(providerA.openBinding(UserSyncKey.Devices))
+            val fullBytes = bindingA.encodeFullState()
 
-            val bindingB2 = assertNotNull(providerB.openBinding(UserSyncKey.Devices))
-            bindingB2.decodeAndMerge(sliceForB)
+            val bindingB = assertNotNull(providerB.openBinding(UserSyncKey.Devices))
+            val outcomeB = bindingB.decodeAndMerge(fullBytes)
+            assertTrue(outcomeB.changed)
 
-            // C merges full state
-            val bindingC = assertNotNull(providerC.openBinding(UserSyncKey.Devices))
-            bindingC.decodeAndMerge(bindingA2.encodeFullState())
+            // Merge B back to A so both peers hold the union (including each peer's auto-enrolled local device)
+            val backBytes = bindingB.encodeFullState()
+            bindingA.decodeAndMerge(backBytes)
+
+            providerA.refreshSummaries()
+            providerB.refreshSummaries()
 
             assertEquals(devA.devices.value.get("dev-1"), devB.devices.value.get("dev-1"))
             assertEquals(devA.devices.value.get("dev-2"), devB.devices.value.get("dev-2"))
-            assertEquals(devA.devices.value.get("dev-1"), devC.devices.value.get("dev-1"))
-            assertEquals(devA.devices.value.get("dev-2"), devC.devices.value.get("dev-2"))
+            assertEquals(devA.devices.value, devB.devices.value)
+            assertEquals(bindingA.summary(), providerA.listSummaries()[UserSyncKey.Devices])
+            assertEquals(bindingB.summary(), providerB.listSummaries()[UserSyncKey.Devices])
+            assertEquals(
+                providerA.listSummaries()[UserSyncKey.Devices],
+                providerB.listSummaries()[UserSyncKey.Devices],
+            )
 
             idA.close()
             idB.close()
-            idC.close()
         }
     }
 
-    testSuite("PolicyEntityBinding slicing and convergence") {
-        test("populates CausalWatermark and stateRoot in RootSyncEntityProvider summaries") {
+    testSuite("PolicyEntityBinding canonical hashing and fallback") {
+        test("populates canonical 64-bit compactDigest and returns null from encodeSliceSince") {
             val rootId = RootId("root-policy-1")
             val store = InMemoryDurableStore()
             val idStore = LavaIdentityStore(store)
@@ -274,14 +239,18 @@ val NonDocumentEntityBindingSliceTest by testSuite {
             provider.refreshSummaries()
             val summaries = provider.listSummaries()
             val policySummary = assertNotNull(summaries[RootSyncKey.Policy])
+            assertNotEquals(0L, policySummary.watermark.compactDigest)
             assertEquals(policySummary.watermark.stateRoot(), policySummary.stateRoot)
 
             val binding = assertNotNull(provider.openBinding(RootSyncKey.Policy))
+            binding.encodeFullState()
+            assertEquals(policySummary, binding.summary())
             assertNull(binding.encodeSliceSince(CausalWatermark()))
-
-            val priorWm = CausalWatermark(delivered = VersionVector(mapOf(ReplicaId("peer-1") to 1L)))
-            val slice = binding.encodeSliceSince(priorWm)
-            assertNotNull(slice)
+            assertNull(
+                binding.encodeSliceSince(
+                    CausalWatermark(delivered = VersionVector(mapOf(ReplicaId("peer-1") to 1L))),
+                ),
+            )
 
             accessStore.close()
             idStore.close()
@@ -289,7 +258,7 @@ val NonDocumentEntityBindingSliceTest by testSuite {
             docStore.close()
         }
 
-        test("convergence: slice merge on PolicyEntityBinding produces identical policy to full state merge") {
+        test("convergence: canonical compactDigest matches across peers after merge") {
             val rootId = RootId("root-policy-conv")
 
             fun createPeer(store: InMemoryDurableStore): Triple<LavaAccessPolicyStore, RootSyncEntityProvider, LavaIdentityStore> {
@@ -323,43 +292,47 @@ val NonDocumentEntityBindingSliceTest by testSuite {
             val storeB = InMemoryDurableStore()
             val (accessB, provB, idB) = createPeer(storeB)
 
-            val storeC = InMemoryDurableStore()
-            val (accessC, provC, idC) = createPeer(storeC)
-
             accessA.grantAccess(rootId, "user-alice", AccessRole.Owner)
             accessA.grantAccess(rootId, "user-bob", AccessRole.Viewer)
             provA.refreshSummaries()
 
-            val bindA2 = assertNotNull(provA.openBinding(RootSyncKey.Policy))
-            val priorWm = CausalWatermark(delivered = VersionVector(mapOf(ReplicaId("peer-1") to 1L)))
-            val sliceForB = assertNotNull(bindA2.encodeSliceSince(priorWm))
+            val bindA = assertNotNull(provA.openBinding(RootSyncKey.Policy))
+            val fullBytes = bindA.encodeFullState()
 
-            val bindB2 = assertNotNull(provB.openBinding(RootSyncKey.Policy))
-            val outcomeB = bindB2.decodeAndMerge(sliceForB)
+            val bindB = assertNotNull(provB.openBinding(RootSyncKey.Policy))
+            val outcomeB = bindB.decodeAndMerge(fullBytes)
             assertTrue(outcomeB.changed)
+            provB.refreshSummaries()
 
-            // C merges full state
+            // A third peer C merging the exact same verified policy from B must compute the identical canonical compactDigest
+            val storeC = InMemoryDurableStore()
+            val (_, provC, idC) = createPeer(storeC)
             val bindC = assertNotNull(provC.openBinding(RootSyncKey.Policy))
-            bindC.decodeAndMerge(bindA2.encodeFullState())
+            bindC.decodeAndMerge(bindB.encodeFullState())
+            provC.refreshSummaries()
 
             val polA = assertNotNull(accessA.getAccessPolicy(rootId))
             val polB = assertNotNull(accessB.getAccessPolicy(rootId))
-            val polC = assertNotNull(accessC.getAccessPolicy(rootId))
 
             assertEquals(polA.members.entries, polB.members.entries)
-            assertEquals(polA.members.entries, polC.members.entries)
+            assertEquals(bindA.summary(), provA.listSummaries()[RootSyncKey.Policy])
+            assertEquals(bindB.summary(), provB.listSummaries()[RootSyncKey.Policy])
+            assertEquals(bindB.summary(), bindC.summary())
+            assertEquals(
+                provB.listSummaries()[RootSyncKey.Policy],
+                provC.listSummaries()[RootSyncKey.Policy],
+            )
 
             accessA.close()
             accessB.close()
-            accessC.close()
             idA.close()
             idB.close()
             idC.close()
         }
     }
 
-    testSuite("SettingsEntityBinding slicing and convergence") {
-        test("populates CausalWatermark and stateRoot in UserSyncEntityProvider for Settings") {
+    testSuite("SettingsEntityBinding canonical hashing and fallback") {
+        test("populates canonical 64-bit compactDigest and returns null from encodeSliceSince") {
             val store = InMemoryDurableStore()
             val id = LavaIdentityStore(store)
             val settings = LavaSettingsStore(store, id)
@@ -376,20 +349,24 @@ val NonDocumentEntityBindingSliceTest by testSuite {
             provider.refreshSummaries()
             val summaries = provider.listSummaries()
             val settingsSummary = assertNotNull(summaries[UserSyncKey.Settings])
+            assertNotEquals(0L, settingsSummary.watermark.compactDigest)
             assertEquals(settingsSummary.watermark.stateRoot(), settingsSummary.stateRoot)
 
             val binding = assertNotNull(provider.openBinding(UserSyncKey.Settings))
+            binding.encodeFullState()
+            assertEquals(settingsSummary, binding.summary())
             assertNull(binding.encodeSliceSince(CausalWatermark()))
-
-            val priorWm = CausalWatermark(delivered = VersionVector(mapOf(ReplicaId("peer-1") to 1L)))
-            val slicePayload = binding.encodeSliceSince(priorWm)
-            assertNotNull(slicePayload)
+            assertNull(
+                binding.encodeSliceSince(
+                    CausalWatermark(delivered = VersionVector(mapOf(ReplicaId("peer-1") to 1L))),
+                ),
+            )
 
             settings.close()
             id.close()
         }
 
-        test("convergence: slice merge on SettingsEntityBinding produces identical settings state to full state merge") {
+        test("convergence: encodeFullState merge produces identical settings state and compactDigest") {
             val storeA = InMemoryDurableStore()
             val idA = LavaIdentityStore(storeA)
             val settingsA = LavaSettingsStore(storeA, idA)
@@ -410,45 +387,33 @@ val NonDocumentEntityBindingSliceTest by testSuite {
                     settingsStore = settingsB,
                 )
 
-            val storeC = InMemoryDurableStore()
-            val idC = LavaIdentityStore(storeC)
-            val settingsC = LavaSettingsStore(storeC, idC)
-            val provC =
-                UserSyncEntityProvider(
-                    documentStore = LavaDocumentStore(storeC),
-                    treeStore = LavaTreeStore(storeC),
-                    settingsStore = settingsC,
-                )
-
             val sliceA = settingsA.slice(TestEditorSettingsKey)
             sliceA.update { it.copy(tabSize = 2, wordWrap = false) }
             provA.refreshSummaries()
 
             val bindA = assertNotNull(provA.openBinding(UserSyncKey.Settings))
-            val priorWm = CausalWatermark(delivered = VersionVector(mapOf(ReplicaId("peer-1") to 1L)))
-            val sliceForB = assertNotNull(bindA.encodeSliceSince(priorWm))
+            val fullBytes = bindA.encodeFullState()
 
             val bindB = assertNotNull(provB.openBinding(UserSyncKey.Settings))
-            val outcomeB = bindB.decodeAndMerge(sliceForB)
+            val outcomeB = bindB.decodeAndMerge(fullBytes)
             assertTrue(outcomeB.changed)
-
-            // C merges full state from A
-            val bindC = assertNotNull(provC.openBinding(UserSyncKey.Settings))
-            bindC.decodeAndMerge(bindA.encodeFullState())
+            val noopOutcome = bindB.decodeAndMerge(fullBytes)
+            assertEquals(false, noopOutcome.changed)
+            provB.refreshSummaries()
 
             val sliceB = settingsB.slice(TestEditorSettingsKey)
-            val sliceC = settingsC.slice(TestEditorSettingsKey)
-
             assertEquals(2, sliceB.state.first { it.tabSize == 2 }.tabSize)
             assertEquals(false, sliceB.state.value.wordWrap)
-            assertEquals(sliceB.state.value, sliceC.state.first { it.tabSize == 2 })
+            assertEquals(bindA.summary(), bindB.summary())
+            assertEquals(
+                provA.listSummaries()[UserSyncKey.Settings],
+                provB.listSummaries()[UserSyncKey.Settings],
+            )
 
             settingsA.close()
             settingsB.close()
-            settingsC.close()
             idA.close()
             idB.close()
-            idC.close()
         }
     }
 }

@@ -13,11 +13,11 @@ import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
+import io.github.ptitjes.lava.core.foundation.util.fnv1a64
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.text.Document
 import io.github.ptitjes.lava.core.text.TextEditor
 import io.github.ptitjes.lava.core.text.TextRope
-import io.github.ptitjes.lava.core.text.crdt.fnv1a64
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -422,7 +422,7 @@ public class LavaDocumentStore(
             metadataAndOfflineResolver.resolvePersistedDocTypeIdOrNull(docId) ?: DocTypeIds.Text
         val handler = typeRegistry.handlerFor(docTypeId) as DocumentTypeHandler<Document<*, *, *>>
         val loaded = handler.loadDocument(store, docId, peerId) ?: return null
-        val currentContentBytes = store.read(DurableStoreKeys.docContent(docId))
+        val currentContentBytes = rawContentBytes ?: store.read(DurableStoreKeys.docContent(docId))
         val summary =
             handler
                 .computeSyncSummary(loaded)
@@ -431,7 +431,9 @@ public class LavaDocumentStore(
                     contentHash = currentContentBytes?.let { fnv1a64(it) } ?: 0L,
                 )
         store.write(DurableStoreKeys.docSyncSummary(docId), summary)
-        coldSummaryCache.update { it + (docId to summary) }
+        coldSummaryCache.update { current ->
+            if (current.containsKey(docId)) current else current + (docId to summary)
+        }
         return summary
     }
 

@@ -111,14 +111,8 @@ public class MdDocumentTypeHandler : DocumentTypeHandler<MdRichText> {
                     is SliceOutcome.FullState -> null
                 }
             },
-            compactState = { state, cut ->
-                val (_, patch) = state.compact(cut.stableCut, cut.frontierMax, cut.stableCut)
-                if (patch != null) {
-                    document.compact(cut.stableCut, cut.frontierMax, cut.stableCut)
-                    patch.delta
-                } else {
-                    null
-                }
+            compactState = { _, cut ->
+                document.compactWithPatch(cut.stableCut, cut.frontierMax, cut.stableCut)?.delta
             },
             onClose = onClose,
         )

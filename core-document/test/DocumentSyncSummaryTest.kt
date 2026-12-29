@@ -65,6 +65,9 @@ val DocumentSyncSummaryTest by testSuite {
             val coldMd = assertNotNull(store2.getSyncSummary(mdDocId))
             val coldMdLd = assertNotNull(store2.getSyncSummary(mdldDocId))
 
+            assertEquals(hotText.docTypeId, coldText.docTypeId)
+            assertEquals(hotMd.docTypeId, coldMd.docTypeId)
+            assertEquals(hotMdLd.docTypeId, coldMdLd.docTypeId)
             assertEquals(hotText.stateRoot, coldText.stateRoot)
             assertEquals(hotMd.stateRoot, coldMd.stateRoot)
             assertEquals(hotMdLd.stateRoot, coldMdLd.stateRoot)

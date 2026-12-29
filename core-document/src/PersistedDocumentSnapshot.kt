@@ -8,13 +8,13 @@ import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
+import io.github.ptitjes.lava.core.foundation.util.fnv1a64
 import io.github.ptitjes.lava.core.text.Document
 import io.github.ptitjes.lava.core.text.MdLdRichText
 import io.github.ptitjes.lava.core.text.MdRichText
 import io.github.ptitjes.lava.core.text.RichTextCrdt
 import io.github.ptitjes.lava.core.text.Text
 import io.github.ptitjes.lava.core.text.TextCrdt
-import io.github.ptitjes.lava.core.text.crdt.fnv1a64
 import io.github.ptitjes.lava.core.text.md.MdBlock
 import io.github.ptitjes.lava.core.text.md.MdSpan
 import io.github.ptitjes.lava.core.text.mdld.MdLdBlock

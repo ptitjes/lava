@@ -80,7 +80,7 @@ private data class TestSetState(
 
 private class TestEntityStore(
     private val priorities: Map<String, Int> = emptyMap(),
-    private val onMerge: ((String) -> Unit)? = null,
+    private val onMerge: (suspend (String) -> Unit)? = null,
     private val onCompact: ((String, CutFrontier) -> ByteArray?)? = null,
     private val onSlice: ((String, CausalWatermark) -> TestSetState?)? = null,
 ) : KeyedEntityProvider<String> {
@@ -1023,7 +1023,7 @@ val KeyedQuilterTest by testSuite {
                 onMerge = { key ->
                     if (key == "doc:slow") {
                         mergeStarted.trySend(Unit)
-                        kotlinx.coroutines.runBlocking { unblockMerge.receive() }
+                        unblockMerge.receive()
                     }
                 },
             )
@@ -1274,6 +1274,245 @@ val KeyedQuilterTest by testSuite {
                         msg is KeyedQuiltMessage.Delta && msg.key == "doc:1" && msg.seq == 3L
                     }
                 }
+            } finally {
+                quilter.close()
+                scope.cancel()
+            }
+        }
+
+        test("executes multiple inbound sync workers concurrently so a slow merge does not block another key.") {
+            val scope = CoroutineScope(SupervisorJob())
+            val selfId = PeerId("peer-self")
+            val remotePeer = PeerId("peer-remote")
+            val seam = RecordingSeam(selfId = selfId, initialPeers = setOf(selfId, remotePeer))
+            val mux = MuxSeam(seam, scope)
+
+            val slowStarted = Channel<Unit>(1)
+            val unblockSlow = Channel<Unit>(1)
+            val store = TestEntityStore(
+                onMerge = { key ->
+                    if (key == "doc:slow") {
+                        slowStarted.trySend(Unit)
+                        unblockSlow.receive()
+                    }
+                },
+            )
+
+            val quilter =
+                KeyedQuilter(
+                    selfReplicaId = ReplicaId("self"),
+                    muxSeam = mux,
+                    keySerializer = String.serializer(),
+                    provider = store,
+                    scope = scope,
+                    config = KeyedQuilterConfig(
+                        maxConcurrentInboundSyncs = 2,
+                        antiEntropyInterval = 1.hours,
+                    ),
+                )
+            try {
+                val slowResp = KeyedQuiltMessage.SyncResponse(
+                    key = "doc:slow",
+                    payload = LavaCbor.encodeToByteArray(
+                        TestSetState.serializer(),
+                        TestSetState(setOf("slow"), mapOf("remote" to 1L)),
+                    ),
+                    isFullState = true,
+                    priority = 2,
+                )
+                val fastResp = KeyedQuiltMessage.SyncResponse(
+                    key = "doc:fast",
+                    payload = LavaCbor.encodeToByteArray(
+                        TestSetState.serializer(),
+                        TestSetState(setOf("fast"), mapOf("remote" to 1L)),
+                    ),
+                    isFullState = true,
+                    priority = 2,
+                )
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(slowResp), remotePeer))
+                until(2.seconds) { slowStarted.tryReceive().isSuccess }
+
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(fastResp), remotePeer))
+                until(2.seconds) { store.get("doc:fast").items == setOf("fast") }
+
+                unblockSlow.send(Unit)
+                until(2.seconds) { store.get("doc:slow").items == setOf("slow") }
+            } finally {
+                quilter.close()
+                scope.cancel()
+            }
+        }
+
+        test("does not send SyncRequest to a disconnected peer.") {
+            val scope = CoroutineScope(SupervisorJob())
+            val selfId = PeerId("peer-self")
+            val disconnectedPeer = PeerId("peer-gone")
+            val seam = RecordingSeam(selfId = selfId, initialPeers = setOf(selfId))
+            val mux = MuxSeam(seam, scope)
+            val store = TestEntityStore()
+
+            val quilter =
+                KeyedQuilter(
+                    selfReplicaId = ReplicaId("self"),
+                    muxSeam = mux,
+                    keySerializer = String.serializer(),
+                    provider = store,
+                    scope = scope,
+                    config = KeyedQuilterConfig(antiEntropyInterval = 1.hours),
+                )
+            try {
+                val remoteSummary = EntitySyncSummary(
+                    priority = 0,
+                    watermark = CausalWatermark(),
+                    stateRoot = 42L,
+                )
+                val digest = KeyedQuiltMessage.CollectionDigest(
+                    collectionRoot = 42L,
+                    inlineSummaries = mapOf("catalog" to remoteSummary),
+                )
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(digest), disconnectedPeer))
+                delay(100.milliseconds)
+
+                val syncReqs = seam.sends.filter { (peer, bytes) ->
+                    peer == disconnectedPeer && decodeMuxMessage(bytes) is KeyedQuiltMessage.SyncRequest
+                }
+                assertEquals(0, syncReqs.size)
+            } finally {
+                quilter.close()
+                scope.cancel()
+            }
+        }
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        test("triggerAntiEntropy broadcasts CollectionDigest exactly once and mismatch with in-flight SyncRequest does not ping-pong.") {
+            val scheduler = TestCoroutineScheduler()
+            val dispatcher = StandardTestDispatcher(scheduler)
+            val scope = CoroutineScope(SupervisorJob() + dispatcher)
+            val selfId = PeerId("peer-self")
+            val remotePeer = PeerId("peer-remote")
+            val seam = RecordingSeam(selfId = selfId, initialPeers = setOf(selfId, remotePeer))
+            val mux = MuxSeam(seam, scope)
+            val store = TestEntityStore()
+
+            val quilter =
+                KeyedQuilter(
+                    selfReplicaId = ReplicaId("self"),
+                    muxSeam = mux,
+                    keySerializer = String.serializer(),
+                    provider = store,
+                    scope = scope,
+                    dispatcher = dispatcher,
+                    config = KeyedQuilterConfig(
+                        antiEntropyInterval = 500.milliseconds,
+                        maxAntiEntropyInterval = 30.seconds,
+                        deliveredGossipInterval = 1.hours,
+                        ackBatchInterval = 1.hours,
+                        syncRequestTimeout = 5.seconds,
+                    ),
+                )
+            try {
+                scheduler.runCurrent()
+                val initialBroadcasts = seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest }
+                assertEquals(1, initialBroadcasts)
+
+                // Explicit triggerAntiEntropy() must broadcast exactly once (not twice via signal + direct call)
+                quilter.triggerAntiEntropy()
+                scheduler.runCurrent()
+                assertEquals(
+                    2,
+                    seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest },
+                )
+
+                // CollectionDigest with inline mismatch enqueues SyncRequest on outbound queue
+                // and must NOT immediately trigger another CollectionDigest broadcast (ping-pong)
+                val remoteSummary = EntitySyncSummary(
+                    priority = 0,
+                    watermark = CausalWatermark(),
+                    stateRoot = 777L,
+                )
+                val mismatchDigest = KeyedQuiltMessage.CollectionDigest(
+                    collectionRoot = 777L,
+                    inlineSummaries = mapOf("catalog" to remoteSummary),
+                )
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(mismatchDigest), remotePeer))
+                scheduler.runCurrent()
+
+                assertEquals(
+                    1,
+                    seam.sends.count { (peer, bytes) ->
+                        val msg = decodeMuxMessage(bytes)
+                        peer == remotePeer && msg is KeyedQuiltMessage.SyncRequest && msg.key == "catalog"
+                    },
+                )
+                assertEquals(
+                    2,
+                    seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest },
+                )
+            } finally {
+                quilter.close()
+                scope.cancel()
+            }
+        }
+
+        test("coalesces repeated queued SyncResponse messages for the same sender and key.") {
+            val scope = CoroutineScope(SupervisorJob())
+            val selfId = PeerId("peer-self")
+            val remotePeer = PeerId("peer-remote")
+            val seam = RecordingSeam(selfId = selfId, initialPeers = setOf(selfId, remotePeer))
+            val mux = MuxSeam(seam, scope)
+
+            val firstStarted = Channel<Unit>(1)
+            val unblockFirst = Channel<Unit>(1)
+            val mergedKeys = mutableListOf<String>()
+            val store = TestEntityStore(
+                onMerge = { key ->
+                    mergedKeys.add(key)
+                    if (key == "doc:blocker") {
+                        firstStarted.trySend(Unit)
+                        unblockFirst.receive()
+                    }
+                },
+            )
+
+            val quilter =
+                KeyedQuilter(
+                    selfReplicaId = ReplicaId("self"),
+                    muxSeam = mux,
+                    keySerializer = String.serializer(),
+                    provider = store,
+                    scope = scope,
+                    config = KeyedQuilterConfig(
+                        maxConcurrentInboundSyncs = 1,
+                        antiEntropyInterval = 1.hours,
+                    ),
+                )
+            try {
+                fun syncResp(key: String, item: String, seq: Long) =
+                    KeyedQuiltMessage.SyncResponse(
+                        key = key,
+                        payload = LavaCbor.encodeToByteArray(
+                            TestSetState.serializer(),
+                            TestSetState(setOf(item), mapOf("remote" to seq)),
+                        ),
+                        isFullState = true,
+                        priority = 2,
+                    )
+
+                // Occupy the single inbound worker
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(syncResp("doc:blocker", "b", 1L)), remotePeer))
+                until(2.seconds) { firstStarted.tryReceive().isSuccess }
+
+                // Queue 5 repeated SyncResponses for (remotePeer, doc:target) while worker is busy
+                for (i in 1..5) {
+                    seam.incomingChannel.send(Swatch(encodeMuxMessage(syncResp("doc:target", "v$i", i.toLong())), remotePeer))
+                }
+                delay(50.milliseconds)
+
+                unblockFirst.send(Unit)
+                until(2.seconds) { store.get("doc:target").items.contains("v5") }
+                delay(50.milliseconds)
+
+                assertEquals(1, mergedKeys.count { it == "doc:target" })
             } finally {
                 quilter.close()
                 scope.cancel()

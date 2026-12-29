@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.core.text.crdt
+package io.github.ptitjes.lava.core.foundation.util
 
 private const val FNV1A_64_OFFSET_BASIS: ULong = 0xcbf29ce484222325uL
 private const val FNV1A_64_PRIME: ULong = 0x100000001b3uL

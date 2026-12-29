@@ -4,25 +4,87 @@ import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.di.createTestCoreGraph
 import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.document.DocumentTypeHandler
+import io.github.ptitjes.lava.core.document.docMeta
 import io.github.ptitjes.lava.core.foundation.AccessRole
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
+import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
+import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.text.Text
 import io.github.ptitjes.lava.core.text.TextRope
 import io.kotest.assertions.nondeterministic.until
-import us.tractat.kuilt.core.PeerId
-import us.tractat.kuilt.crdt.ReplicaId
-import us.tractat.kuilt.crdt.VersionVector
-import us.tractat.kuilt.quilter.CutFrontier
-import us.tractat.kuilt.store.InMemoryDurableStore
-import kotlin.test.assertEquals
+import kotlin.concurrent.atomics.AtomicLong
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.plusAssign
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import us.tractat.kuilt.core.CloseReason
+import us.tractat.kuilt.core.Loom
+import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.core.Rendezvous
+import us.tractat.kuilt.core.Seam
+import us.tractat.kuilt.core.SeamState
+import us.tractat.kuilt.core.Swatch
+import us.tractat.kuilt.core.TransportCapability
+import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.crdt.VersionVector
+import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
+import us.tractat.kuilt.quilter.CutFrontier
+import us.tractat.kuilt.store.InMemoryDurableStore
+
+@OptIn(ExperimentalAtomicApi::class)
+private class CountingLoom(
+    private val delegate: Loom,
+) : Loom, AutoCloseable {
+    val broadcastBytes = AtomicLong(0L)
+    val sendBytes = AtomicLong(0L)
+
+    fun broadcastByteCount(): Long = broadcastBytes.load()
+
+    fun sendByteCount(): Long = sendBytes.load()
+
+    fun resetCounts() {
+        broadcastBytes.store(0L)
+        sendBytes.store(0L)
+    }
+
+    override fun capability(): TransportCapability = delegate.capability()
+
+    override suspend fun weave(rendezvous: Rendezvous): Seam {
+        val inner = delegate.weave(rendezvous)
+        return object : Seam {
+            override val selfId: PeerId get() = inner.selfId
+            override val peers: StateFlow<Set<PeerId>> get() = inner.peers
+            override val state: StateFlow<SeamState> get() = inner.state
+            override val incoming: Flow<Swatch> get() = inner.incoming
+
+            override suspend fun sendTo(peer: PeerId, payload: ByteArray) {
+                sendBytes.plusAssign(payload.size.toLong())
+                inner.sendTo(peer, payload)
+            }
+
+            override suspend fun broadcast(payload: ByteArray) {
+                broadcastBytes.plusAssign(payload.size.toLong())
+                inner.broadcast(payload)
+            }
+
+            override suspend fun close(reason: CloseReason) {
+                inner.close(reason)
+            }
+        }
+    }
+
+    override fun close() {
+        (delegate as? AutoCloseable)?.close()
+    }
+}
 
 val DocumentIncrementalSliceAndCompactionSyncTest by testSuite {
 
@@ -87,7 +149,7 @@ val DocumentIncrementalSliceAndCompactionSyncTest by testSuite {
     testSuite("Document Slicing and Flush-Time Delta Broadcasts") {
         test("local debounced edits broadcast incremental sliceSince delta rather than full state.") {
             InMemoryMeshLoom.reset()
-            val loomA = InMemoryMeshLoom(PeerId("peer-inc-a"))
+            val loomA = CountingLoom(InMemoryMeshLoom(PeerId("peer-inc-a")))
             val loomB = InMemoryMeshLoom(PeerId("peer-inc-b"))
             val wsA = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-inc-a", loom = loomA)
             val wsB = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-inc-b", loom = loomB)
@@ -129,6 +191,9 @@ val DocumentIncrementalSliceAndCompactionSyncTest by testSuite {
                 }
                 assertTrue(fullStateBytes.size > 5000)
 
+                // Reset wire byte counters before small edit
+                loomA.resetCounts()
+
                 // Make a small 5-character edit and flush
                 val smallEdit = "HELLO"
                 wsA.documentStore.insertText(docId, largeInitialText.length, smallEdit)
@@ -137,6 +202,12 @@ val DocumentIncrementalSliceAndCompactionSyncTest by testSuite {
                 until(10.seconds) {
                     (leaseB.document.currentView as TextRope<*>).text() == largeInitialText + smallEdit
                 }
+
+                val editWireBytes = loomA.broadcastByteCount()
+                assertTrue(
+                    editWireBytes > 0L && editWireBytes < fullStateBytes.size.toLong(),
+                    "Expected incremental broadcast wire bytes ($editWireBytes) to be strictly less than full state (${fullStateBytes.size})",
+                )
 
                 leaseA.release()
                 leaseB.release()
@@ -149,30 +220,46 @@ val DocumentIncrementalSliceAndCompactionSyncTest by testSuite {
 
         test("first edit after cold start captures previous on-disk watermark and broadcasts incremental slice.") {
             InMemoryMeshLoom.reset()
-            val loomA = InMemoryMeshLoom(PeerId("peer-cold-a"))
+            val loomA1 = InMemoryMeshLoom(PeerId("peer-cold-a"))
             val loomB = InMemoryMeshLoom(PeerId("peer-cold-b"))
             val storeA = InMemoryDurableStore()
-            val wsA = createTestCoreGraph(store = storeA, peerId = "peer-cold-a", loom = loomA)
-            val wsB = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-cold-b", loom = loomB)
+            val storeB = InMemoryDurableStore()
+            val deviceKeyStoreA = InMemoryDeviceKeyStore()
+            val wsA1 =
+                createTestCoreGraph(
+                    store = storeA,
+                    peerId = "peer-cold-a",
+                    loom = loomA1,
+                    deviceKeyStore = deviceKeyStoreA,
+                )
+            val wsB = createTestCoreGraph(store = storeB, peerId = "peer-cold-b", loom = loomB)
+            var wsA2: io.github.ptitjes.lava.core.di.TestSyncGraph? = null
 
             try {
-                val identA = wsA.identityStore.getOrCreateIdentity()
+                val identA = wsA1.identityStore.getOrCreateIdentity()
                 val identB = wsB.identityStore.getOrCreateIdentity()
                 val rootId = RootId("root-cold-1")
-                wsA.treeStore.createRoot("Shared", rootId = rootId)
-                wsA.accessPolicyStore.grantAccess(rootId, identA.userId, AccessRole.Owner)
-                wsA.accessPolicyStore.grantAccess(rootId, identB.userId, AccessRole.Editor)
+                wsA1.treeStore.createRoot("Shared", rootId = rootId)
+                wsA1.accessPolicyStore.grantAccess(rootId, identA.userId, AccessRole.Owner)
+                wsA1.accessPolicyStore.grantAccess(rootId, identB.userId, AccessRole.Editor)
 
                 val docId = DocId("doc-cold-1")
-                wsA.treeStore.createDocRef(rootId = rootId, docId = docId, name = "Cold Doc", docTypeId = DocTypeIds.Text)
+                wsA1.treeStore.createDocRef(rootId = rootId, docId = docId, name = "Cold Doc", docTypeId = DocTypeIds.Text)
 
-                val baseText = "Base Content ".repeat(100)
-                val leaseA1 = wsA.documentStore.acquireLease(docId)
-                wsA.documentStore.insertText(docId, 0, baseText)
-                wsA.documentStore.flush(docId)
+                val baseText = "Base Content ".repeat(400) // ~5.2KB
+                val leaseA1 = wsA1.documentStore.acquireLease(docId)
+                wsA1.documentStore.insertText(docId, 0, baseText)
+                wsA1.documentStore.flush(docId)
+                val fullStateBytes = wsA1.documentStore.withDocument(docId) { l ->
+                    @Suppress("UNCHECKED_CAST")
+                    val handler = wsA1.documentTypeRegistry.handlerFor(DocTypeIds.Text) as DocumentTypeHandler<Text>
+                    val binding = handler.createEntityBinding(l.document as Text)
+                    binding.encodeFullState()
+                }
+                assertTrue(fullStateBytes.size > 5000)
                 leaseA1.release()
 
-                val inviteUri = wsA.syncCoordinator.hostSharedRoot(rootId)
+                val inviteUri = wsA1.syncCoordinator.hostSharedRoot(rootId)
                 val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
                 wsB.syncCoordinator.joinSharedRoot(parsedInvite)
                 wsB.treeStore.createDocRef(rootId = rootId, docId = docId, name = "Cold Doc", docTypeId = DocTypeIds.Text)
@@ -182,19 +269,63 @@ val DocumentIncrementalSliceAndCompactionSyncTest by testSuite {
                     (leaseB.document.currentView as TextRope<*>).text() == baseText
                 }
 
-                // Cold start: acquire lease on A again and make edit
-                val leaseA2 = wsA.documentStore.acquireLease(docId)
-                wsA.documentStore.insertText(docId, baseText.length, "ColdStartEdit")
-                wsA.documentStore.flush(docId)
+                // True cold start: close wsA1 completely and reopen wsA2 on the same durable storeA & deviceKeyStoreA
+                wsA1.close()
+                val loomA2 = CountingLoom(InMemoryMeshLoom(PeerId("peer-cold-a")))
+                val reopenedA =
+                    createTestCoreGraph(
+                        store = storeA,
+                        peerId = "peer-cold-a",
+                        loom = loomA2,
+                        deviceKeyStore = deviceKeyStoreA,
+                    )
+                wsA2 = reopenedA
+                reopenedA.syncCoordinator.hostSharedRoot(rootId)
+                reopenedA.treeStore.refreshRoots()
+
+                // Wait for peer B and reopened A to actually connect over the mesh
+                until(10.seconds) {
+                    val aPeers = reopenedA.syncCoordinator.syncState.value.connectedPeerCount
+                    val bPeers = wsB.syncCoordinator.syncState.value.connectedPeerCount
+                    val hasDoc = reopenedA.treeStore.docIdsIncludingTrash(rootId).contains(docId)
+                    assertTrue(
+                        aPeers >= 1 && bPeers >= 1 && hasDoc,
+                        "Waiting for reconnect: aPeers=$aPeers bPeers=$bPeers hasDoc=$hasDoc",
+                    )
+                    true
+                }
+                loomA2.resetCounts()
+
+                val leaseA2 = reopenedA.documentStore.acquireLease(docId)
+                val preLen = (leaseA2.document.currentView as TextRope<*>).length
+                assertTrue(
+                    preLen == baseText.length,
+                    "Expected cold-start loaded doc length ${baseText.length}, got $preLen",
+                )
+                reopenedA.documentStore.insertText(docId, baseText.length, "ColdStartEdit")
+                reopenedA.documentStore.flush(docId)
 
                 until(10.seconds) {
-                    (leaseB.document.currentView as TextRope<*>).text() == baseText + "ColdStartEdit"
+                    val bText = (leaseB.document.currentView as TextRope<*>).text()
+                    val aText = (leaseA2.document.currentView as TextRope<*>).text()
+                    assertTrue(
+                        bText == baseText + "ColdStartEdit",
+                        "Waiting for ColdStartEdit: aLen=${aText.length} bLen=${bText.length} " +
+                            "txBcast=${loomA2.broadcastByteCount()} txSend=${loomA2.sendByteCount()}",
+                    )
+                    true
                 }
+
+                val editWireBytes = loomA2.broadcastByteCount()
+                assertTrue(
+                    editWireBytes > 0L && editWireBytes < fullStateBytes.size.toLong(),
+                    "Expected cold-start first edit broadcast ($editWireBytes) to be strictly less than full state (${fullStateBytes.size})",
+                )
 
                 leaseA2.release()
                 leaseB.release()
             } finally {
-                wsA.close()
+                wsA2?.close()
                 wsB.close()
                 InMemoryMeshLoom.reset()
             }
@@ -204,7 +335,7 @@ val DocumentIncrementalSliceAndCompactionSyncTest by testSuite {
     testSuite("Transfer Size Proportionality") {
         test("bytes transferred for a small edit on large document remain small and proportional to the edit.") {
             InMemoryMeshLoom.reset()
-            val loomA = InMemoryMeshLoom(PeerId("peer-wire-a"))
+            val loomA = CountingLoom(InMemoryMeshLoom(PeerId("peer-wire-a")))
             val loomB = InMemoryMeshLoom(PeerId("peer-wire-b"))
             val wsA = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-wire-a", loom = loomA)
             val wsB = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-wire-b", loom = loomB)
@@ -235,13 +366,14 @@ val DocumentIncrementalSliceAndCompactionSyncTest by testSuite {
                     (leaseB.document.currentView as TextRope<*>).text() == largeText
                 }
 
-                // Check full state encoding vs delta encoding for small edit
+                // Check full state encoding vs actual broadcast wire bytes for a 1-character edit
                 val (fullBytes, deltaBytes) = wsA.documentStore.withDocument(docId) { l ->
                     @Suppress("UNCHECKED_CAST")
                     val handler = wsA.documentTypeRegistry.handlerFor(DocTypeIds.Text) as DocumentTypeHandler<Text>
                     val binding = handler.createEntityBinding(l.document as Text)
                     val wm = (l.document as Text).currentState.causalWatermark()
 
+                    loomA.resetCounts()
                     wsA.documentStore.insertText(docId, largeText.length, "!")
                     wsA.documentStore.flush(docId)
 
@@ -256,6 +388,12 @@ val DocumentIncrementalSliceAndCompactionSyncTest by testSuite {
                 until(10.seconds) {
                     (leaseB.document.currentView as TextRope<*>).text() == largeText + "!"
                 }
+
+                val wireBytes = loomA.broadcastByteCount()
+                assertTrue(
+                    wireBytes > 0L && wireBytes < 1000L,
+                    "Broadcast wire bytes for 1-char edit should be < 1000B, got $wireBytes",
+                )
 
                 leaseA.release()
                 leaseB.release()
