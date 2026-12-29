@@ -104,7 +104,7 @@ private class DocumentStoreEntityBinding<K>(
         }
 
     override suspend fun compact(cut: CutFrontier): ByteArray? =
-        documentStore.withDocument(docId, docTypeId) { lease ->
+        documentStore.withRemoteMerge(docId, docTypeId) { lease ->
             val binding = handler().createEntityBinding(lease.document, priority = priority)
             val result = binding.compact(cut)
             if (result != null) {

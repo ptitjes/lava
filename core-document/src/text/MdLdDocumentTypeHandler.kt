@@ -114,11 +114,7 @@ public class MdLdDocumentTypeHandler : DocumentTypeHandler<MdLdRichText> {
         TypedEntityBinding(
             serializer = RichTextCrdt.serializer(MdLdBlock.serializer(), MdLdSpan.serializer()),
             getState = { document.currentState },
-            mergeState = { incoming ->
-                val before = document.currentState
-                document.piece(incoming)
-                document.currentState != before
-            },
+            mergeState = { incoming -> document.piece(incoming) },
             computeSummary = { state ->
                 val watermark = state.causalWatermark()
                 EntitySyncSummary(

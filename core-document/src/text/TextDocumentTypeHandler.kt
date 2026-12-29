@@ -88,11 +88,7 @@ public class TextDocumentTypeHandler : DocumentTypeHandler<Text> {
         TypedEntityBinding(
             serializer = TextCrdt.serializer(),
             getState = { document.currentState },
-            mergeState = { incoming ->
-                val before = document.currentState
-                document.piece(incoming)
-                document.currentState != before
-            },
+            mergeState = { incoming -> document.piece(incoming) },
             computeSummary = { state ->
                 val watermark = state.causalWatermark()
                 EntitySyncSummary(

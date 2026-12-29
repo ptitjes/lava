@@ -258,7 +258,7 @@ internal constructor(
     ): Pair<UndoableFugue<V>, Patch<UndoableFugue<V>>?> {
         var currentBase = baseSequence
         var currentDeletions = deletions
-        var compactedAny = false
+        val newCompactOps = mutableListOf<FugueOp.Compact>()
 
         while (true) {
             val baseIdsBefore =
@@ -275,25 +275,34 @@ internal constructor(
                 sequenceWithTombstones.compact(stableCut, frontierMax, delivered)
                     ?: currentBase.compact(stableCut, frontierMax, delivered)
                     ?: break
-            val (compactedSeq, compactOp) = result
-            val afterIds =
-                compactedSeq
-                    .operations()
-                    .filterIsInstance<FugueOp.Insert<V>>()
-                    .map { it.id }
-                    .toSet()
-            val compactedIds = (baseIdsBefore - afterIds) + compactOp.positions.keys
-            if (compactedIds.isEmpty() && compactedSeq === sequenceWithTombstones) break
+            val (_, compactOp) = result
+            val compactedIds = compactOp.positions.keys
+            if (compactedIds.isEmpty()) break
 
-            currentBase = compactedSeq
+            val nextBase = currentBase.apply(compactOp)
+            if (nextBase == currentBase) break
+
+            currentBase = nextBase
             currentDeletions = currentDeletions.purge(compactedIds)
-            compactedAny = true
+            newCompactOps.add(compactOp)
         }
 
-        if (!compactedAny) return this to null
+        if (newCompactOps.isEmpty()) return this to null
+
+        val mergedCompactOp =
+            if (newCompactOps.size == 1) {
+                newCompactOps[0]
+            } else {
+                val mergedPositions = LinkedHashMap<FugueId, FugueId>()
+                for (op in newCompactOps) {
+                    mergedPositions.putAll(op.positions)
+                }
+                FugueOp.Compact(mergedPositions)
+            }
+        val finalBase = baseSequence.apply(mergedCompactOp)
 
         val baseIds =
-            currentBase.operations().filterIsInstance<FugueOp.Insert<V>>().map { it.id }.toSet()
+            finalBase.operations().filterIsInstance<FugueOp.Insert<V>>().map { it.id }.toSet()
         val missingFromBase = currentDeletions.allDeleted().filter { it !in baseIds }.toSet()
         if (missingFromBase.isNotEmpty()) {
             currentDeletions = currentDeletions.purge(missingFromBase)
@@ -301,12 +310,12 @@ internal constructor(
 
         val newState =
             UndoableFugue(
-                baseSequence = currentBase,
+                baseSequence = finalBase,
                 deletions = currentDeletions,
             )
         val delta =
             UndoableFugue<V>(
-                baseSequence = currentBase,
+                baseSequence = Fugue.empty<V>().apply(mergedCompactOp),
                 deletions = ReversibleDeletions.empty(),
             )
         return newState to Patch(delta)
@@ -317,10 +326,9 @@ internal constructor(
         val mergedBase = baseSequence.piece(other.baseSequence)
         val mergedDeletions = deletions.piece(other.deletions)
         val hasCompaction =
-            mergedBase.size > 0 &&
-                (other.baseSequence.operations().any { it is FugueOp.Compact } ||
-                    (baseSequence.operations().any { it is FugueOp.Compact } &&
-                        other.baseSequence.size > 0))
+            other.baseSequence.operations().any { it is FugueOp.Compact } ||
+                (baseSequence.operations().any { it is FugueOp.Compact } &&
+                    other.baseSequence.size > 0)
         val finalDeletions =
             if (hasCompaction && mergedDeletions.isNotEmpty()) {
                 val baseIds =
