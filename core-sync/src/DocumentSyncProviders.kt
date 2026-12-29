@@ -46,6 +46,7 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.cbor.Cbor
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.LWWMap
+import us.tractat.kuilt.crdt.VersionVector
 import us.tractat.kuilt.quilter.CutFrontier
 
 /**
@@ -143,31 +144,64 @@ private class LwwMapEntityBinding<K, V>(
 
     override suspend fun encodeFullState(): ByteArray {
         val current = getMap()
+        val wm =
+            CausalWatermark(
+                delivered = VersionVector.contiguous(current.causalDots(), current.causalFloor()),
+                compactDigest = if (current.entries.isEmpty()) 0L else current.hashCode().toLong(),
+            )
         val s =
             EntitySyncSummary(
                 priority = priority,
-                watermark = CausalWatermark(),
-                stateRoot = current.hashCode().toLong(),
+                watermark = wm,
+                stateRoot = wm.stateRoot(),
             )
         updateCache(s)
         return cbor.encodeToByteArray(mapSerializer, current)
     }
 
-    override suspend fun encodeSliceSince(watermark: CausalWatermark): ByteArray? = null
-
-    override suspend fun decodeAndMerge(bytes: ByteArray): MergeOutcome {
-        val prevHash = getMap().hashCode().toLong()
-        val incoming = cbor.decodeFromByteArray(mapSerializer, bytes)
-        mergeMap(incoming)
-        val newHash = getMap().hashCode().toLong()
+    override suspend fun encodeSliceSince(watermark: CausalWatermark): ByteArray? {
+        val current = getMap()
+        val wm =
+            CausalWatermark(
+                delivered = VersionVector.contiguous(current.causalDots(), current.causalFloor()),
+                compactDigest = if (current.entries.isEmpty()) 0L else current.hashCode().toLong(),
+            )
+        if (watermark.delivered.entries.isEmpty()) return null
+        if (
+            current.causalFloor().entries.any { (replica, seq) ->
+                watermark.delivered[replica] < seq
+            }
+        ) {
+            return null
+        }
         val s =
             EntitySyncSummary(
                 priority = priority,
-                watermark = CausalWatermark(),
-                stateRoot = newHash,
+                watermark = wm,
+                stateRoot = wm.stateRoot(),
             )
         updateCache(s)
-        return MergeOutcome(changed = newHash != prevHash, summary = s)
+        return cbor.encodeToByteArray(mapSerializer, current)
+    }
+
+    override suspend fun decodeAndMerge(bytes: ByteArray): MergeOutcome {
+        val prevMap = getMap()
+        val incoming = cbor.decodeFromByteArray(mapSerializer, bytes)
+        mergeMap(incoming)
+        val newMap = getMap()
+        val wm =
+            CausalWatermark(
+                delivered = VersionVector.contiguous(newMap.causalDots(), newMap.causalFloor()),
+                compactDigest = if (newMap.entries.isEmpty()) 0L else newMap.hashCode().toLong(),
+            )
+        val s =
+            EntitySyncSummary(
+                priority = priority,
+                watermark = wm,
+                stateRoot = wm.stateRoot(),
+            )
+        updateCache(s)
+        return MergeOutcome(changed = prevMap != newMap, summary = s)
     }
 
     override suspend fun compact(cut: CutFrontier): ByteArray? = null
@@ -207,26 +241,43 @@ private class TreeEntityBinding<K>(
         val bytes =
             treeStore.encodeTreeState(rootId)
                 ?: json.encodeToString(treeSerializer, TreeState()).encodeToByteArray()
+        val wm = treeStore.causalWatermark(rootId) ?: CausalWatermark()
         val s =
             EntitySyncSummary(
                 priority = priority,
-                watermark = CausalWatermark(),
-                stateRoot = bytes.contentHashCode().toLong(),
+                watermark = wm,
+                stateRoot = wm.stateRoot(),
             )
         updateCache(s)
         return bytes
     }
 
-    override suspend fun encodeSliceSince(watermark: CausalWatermark): ByteArray? = null
-
-    override suspend fun decodeAndMerge(bytes: ByteArray): MergeOutcome {
-        val changed = treeStore.mergeRemoteTreeState(rootId, bytes)
-        val newBytes = treeStore.encodeTreeState(rootId)
+    override suspend fun encodeSliceSince(watermark: CausalWatermark): ByteArray? {
+        val wm = treeStore.causalWatermark(rootId) ?: return null
+        if (watermark.delivered.entries.isEmpty()) return null
+        val floor = treeStore.causalFloor(rootId) ?: VersionVector.EMPTY
+        if (floor.entries.any { (replica, seq) -> watermark.delivered[replica] < seq }) {
+            return null
+        }
+        val bytes = treeStore.encodeTreeState(rootId) ?: return null
         val s =
             EntitySyncSummary(
                 priority = priority,
-                watermark = CausalWatermark(),
-                stateRoot = newBytes?.contentHashCode()?.toLong() ?: 0L,
+                watermark = wm,
+                stateRoot = wm.stateRoot(),
+            )
+        updateCache(s)
+        return bytes
+    }
+
+    override suspend fun decodeAndMerge(bytes: ByteArray): MergeOutcome {
+        val changed = treeStore.mergeRemoteTreeState(rootId, bytes)
+        val wm = treeStore.causalWatermark(rootId) ?: CausalWatermark()
+        val s =
+            EntitySyncSummary(
+                priority = priority,
+                watermark = wm,
+                stateRoot = wm.stateRoot(),
             )
         updateCache(s)
         return MergeOutcome(changed = changed, summary = s)
@@ -265,43 +316,74 @@ private class PolicyEntityBinding(
     override suspend fun encodeFullState(): ByteArray {
         val policy = accessPolicyStore.getAccessPolicy(rootId) ?: return ByteArray(0)
         val bytes = RootAccessPolicy.serialize(policy)
+        val wm =
+            CausalWatermark(
+                delivered = VersionVector.contiguous(policy.causalDots(), policy.causalFloor()),
+                compactDigest = policy.hashCode().toLong(),
+            )
         val s =
             EntitySyncSummary(
                 priority = priority,
-                watermark = CausalWatermark(),
-                stateRoot = bytes.contentHashCode().toLong(),
+                watermark = wm,
+                stateRoot = wm.stateRoot(),
             )
         updateCache(s)
         return bytes
     }
 
-    override suspend fun encodeSliceSince(watermark: CausalWatermark): ByteArray? = null
+    override suspend fun encodeSliceSince(watermark: CausalWatermark): ByteArray? {
+        val policy = accessPolicyStore.getAccessPolicy(rootId) ?: return null
+        if (watermark.delivered.entries.isEmpty()) return null
+        if (
+            policy.causalFloor().entries.any { (replica, seq) ->
+                watermark.delivered[replica] < seq
+            }
+        ) {
+            return null
+        }
+        val bytes = RootAccessPolicy.serialize(policy)
+        val wm =
+            CausalWatermark(
+                delivered = VersionVector.contiguous(policy.causalDots(), policy.causalFloor()),
+                compactDigest = policy.hashCode().toLong(),
+            )
+        val s =
+            EntitySyncSummary(
+                priority = priority,
+                watermark = wm,
+                stateRoot = wm.stateRoot(),
+            )
+        updateCache(s)
+        return bytes
+    }
 
     override suspend fun decodeAndMerge(bytes: ByteArray): MergeOutcome {
         if (bytes.isEmpty()) {
             return MergeOutcome(changed = false, summary = summary())
         }
-        val prevHash =
-            accessPolicyStore.getAccessPolicy(rootId)?.let {
-                RootAccessPolicy.serialize(it).contentHashCode().toLong()
-            } ?: 0L
-        accessPolicyStore.mergeRemotePolicy(rootId, bytes)
+        val prevPolicy = accessPolicyStore.getAccessPolicy(rootId)
+        val changed = accessPolicyStore.mergeRemotePolicy(rootId, bytes)
         val incoming = RootAccessPolicy.deserialize(bytes)
         val effectivePolicy = accessPolicyStore.getAccessPolicy(rootId) ?: incoming
         maybeUnsealNewEpoch(effectivePolicy)
         maybeSelfPublishDeviceSealAnnouncement(effectivePolicy)
-        val newHash =
-            accessPolicyStore.getAccessPolicy(rootId)?.let {
-                RootAccessPolicy.serialize(it).contentHashCode().toLong()
-            } ?: 0L
+        val wm =
+            CausalWatermark(
+                delivered =
+                    VersionVector.contiguous(
+                        effectivePolicy.causalDots(),
+                        effectivePolicy.causalFloor(),
+                    ),
+                compactDigest = effectivePolicy.hashCode().toLong(),
+            )
         val s =
             EntitySyncSummary(
                 priority = priority,
-                watermark = CausalWatermark(),
-                stateRoot = newHash,
+                watermark = wm,
+                stateRoot = wm.stateRoot(),
             )
         updateCache(s)
-        return MergeOutcome(changed = newHash != prevHash, summary = s)
+        return MergeOutcome(changed = changed || prevPolicy != effectivePolicy, summary = s)
     }
 
     private suspend fun maybeUnsealNewEpoch(policy: RootAccessPolicy) {
@@ -385,40 +467,61 @@ internal class UserSyncEntityProvider(
             val map = LinkedHashMap<UserSyncKey, EntitySyncSummary>()
 
             val catalog = treeStore.getRootCatalog()
+            val catalogWm =
+                CausalWatermark(
+                    delivered =
+                        VersionVector.contiguous(catalog.causalDots(), catalog.causalFloor()),
+                    compactDigest =
+                        if (catalog.entries.isEmpty()) 0L else catalog.hashCode().toLong(),
+                )
             map[UserSyncKey.Catalog] =
                 EntitySyncSummary(
                     priority = 0,
-                    watermark = CausalWatermark(),
-                    stateRoot = catalog.hashCode().toLong(),
+                    watermark = catalogWm,
+                    stateRoot = catalogWm.stateRoot(),
                 )
 
             if (deviceRegistryStore != null) {
                 val devices = deviceRegistryStore.devices.value
+                val devicesWm =
+                    CausalWatermark(
+                        delivered =
+                            VersionVector.contiguous(devices.causalDots(), devices.causalFloor()),
+                        compactDigest =
+                            if (devices.entries.isEmpty()) 0L else devices.hashCode().toLong(),
+                    )
                 map[UserSyncKey.Devices] =
                     EntitySyncSummary(
                         priority = 0,
-                        watermark = CausalWatermark(),
-                        stateRoot = devices.hashCode().toLong(),
+                        watermark = devicesWm,
+                        stateRoot = devicesWm.stateRoot(),
                     )
             }
 
             if (contactStore != null) {
                 val contacts = contactStore.contacts.value
+                val contactsWm =
+                    CausalWatermark(
+                        delivered =
+                            VersionVector.contiguous(contacts.causalDots(), contacts.causalFloor()),
+                        compactDigest =
+                            if (contacts.entries.isEmpty()) 0L else contacts.hashCode().toLong(),
+                    )
                 map[UserSyncKey.Contacts] =
                     EntitySyncSummary(
                         priority = 0,
-                        watermark = CausalWatermark(),
-                        stateRoot = contacts.hashCode().toLong(),
+                        watermark = contactsWm,
+                        stateRoot = contactsWm.stateRoot(),
                     )
             }
 
             if (settingsStore != null) {
-                val settingsBytes = settingsStore.encodeState()
+                val settingsWm = settingsStore.causalWatermark()
                 map[UserSyncKey.Settings] =
                     EntitySyncSummary(
                         priority = 0,
-                        watermark = CausalWatermark(),
-                        stateRoot = settingsBytes.contentHashCode().toLong(),
+                        watermark = settingsWm,
+                        stateRoot = settingsWm.stateRoot(),
                     )
             }
 
@@ -436,12 +539,12 @@ internal class UserSyncEntityProvider(
         for ((rootId, isShared) in allRoots) {
             if (isShared) continue
 
-            val treeBytes = treeStore.encodeTreeState(rootId)
+            val treeWm = treeStore.causalWatermark(rootId) ?: CausalWatermark()
             map[UserSyncKey.Root.Tree(rootId)] =
                 EntitySyncSummary(
                     priority = 1,
-                    watermark = CausalWatermark(),
-                    stateRoot = treeBytes?.contentHashCode()?.toLong() ?: 0L,
+                    watermark = treeWm,
+                    stateRoot = treeWm.stateRoot(),
                 )
 
             val docIds = treeStore.docIdsIncludingTrash(rootId)
@@ -565,22 +668,27 @@ internal class RootSyncEntityProvider(
 
             if (accessPolicyStore != null) {
                 val policy = accessPolicyStore.getAccessPolicy(rootId)
-                val policyHash =
-                    policy?.let { RootAccessPolicy.serialize(it).contentHashCode().toLong() } ?: 0L
+                val policyWm =
+                    policy?.let {
+                        CausalWatermark(
+                            delivered = VersionVector.contiguous(it.causalDots(), it.causalFloor()),
+                            compactDigest = it.hashCode().toLong(),
+                        )
+                    } ?: CausalWatermark()
                 map[RootSyncKey.Policy] =
                     EntitySyncSummary(
                         priority = 0,
-                        watermark = CausalWatermark(),
-                        stateRoot = policyHash,
+                        watermark = policyWm,
+                        stateRoot = policyWm.stateRoot(),
                     )
             }
 
-            val treeBytes = treeStore.encodeTreeState(rootId)
+            val treeWm = treeStore.causalWatermark(rootId) ?: CausalWatermark()
             map[RootSyncKey.Tree] =
                 EntitySyncSummary(
                     priority = 1,
-                    watermark = CausalWatermark(),
-                    stateRoot = treeBytes?.contentHashCode()?.toLong() ?: 0L,
+                    watermark = treeWm,
+                    stateRoot = treeWm.stateRoot(),
                 )
 
             val docIds = treeStore.docIdsIncludingTrash(rootId)
@@ -656,30 +764,48 @@ private class SettingsEntityBinding(
 
     override suspend fun encodeFullState(): ByteArray {
         val bytes = settingsStore.encodeState()
+        val wm = settingsStore.causalWatermark()
         val s =
             EntitySyncSummary(
                 priority = priority,
-                watermark = CausalWatermark(),
-                stateRoot = bytes.contentHashCode().toLong(),
+                watermark = wm,
+                stateRoot = wm.stateRoot(),
             )
         updateCache(s)
         return bytes
     }
 
-    override suspend fun encodeSliceSince(watermark: CausalWatermark): ByteArray? = null
-
-    override suspend fun decodeAndMerge(bytes: ByteArray): MergeOutcome {
-        val prevHash = settingsStore.encodeState().contentHashCode().toLong()
-        settingsStore.applyRemoteState(bytes)
-        val newHash = settingsStore.encodeState().contentHashCode().toLong()
+    override suspend fun encodeSliceSince(watermark: CausalWatermark): ByteArray? {
+        val wm = settingsStore.causalWatermark()
+        if (watermark.delivered.entries.isEmpty()) return null
+        val floor = settingsStore.causalFloor()
+        if (floor.entries.any { (replica, seq) -> watermark.delivered[replica] < seq }) {
+            return null
+        }
+        val bytes = settingsStore.encodeState()
         val s =
             EntitySyncSummary(
                 priority = priority,
-                watermark = CausalWatermark(),
-                stateRoot = newHash,
+                watermark = wm,
+                stateRoot = wm.stateRoot(),
             )
         updateCache(s)
-        return MergeOutcome(changed = newHash != prevHash, summary = s)
+        return bytes
+    }
+
+    override suspend fun decodeAndMerge(bytes: ByteArray): MergeOutcome {
+        val prevBytes = settingsStore.encodeState()
+        settingsStore.applyRemoteState(bytes)
+        val newBytes = settingsStore.encodeState()
+        val wm = settingsStore.causalWatermark()
+        val s =
+            EntitySyncSummary(
+                priority = priority,
+                watermark = wm,
+                stateRoot = wm.stateRoot(),
+            )
+        updateCache(s)
+        return MergeOutcome(changed = !prevBytes.contentEquals(newBytes), summary = s)
     }
 
     override suspend fun compact(cut: CutFrontier): ByteArray? = null

@@ -8,6 +8,7 @@
 
 package io.github.ptitjes.lava.core.tree
 
+import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.Dot
 import us.tractat.kuilt.crdt.LWWMap
@@ -53,6 +54,12 @@ public data class TreeState<K, M>(
 
     override fun causalFloor(): VersionVector =
         tree.causalFloor().ceilWith(metadata.causalFloor()).ceilWith(kinds.causalFloor())
+
+    /**
+     * Compute the contiguous [CausalWatermark] representing the current delivery state of the tree.
+     */
+    public fun causalWatermark(): CausalWatermark =
+        CausalWatermark(delivered = VersionVector.contiguous(causalDots(), causalFloor()))
 
     /** Query children of a given parent node in the tree hierarchy. */
     public fun childrenOf(parentId: String): Set<String> {
