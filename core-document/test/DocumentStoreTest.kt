@@ -1,19 +1,30 @@
 package io.github.ptitjes.lava.core.document
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.document.text.TextDocumentTypeHandler
 import io.github.ptitjes.lava.core.format.mdld.insertMdLd
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.text.MdLdRichText
+import io.github.ptitjes.lava.core.text.MdRichText
+import io.github.ptitjes.lava.core.text.RichTextCrdt
 import io.github.ptitjes.lava.core.text.Text
 import io.github.ptitjes.lava.core.text.TextCrdt
+import io.github.ptitjes.lava.core.text.md.MdBlock
+import io.github.ptitjes.lava.core.text.md.MdSpan
+import io.github.ptitjes.lava.core.text.mdld.MdLdBlock
+import io.github.ptitjes.lava.core.text.mdld.MdLdSpan
 import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.store.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -447,6 +458,135 @@ val DocumentStoreTest by testSuite {
             assertEquals("Decoded From Content", docStore.readDocumentText(DocId("offline-doc-2")))
 
             docStore.close()
+        }
+
+        test("does not classify RichTextCrdt or unrelated CBOR payloads as Text when meta.json is missing.") {
+            val store = InMemoryDurableStore()
+            val docStore = LavaDocumentStore(store = store, peerId = ReplicaId("peer-test"))
+
+            val mdDoc = MdRichText(replicaId = ReplicaId("peer-md"))
+            mdDoc.edit { insert(0, "Markdown content") }
+            store.write(
+                DurableStoreKeys.docContent(DocId("rich-md-doc")),
+                RichTextCrdt.encode(mdDoc.currentState, MdBlock.serializer(), MdSpan.serializer()),
+            )
+            assertNull(docStore.getDocTypeIdOrNull(DocId("rich-md-doc")))
+
+            val emptyMdBytes =
+                RichTextCrdt.encode(RichTextCrdt.empty(), MdBlock.serializer(), MdSpan.serializer())
+            store.write(DurableStoreKeys.docContent(DocId("empty-rich-md-doc")), emptyMdBytes)
+            assertNull(docStore.getDocTypeIdOrNull(DocId("empty-rich-md-doc")))
+
+            val unrelatedBytes =
+                LavaCbor.encodeToByteArray(
+                    MapSerializer(String.serializer(), String.serializer()),
+                    mapOf("foo" to "bar"),
+                )
+            store.write(DurableStoreKeys.docContent(DocId("unrelated-cbor-doc")), unrelatedBytes)
+            assertNull(docStore.getDocTypeIdOrNull(DocId("unrelated-cbor-doc")))
+
+            store.write(
+                DurableStoreKeys.docContent(DocId("corrupted-doc")),
+                byteArrayOf(0xFF.toByte(), 0x01, 0x02),
+            )
+            assertNull(docStore.getDocTypeIdOrNull(DocId("corrupted-doc")))
+
+            docStore.close()
+        }
+
+        test("Markdown and Markdown-LD loading do not migrate incompatible payloads as empty plain-text documents.") {
+            val store = InMemoryDurableStore()
+            val replicaId = ReplicaId("peer-test")
+
+            // Incompatible Markdown-LD payload stored under a Markdown docId with cached docText
+            val mdldDoc = MdLdRichText(replicaId = ReplicaId("peer-other"))
+            mdldDoc.edit<Unit> { insertMdLd(0, "{#entity1 .schema:Thing}") }
+            val mdldBytes =
+                RichTextCrdt.encode(mdldDoc.currentState, MdLdBlock.serializer(), MdLdSpan.serializer())
+
+            val mdDocId = DocId("md-with-incompatible-content")
+            store.write(DurableStoreKeys.docContent(mdDocId), mdldBytes)
+            store.write(DurableStoreKeys.docText(mdDocId), "Fallback Markdown Text")
+
+            val loadedMd = loadMdDocument(store, mdDocId, replicaId)
+            assertNotNull(loadedMd)
+            assertTrue(loadedMd.currentView.text().contains("Fallback Markdown Text"))
+
+            // Incompatible Markdown payload stored under a Markdown-LD docId without docText
+            val mdDoc =
+                io.github.ptitjes.lava.core.format.markdown.MarkdownCodec.parse(
+                    "peer-other",
+                    "# Heading\n\nSome **bold** text",
+                )
+            val mdBytes =
+                RichTextCrdt.encode(mdDoc.currentState, MdBlock.serializer(), MdSpan.serializer())
+
+            val mdldDocId = DocId("mdld-with-incompatible-content")
+            store.write(DurableStoreKeys.docContent(mdldDocId), mdBytes)
+            assertNull(loadMdLdDocument(store, mdldDocId, replicaId))
+
+            // Unrelated CBOR map stored under a Markdown docId without docText
+            val unrelatedBytes =
+                LavaCbor.encodeToByteArray(
+                    MapSerializer(String.serializer(), String.serializer()),
+                    mapOf("foo" to "bar"),
+                )
+            val unrelatedMdDocId = DocId("md-with-unrelated-cbor")
+            store.write(DurableStoreKeys.docContent(unrelatedMdDocId), unrelatedBytes)
+            assertNull(loadMdDocument(store, unrelatedMdDocId, replicaId))
+
+            val unrelatedMdLdDocId = DocId("mdld-with-unrelated-cbor")
+            store.write(DurableStoreKeys.docContent(unrelatedMdLdDocId), unrelatedBytes)
+            assertNull(loadMdLdDocument(store, unrelatedMdLdDocId, replicaId))
+        }
+
+        test("loadTextDocument falls back to docText or returns null on incompatible or corrupted snapshots.") {
+            val store = InMemoryDurableStore()
+            val replicaId = ReplicaId("peer-test")
+
+            val mdDoc = MdRichText(replicaId = ReplicaId("peer-other"))
+            mdDoc.edit { insert(0, "Not plain text") }
+            val mdBytes =
+                RichTextCrdt.encode(mdDoc.currentState, MdBlock.serializer(), MdSpan.serializer())
+
+            val docWithFallback = DocId("text-with-rich-and-fallback")
+            store.write(DurableStoreKeys.docContent(docWithFallback), mdBytes)
+            store.write(DurableStoreKeys.docText(docWithFallback), "Recovered Text")
+
+            val loaded = loadTextDocument(store, docWithFallback, replicaId)
+            assertNotNull(loaded)
+            assertEquals("Recovered Text", loaded.currentView.text())
+
+            val docWithoutFallback = DocId("text-with-rich-no-fallback")
+            store.write(DurableStoreKeys.docContent(docWithoutFallback), mdBytes)
+            assertNull(loadTextDocument(store, docWithoutFallback, replicaId))
+
+            val emptyDocId = DocId("text-empty-valid")
+            val emptyState = TextCrdt.empty()
+            store.write(DurableStoreKeys.docContent(emptyDocId), TextCrdt.encode(emptyState))
+            val loadedEmpty = loadTextDocument(store, emptyDocId, replicaId)
+            assertNotNull(loadedEmpty)
+            assertEquals("", loadedEmpty.currentView.text())
+        }
+
+        test("TextDocumentTypeHandler.applyRemotePatch rejects incompatible CBOR payloads.") {
+            val handler = TextDocumentTypeHandler()
+            val doc = handler.createDocument(ReplicaId("peer-test"))
+            handler.insertText(doc, 0, "Existing")
+
+            val mdDoc = MdRichText(replicaId = ReplicaId("peer-other"))
+            mdDoc.edit { insert(0, "Markdown") }
+            val mdBytes =
+                RichTextCrdt.encode(mdDoc.currentState, MdBlock.serializer(), MdSpan.serializer())
+            val unrelatedBytes =
+                LavaCbor.encodeToByteArray(
+                    MapSerializer(String.serializer(), String.serializer()),
+                    mapOf("foo" to "bar"),
+                )
+
+            assertFalse(handler.applyRemotePatch(doc, mdBytes))
+            assertFalse(handler.applyRemotePatch(doc, unrelatedBytes))
+            assertEquals("Existing", handler.serializeToText(doc))
         }
     }
 

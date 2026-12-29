@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.core.text
 import io.github.ptitjes.lava.core.text.crdt.ReversibleDeletions
 import io.github.ptitjes.lava.core.text.crdt.ReversibleDeletionsSerializer
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.buildClassSerialDescriptor
@@ -53,7 +54,12 @@ internal object TextCrdtSerializer : KSerializer<TextCrdt> {
                 }
             }
 
-            val finalBase = baseSeq ?: seq ?: Fugue.empty()
+            val finalBase =
+                baseSeq
+                    ?: seq
+                    ?: throw SerializationException(
+                        "Invalid TextCrdt payload: missing 'sequence' or 'baseSequence' field.",
+                    )
             val finalDel = del ?: ReversibleDeletions.empty()
 
             TextCrdt(
