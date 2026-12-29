@@ -1,5 +1,7 @@
 package io.github.ptitjes.lava.core.text.crdt
 
+import io.github.ptitjes.lava.core.foundation.util.deterministicHash64
+import io.github.ptitjes.lava.core.foundation.util.splitMix64
 import kotlin.collections.iterator
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.Dot
@@ -55,16 +57,17 @@ public class AttributeMap<K, V : Quilted<V>>(
         }
     }
 
-    /** Order-independent 64-bit digest of all entries in this map. */
+    /** Order-independent deterministic 64-bit digest of all entries in this map. */
     public fun digest(): Long {
         if (entries.isEmpty()) return 0L
         var acc = 0L
         for ((k, v) in entries) {
-            val kh = k.hashCode().toLong() * 0x9E3779B97F4A7C15UL.toLong()
+            val kh = splitMix64(deterministicHash64(k))
             val vh =
-                if (v is StampedAttribute<*>) v.digest()
-                else v.hashCode().toLong() * 0xBF58476D1CE4E5B9UL.toLong()
-            acc = acc xor (kh + vh)
+                splitMix64(
+                    if (v is StampedAttribute<*>) v.digest() else deterministicHash64(v),
+                )
+            acc += splitMix64(kh xor (vh * 0x9E3779B97F4A7C15UL.toLong()))
         }
         return acc
     }

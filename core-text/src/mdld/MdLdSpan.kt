@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core.text.mdld
 
+import io.github.ptitjes.lava.core.foundation.util.splitMix64
 import io.github.ptitjes.lava.core.text.base.ExpandBehavior
 import io.github.ptitjes.lava.core.text.base.MarkdownSpan
 import io.github.ptitjes.lava.core.text.crdt.LWWRegister
@@ -55,7 +56,7 @@ public sealed interface MdLdSpan : Quilted<MdLdSpan>, MarkdownSpan<MdLdSpan> {
             mdSpan.collectAuthorLamports(into)
         }
 
-        override fun digest(): Long = mdSpan.digest()
+        override fun digest(): Long = splitMix64(mdSpan.digest() xor 0x1111111111111111L)
 
         override fun sliceSince(attributeLamports: Map<ReplicaId, Long>): MdLdSpan? =
             mdSpan.sliceSince(attributeLamports)?.let { Formatting(it) }
@@ -123,7 +124,7 @@ public sealed interface MdLdSpan : Quilted<MdLdSpan>, MarkdownSpan<MdLdSpan> {
             payloadRegister.recordAuthorLamport(into)
         }
 
-        override fun digest(): Long = payloadRegister.digest()
+        override fun digest(): Long = splitMix64(payloadRegister.digest() xor 0x2222222222222222L)
 
         override fun sliceSince(attributeLamports: Map<ReplicaId, Long>): MdLdSpan? =
             if (payloadRegister.isNewerThan(attributeLamports)) this else null

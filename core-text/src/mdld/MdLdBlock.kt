@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core.text.mdld
 
+import io.github.ptitjes.lava.core.foundation.util.splitMix64
 import io.github.ptitjes.lava.core.text.base.MarkdownBlock
 import io.github.ptitjes.lava.core.text.crdt.LWWRegister
 import io.github.ptitjes.lava.core.text.md.MdBlock
@@ -78,7 +79,9 @@ public data class MdLdBlock(
     }
 
     override fun digest(): Long =
-        markdown.digest() xor ldRegister.digest() xor prefixRegister.digest()
+        splitMix64(markdown.digest() xor 0x1111111111111111L) xor
+            splitMix64(ldRegister.digest() xor 0x2222222222222222L) xor
+            splitMix64(prefixRegister.digest() xor 0x3333333333333333L)
 
     override fun sliceSince(attributeLamports: Map<ReplicaId, Long>): MdLdBlock? {
         val slicedMd = markdown.sliceSince(attributeLamports)

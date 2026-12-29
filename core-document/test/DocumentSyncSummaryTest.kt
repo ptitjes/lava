@@ -113,6 +113,88 @@ val DocumentSyncSummaryTest by testSuite {
             store.close()
         }
 
+        test("recomputes and rewrites sidecar when digestVersion is legacy even with matching content hash.") {
+            val backingStore = InMemoryDurableStore()
+            val peerId = ReplicaId("peer-legacy-version")
+            val docId = DocId("doc-legacy-version")
+
+            val mdDoc = MdRichText(replicaId = peerId)
+            mdDoc.edit { insert(0, "# Legacy digest heading") }
+            val savedSnapshot = mdDoc.saveMd(backingStore, docId)
+            backingStore.write(
+                DurableStoreKeys.docMeta(docId),
+                DocumentMetadata(DocTypeIds.MARKDOWN),
+            )
+
+            // Inject legacy sidecar (digestVersion = 0) with matching contentByteSize & contentHash
+            val legacySummary =
+                savedSnapshot.syncSummary.copy(
+                    stateRoot = 0x123456789ABCDEF0L,
+                    digestVersion = DocSyncSummary.LEGACY_DIGEST_VERSION,
+                )
+            backingStore.write(DurableStoreKeys.docSyncSummary(docId), legacySummary)
+
+            val store = LavaDocumentStore(store = backingStore, peerId = peerId)
+            val recovered = assertNotNull(store.getSyncSummary(docId))
+
+            assertEquals(DocSyncSummary.CURRENT_DIGEST_VERSION, recovered.digestVersion)
+            assertEquals(savedSnapshot.syncSummary.stateRoot, recovered.stateRoot)
+            assertEquals(savedSnapshot.syncSummary, recovered)
+            val rewritten = backingStore.read(DurableStoreKeys.docSyncSummary(docId))
+            assertEquals(savedSnapshot.syncSummary, rewritten)
+
+            store.close()
+        }
+
+        test("recomputes and rewrites sidecar deserialized without digestVersion field.") {
+            val backingStore = InMemoryDurableStore()
+            val peerId = ReplicaId("peer-missing-version")
+            val docId = DocId("doc-missing-version")
+
+            val textDoc = Text(replicaId = peerId)
+            textDoc.edit { insert(0, "Legacy CBOR without digestVersion") }
+            val savedSnapshot = textDoc.save(backingStore, docId)
+            backingStore.write(
+                DurableStoreKeys.docMeta(docId),
+                DocumentMetadata(DocTypeIds.TEXT),
+            )
+
+            // Encode using a legacy schema omitting digestVersion (matches old on-disk CBOR)
+            @kotlinx.serialization.Serializable
+            data class LegacyDocSyncSummary(
+                val docTypeId: io.github.ptitjes.lava.core.foundation.DocTypeId,
+                val watermark: io.github.ptitjes.lava.core.foundation.sync.CausalWatermark,
+                val stateRoot: Long,
+                val contentByteSize: Long = 0L,
+                val contentHash: Long = 0L,
+            )
+            val legacyKey =
+                io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey(
+                    DurableStoreKeys.docSyncSummary(docId).path,
+                    LegacyDocSyncSummary.serializer(),
+                )
+            backingStore.write(
+                legacyKey,
+                LegacyDocSyncSummary(
+                    docTypeId = savedSnapshot.syncSummary.docTypeId,
+                    watermark = savedSnapshot.syncSummary.watermark,
+                    stateRoot = -999_999L,
+                    contentByteSize = savedSnapshot.syncSummary.contentByteSize,
+                    contentHash = savedSnapshot.syncSummary.contentHash,
+                ),
+            )
+
+            val store = LavaDocumentStore(store = backingStore, peerId = peerId)
+            val recovered = assertNotNull(store.getSyncSummary(docId))
+
+            assertEquals(DocSyncSummary.CURRENT_DIGEST_VERSION, recovered.digestVersion)
+            assertEquals(savedSnapshot.syncSummary.stateRoot, recovered.stateRoot)
+            val rewritten = backingStore.read(DurableStoreKeys.docSyncSummary(docId))
+            assertEquals(savedSnapshot.syncSummary, rewritten)
+
+            store.close()
+        }
+
         test("recomputes and rewrites sidecar on contentHash mismatch.") {
             val backingStore = InMemoryDurableStore()
             val peerId = ReplicaId("peer-hash-mismatch")

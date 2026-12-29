@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core.text.md
 
+import io.github.ptitjes.lava.core.foundation.util.splitMix64
 import io.github.ptitjes.lava.core.text.base.MarkdownBlock
 import io.github.ptitjes.lava.core.text.crdt.LWWRegister
 import kotlinx.serialization.Serializable
@@ -104,7 +105,9 @@ public data class MdBlock(
         wrappersRegister.recordAuthorLamport(into)
     }
 
-    override fun digest(): Long = kindRegister.digest() xor wrappersRegister.digest()
+    override fun digest(): Long =
+        splitMix64(kindRegister.digest() xor 0x1111111111111111L) xor
+            splitMix64(wrappersRegister.digest() xor 0x2222222222222222L)
 
     override fun sliceSince(attributeLamports: Map<ReplicaId, Long>): MdBlock? {
         val kindNewer = kindRegister.isNewerThan(attributeLamports)

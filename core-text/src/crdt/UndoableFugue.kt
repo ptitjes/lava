@@ -1,6 +1,8 @@
 package io.github.ptitjes.lava.core.text.crdt
 
 import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
+import io.github.ptitjes.lava.core.foundation.util.deterministicHash64
+import io.github.ptitjes.lava.core.foundation.util.splitMix64
 import io.github.ptitjes.lava.core.text.internals.BTreeBaseTextRope
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.Dot
@@ -353,18 +355,25 @@ internal constructor(
 
     override fun causalFloor(): VersionVector = baseSequence.causalFloor()
 
-    /** Order-independent 64-bit digest of all [FugueOp.Compact] operations in [baseSequence]. */
+    /**
+     * Order-independent deterministic 64-bit digest of all [FugueOp.Compact] operations in
+     * [baseSequence].
+     */
     public fun compactDigest(): Long {
         var acc = 0L
         for (op in baseSequence.operations()) {
             if (op is FugueOp.Compact) {
-                var h = op.id.hashCode().toLong() * 0x9E3779B97F4A7C15UL.toLong()
+                var posAcc = 0L
                 for ((k, v) in op.positions) {
-                    val kh = k.hashCode().toLong() * 0xBF58476D1CE4E5B9UL.toLong()
-                    val vh = v.hashCode().toLong() * 0x94D049BB133111EBUL.toLong()
-                    h = h xor (kh + vh)
+                    val kh = splitMix64(deterministicHash64(k))
+                    val vh = splitMix64(deterministicHash64(v))
+                    posAcc += splitMix64(kh xor (vh * 0x9E3779B97F4A7C15UL.toLong()))
                 }
-                acc = acc xor h
+                acc += deterministicHash64 {
+                    updateFugueId(op.id)
+                    updateInt(op.positions.size)
+                    updateLong(posAcc)
+                }
             }
         }
         return acc
