@@ -863,6 +863,7 @@ internal class KeyedQuilter<K>(
                                 inFlightSyncRequests.remove(requestKey)
                             }
                             updateSummaryLocked(msg.key, res.summary)
+                            val currentLocalRoot = localSummaries[msg.key]?.stateRoot
                             if (res.changed) {
                                 noopRecoveryStates.remove(requestKey)
                                 dirtyDeliveredKeys.add(msg.key)
@@ -878,13 +879,23 @@ internal class KeyedQuilter<K>(
                                         localRoot = expectedEntry.localStateRoot,
                                         remoteRoot = expectedEntry.remoteStateRoot,
                                     )
-                                if (msg.isFullState || expectedEntry.isFullStateFallback) {
-                                    noopRecoveryStates[requestKey] =
-                                        NoopRecoveryState(
-                                            roots = roots,
-                                            noopSliceCount = config.maxNoopSlicesBeforeFullSync,
-                                            fullSyncAttempted = true,
-                                        )
+                                if (currentLocalRoot != expectedEntry.localStateRoot) {
+                                    if (noopRecoveryStates[requestKey]?.roots == roots) {
+                                        noopRecoveryStates.remove(requestKey)
+                                    }
+                                } else if (msg.isFullState || expectedEntry.isFullStateFallback) {
+                                    if (
+                                        sender in seam.peers.value &&
+                                            (config.maxNoopSlicesBeforeFullSync > 0 ||
+                                                expectedEntry.isFullStateFallback)
+                                    ) {
+                                        noopRecoveryStates[requestKey] =
+                                            NoopRecoveryState(
+                                                roots = roots,
+                                                noopSliceCount = config.maxNoopSlicesBeforeFullSync,
+                                                fullSyncAttempted = true,
+                                            )
+                                    }
                                 } else if (
                                     config.maxNoopSlicesBeforeFullSync > 0 &&
                                         sender in seam.peers.value

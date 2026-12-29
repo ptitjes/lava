@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.core.sync
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.di.createTestCoreGraph
 import io.github.ptitjes.lava.core.document.DocTypeIds
+import io.github.ptitjes.lava.core.document.DocumentLease
 import io.github.ptitjes.lava.core.foundation.AccessRole
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
@@ -91,6 +92,8 @@ val WatermarkMaskRecoveryTest by testSuite {
             val loomB = InMemoryMeshLoom(PeerId("peer-fmt-b"))
             val wsA = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-fmt-a", loom = loomA)
             val wsB = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-fmt-b", loom = loomB)
+            var leaseA: DocumentLease? = null
+            var leaseB: DocumentLease? = null
 
             try {
                 val identA = wsA.identityStore.getOrCreateIdentity()
@@ -108,7 +111,7 @@ val WatermarkMaskRecoveryTest by testSuite {
                     docTypeId = DocTypeIds.Markdown,
                 )
 
-                val leaseA = wsA.documentStore.acquireLease(docId, DocTypeIds.Markdown)
+                leaseA = wsA.documentStore.acquireLease(docId, DocTypeIds.Markdown)
                 val docA = leaseA.document as MdRichText
                 docA.edit(coalesce = false) {
                     insert(0, "Bahhh badaboum !")
@@ -125,7 +128,7 @@ val WatermarkMaskRecoveryTest by testSuite {
                     docTypeId = DocTypeIds.Markdown,
                 )
 
-                val leaseB = wsB.documentStore.acquireLease(docId, DocTypeIds.Markdown)
+                leaseB = wsB.documentStore.acquireLease(docId, DocTypeIds.Markdown)
                 val docB = leaseB.document as MdRichText
                 until(10.seconds) { docB.currentView.text() == "Bahhh badaboum !" }
 
@@ -181,10 +184,9 @@ val WatermarkMaskRecoveryTest by testSuite {
                     docB.currentState.causalWatermark().stateRoot(),
                 )
                 assertFalse(ReplicaId("") in docB.currentState.causalWatermark().attributeLamports)
-
-                leaseA.release()
-                leaseB.release()
             } finally {
+                leaseA?.release()
+                leaseB?.release()
                 wsA.close()
                 wsB.close()
                 InMemoryMeshLoom.reset()
