@@ -1526,10 +1526,27 @@ val KeyedQuilterTest by testSuite {
                     )
                 }
 
-                // Targeted lookups still ran across rounds once prior in-flight entries cleared
+                // KeyDigestRequest still ran across rounds, while per-key SyncRequests escalated once
+                // from 2 incremental no-op slices to 1 full-state request (watermark = null) and stopped.
                 assertEquals(expectedIntervals.size + 1, sendCount { it is KeyedQuiltMessage.KeyDigestRequest })
-                assertEquals(expectedIntervals.size + 1, sendCount { it is KeyedQuiltMessage.SyncRequest && it.key == "catalog" })
-                assertEquals(expectedIntervals.size + 1, sendCount { it is KeyedQuiltMessage.SyncRequest && it.key == "doc:1" })
+                val catalogReqs =
+                    seam.sends
+                        .filter { (peer, _) -> peer == remotePeerA }
+                        .map { decodeMuxMessage(it.second) }
+                        .filterIsInstance<KeyedQuiltMessage.SyncRequest<String>>()
+                        .filter { it.key == "catalog" }
+                val docReqs =
+                    seam.sends
+                        .filter { (peer, _) -> peer == remotePeerA }
+                        .map { decodeMuxMessage(it.second) }
+                        .filterIsInstance<KeyedQuiltMessage.SyncRequest<String>>()
+                        .filter { it.key == "doc:1" }
+                assertEquals(3, catalogReqs.size)
+                assertTrue(catalogReqs[0].watermark != null && catalogReqs[1].watermark != null)
+                assertEquals(null, catalogReqs[2].watermark)
+                assertEquals(3, docReqs.size)
+                assertTrue(docReqs[0].watermark != null && docReqs[1].watermark != null)
+                assertEquals(null, docReqs[2].watermark)
 
                 // A root-only mismatch (no inline mismatch, no in-flight SyncRequest) must also NOT reset backoff
                 val rootOnlyMismatch = KeyedQuiltMessage.CollectionDigest<String>(
@@ -1881,6 +1898,424 @@ val KeyedQuilterTest by testSuite {
                 delay(50.milliseconds)
 
                 assertEquals(1, mergedKeys.count { it == "doc:target" })
+            } finally {
+                quilter.close()
+                scope.cancel()
+            }
+        }
+    }
+
+    testSuite("No-op slice full-state escalation") {
+        @OptIn(ExperimentalCoroutinesApi::class)
+        test("escalates to a single full-state SyncRequest on the second consecutive no-op slice and not the first.") {
+            val scheduler = TestCoroutineScheduler()
+            val dispatcher = StandardTestDispatcher(scheduler)
+            val scope = CoroutineScope(SupervisorJob() + dispatcher)
+            val selfId = PeerId("peer-self")
+            val remotePeer = PeerId("peer-remote")
+            val seam = RecordingSeam(selfId = selfId, initialPeers = setOf(selfId, remotePeer))
+            val mux = MuxSeam(seam, scope)
+            val store = TestEntityStore(priorities = mapOf("doc:1" to 2))
+            store.putLocal("doc:1", "local-1", ReplicaId("self"), 1L)
+
+            val quilter =
+                KeyedQuilter(
+                    selfReplicaId = ReplicaId("self"),
+                    muxSeam = mux,
+                    keySerializer = String.serializer(),
+                    provider = store,
+                    scope = scope,
+                    dispatcher = dispatcher,
+                    config = KeyedQuilterConfig(
+                        maxNoopSlicesBeforeFullSync = 2,
+                        antiEntropyInterval = 1.hours,
+                        deliveredGossipInterval = 1.hours,
+                        ackBatchInterval = 1.hours,
+                    ),
+                )
+            try {
+                fun docSyncReqs() =
+                    seam.sends
+                        .filter { (peer, _) -> peer == remotePeer }
+                        .map { decodeMuxMessage(it.second) }
+                        .filterIsInstance<KeyedQuiltMessage.SyncRequest<String>>()
+                        .filter { it.key == "doc:1" }
+
+                val emptySlice = LavaCbor.encodeToByteArray(TestSetState.serializer(), TestSetState())
+                val keyDigest = KeyedQuiltMessage.KeyDigest(
+                    summaries = mapOf("doc:1" to KeyDigestSummary(priority = 2, stateRoot = 9001L)),
+                )
+                val noopSlice = KeyedQuiltMessage.SyncResponse(
+                    key = "doc:1",
+                    priority = 2,
+                    payload = emptySlice,
+                    isFullState = false,
+                )
+
+                scheduler.runCurrent()
+
+                // First mismatched digest -> incremental SyncRequest #1
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(keyDigest), remotePeer))
+                scheduler.runCurrent()
+                assertEquals(1, docSyncReqs().size)
+                assertTrue(docSyncReqs()[0].watermark != null)
+
+                // First no-op slice must NOT escalate yet (maxNoopSlicesBeforeFullSync = 2)
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(noopSlice), remotePeer))
+                scheduler.runCurrent()
+                assertEquals(1, docSyncReqs().size)
+
+                // Second mismatched digest -> incremental SyncRequest #2
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(keyDigest), remotePeer))
+                scheduler.runCurrent()
+                assertEquals(2, docSyncReqs().size)
+                assertTrue(docSyncReqs()[1].watermark != null)
+
+                // Second consecutive no-op slice escalates immediately to full-state SyncRequest(watermark = null)
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(noopSlice), remotePeer))
+                scheduler.runCurrent()
+                assertEquals(3, docSyncReqs().size)
+                assertEquals(null, docSyncReqs()[2].watermark)
+            } finally {
+                quilter.close()
+                scope.cancel()
+            }
+        }
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        test("converges on the escalated full-state SyncResponse and clears recovery state.") {
+            val scheduler = TestCoroutineScheduler()
+            val dispatcher = StandardTestDispatcher(scheduler)
+            val scope = CoroutineScope(SupervisorJob() + dispatcher)
+            val selfId = PeerId("peer-self")
+            val remotePeer = PeerId("peer-remote")
+            val seam = RecordingSeam(selfId = selfId, initialPeers = setOf(selfId, remotePeer))
+            val mux = MuxSeam(seam, scope)
+            val store = TestEntityStore(priorities = mapOf("doc:1" to 2))
+            store.putLocal("doc:1", "local-1", ReplicaId("self"), 1L)
+
+            val quilter =
+                KeyedQuilter(
+                    selfReplicaId = ReplicaId("self"),
+                    muxSeam = mux,
+                    keySerializer = String.serializer(),
+                    provider = store,
+                    scope = scope,
+                    dispatcher = dispatcher,
+                    config = KeyedQuilterConfig(
+                        maxNoopSlicesBeforeFullSync = 2,
+                        antiEntropyInterval = 1.hours,
+                        deliveredGossipInterval = 1.hours,
+                        ackBatchInterval = 1.hours,
+                    ),
+                )
+            try {
+                fun docSyncReqs() =
+                    seam.sends
+                        .filter { (peer, _) -> peer == remotePeer }
+                        .map { decodeMuxMessage(it.second) }
+                        .filterIsInstance<KeyedQuiltMessage.SyncRequest<String>>()
+                        .filter { it.key == "doc:1" }
+
+                val emptySlice = LavaCbor.encodeToByteArray(TestSetState.serializer(), TestSetState())
+                val keyDigest = KeyedQuiltMessage.KeyDigest(
+                    summaries = mapOf("doc:1" to KeyDigestSummary(priority = 2, stateRoot = 9002L)),
+                )
+                val noopSlice = KeyedQuiltMessage.SyncResponse(
+                    key = "doc:1",
+                    priority = 2,
+                    payload = emptySlice,
+                    isFullState = false,
+                )
+
+                scheduler.runCurrent()
+
+                // Two consecutive no-op slices trigger full-state fallback
+                repeat(2) {
+                    seam.incomingChannel.send(Swatch(encodeMuxMessage(keyDigest), remotePeer))
+                    scheduler.runCurrent()
+                    seam.incomingChannel.send(Swatch(encodeMuxMessage(noopSlice), remotePeer))
+                    scheduler.runCurrent()
+                }
+                assertEquals(3, docSyncReqs().size)
+                assertEquals(null, docSyncReqs()[2].watermark)
+
+                // Reply to full-state request with missing state -> converges and clears recovery state
+                val fullPayload = LavaCbor.encodeToByteArray(
+                    TestSetState.serializer(),
+                    TestSetState(setOf("local-1", "remote-missing"), mapOf("self" to 1L, "remote" to 1L)),
+                )
+                seam.incomingChannel.send(
+                    Swatch(
+                        encodeMuxMessage(
+                            KeyedQuiltMessage.SyncResponse(
+                                key = "doc:1",
+                                priority = 2,
+                                payload = fullPayload,
+                                isFullState = true,
+                            ),
+                        ),
+                        remotePeer,
+                    ),
+                )
+                scheduler.runCurrent()
+                assertEquals(setOf("local-1", "remote-missing"), store.get("doc:1").items)
+
+                // Recovery state was cleared, so a new mismatch starts fresh with incremental slice (not suppressed)
+                val nextDigest = KeyedQuiltMessage.KeyDigest(
+                    summaries = mapOf("doc:1" to KeyDigestSummary(priority = 2, stateRoot = 9003L)),
+                )
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(nextDigest), remotePeer))
+                scheduler.runCurrent()
+                assertEquals(4, docSyncReqs().size)
+                assertTrue(docSyncReqs()[3].watermark != null)
+            } finally {
+                quilter.close()
+                scope.cancel()
+            }
+        }
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        test("stops escalating after an unchanged full-state SyncResponse for the same mismatched roots.") {
+            val scheduler = TestCoroutineScheduler()
+            val dispatcher = StandardTestDispatcher(scheduler)
+            val scope = CoroutineScope(SupervisorJob() + dispatcher)
+            val selfId = PeerId("peer-self")
+            val remotePeer = PeerId("peer-remote")
+            val seam = RecordingSeam(selfId = selfId, initialPeers = setOf(selfId, remotePeer))
+            val mux = MuxSeam(seam, scope)
+            val store = TestEntityStore(priorities = mapOf("doc:1" to 2))
+            store.putLocal("doc:1", "local-1", ReplicaId("self"), 1L)
+
+            val quilter =
+                KeyedQuilter(
+                    selfReplicaId = ReplicaId("self"),
+                    muxSeam = mux,
+                    keySerializer = String.serializer(),
+                    provider = store,
+                    scope = scope,
+                    dispatcher = dispatcher,
+                    config = KeyedQuilterConfig(
+                        maxNoopSlicesBeforeFullSync = 2,
+                        antiEntropyInterval = 1.hours,
+                        deliveredGossipInterval = 1.hours,
+                        ackBatchInterval = 1.hours,
+                        syncRequestTimeout = 1.seconds,
+                    ),
+                )
+            try {
+                fun docSyncReqs() =
+                    seam.sends
+                        .filter { (peer, _) -> peer == remotePeer }
+                        .map { decodeMuxMessage(it.second) }
+                        .filterIsInstance<KeyedQuiltMessage.SyncRequest<String>>()
+                        .filter { it.key == "doc:1" }
+
+                val emptyPayload = LavaCbor.encodeToByteArray(TestSetState.serializer(), TestSetState())
+                val keyDigest = KeyedQuiltMessage.KeyDigest(
+                    summaries = mapOf("doc:1" to KeyDigestSummary(priority = 2, stateRoot = 9004L)),
+                )
+                val noopSlice = KeyedQuiltMessage.SyncResponse(
+                    key = "doc:1",
+                    priority = 2,
+                    payload = emptyPayload,
+                    isFullState = false,
+                )
+                val noopFull = KeyedQuiltMessage.SyncResponse(
+                    key = "doc:1",
+                    priority = 2,
+                    payload = emptyPayload,
+                    isFullState = true,
+                )
+
+                scheduler.runCurrent()
+
+                // Two consecutive no-op slices trigger one full-state fallback
+                repeat(2) {
+                    seam.incomingChannel.send(Swatch(encodeMuxMessage(keyDigest), remotePeer))
+                    scheduler.runCurrent()
+                    seam.incomingChannel.send(Swatch(encodeMuxMessage(noopSlice), remotePeer))
+                    scheduler.runCurrent()
+                }
+                assertEquals(3, docSyncReqs().size)
+                assertEquals(null, docSyncReqs()[2].watermark)
+
+                // Unchanged full-state response exhausts recovery for this exact (localRoot, remoteRoot)
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(noopFull), remotePeer))
+                scheduler.runCurrent()
+
+                // Even after syncRequestTimeout elapses, repeated digests for the same roots send nothing further
+                repeat(3) {
+                    scheduler.advanceTimeBy(2.seconds)
+                    scheduler.runCurrent()
+                    seam.incomingChannel.send(Swatch(encodeMuxMessage(keyDigest), remotePeer))
+                    scheduler.runCurrent()
+                }
+                assertEquals(3, docSyncReqs().size)
+            } finally {
+                quilter.close()
+                scope.cancel()
+            }
+        }
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        test("resets recovery exhaustion when remoteRoot changes, localRoot changes, or the peer reconnects.") {
+            val scheduler = TestCoroutineScheduler()
+            val dispatcher = StandardTestDispatcher(scheduler)
+            val scope = CoroutineScope(SupervisorJob() + dispatcher)
+            val selfId = PeerId("peer-self")
+            val remotePeer = PeerId("peer-remote")
+            val seam = RecordingSeam(selfId = selfId, initialPeers = setOf(selfId, remotePeer))
+            val mux = MuxSeam(seam, scope)
+            val store = TestEntityStore(priorities = mapOf("doc:1" to 2))
+            store.putLocal("doc:1", "local-1", ReplicaId("self"), 1L)
+
+            val quilter =
+                KeyedQuilter(
+                    selfReplicaId = ReplicaId("self"),
+                    muxSeam = mux,
+                    keySerializer = String.serializer(),
+                    provider = store,
+                    scope = scope,
+                    dispatcher = dispatcher,
+                    config = KeyedQuilterConfig(
+                        maxNoopSlicesBeforeFullSync = 2,
+                        antiEntropyInterval = 1.hours,
+                        deliveredGossipInterval = 1.hours,
+                        ackBatchInterval = 1.hours,
+                    ),
+                )
+            try {
+                fun docSyncReqs() =
+                    seam.sends
+                        .filter { (peer, _) -> peer == remotePeer }
+                        .map { decodeMuxMessage(it.second) }
+                        .filterIsInstance<KeyedQuiltMessage.SyncRequest<String>>()
+                        .filter { it.key == "doc:1" }
+
+                val emptyPayload = LavaCbor.encodeToByteArray(TestSetState.serializer(), TestSetState())
+                val noopSlice = KeyedQuiltMessage.SyncResponse("doc:1", 2, emptyPayload, isFullState = false)
+                val noopFull = KeyedQuiltMessage.SyncResponse("doc:1", 2, emptyPayload, isFullState = true)
+
+                suspend fun exhaustForRemoteRoot(remoteRoot: Long) {
+                    val digest = KeyedQuiltMessage.KeyDigest(
+                        summaries = mapOf("doc:1" to KeyDigestSummary(priority = 2, stateRoot = remoteRoot)),
+                    )
+                    repeat(2) {
+                        seam.incomingChannel.send(Swatch(encodeMuxMessage(digest), remotePeer))
+                        scheduler.runCurrent()
+                        seam.incomingChannel.send(Swatch(encodeMuxMessage(noopSlice), remotePeer))
+                        scheduler.runCurrent()
+                    }
+                    seam.incomingChannel.send(Swatch(encodeMuxMessage(noopFull), remotePeer))
+                    scheduler.runCurrent()
+                }
+
+                scheduler.runCurrent()
+
+                // Exhaust for (local-1, 100L)
+                exhaustForRemoteRoot(100L)
+                assertEquals(3, docSyncReqs().size)
+
+                // 1. remoteRoot changes -> resets exhaustion and sends a new incremental SyncRequest
+                exhaustForRemoteRoot(200L)
+                assertEquals(6, docSyncReqs().size)
+                assertTrue(docSyncReqs()[3].watermark != null)
+                assertTrue(docSyncReqs()[4].watermark != null)
+                assertEquals(null, docSyncReqs()[5].watermark)
+
+                // 2. localRoot changes -> resets exhaustion even for the same remoteRoot 200L
+                val localDelta = store.putLocal("doc:1", "local-2", ReplicaId("self"), 2L)
+                quilter.apply("doc:1", localDelta)
+                scheduler.runCurrent()
+                exhaustForRemoteRoot(200L)
+                assertEquals(9, docSyncReqs().size)
+                assertTrue(docSyncReqs()[6].watermark != null)
+                assertTrue(docSyncReqs()[7].watermark != null)
+                assertEquals(null, docSyncReqs()[8].watermark)
+
+                // 3. Peer disconnect & reconnect -> clears exhaustion even for identical (local-2, 200L)
+                seam.peersFlow.value = setOf(selfId)
+                scheduler.runCurrent()
+                seam.peersFlow.value = setOf(selfId, remotePeer)
+                scheduler.runCurrent()
+                exhaustForRemoteRoot(200L)
+                assertEquals(12, docSyncReqs().size)
+                assertTrue(docSyncReqs()[9].watermark != null)
+                assertTrue(docSyncReqs()[10].watermark != null)
+                assertEquals(null, docSyncReqs()[11].watermark)
+            } finally {
+                quilter.close()
+                scope.cancel()
+            }
+        }
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        test("does not reset anti-entropy backoff on no-op slices, escalation, or unchanged full-state responses.") {
+            val scheduler = TestCoroutineScheduler()
+            val dispatcher = StandardTestDispatcher(scheduler)
+            val scope = CoroutineScope(SupervisorJob() + dispatcher)
+            val selfId = PeerId("peer-self")
+            val remotePeer = PeerId("peer-remote")
+            val seam = RecordingSeam(selfId = selfId, initialPeers = setOf(selfId, remotePeer))
+            val mux = MuxSeam(seam, scope)
+            val store = TestEntityStore(priorities = mapOf("doc:1" to 2))
+            store.putLocal("doc:1", "local-1", ReplicaId("self"), 1L)
+
+            val quilter =
+                KeyedQuilter(
+                    selfReplicaId = ReplicaId("self"),
+                    muxSeam = mux,
+                    keySerializer = String.serializer(),
+                    provider = store,
+                    scope = scope,
+                    dispatcher = dispatcher,
+                    config = KeyedQuilterConfig(
+                        maxNoopSlicesBeforeFullSync = 2,
+                        antiEntropyInterval = 500.milliseconds,
+                        maxAntiEntropyInterval = 30.seconds,
+                        deliveredGossipInterval = 1.hours,
+                        ackBatchInterval = 1.hours,
+                    ),
+                )
+            try {
+                fun digestCount() =
+                    seam.broadcasts.count { decodeMuxMessage(it) is KeyedQuiltMessage.CollectionDigest }
+
+                val emptyPayload = LavaCbor.encodeToByteArray(TestSetState.serializer(), TestSetState())
+                val keyDigest = KeyedQuiltMessage.KeyDigest(
+                    summaries = mapOf("doc:1" to KeyDigestSummary(priority = 2, stateRoot = 9999L)),
+                )
+                val noopSlice = KeyedQuiltMessage.SyncResponse("doc:1", 2, emptyPayload, isFullState = false)
+                val noopFull = KeyedQuiltMessage.SyncResponse("doc:1", 2, emptyPayload, isFullState = true)
+
+                // Initial broadcast at t = 0
+                scheduler.runCurrent()
+                assertEquals(1, digestCount())
+
+                // Let backoff grow: 500ms -> 1s -> 2s (now next interval is 4s)
+                scheduler.advanceTimeBy(500.milliseconds + 1.seconds + 2.seconds)
+                scheduler.runCurrent()
+                assertEquals(4, digestCount())
+
+                // Trigger 2 no-op slices (causing full-state escalation) + unchanged full-state response
+                repeat(2) {
+                    seam.incomingChannel.send(Swatch(encodeMuxMessage(keyDigest), remotePeer))
+                    scheduler.runCurrent()
+                    seam.incomingChannel.send(Swatch(encodeMuxMessage(noopSlice), remotePeer))
+                    scheduler.runCurrent()
+                }
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(noopFull), remotePeer))
+                scheduler.runCurrent()
+
+                // None of those events may trigger an immediate broadcast or reset the 4s backoff interval
+                assertEquals(4, digestCount())
+                scheduler.advanceTimeBy(3999.milliseconds)
+                scheduler.runCurrent()
+                assertEquals(4, digestCount())
+                scheduler.advanceTimeBy(1.milliseconds)
+                scheduler.runCurrent()
+                assertEquals(5, digestCount())
             } finally {
                 quilter.close()
                 scope.cancel()

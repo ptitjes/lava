@@ -19,4 +19,5 @@ internal data class KeyedQuilterConfig(
     public val maxPendingInboundEntries: Int = 256,
     public val maxConcurrentOutboundSyncs: Int = 4,
     public val maxConcurrentInboundSyncs: Int = 4,
+    public val maxNoopSlicesBeforeFullSync: Int = 2,
 )

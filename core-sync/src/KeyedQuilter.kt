@@ -109,10 +109,25 @@ internal class KeyedQuilter<K>(
     private var collectionRoot: Long = 0L
 
     // In-flight outbound SyncRequest tracking by (PeerId, K) with unique token
-    private data class InFlightSyncRequest(val token: Long, val mark: TimeMark)
+    private data class InFlightSyncRequest(
+        val token: Long,
+        val mark: TimeMark,
+        val localStateRoot: Long?,
+        val remoteStateRoot: Long?,
+        val isFullStateFallback: Boolean = false,
+    )
+
+    private data class MismatchedRoots(val localRoot: Long, val remoteRoot: Long)
+
+    private data class NoopRecoveryState(
+        val roots: MismatchedRoots,
+        val noopSliceCount: Int = 0,
+        val fullSyncAttempted: Boolean = false,
+    )
 
     private var nextSyncRequestToken = 0L
     private val inFlightSyncRequests = mutableMapOf<Pair<PeerId, K>, InFlightSyncRequest>()
+    private val noopRecoveryStates = mutableMapOf<Pair<PeerId, K>, NoopRecoveryState>()
 
     // Per-key lock to serialize decodeAndMerge/summary updates and prevent summary regression
     private class KeyLockEntry(val mutex: Mutex = Mutex(), var users: Int = 0)
@@ -258,6 +273,7 @@ internal class KeyedQuilter<K>(
                 val remotePeers = livePeers.filter { it != seam.selfId }.toSet()
                 stateMutex.withLock {
                     inFlightSyncRequests.keys.retainAll { (peer, _) -> peer in livePeers }
+                    noopRecoveryStates.keys.retainAll { (peer, _) -> peer in livePeers }
                     val newPeers = remotePeers - lastConnectedRemotePeers
                     lastConnectedRemotePeers = remotePeers
                     if (newPeers.isNotEmpty()) {
@@ -658,19 +674,36 @@ internal class KeyedQuilter<K>(
         key: K,
         priority: Int,
         watermark: CausalWatermark?,
+        remoteStateRoot: Long? = null,
     ) {
         val shouldEnqueue = stateMutex.withLock {
+            val requestKey = sender to key
             if (sender !in seam.peers.value) {
-                inFlightSyncRequests.remove(sender to key)
+                inFlightSyncRequests.remove(requestKey)
+                noopRecoveryStates.remove(requestKey)
                 return@withLock false
             }
-            val entry = inFlightSyncRequests[sender to key]
+            val localRoot = localSummaries[key]?.stateRoot
+            if (remoteStateRoot != null && localRoot != null) {
+                val roots = MismatchedRoots(localRoot = localRoot, remoteRoot = remoteStateRoot)
+                val recovery = noopRecoveryStates[requestKey]
+                if (recovery != null) {
+                    if (recovery.roots != roots) {
+                        noopRecoveryStates.remove(requestKey)
+                    } else if (recovery.fullSyncAttempted) {
+                        return@withLock false
+                    }
+                }
+            }
+            val entry = inFlightSyncRequests[requestKey]
             val isExpired = entry == null || entry.mark.elapsedNow() >= config.syncRequestTimeout
             if (isExpired) {
-                inFlightSyncRequests[sender to key] =
+                inFlightSyncRequests[requestKey] =
                     InFlightSyncRequest(
                         token = nextSyncRequestToken++,
                         mark = TimeSource.Monotonic.markNow(),
+                        localStateRoot = localRoot,
+                        remoteStateRoot = remoteStateRoot,
                     )
                 true
             } else {
@@ -708,6 +741,7 @@ internal class KeyedQuilter<K>(
                     key = key,
                     priority = remoteSummary.priority,
                     watermark = local?.watermark,
+                    remoteStateRoot = remoteSummary.stateRoot,
                 )
             }
         }
@@ -767,6 +801,7 @@ internal class KeyedQuilter<K>(
                     key = key,
                     priority = remoteSummary.priority,
                     watermark = localSummary?.watermark,
+                    remoteStateRoot = remoteSummary.stateRoot,
                 )
             }
         }
@@ -814,20 +849,93 @@ internal class KeyedQuilter<K>(
                 ) {
                     return@enqueueInboundSync
                 }
+                var shouldEscalateToFullSync = false
                 val outcome =
                     withKeyLock(msg.key) {
                         val binding = provider.openBinding(msg.key) ?: return@withKeyLock null
                         val res = binding.use { it.decodeAndMerge(msg.payload) }
                         stateMutex.withLock {
+                            val requestKey = sender to msg.key
+                            val matchesInFlight =
+                                expectedEntry != null &&
+                                    inFlightSyncRequests[requestKey]?.token == expectedEntry.token
+                            if (matchesInFlight) {
+                                inFlightSyncRequests.remove(requestKey)
+                            }
                             updateSummaryLocked(msg.key, res.summary)
                             if (res.changed) {
+                                noopRecoveryStates.remove(requestKey)
                                 dirtyDeliveredKeys.add(msg.key)
                                 deliveredGossipSignal.trySend(Unit)
                                 resetAntiEntropyLocked()
+                            } else if (
+                                matchesInFlight &&
+                                    expectedEntry.localStateRoot != null &&
+                                    expectedEntry.remoteStateRoot != null
+                            ) {
+                                val roots =
+                                    MismatchedRoots(
+                                        localRoot = expectedEntry.localStateRoot,
+                                        remoteRoot = expectedEntry.remoteStateRoot,
+                                    )
+                                if (msg.isFullState || expectedEntry.isFullStateFallback) {
+                                    noopRecoveryStates[requestKey] =
+                                        NoopRecoveryState(
+                                            roots = roots,
+                                            noopSliceCount = config.maxNoopSlicesBeforeFullSync,
+                                            fullSyncAttempted = true,
+                                        )
+                                } else if (
+                                    config.maxNoopSlicesBeforeFullSync > 0 &&
+                                        sender in seam.peers.value
+                                ) {
+                                    val prev = noopRecoveryStates[requestKey]
+                                    if (!(prev?.roots == roots && prev.fullSyncAttempted)) {
+                                        val count =
+                                            (if (prev?.roots == roots) prev.noopSliceCount else 0) +
+                                                1
+                                        if (count >= config.maxNoopSlicesBeforeFullSync) {
+                                            noopRecoveryStates[requestKey] =
+                                                NoopRecoveryState(
+                                                    roots = roots,
+                                                    noopSliceCount = count,
+                                                    fullSyncAttempted = true,
+                                                )
+                                            inFlightSyncRequests[requestKey] =
+                                                InFlightSyncRequest(
+                                                    token = nextSyncRequestToken++,
+                                                    mark = TimeSource.Monotonic.markNow(),
+                                                    localStateRoot = roots.localRoot,
+                                                    remoteStateRoot = roots.remoteRoot,
+                                                    isFullStateFallback = true,
+                                                )
+                                            shouldEscalateToFullSync = true
+                                        } else {
+                                            noopRecoveryStates[requestKey] =
+                                                NoopRecoveryState(
+                                                    roots = roots,
+                                                    noopSliceCount = count,
+                                                    fullSyncAttempted = false,
+                                                )
+                                        }
+                                    }
+                                }
                             }
                         }
                         res
                     } ?: return@enqueueInboundSync
+                if (shouldEscalateToFullSync) {
+                    enqueueOutboundSync(msg.priority) {
+                        sendMessage(
+                            sender,
+                            KeyedQuiltMessage.SyncRequest(
+                                key = msg.key,
+                                priority = msg.priority,
+                                watermark = null,
+                            ),
+                        )
+                    }
+                }
                 if (outcome.changed) {
                     onInboundMerged?.invoke(sender, msg.key, null, msg.signature)
                 }
