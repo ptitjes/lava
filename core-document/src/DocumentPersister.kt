@@ -273,7 +273,10 @@ internal class DocumentPersister(
             val docId = context.docId
             val docTypeId = context.docTypeId
 
-            val previousWatermark = store.read(DurableStoreKeys.docSyncSummary(docId))?.watermark
+            val previousWatermark = runSuspendCatching {
+                store.read(DurableStoreKeys.docSyncSummary(docId))?.watermark
+            }
+                .getOrNull()
 
             // Save to DurableStore with single serialization pass
             val saveResult = runSuspendCatching {

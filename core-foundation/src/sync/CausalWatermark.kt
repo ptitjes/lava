@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core.foundation.sync
 
+import io.github.ptitjes.lava.core.foundation.util.fnv1a64
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
@@ -81,7 +82,7 @@ private fun hashReplicaMap(map: Map<ReplicaId, Long>, seed: Long): Long {
     if (map.isEmpty()) return 0L
     var acc = 0L
     for ((replicaId, seq) in map) {
-        val h1 = splitMix64(replicaId.value.hashCode().toLong() xor seed)
+        val h1 = splitMix64(fnv1a64(replicaId.value.encodeToByteArray()) xor seed)
         val h2 = splitMix64(seq)
         acc = acc xor splitMix64(h1 xor (h2 * 0x9E3779B97F4A7C15UL.toLong()))
     }

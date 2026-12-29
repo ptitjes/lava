@@ -116,11 +116,21 @@ public interface SettingsStore : AutoCloseable {
 
     public suspend fun encodeState(): ByteArray
 
+    public suspend fun encodeStateWithWatermark(): Pair<ByteArray, CausalWatermark> =
+        encodeState() to causalWatermark()
+
     public suspend fun causalWatermark(): CausalWatermark = CausalWatermark()
 
     public suspend fun causalFloor(): VersionVector = VersionVector.EMPTY
 
     public suspend fun applyRemoteState(bytes: ByteArray)
+
+    public suspend fun applyRemoteStateWithSummary(
+        bytes: ByteArray,
+    ): Pair<Boolean, CausalWatermark> {
+        applyRemoteState(bytes)
+        return true to causalWatermark()
+    }
 
     public suspend fun applyPatch(patch: Patch<SettingsTree>)
 

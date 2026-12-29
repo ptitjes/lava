@@ -11,6 +11,7 @@ import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
 import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
+import io.github.ptitjes.lava.core.foundation.util.fnv1a64
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
@@ -541,17 +542,34 @@ public class LavaSettingsStore(
         return newSlice
     }
 
+    private fun causalWatermarkLocked(
+        target: SettingsTree,
+        encoded: ByteArray? = null,
+    ): CausalWatermark {
+        val digest =
+            if (target == SettingsTree()) 0L
+            else fnv1a64(encoded ?: LavaCbor.encodeToByteArray(SettingsTree.serializer(), target))
+        return CausalWatermark(
+            delivered = VersionVector.contiguous(target.causalDots(), target.causalFloor()),
+            compactDigest = digest,
+        )
+    }
+
     override suspend fun encodeState(): ByteArray = mutex.withLock {
         ensureLoadedLocked()
         LavaCbor.encodeToByteArray(SettingsTree.serializer(), tree)
     }
 
+    override suspend fun encodeStateWithWatermark(): Pair<ByteArray, CausalWatermark> =
+        mutex.withLock {
+            ensureLoadedLocked()
+            val bytes = LavaCbor.encodeToByteArray(SettingsTree.serializer(), tree)
+            bytes to causalWatermarkLocked(tree, bytes)
+        }
+
     override suspend fun causalWatermark(): CausalWatermark = mutex.withLock {
         ensureLoadedLocked()
-        CausalWatermark(
-            delivered = VersionVector.contiguous(tree.causalDots(), tree.causalFloor()),
-            compactDigest = tree.hashCode().toLong(),
-        )
+        causalWatermarkLocked(tree)
     }
 
     override suspend fun causalFloor(): VersionVector = mutex.withLock {
@@ -560,13 +578,23 @@ public class LavaSettingsStore(
     }
 
     override suspend fun applyRemoteState(bytes: ByteArray) {
-        mutex.withLock {
-            ensureLoadedLocked()
-            val remote = LavaCbor.decodeFromByteArray(SettingsTree.serializer(), bytes)
-            tree = tree.piece(remote)
+        applyRemoteStateWithSummary(bytes)
+    }
+
+    override suspend fun applyRemoteStateWithSummary(
+        bytes: ByteArray,
+    ): Pair<Boolean, CausalWatermark> = mutex.withLock {
+        ensureLoadedLocked()
+        val remote = LavaCbor.decodeFromByteArray(SettingsTree.serializer(), bytes)
+        val prevTree = tree
+        val merged = prevTree.piece(remote)
+        val changed = merged != prevTree
+        if (changed) {
+            tree = merged
             saveTree()
             notifyListeners()
         }
+        changed to causalWatermarkLocked(tree)
     }
 
     override suspend fun applyPatch(patch: Patch<SettingsTree>) {

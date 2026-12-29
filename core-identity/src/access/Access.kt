@@ -79,7 +79,21 @@ public data class EncryptedKeyBox(
 public data class EpochKeyRecord(
     val epoch: Long,
     val keyBytes: ByteArray,
-)
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is EpochKeyRecord) return false
+        if (epoch != other.epoch) return false
+        if (!keyBytes.contentEquals(other.keyBytes)) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = epoch.hashCode()
+        result = 31 * result + keyBytes.contentHashCode()
+        return result
+    }
+}
 
 /**
  * Result of authorizing a commit against a [RootAccessPolicy].

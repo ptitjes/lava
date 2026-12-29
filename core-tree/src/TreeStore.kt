@@ -164,11 +164,27 @@ public interface TreeStore : AutoCloseable {
 
     public suspend fun encodeTreeState(rootId: RootId): ByteArray?
 
+    public suspend fun encodeTreeStateWithWatermark(
+        rootId: RootId,
+    ): Pair<ByteArray, CausalWatermark>? {
+        val bytes = encodeTreeState(rootId) ?: return null
+        val wm = causalWatermark(rootId) ?: CausalWatermark()
+        return bytes to wm
+    }
+
     public suspend fun causalWatermark(rootId: RootId): CausalWatermark? = null
 
     public suspend fun causalFloor(rootId: RootId): VersionVector? = null
 
     public suspend fun mergeRemoteTreeState(rootId: RootId, remoteBytes: ByteArray): Boolean
+
+    public suspend fun mergeRemoteTreeStateWithWatermark(
+        rootId: RootId,
+        remoteBytes: ByteArray,
+    ): Pair<Boolean, CausalWatermark> {
+        val changed = mergeRemoteTreeState(rootId, remoteBytes)
+        return changed to (causalWatermark(rootId) ?: CausalWatermark())
+    }
 
     public suspend fun compactRoot(rootId: RootId, maxOpsThreshold: Int = 100): Boolean
 
@@ -1398,11 +1414,18 @@ public class LavaTreeStore(
         }
 
     override suspend fun encodeTreeState(rootId: RootId): ByteArray? =
+        encodeTreeStateWithWatermark(rootId)?.first
+
+    override suspend fun encodeTreeStateWithWatermark(
+        rootId: RootId,
+    ): Pair<ByteArray, CausalWatermark>? =
         withContext(dispatcher) {
             val root = getOrOpenRoot(rootId) ?: return@withContext null
+            val state = root.tree.state
             val treeStateSerializer =
                 TreeState.serializer(LavaNodeKind.serializer(), LavaNodeMetadata.serializer())
-            json.encodeToString(treeStateSerializer, root.tree.state).encodeToByteArray()
+            val bytes = json.encodeToString(treeStateSerializer, state).encodeToByteArray()
+            bytes to state.causalWatermark()
         }
 
     override suspend fun causalWatermark(rootId: RootId): CausalWatermark? =
@@ -1418,18 +1441,25 @@ public class LavaTreeStore(
         }
 
     override suspend fun mergeRemoteTreeState(rootId: RootId, remoteBytes: ByteArray): Boolean =
+        mergeRemoteTreeStateWithWatermark(rootId, remoteBytes).first
+
+    override suspend fun mergeRemoteTreeStateWithWatermark(
+        rootId: RootId,
+        remoteBytes: ByteArray,
+    ): Pair<Boolean, CausalWatermark> =
         scope
             .async {
-                val root = getOrOpenRoot(rootId) ?: return@async false
+                val root = getOrOpenRoot(rootId) ?: return@async false to CausalWatermark()
                 val treeStateSerializer =
                     TreeState.serializer(LavaNodeKind.serializer(), LavaNodeMetadata.serializer())
                 val remoteState =
                     runCatching {
                         json.decodeFromString(treeStateSerializer, remoteBytes.decodeToString())
                     }
-                        .getOrNull() ?: return@async false
+                        .getOrNull() ?: return@async false to root.tree.state.causalWatermark()
 
                 val changed = root.tree.piece(remoteState)
+                val wm = root.tree.state.causalWatermark()
                 if (changed) {
                     for (nodeId in root.tree.allNodes()) {
                         val kind = root.tree.getKind(nodeId)
@@ -1466,7 +1496,7 @@ public class LavaTreeStore(
                         )
                     }
                 }
-                changed
+                changed to wm
             }
             .await()
 }

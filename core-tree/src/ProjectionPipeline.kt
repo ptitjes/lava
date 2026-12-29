@@ -19,6 +19,7 @@ import io.github.ptitjes.lava.core.document.DocumentChangeEvent
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.document.DocumentTypeHandler
 import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
+import io.github.ptitjes.lava.core.document.docMeta
 import io.github.ptitjes.lava.core.document.loadDocumentByType
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
@@ -817,10 +818,15 @@ public class ProjectionPipeline(
         docTypeId: DocTypeId = DocTypeIds.MarkdownLd,
     ) {
         if (isClosed) return
+        val storedDocTypeId = runSuspendCatching {
+            store.read(DurableStoreKeys.docMeta(docId))?.docTypeId
+        }
+            .getOrNull()
+        val effectiveDocTypeId = storedDocTypeId?.toDocTypeId() ?: docTypeId
         val liveDoc = documentStore.peekDocument(docId)
         @Suppress("UNCHECKED_CAST")
         val handler =
-            typeRegistry.handlerFor(docTypeId)
+            typeRegistry.handlerFor(effectiveDocTypeId)
                 as
                 DocumentTypeHandler<
                     Document<
@@ -834,7 +840,7 @@ public class ProjectionPipeline(
                 handler.extractProjection(docId, liveDoc)
             } else {
                 val loadedDoc = runSuspendCatching {
-                    loadDocumentByType(store, docId, docTypeId, peerId)
+                    loadDocumentByType(store, docId, effectiveDocTypeId, peerId)
                 }
                     .getOrNull()
                 if (loadedDoc != null) {
@@ -894,7 +900,7 @@ public class ProjectionPipeline(
                 )
             treeProj.upsertDocument(
                 docId = docId,
-                docTypeId = docTypeId,
+                docTypeId = effectiveDocTypeId,
                 title = title,
                 primarySubject = meta.primarySubject,
                 primaryType = meta.primaryType,

@@ -39,9 +39,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
@@ -108,8 +106,16 @@ internal class KeyedQuilter<K>(
     private val localSummaries = mutableMapOf<K, EntitySyncSummary>()
     private var collectionRoot: Long = 0L
 
-    // In-flight outbound SyncRequest tracking by (PeerId, K)
-    private val inFlightSyncRequests = mutableMapOf<Pair<PeerId, K>, TimeMark>()
+    // In-flight outbound SyncRequest tracking by (PeerId, K) with unique token
+    private data class InFlightSyncRequest(val token: Long, val mark: TimeMark)
+
+    private var nextSyncRequestToken = 0L
+    private val inFlightSyncRequests = mutableMapOf<Pair<PeerId, K>, InFlightSyncRequest>()
+
+    // Per-key lock to serialize decodeAndMerge/summary updates and prevent summary regression
+    private class KeyLockEntry(val mutex: Mutex = Mutex(), var users: Int = 0)
+
+    private val keyLocks = mutableMapOf<K, KeyLockEntry>()
 
     // Exponential anti-entropy backoff state
     private var currentAntiEntropyInterval: Duration = config.antiEntropyInterval
@@ -172,9 +178,12 @@ internal class KeyedQuilter<K>(
         _keySeqAcks.filter { it.second == key }.map { it.first to it.third }
 
     // Priority-ordered (0 -> 1 -> 2) bounded sync queues
+    private data class SyncResponseCoalesceKey<K>(val sender: PeerId, val key: K)
+
     private data class PrioritizedTask(
         val priority: Int,
         val order: Long,
+        val coalesceKey: Any? = null,
         val action: suspend () -> Unit,
     ) : Comparable<PrioritizedTask> {
         override fun compareTo(other: PrioritizedTask): Int {
@@ -187,12 +196,10 @@ internal class KeyedQuilter<K>(
     private val inboundSyncMutex = Mutex()
     private val inboundSyncQueue = mutableListOf<PrioritizedTask>()
     private val inboundSyncSignal = Channel<Unit>(Channel.UNLIMITED)
-    private val inboundSyncSemaphore = Semaphore(config.maxConcurrentInboundSyncs)
 
     private val outboundSyncMutex = Mutex()
     private val outboundSyncQueue = mutableListOf<PrioritizedTask>()
     private val outboundSyncSignal = Channel<Unit>(Channel.UNLIMITED)
-    private val outboundSyncSemaphore = Semaphore(config.maxConcurrentOutboundSyncs)
 
     init {
         refreshAllSummariesLockedSync()
@@ -215,22 +222,24 @@ internal class KeyedQuilter<K>(
             }
         }
 
-        engineScope.launch {
-            runSyncWorker(
-                inboundSyncMutex,
-                inboundSyncQueue,
-                inboundSyncSignal,
-                inboundSyncSemaphore,
-            )
+        repeat(config.maxConcurrentInboundSyncs.coerceAtLeast(1)) {
+            engineScope.launch {
+                runSyncWorker(
+                    inboundSyncMutex,
+                    inboundSyncQueue,
+                    inboundSyncSignal,
+                )
+            }
         }
 
-        engineScope.launch {
-            runSyncWorker(
-                outboundSyncMutex,
-                outboundSyncQueue,
-                outboundSyncSignal,
-                outboundSyncSemaphore,
-            )
+        repeat(config.maxConcurrentOutboundSyncs.coerceAtLeast(1)) {
+            engineScope.launch {
+                runSyncWorker(
+                    outboundSyncMutex,
+                    outboundSyncQueue,
+                    outboundSyncSignal,
+                )
+            }
         }
 
         engineScope.launch {
@@ -305,17 +314,21 @@ internal class KeyedQuilter<K>(
 
     internal suspend fun applyAndTrackSeq(key: K, bytes: ByteArray): Long {
         val signature = signOutbound?.invoke(key, bytes)
-        val msg = stateMutex.withLock {
-            val seq = (outboundSeqs[key] ?: 0L) + 1L
-            outboundSeqs[key] = seq
-            enqueuePendingDeltaLocked(key, seq, bytes, signature)
-            refreshSummaryLocked(key)
-            dirtyDeliveredKeys.add(key)
-            deliveredGossipSignal.trySend(Unit)
-            currentAntiEntropyInterval = config.antiEntropyInterval
-            antiEntropySignal.trySend(Unit)
-            KeyedQuiltMessage.Delta(key, selfReplicaId, seq, bytes, signature)
-        }
+        val msg =
+            withKeyLock(key) {
+                val newSummary = readSummaryForKey(key)
+                stateMutex.withLock {
+                    val seq = (outboundSeqs[key] ?: 0L) + 1L
+                    outboundSeqs[key] = seq
+                    enqueuePendingDeltaLocked(key, seq, bytes, signature)
+                    updateSummaryLocked(key, newSummary)
+                    dirtyDeliveredKeys.add(key)
+                    deliveredGossipSignal.trySend(Unit)
+                    currentAntiEntropyInterval = config.antiEntropyInterval
+                    antiEntropySignal.trySend(Unit)
+                    KeyedQuiltMessage.Delta(key, selfReplicaId, seq, bytes, signature)
+                }
+            }
         onLocalCommit?.invoke(key, bytes, signature)
         broadcastMessage(msg)
         return msg.seq
@@ -332,7 +345,6 @@ internal class KeyedQuilter<K>(
         stateMutex.withLock {
             currentAntiEntropyInterval = config.antiEntropyInterval
         }
-        antiEntropySignal.trySend(Unit)
         broadcastCollectionDigest()
     }
 
@@ -351,10 +363,25 @@ internal class KeyedQuilter<K>(
         collectionRoot = root
     }
 
-    private suspend fun refreshSummaryLocked(key: K) {
+    private suspend fun <T> withKeyLock(key: K, block: suspend () -> T): T {
+        val entry = stateMutex.withLock {
+            keyLocks.getOrPut(key) { KeyLockEntry() }.also { it.users++ }
+        }
+        return try {
+            entry.mutex.withLock { block() }
+        } finally {
+            stateMutex.withLock {
+                entry.users--
+                if (entry.users == 0 && keyLocks[key] === entry) {
+                    keyLocks.remove(key)
+                }
+            }
+        }
+    }
+
+    private suspend fun readSummaryForKey(key: K): EntitySyncSummary? {
         val binding = provider.openBinding(key)
-        val newSummary = binding?.use { it.summary() }
-        updateSummaryLocked(key, newSummary)
+        return binding?.use { it.summary() }
     }
 
     private fun updateSummaryLocked(key: K, newSummary: EntitySyncSummary?) {
@@ -475,31 +502,33 @@ internal class KeyedQuilter<K>(
         }
 
         if (toDeliver.isNotEmpty()) {
-            val binding = provider.openBinding(msg.key)
-            if (binding != null) {
-                var latestSummary: EntitySyncSummary? = null
-                var anyChanged = false
-                val changedSignatures = mutableListOf<CommitSignature?>()
-                binding.use {
-                    for (entry in toDeliver) {
-                        val outcome = it.decodeAndMerge(entry.payload)
-                        latestSummary = outcome.summary
-                        if (outcome.changed) {
-                            anyChanged = true
-                            changedSignatures.add(entry.signature)
+            val changedSignatures = mutableListOf<CommitSignature?>()
+            withKeyLock(msg.key) {
+                val binding = provider.openBinding(msg.key)
+                if (binding != null) {
+                    var latestSummary: EntitySyncSummary? = null
+                    var anyChanged = false
+                    binding.use {
+                        for (entry in toDeliver) {
+                            val outcome = it.decodeAndMerge(entry.payload)
+                            latestSummary = outcome.summary
+                            if (outcome.changed) {
+                                anyChanged = true
+                                changedSignatures.add(entry.signature)
+                            }
+                        }
+                    }
+                    stateMutex.withLock {
+                        updateSummaryLocked(msg.key, latestSummary)
+                        if (anyChanged) {
+                            dirtyDeliveredKeys.add(msg.key)
+                            deliveredGossipSignal.trySend(Unit)
                         }
                     }
                 }
-                stateMutex.withLock {
-                    updateSummaryLocked(msg.key, latestSummary)
-                    if (anyChanged) {
-                        dirtyDeliveredKeys.add(msg.key)
-                        deliveredGossipSignal.trySend(Unit)
-                    }
-                }
-                for (sig in changedSignatures) {
-                    onInboundMerged?.invoke(sender, msg.key, msg.origin, sig)
-                }
+            }
+            for (sig in changedSignatures) {
+                onInboundMerged?.invoke(sender, msg.key, msg.origin, sig)
             }
         }
 
@@ -602,17 +631,25 @@ internal class KeyedQuilter<K>(
         watermark: CausalWatermark?,
     ) {
         val shouldEnqueue = stateMutex.withLock {
-            val mark = inFlightSyncRequests[sender to key]
-            val isExpired = mark == null || mark.elapsedNow() >= config.syncRequestTimeout
-            if (isExpired || sender !in seam.peers.value) {
-                inFlightSyncRequests[sender to key] = TimeSource.Monotonic.markNow()
+            if (sender !in seam.peers.value) {
+                inFlightSyncRequests.remove(sender to key)
+                return@withLock false
+            }
+            val entry = inFlightSyncRequests[sender to key]
+            val isExpired = entry == null || entry.mark.elapsedNow() >= config.syncRequestTimeout
+            if (isExpired) {
+                inFlightSyncRequests[sender to key] =
+                    InFlightSyncRequest(
+                        token = nextSyncRequestToken++,
+                        mark = TimeSource.Monotonic.markNow(),
+                    )
                 true
             } else {
                 false
             }
         }
         if (shouldEnqueue) {
-            enqueueInboundSync(priority) {
+            enqueueOutboundSync(priority) {
                 sendMessage(
                     sender,
                     KeyedQuiltMessage.SyncRequest(
@@ -680,10 +717,13 @@ internal class KeyedQuilter<K>(
         }
 
         if (hasMismatch) {
-            stateMutex.withLock {
+            val shouldSignal = stateMutex.withLock {
                 currentAntiEntropyInterval = config.antiEntropyInterval
+                inFlightSyncRequests.keys.none { (peer, _) -> peer == sender }
             }
-            antiEntropySignal.trySend(Unit)
+            if (shouldSignal) {
+                antiEntropySignal.trySend(Unit)
+            }
         }
     }
 
@@ -717,10 +757,13 @@ internal class KeyedQuilter<K>(
             }
         }
         if (hasMismatch) {
-            stateMutex.withLock {
+            val shouldSignal = stateMutex.withLock {
                 currentAntiEntropyInterval = config.antiEntropyInterval
+                inFlightSyncRequests.keys.none { (peer, _) -> peer == sender }
             }
-            antiEntropySignal.trySend(Unit)
+            if (shouldSignal) {
+                antiEntropySignal.trySend(Unit)
+            }
         }
     }
 
@@ -755,7 +798,9 @@ internal class KeyedQuilter<K>(
         sender: PeerId,
         msg: KeyedQuiltMessage.SyncResponse<K>,
     ) {
-        enqueueInboundSync(msg.priority) {
+        val expectedEntry = stateMutex.withLock { inFlightSyncRequests[sender to msg.key] }
+        val coalesceKey = SyncResponseCoalesceKey(sender, msg.key)
+        enqueueInboundSync(msg.priority, coalesceKey = coalesceKey) {
             try {
                 if (!canMergeInbound(sender, msg.key)) return@enqueueInboundSync
                 if (
@@ -764,21 +809,29 @@ internal class KeyedQuilter<K>(
                 ) {
                     return@enqueueInboundSync
                 }
-                val binding = provider.openBinding(msg.key) ?: return@enqueueInboundSync
-                val outcome = binding.use { it.decodeAndMerge(msg.payload) }
-                stateMutex.withLock {
-                    updateSummaryLocked(msg.key, outcome.summary)
-                    if (outcome.changed) {
-                        dirtyDeliveredKeys.add(msg.key)
-                        deliveredGossipSignal.trySend(Unit)
-                    }
-                }
+                val outcome =
+                    withKeyLock(msg.key) {
+                        val binding = provider.openBinding(msg.key) ?: return@withKeyLock null
+                        val res = binding.use { it.decodeAndMerge(msg.payload) }
+                        stateMutex.withLock {
+                            updateSummaryLocked(msg.key, res.summary)
+                            if (res.changed) {
+                                dirtyDeliveredKeys.add(msg.key)
+                                deliveredGossipSignal.trySend(Unit)
+                            }
+                        }
+                        res
+                    } ?: return@enqueueInboundSync
                 if (outcome.changed) {
                     onInboundMerged?.invoke(sender, msg.key, null, msg.signature)
                 }
             } finally {
-                stateMutex.withLock {
-                    inFlightSyncRequests.remove(sender to msg.key)
+                if (expectedEntry != null) {
+                    stateMutex.withLock {
+                        if (inFlightSyncRequests[sender to msg.key]?.token == expectedEntry.token) {
+                            inFlightSyncRequests.remove(sender to msg.key)
+                        }
+                    }
                 }
             }
         }
@@ -860,36 +913,63 @@ internal class KeyedQuilter<K>(
         }
     }
 
-    private suspend fun enqueueInboundSync(priority: Int, action: suspend () -> Unit) {
-        inboundSyncMutex.withLock {
-            val task = PrioritizedTask(priority, taskOrderSeq++, action)
+    private suspend fun enqueueInboundSync(
+        priority: Int,
+        coalesceKey: Any? = null,
+        action: suspend () -> Unit,
+    ) {
+        val replaced = inboundSyncMutex.withLock {
+            var didReplace = false
+            if (coalesceKey != null) {
+                val existingIdx = inboundSyncQueue.indexOfFirst { it.coalesceKey == coalesceKey }
+                if (existingIdx >= 0) {
+                    inboundSyncQueue.removeAt(existingIdx)
+                    didReplace = true
+                }
+            }
+            val task = PrioritizedTask(priority, taskOrderSeq++, coalesceKey, action)
             val idx = inboundSyncQueue.binarySearch(task).let { if (it < 0) -it - 1 else it }
             inboundSyncQueue.add(idx, task)
+            didReplace
         }
-        inboundSyncSignal.trySend(Unit)
+        if (!replaced) {
+            inboundSyncSignal.trySend(Unit)
+        }
     }
 
-    private suspend fun enqueueOutboundSync(priority: Int, action: suspend () -> Unit) {
-        outboundSyncMutex.withLock {
-            val task = PrioritizedTask(priority, taskOrderSeq++, action)
+    private suspend fun enqueueOutboundSync(
+        priority: Int,
+        coalesceKey: Any? = null,
+        action: suspend () -> Unit,
+    ) {
+        val replaced = outboundSyncMutex.withLock {
+            var didReplace = false
+            if (coalesceKey != null) {
+                val existingIdx = outboundSyncQueue.indexOfFirst { it.coalesceKey == coalesceKey }
+                if (existingIdx >= 0) {
+                    outboundSyncQueue.removeAt(existingIdx)
+                    didReplace = true
+                }
+            }
+            val task = PrioritizedTask(priority, taskOrderSeq++, coalesceKey, action)
             val idx = outboundSyncQueue.binarySearch(task).let { if (it < 0) -it - 1 else it }
             outboundSyncQueue.add(idx, task)
+            didReplace
         }
-        outboundSyncSignal.trySend(Unit)
+        if (!replaced) {
+            outboundSyncSignal.trySend(Unit)
+        }
     }
 
     private suspend fun runSyncWorker(
         mutex: Mutex,
         queue: MutableList<PrioritizedTask>,
         signal: Channel<Unit>,
-        semaphore: Semaphore,
     ) {
         for (ignored in signal) {
             while (job.isActive) {
                 val task = mutex.withLock { queue.removeFirstOrNull() } ?: break
-                semaphore.withPermit {
-                    runSuspendCatching { task.action() }
-                }
+                runSuspendCatching { task.action() }
             }
         }
     }

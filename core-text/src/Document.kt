@@ -152,15 +152,25 @@ public abstract class Document<S : DocumentCrdt<S>, V : DocumentView, E>(
         stableCut: VersionVector,
         frontierMax: VersionVector,
         delivered: VersionVector,
-    ): Boolean {
+    ): Boolean = compactWithPatch(stableCut, frontierMax, delivered) != null
+
+    /**
+     * Compact the underlying CRDT state when causally stable, rebuilding [view] in $O(N)$
+     * bottom-up, and returning the compaction [Patch] delta if compaction mutated state.
+     */
+    public open fun compactWithPatch(
+        stableCut: VersionVector,
+        frontierMax: VersionVector,
+        delivered: VersionVector,
+    ): Patch<S>? {
         val [compacted, patch] = currentState.compact(stableCut, frontierMax, delivered)
-        if (patch == null) return false
+        if (patch == null) return null
         val newView = rebuildView(compacted)
         _stateFlow.value = compacted
         _viewFlow.value = newView
         _mutations.tryEmit(compacted)
         lamportClock = maxOf(lamportClock, compacted.maxLamport())
-        return true
+        return patch
     }
 
     /**
