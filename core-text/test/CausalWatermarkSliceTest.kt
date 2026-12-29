@@ -1,8 +1,16 @@
 package io.github.ptitjes.lava.core.text
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
+import io.github.ptitjes.lava.core.foundation.sync.SliceOutcome
 import io.github.ptitjes.lava.core.text.base.BlockId
+import io.github.ptitjes.lava.core.text.base.ParsedRichBlock
+import io.github.ptitjes.lava.core.text.base.ParsedRichSpan
 import io.github.ptitjes.lava.core.text.base.SpanId
+import io.github.ptitjes.lava.core.text.crdt.AttributeMap
+import io.github.ptitjes.lava.core.text.crdt.DeletionRecord
+import io.github.ptitjes.lava.core.text.crdt.LWWRegister
+import io.github.ptitjes.lava.core.text.crdt.ReversibleDeletions
 import io.github.ptitjes.lava.core.text.md.MdBlock
 import io.github.ptitjes.lava.core.text.md.MdBlockKind
 import io.github.ptitjes.lava.core.text.md.MdBlockWrapper
@@ -12,14 +20,13 @@ import io.github.ptitjes.lava.core.text.mdld.MdLdBlock
 import io.github.ptitjes.lava.core.text.mdld.MdLdPayload
 import io.github.ptitjes.lava.core.text.mdld.MdLdPrefixDeclaration
 import io.github.ptitjes.lava.core.text.mdld.MdLdSpan
-import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
-import io.github.ptitjes.lava.core.text.crdt.LWWRegister
-import io.github.ptitjes.lava.core.foundation.sync.SliceOutcome
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 
@@ -215,6 +222,268 @@ val CausalWatermarkSliceTest by testSuite {
             assertEquals(compacted.piece(staleDoc), staleDoc.piece(staleOutcome.slice))
         } else {
             assertEquals(SliceOutcome.FullState, staleOutcome)
+        }
+    }
+
+    testSuite("Attribute stamping") {
+        test("stamps every register on newly inserted MdBlock and MdSpan and preserves delta law.") {
+            val base = RichTextCrdt.empty<MdBlock, MdSpan>().insertText(alice, 0, "Hello").state
+
+            val blockRes = base.insertBlockBreak(alice, 5, MdBlock.heading(2))
+            assertEquals(blockRes.state, base.piece(blockRes.patch.delta))
+            val insertedBlock = assertIs<MdBlock>(blockRes.state.blockAttributes[blockRes.value])
+            assertTrue(insertedBlock.kindRegister.lamport > 0L)
+            assertEquals(alice, insertedBlock.kindRegister.replicaId)
+            assertTrue(insertedBlock.wrappersRegister.lamport > 0L)
+            assertEquals(alice, insertedBlock.wrappersRegister.replicaId)
+
+            val spanId = SpanId("bold-1")
+            val spanRes =
+                blockRes.state.insertAnchorPair(
+                    replicaId = alice,
+                    spanId = spanId,
+                    startEntityIndex = 0,
+                    endEntityIndex = 5,
+                    payload = MdSpan(MdSpanStyle.Bold),
+                )
+            assertEquals(spanRes.state, blockRes.state.piece(spanRes.patch.delta))
+            val insertedSpan = assertIs<MdSpan>(spanRes.state.spanAttributes[spanId])
+            assertTrue(insertedSpan.styleRegister.lamport > 0L)
+            assertEquals(alice, insertedSpan.styleRegister.replicaId)
+            assertFalse(ReplicaId("") in spanRes.state.causalWatermark().attributeLamports)
+        }
+
+        test("stamps every register on newly inserted MdLdBlock and MdLdSpan.") {
+            var doc = RichTextCrdt.empty<MdLdBlock, MdLdSpan>().insertText(alice, 0, "Entity").state
+
+            val blockRes =
+                doc.insertBlockBreak(
+                    replicaId = alice,
+                    entityIndex = 6,
+                    newBlockAttributes =
+                        MdLdBlock(
+                            markdown = MdBlock.heading(3),
+                            ldRegister = LWWRegister(MdLdPayload(iri = "ex:block")),
+                            prefixRegister =
+                                LWWRegister(MdLdPrefixDeclaration("ex", "http://example.org/")),
+                        ),
+                )
+            doc = blockRes.state
+            val block = assertIs<MdLdBlock>(doc.blockAttributes[blockRes.value])
+            assertTrue(block.markdown.kindRegister.lamport > 0L)
+            assertEquals(alice, block.markdown.kindRegister.replicaId)
+            assertTrue(block.markdown.wrappersRegister.lamport > 0L)
+            assertEquals(alice, block.markdown.wrappersRegister.replicaId)
+            assertTrue(block.ldRegister.lamport > 0L)
+            assertEquals(alice, block.ldRegister.replicaId)
+            assertTrue(block.prefixRegister.lamport > 0L)
+            assertEquals(alice, block.prefixRegister.replicaId)
+
+            val spanId = SpanId("ld-1")
+            doc =
+                doc
+                    .insertAnchorPair(
+                        replicaId = alice,
+                        spanId = spanId,
+                        startEntityIndex = 0,
+                        endEntityIndex = 6,
+                        payload = MdLdSpan.Semantic(MdLdPayload(iri = "ex:span")),
+                    )
+                    .state
+            val span = assertIs<MdLdSpan.Semantic>(doc.spanAttributes[spanId])
+            assertTrue(span.payloadRegister.lamport > 0L)
+            assertEquals(alice, span.payloadRegister.replicaId)
+            assertFalse(ReplicaId("") in doc.causalWatermark().attributeLamports)
+        }
+
+        test("stamps every register when RichText.insertRichBlocks inserts blocks and spans.") {
+            val doc = MdRichText(replicaId = alice)
+            val spanId = SpanId("rich-span-1")
+            doc.edit {
+                insertRichBlocks(
+                    index = 0,
+                    blocks =
+                        listOf(
+                            ParsedRichBlock(
+                                block = MdBlock.heading(2),
+                                plainText = "Title",
+                                inlineSpans =
+                                    listOf(
+                                        ParsedRichSpan(
+                                            start = 0,
+                                            end = 5,
+                                            attributes = MdSpan(MdSpanStyle.Bold),
+                                            spanId = spanId,
+                                        ),
+                                    ),
+                            ),
+                        ),
+                    splitBeforeFirstBlock = true,
+                )
+            }
+            val crdt = doc.state.value
+            val blockId = crdt.blockAttributes.keys.single()
+            val block = assertIs<MdBlock>(crdt.blockAttributes[blockId])
+            assertTrue(block.kindRegister.lamport > 0L)
+            assertEquals(alice, block.kindRegister.replicaId)
+            assertTrue(block.wrappersRegister.lamport > 0L)
+            assertEquals(alice, block.wrappersRegister.replicaId)
+
+            val span = assertIs<MdSpan>(crdt.spanAttributes[spanId])
+            assertTrue(span.styleRegister.lamport > 0L)
+            assertEquals(alice, span.styleRegister.replicaId)
+            assertFalse(ReplicaId("") in crdt.causalWatermark().attributeLamports)
+        }
+
+        test("stamps all registers when updating BlockId.HEAD through MdRichText.edit.") {
+            val doc = MdRichText(replicaId = alice)
+            doc.edit {
+                insert(0, "Heading")
+                updateBlock(BlockId.HEAD, MdBlock.heading(2))
+            }
+            val crdt = doc.state.value
+            val headBlock = assertIs<MdBlock>(crdt.blockAttributes[BlockId.HEAD])
+            assertEquals(MdBlockKind.Heading(2), headBlock.kind)
+            assertTrue(headBlock.kindRegister.lamport > 0L)
+            assertEquals(alice, headBlock.kindRegister.replicaId)
+            assertTrue(headBlock.wrappersRegister.lamport > 0L)
+            assertEquals(alice, headBlock.wrappersRegister.replicaId)
+            assertFalse(ReplicaId("") in crdt.causalWatermark().attributeLamports)
+        }
+
+        test("replicates bold and heading formatting across converged peers via sliceSince.") {
+            val peerA = MdRichText(replicaId = alice)
+            peerA.edit { insert(0, "Hello world") }
+            val peerB = MdRichText(replicaId = bob, initialState = peerA.state.value)
+
+            val boldSpanId = SpanId("bold-span")
+            peerA.edit {
+                updateBlock(BlockId.HEAD, MdBlock.heading(2))
+                addSpan(0..4, MdSpan(MdSpanStyle.Bold), spanId = boldSpanId)
+            }
+
+            val outcome = peerA.state.value.sliceSince(peerB.state.value.causalWatermark())
+            val delta = assertIs<SliceOutcome.Delta<MdRichTextCrdt>>(outcome).slice
+            assertTrue(delta.blockAttributes.isNotEmpty())
+            assertTrue(delta.spanAttributes.isNotEmpty())
+
+            peerB.piece(delta)
+            assertEquals(peerA.state.value, peerB.state.value)
+            assertEquals(
+                MdBlockKind.Heading(2),
+                peerB.state.value.blockAttributes[BlockId.HEAD]?.kind,
+            )
+            assertEquals(
+                MdSpanStyle.Bold,
+                peerB.state.value.spanAttributes[boldSpanId]?.style,
+            )
+        }
+    }
+
+    testSuite("Digest mismatch fallback") {
+        test("ReversibleDeletions sliceSince emits older missing deletion when not behind.") {
+            val olderId = FugueId(1938L, alice, 1L)
+            val newerId = FugueId(1985L, alice, 2L)
+            val requester =
+                ReversibleDeletions(
+                    mapOf(
+                        newerId to mapOf(alice to DeletionRecord(deleted = true, lamport = 1985L)),
+                    ),
+                )
+            val responder =
+                ReversibleDeletions(
+                    mapOf(
+                        olderId to mapOf(alice to DeletionRecord(deleted = true, lamport = 1938L)),
+                        newerId to mapOf(alice to DeletionRecord(deleted = true, lamport = 1985L)),
+                    ),
+                )
+
+            val slice = responder.sliceSince(requester.authorLamports(), requester.digest())
+            assertEquals(responder, slice)
+            assertTrue(slice.isDeleted(olderId))
+
+            val aheadRequester =
+                ReversibleDeletions(
+                    mapOf(
+                        FugueId(2000L, alice, 3L) to
+                            mapOf(alice to DeletionRecord(deleted = true, lamport = 2000L)),
+                    ),
+                )
+            val emptySlice =
+                responder.sliceSince(aheadRequester.authorLamports(), aheadRequester.digest())
+            assertTrue(emptySlice.isEmpty())
+        }
+
+        test("RichTextCrdt sliceSince emits older or unstamped block and span attributes when not behind.") {
+            val olderBlockId = BlockId(FugueId(1923L, alice, 1L))
+            val spanId = SpanId("masked-span")
+
+            val base = RichTextCrdt.empty<MdBlock, MdSpan>().insertText(alice, 0, "Text").state
+            val peer =
+                RichTextCrdt(
+                    fugue = base.fugue,
+                    blockAttributes =
+                        AttributeMap(
+                            mapOf(
+                                BlockId.HEAD to
+                                    MdBlock(
+                                        kindRegister =
+                                            LWWRegister(MdBlockKind.Paragraph, 1985L, alice),
+                                        wrappersRegister = LWWRegister(emptyList(), 0L, ReplicaId("")),
+                                    ),
+                            ),
+                        ),
+                    spanAttributes =
+                        AttributeMap(
+                            mapOf(
+                                SpanId("newer-span") to
+                                    MdSpan(LWWRegister(MdSpanStyle.Italic, 2012L, bob)),
+                            ),
+                        ),
+                )
+            val responder =
+                RichTextCrdt(
+                    fugue = base.fugue,
+                    blockAttributes =
+                        AttributeMap(
+                            peer.blockAttributes.entries +
+                                (olderBlockId to
+                                    MdBlock(
+                                        kindRegister =
+                                            LWWRegister(MdBlockKind.Heading(2), 1923L, alice),
+                                        wrappersRegister =
+                                            LWWRegister(
+                                                listOf(MdBlockWrapper.Blockquote()),
+                                                1923L,
+                                                alice,
+                                            ),
+                                    )),
+                        ),
+                    spanAttributes =
+                        AttributeMap(
+                            peer.spanAttributes.entries +
+                                (spanId to MdSpan(LWWRegister(MdSpanStyle.Bold, 0L, ReplicaId("")))),
+                        ),
+                )
+
+            val outcome = responder.sliceSince(peer.causalWatermark())
+            val delta = assertIs<SliceOutcome.Delta<MdRichTextCrdt>>(outcome).slice
+            assertEquals(responder.blockAttributes, delta.blockAttributes)
+            assertEquals(responder.spanAttributes, delta.spanAttributes)
+            assertEquals(responder.piece(peer), peer.piece(delta))
+
+            // When requester is strictly ahead on any replica, do not fall back to full maps.
+            val aheadWatermark =
+                peer
+                    .causalWatermark()
+                    .copy(
+                        attributeLamports =
+                            mapOf(ReplicaId("") to 0L, alice to 3000L, bob to 2012L),
+                    )
+            val aheadOutcome = responder.sliceSince(aheadWatermark)
+            val aheadDelta = assertIs<SliceOutcome.Delta<MdRichTextCrdt>>(aheadOutcome).slice
+            assertTrue(aheadDelta.blockAttributes.isEmpty())
+            assertTrue(aheadDelta.spanAttributes.isEmpty())
         }
     }
 }

@@ -440,18 +440,19 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 attributes: Block,
                 timestamp: Long,
             ): Boolean {
-                val previousAttrs = workingState.blockAttributes[blockId] ?: defaultBlockAttributes
+                val existingAttrs = workingState.blockAttributes[blockId]
+                val previousAttrs = existingAttrs ?: defaultBlockAttributes
                 val effectiveNewAttrs: Block =
                     if (attributes is StampedAttribute<*>) {
                         val stamped = attributes as StampedAttribute<Block>
-                        val prevLamport = (previousAttrs as? StampedAttribute<*>)?.lamport ?: 0L
+                        val prevLamport = (existingAttrs as? StampedAttribute<*>)?.lamport ?: 0L
                         val targetLamport =
                             maxOf(
                                 workingState.maxLamport(),
                                 prevLamport,
                                 stamped.lamport,
                             ) + 1L
-                        stamped.stamp(previousAttrs, targetLamport, replicaId)
+                        stamped.stamp(existingAttrs, targetLamport, replicaId)
                     } else {
                         attributes
                     }
@@ -738,11 +739,26 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 var deltaBlockAttrs = AttributeMap.empty<BlockId, Block>()
                 var deltaSpanAttrs = AttributeMap.empty<SpanId, Span>()
 
+                var attrBaseLamport = newState.maxLamport()
                 val blockAttrMap = LinkedHashMap<BlockId, Block>(pendingSplits.size)
                 val splitByBreakOffset = HashMap<Int, PendingBlockSplit>(pendingSplits.size)
                 for (split in pendingSplits) {
                     val breakId = insertedIds[split.breakItemOffset]
-                    blockAttrMap[BlockId(breakId)] = split.attributes
+                    val blockId = BlockId(breakId)
+                    val attr =
+                        if (split.attributes is StampedAttribute<*>) {
+                            @Suppress("UNCHECKED_CAST")
+                            val stamped = split.attributes as StampedAttribute<Block>
+                            attrBaseLamport = maxOf(attrBaseLamport, stamped.lamport) + 1L
+                            stamped.stamp(
+                                newState.blockAttributes[blockId],
+                                attrBaseLamport,
+                                replicaId,
+                            )
+                        } else {
+                            split.attributes
+                        }
+                    blockAttrMap[blockId] = attr
                     splitByBreakOffset[split.breakItemOffset] = split
                 }
                 if (blockAttrMap.isNotEmpty()) {
@@ -759,7 +775,20 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 val spanAttrMap = LinkedHashMap<SpanId, Span>(pendingSpans.size)
                 val spanByStartAnchorId = HashMap<SpanId, PendingSpan>(pendingSpans.size)
                 for (ps in pendingSpans) {
-                    spanAttrMap[ps.spanId] = ps.attributes
+                    val attr =
+                        if (ps.attributes is StampedAttribute<*>) {
+                            @Suppress("UNCHECKED_CAST")
+                            val stamped = ps.attributes as StampedAttribute<Span>
+                            attrBaseLamport = maxOf(attrBaseLamport, stamped.lamport) + 1L
+                            stamped.stamp(
+                                newState.spanAttributes[ps.spanId],
+                                attrBaseLamport,
+                                replicaId,
+                            )
+                        } else {
+                            ps.attributes
+                        }
+                    spanAttrMap[ps.spanId] = attr
                     spanByStartAnchorId[ps.spanId] = ps
                 }
                 if (spanAttrMap.isNotEmpty()) {
@@ -946,12 +975,26 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 when (entry.editType) {
                     RichTextEditType.JOIN_BLOCK -> {
                         val bId = entry.blockId ?: continue
-                        if (entry.previousBlockAttributes != null) {
+                        val prevAttr = entry.previousBlockAttributes
+                        if (prevAttr != null) {
+                            val restoredAttr: Block =
+                                if (prevAttr is StampedAttribute<*> && prevAttr.lamport == 0L) {
+                                    val stamped = prevAttr as StampedAttribute<Block>
+                                    val existing = workingState.blockAttributes[bId]
+                                    val existingLamport =
+                                        (existing as? StampedAttribute<*>)?.lamport ?: 0L
+                                    val nextLamp =
+                                        maxOf(
+                                            workingState.maxLamport(),
+                                            existingLamport,
+                                            stamped.lamport,
+                                        ) + 1L
+                                    stamped.stamp(existing, nextLamp, replicaId)
+                                } else {
+                                    prevAttr
+                                }
                             val [newBlockAttrs, deltaBlock] =
-                                workingState.blockAttributes.put(
-                                    bId,
-                                    entry.previousBlockAttributes,
-                                )
+                                workingState.blockAttributes.put(bId, restoredAttr)
                             workingState =
                                 RichTextCrdt(
                                     fugue = workingState.fugue,
@@ -993,8 +1036,24 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         val sId = entry.spanId ?: continue
                         val prevSpan = entry.previousSpanAttributes
                         if (prevSpan != null) {
+                            val restoredSpan: Span =
+                                if (prevSpan is StampedAttribute<*> && prevSpan.lamport == 0L) {
+                                    val stamped = prevSpan as StampedAttribute<Span>
+                                    val existing = workingState.spanAttributes[sId]
+                                    val existingLamport =
+                                        (existing as? StampedAttribute<*>)?.lamport ?: 0L
+                                    val nextLamp =
+                                        maxOf(
+                                            workingState.maxLamport(),
+                                            existingLamport,
+                                            stamped.lamport,
+                                        ) + 1L
+                                    stamped.stamp(existing, nextLamp, replicaId)
+                                } else {
+                                    prevSpan
+                                }
                             val [newSpanAttrs, deltaSpan] =
-                                workingState.spanAttributes.put(sId, prevSpan)
+                                workingState.spanAttributes.put(sId, restoredSpan)
                             workingState =
                                 RichTextCrdt(
                                     fugue = workingState.fugue,
@@ -1158,12 +1217,26 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 when (entry.editType) {
                     RichTextEditType.SPLIT_BLOCK -> {
                         val bId = entry.blockId ?: continue
-                        if (entry.newBlockAttributes != null) {
+                        val newAttr = entry.newBlockAttributes
+                        if (newAttr != null) {
+                            val restoredAttr: Block =
+                                if (newAttr is StampedAttribute<*> && newAttr.lamport == 0L) {
+                                    val stamped = newAttr as StampedAttribute<Block>
+                                    val existing = workingState.blockAttributes[bId]
+                                    val existingLamport =
+                                        (existing as? StampedAttribute<*>)?.lamport ?: 0L
+                                    val nextLamp =
+                                        maxOf(
+                                            workingState.maxLamport(),
+                                            existingLamport,
+                                            stamped.lamport,
+                                        ) + 1L
+                                    stamped.stamp(existing, nextLamp, replicaId)
+                                } else {
+                                    newAttr
+                                }
                             val [newBlockAttrs, deltaBlock] =
-                                workingState.blockAttributes.put(
-                                    bId,
-                                    entry.newBlockAttributes,
-                                )
+                                workingState.blockAttributes.put(bId, restoredAttr)
                             workingState =
                                 RichTextCrdt(
                                     fugue = workingState.fugue,
@@ -1205,8 +1278,24 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         val sId = entry.spanId ?: continue
                         val newSpan = entry.newSpanAttributes
                         if (newSpan != null) {
+                            val restoredSpan: Span =
+                                if (newSpan is StampedAttribute<*> && newSpan.lamport == 0L) {
+                                    val stamped = newSpan as StampedAttribute<Span>
+                                    val existing = workingState.spanAttributes[sId]
+                                    val existingLamport =
+                                        (existing as? StampedAttribute<*>)?.lamport ?: 0L
+                                    val nextLamp =
+                                        maxOf(
+                                            workingState.maxLamport(),
+                                            existingLamport,
+                                            stamped.lamport,
+                                        ) + 1L
+                                    stamped.stamp(existing, nextLamp, replicaId)
+                                } else {
+                                    newSpan
+                                }
                             val [newSpanAttrs, deltaSpan] =
-                                workingState.spanAttributes.put(sId, newSpan)
+                                workingState.spanAttributes.put(sId, restoredSpan)
                             workingState =
                                 RichTextCrdt(
                                     fugue = workingState.fugue,

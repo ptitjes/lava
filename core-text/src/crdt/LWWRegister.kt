@@ -19,17 +19,25 @@ public data class LWWRegister<V>(
     public val replicaId: ReplicaId = ReplicaId(""),
 ) : Quilted<LWWRegister<V>> {
 
+    /** Whether this register has never been stamped with a real author clock. */
+    public fun isUnstamped(): Boolean = lamport == 0L && replicaId.value.isEmpty()
+
     /**
-     * Stamp this register with [targetLamport] and [targetReplicaId] if [previous] is `null`, the
-     * [value] changed, or this register carries a newer Lamport clock than [previous]; otherwise
-     * retain [previous].
+     * Stamp this register with [targetLamport] and [targetReplicaId] if [previous] is `null`,
+     * [previous] is unstamped, the [value] changed, or this register carries a newer Lamport clock
+     * than [previous]; otherwise retain [previous].
      */
     public fun stampAgainst(
         previous: LWWRegister<V>?,
         targetLamport: Long,
         targetReplicaId: ReplicaId,
     ): LWWRegister<V> =
-        if (previous == null || value != previous.value || lamport > previous.lamport) {
+        if (
+            previous == null ||
+                previous.isUnstamped() ||
+                value != previous.value ||
+                lamport > previous.lamport
+        ) {
             LWWRegister(value, targetLamport, targetReplicaId)
         } else {
             previous

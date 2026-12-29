@@ -81,6 +81,24 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
 
     private fun nextLamport(): Long = maxLamport() + 1L
 
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> stampIfApplicable(
+        value: T,
+        previous: T?,
+        replicaId: ReplicaId,
+        baseLamport: Long,
+    ): T =
+        if (value is StampedAttribute<*>) {
+            val stamped = value as StampedAttribute<T>
+            stamped.stamp(
+                previous = previous,
+                lamport = maxOf(baseLamport, stamped.lamport) + 1L,
+                replicaId = replicaId,
+            )
+        } else {
+            value
+        }
+
     /**
      * Return visible text content as a [String] (derived from non-deleted [RichTextItem.Text] and
      * [RichTextItem.BlockBreak] items).
@@ -246,7 +264,19 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
                 value = RichTextItem.BlockBreak,
             )
         val blockId = BlockId(insertOp.id)
-        val (newBlockAttrs, deltaBlockAttrs) = blockAttributes.put(blockId, newBlockAttributes)
+        val stampedBlockAttributes =
+            stampIfApplicable(
+                value = newBlockAttributes,
+                previous = newBlockAttributes,
+                replicaId = replicaId,
+                baseLamport =
+                    maxOf(
+                        newFugue.maxLamport(),
+                        blockAttributes.maxLamport(),
+                        spanAttributes.maxLamport(),
+                    ),
+            )
+        val (newBlockAttrs, deltaBlockAttrs) = blockAttributes.put(blockId, stampedBlockAttributes)
 
         val newState =
             RichTextCrdt(
@@ -304,7 +334,19 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
         var newBlockAttrs = blockAttributes
         var deltaBlockAttrs = AttributeMap.empty<BlockId, Block>()
         if (attributes != null) {
-            val (updated, deltaAttr) = blockAttributes.put(blockId, attributes)
+            val stampedAttributes =
+                stampIfApplicable(
+                    value = attributes,
+                    previous = blockAttributes[blockId],
+                    replicaId = replicaId,
+                    baseLamport =
+                        maxOf(
+                            newFugue.maxLamport(),
+                            blockAttributes.maxLamport(),
+                            spanAttributes.maxLamport(),
+                        ),
+                )
+            val (updated, deltaAttr) = blockAttributes.put(blockId, stampedAttributes)
             newBlockAttrs = updated
             deltaBlockAttrs = deltaAttr
         }
@@ -329,22 +371,18 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
      * Update the block attributes for [blockId] in [blockAttributes], stamping any
      * [StampedAttribute] with `(replicaId, nextLamport())`.
      */
-    @Suppress("UNCHECKED_CAST")
     public fun updateBlock(
         replicaId: ReplicaId,
         blockId: BlockId,
         newAttributes: Block,
     ): MutationResult<RichTextCrdt<Block, Span>, Boolean> {
         val stamped =
-            if (newAttributes is StampedAttribute<*>) {
-                (newAttributes as StampedAttribute<Block>).stamp(
-                    previous = blockAttributes[blockId],
-                    lamport = nextLamport(),
-                    replicaId = replicaId,
-                )
-            } else {
-                newAttributes
-            }
+            stampIfApplicable(
+                value = newAttributes,
+                previous = blockAttributes[blockId],
+                replicaId = replicaId,
+                baseLamport = maxLamport(),
+            )
         return updateBlock(blockId, stamped)
     }
 
@@ -539,7 +577,19 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
                 value = RichTextItem.SpanAnchor(spanId, SpanAnchorType.Start, expand),
             )
 
-        val (newSpanAttributes, deltaSpanAttributes) = spanAttributes.put(spanId, payload)
+        val stampedPayload =
+            stampIfApplicable(
+                value = payload,
+                previous = spanAttributes[spanId],
+                replicaId = replicaId,
+                baseLamport =
+                    maxOf(
+                        fugueAfterStart.maxLamport(),
+                        blockAttributes.maxLamport(),
+                        spanAttributes.maxLamport(),
+                    ),
+            )
+        val (newSpanAttributes, deltaSpanAttributes) = spanAttributes.put(spanId, stampedPayload)
         val newState =
             RichTextCrdt(
                 fugue = fugueAfterStart,
@@ -634,7 +684,22 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
 
         var newSpanAttributes = spanAttributes
         var deltaSpanAttributes = AttributeMap.empty<SpanId, Span>()
-        val targetPayload = payload ?: spanAttributes[spanId]
+        val targetPayload =
+            if (payload != null) {
+                stampIfApplicable(
+                    value = payload,
+                    previous = spanAttributes[spanId],
+                    replicaId = replicaId,
+                    baseLamport =
+                        maxOf(
+                            currentFugue.maxLamport(),
+                            blockAttributes.maxLamport(),
+                            spanAttributes.maxLamport(),
+                        ),
+                )
+            } else {
+                spanAttributes[spanId]
+            }
         if (targetPayload != null) {
             val (updatedAttr, deltaAttr) = spanAttributes.put(spanId, targetPayload)
             newSpanAttributes = updatedAttr
@@ -661,22 +726,18 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
      * Update the span attribute payload for [spanId] in [spanAttributes], stamping any
      * [StampedAttribute] with `(replicaId, nextLamport())`.
      */
-    @Suppress("UNCHECKED_CAST")
     public fun updateSpan(
         replicaId: ReplicaId,
         spanId: SpanId,
         newPayload: Span,
     ): MutationResult<RichTextCrdt<Block, Span>, Boolean> {
         val stamped =
-            if (newPayload is StampedAttribute<*>) {
-                (newPayload as StampedAttribute<Span>).stamp(
-                    previous = spanAttributes[spanId],
-                    lamport = nextLamport(),
-                    replicaId = replicaId,
-                )
-            } else {
-                newPayload
-            }
+            stampIfApplicable(
+                value = newPayload,
+                previous = spanAttributes[spanId],
+                replicaId = replicaId,
+                baseLamport = maxLamport(),
+            )
         return updateSpan(spanId, stamped)
     }
 
@@ -907,10 +968,39 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
      */
     public fun sliceSince(watermark: CausalWatermark): SliceOutcome<RichTextCrdt<Block, Span>> {
         val slicedFugue = fugue.sliceSince(watermark) ?: return SliceOutcome.FullState
+        val localAttrLamports = HashMap<ReplicaId, Long>()
+        blockAttributes.collectAuthorLamports(localAttrLamports)
+        spanAttributes.collectAuthorLamports(localAttrLamports)
+        val localDominatesOrEquals =
+            dominatesOrEquals(localAttrLamports, watermark.attributeLamports)
         val slicedBlockAttrs =
-            blockAttributes.sliceSince(watermark.attributeLamports, watermark.blockAttrsDigest)
+            blockAttributes
+                .sliceSince(watermark.attributeLamports, watermark.blockAttrsDigest)
+                .let {
+                    if (
+                        it.isEmpty() &&
+                            blockAttributes.isNotEmpty() &&
+                            blockAttributes.digest() != watermark.blockAttrsDigest &&
+                            localDominatesOrEquals
+                    ) {
+                        blockAttributes
+                    } else {
+                        it
+                    }
+                }
         val slicedSpanAttrs =
-            spanAttributes.sliceSince(watermark.attributeLamports, watermark.spanAttrsDigest)
+            spanAttributes.sliceSince(watermark.attributeLamports, watermark.spanAttrsDigest).let {
+                if (
+                    it.isEmpty() &&
+                        spanAttributes.isNotEmpty() &&
+                        spanAttributes.digest() != watermark.spanAttrsDigest &&
+                        localDominatesOrEquals
+                ) {
+                    spanAttributes
+                } else {
+                    it
+                }
+            }
         return SliceOutcome.Delta(
             RichTextCrdt(
                 fugue = slicedFugue,
@@ -995,6 +1085,16 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
             spanSerializer: KSerializer<Span>,
         ): KSerializer<RichTextCrdt<NoBlock, Span>> =
             RichTextCrdtSerializer(NoBlock.serializer(), spanSerializer)
+
+        private fun dominatesOrEquals(
+            local: Map<ReplicaId, Long>,
+            remote: Map<ReplicaId, Long>,
+        ): Boolean {
+            for ((replica, wmLamport) in remote) {
+                if ((local[replica] ?: Long.MIN_VALUE) < wmLamport) return false
+            }
+            return true
+        }
 
         private fun <Block : Quilted<Block>, Span : Quilted<Span>> purgeCompactedAttributes(
             baseSequence: Fugue<RichTextItem>,
