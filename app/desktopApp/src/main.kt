@@ -3,9 +3,11 @@ package io.github.ptitjes.lava
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import dev.nucleusframework.application.nucleusApplication
+import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.runtime.CoreGraph
 import io.github.ptitjes.lava.ui.di.AppGraph
 import io.github.ptitjes.lava.ui.di.JvmAppGraphs
+import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -14,6 +16,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.slf4j.LoggerFactory
+
+private val transferLogger = LoggerFactory.getLogger("LavaPersonalRootTransfer")
 
 private class DesktopGraphHandle(
     val coreGraph: CoreGraph,
@@ -45,9 +50,19 @@ private class DesktopGraphHandle(
     }
 }
 
-fun main(args: Array<String>) {
+suspend fun main(args: Array<String>) {
     val options = DesktopCliOptions.parse(args)
     val dataDir = DesktopDataDir.resolve(explicitDataDir = options.dataDir)
+    val exportTo = options.exportTo
+    val importFrom = options.importFrom
+    if (exportTo != null || importFrom != null) {
+        runPersonalRootTransfer(
+            dataDir = dataDir,
+            exportTo = exportTo,
+            importFrom = importFrom,
+        )
+        return
+    }
     val lifecycleScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     nucleusApplication(
@@ -85,6 +100,57 @@ fun main(args: Array<String>) {
                     }
                 },
             )
+        }
+    }
+}
+
+private suspend fun runPersonalRootTransfer(
+    dataDir: String,
+    exportTo: String?,
+    importFrom: String?,
+) {
+    val (coreGraph, appGraph) =
+        JvmAppGraphs.create(
+            dataDir = dataDir,
+            loom = InMemoryMeshLoom(),
+        )
+    try {
+        if (exportTo != null) {
+            val targetDir = Path.of(exportTo)
+            val summary =
+                DesktopPersonalRootTransfer.exportPersonalRoot(
+                    coreGraph = coreGraph,
+                    targetDir = targetDir,
+                )
+            transferLogger.info(
+                "Exported personal root to {} ({} folders, {} documents, {} aliases skipped).",
+                targetDir,
+                summary.folders,
+                summary.documents,
+                summary.skippedAliases,
+            )
+        } else if (importFrom != null) {
+            val sourceDir = Path.of(importFrom)
+            val summary =
+                DesktopPersonalRootTransfer.importPersonalRoot(
+                    coreGraph = coreGraph,
+                    sourceDir = sourceDir,
+                )
+            transferLogger.info(
+                "Imported personal root from {} ({} folders, {} documents, {} entries skipped).",
+                sourceDir,
+                summary.folders,
+                summary.documents,
+                summary.skippedFiles,
+            )
+        }
+    } finally {
+        withContext(NonCancellable) {
+            try {
+                appGraph.close()
+            } finally {
+                coreGraph.close()
+            }
         }
     }
 }

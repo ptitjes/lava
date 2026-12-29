@@ -110,6 +110,67 @@ val DesktopCliOptionsTest by testSuite {
 
             assertEquals("/tmp/lava-device-3", options.dataDir)
         }
+
+        test("parses --export-to and --import-from in both = and separate forms.") {
+            val exportEq = DesktopCliOptions.parse(arrayOf("--export-to=./out-dir"))
+            assertEquals("./out-dir", exportEq.exportTo)
+            assertEquals(null, exportEq.importFrom)
+
+            val exportSep = DesktopCliOptions.parse(arrayOf("--export-to", "./out-dir-2"))
+            assertEquals("./out-dir-2", exportSep.exportTo)
+
+            val importEq = DesktopCliOptions.parse(arrayOf("--import-from=./in-dir"))
+            assertEquals("./in-dir", importEq.importFrom)
+            assertEquals(null, importEq.exportTo)
+
+            val importSep = DesktopCliOptions.parse(arrayOf("--import-from", "./in-dir-2"))
+            assertEquals("./in-dir-2", importSep.importFrom)
+        }
+
+        test("rejects missing or blank --export-to and --import-from values.") {
+            assertFailsWith<IllegalArgumentException> {
+                DesktopCliOptions.parse(arrayOf("--export-to="))
+            }
+            assertFailsWith<IllegalArgumentException> {
+                DesktopCliOptions.parse(arrayOf("--export-to=   "))
+            }
+            assertFailsWith<IllegalArgumentException> {
+                DesktopCliOptions.parse(arrayOf("--export-to"))
+            }
+            assertFailsWith<IllegalArgumentException> {
+                DesktopCliOptions.parse(arrayOf("--export-to", "--data-dir=/tmp/x"))
+            }
+            assertFailsWith<IllegalArgumentException> {
+                DesktopCliOptions.parse(arrayOf("--import-from="))
+            }
+            assertFailsWith<IllegalArgumentException> {
+                DesktopCliOptions.parse(arrayOf("--import-from=   "))
+            }
+            assertFailsWith<IllegalArgumentException> {
+                DesktopCliOptions.parse(arrayOf("--import-from"))
+            }
+            assertFailsWith<IllegalArgumentException> {
+                DesktopCliOptions.parse(arrayOf("--import-from", "--multiple-instances"))
+            }
+        }
+
+        test("rejects specifying both --export-to and --import-from together.") {
+            assertFailsWith<IllegalArgumentException> {
+                DesktopCliOptions.parse(
+                    arrayOf("--export-to=./out", "--import-from=./in"),
+                )
+            }
+        }
+
+        test("stops parsing --export-to and --import-from after --.") {
+            val options =
+                DesktopCliOptions.parse(
+                    arrayOf("--", "--export-to=./ignored", "--import-from=./also-ignored"),
+                )
+
+            assertEquals(null, options.exportTo)
+            assertEquals(null, options.importFrom)
+        }
     }
 
     testSuite("DesktopCliOptions + DesktopDataDir + JvmAppGraphs.create integration") {
