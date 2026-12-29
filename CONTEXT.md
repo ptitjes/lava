@@ -165,8 +165,8 @@ An ephemeral, high-frequency multiplexed sub-seam within a Document Channel repl
 _Avoid_: Cursor socket, awareness channel, UI stream
 
 **Pinned Node**:
-A Folder or Root explicitly designated by a user for eager, continuous offline replication across personal devices.
-_Avoid_: Downloaded folder, cached item, offline favorite
+A Folder or Root pinned by a user in the UI for quick access and navigation—unrelated to replication scope, since all documents sync automatically.
+_Avoid_: Offline favorite, synced folder, downloaded item
 
 **Shared Root**:
 A Root explicitly configured with multi-peer access permissions and encrypted with a shared root content key.
