@@ -911,8 +911,11 @@ internal class KeyedQuilter<K>(
         }
 
         for ((key, cut) in cutsToCompact) {
-            val binding = provider.openBinding(key) ?: continue
-            val compactDelta = binding.use { it.compact(cut) }
+            val compactDelta =
+                withKeyLock(key) {
+                    val binding = provider.openBinding(key) ?: return@withKeyLock null
+                    binding.use { it.compact(cut) }
+                }
             if (compactDelta != null) {
                 apply(key, compactDelta)
             }

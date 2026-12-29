@@ -404,4 +404,190 @@ val DocumentIncrementalSliceAndCompactionSyncTest by testSuite {
             }
         }
     }
+
+    testSuite("Compaction Delta Broadcast Size") {
+        test("CutFrontier compaction broadcasts minimal delta instead of full document state.") {
+            InMemoryMeshLoom.reset()
+            val loomA = CountingLoom(InMemoryMeshLoom(PeerId("peer-cmp-a")))
+            val loomB = InMemoryMeshLoom(PeerId("peer-cmp-b"))
+            val wsA = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-cmp-a", loom = loomA)
+            val wsB = createTestCoreGraph(store = InMemoryDurableStore(), peerId = "peer-cmp-b", loom = loomB)
+
+            try {
+                val identA = wsA.identityStore.getOrCreateIdentity()
+                val identB = wsB.identityStore.getOrCreateIdentity()
+                val rootId = RootId("root-cmp-1")
+                wsA.treeStore.createRoot("Shared", rootId = rootId)
+                wsA.accessPolicyStore.grantAccess(rootId, identA.userId, AccessRole.Owner)
+                wsA.accessPolicyStore.grantAccess(rootId, identB.userId, AccessRole.Editor)
+
+                val docId = DocId("doc-cmp-1")
+                wsA.treeStore.createDocRef(
+                    rootId = rootId,
+                    docId = docId,
+                    name = "Compact Doc",
+                    docTypeId = DocTypeIds.Text,
+                )
+
+                val baseText = "Section content ".repeat(150) // ~2.4 KB text, ~200 KB CBOR
+                val leaseA = wsA.documentStore.acquireLease(docId)
+                wsA.documentStore.insertText(docId, 0, baseText)
+                wsA.documentStore.insertText(docId, baseText.length, "tombstone")
+                wsA.documentStore.flush(docId)
+
+                val inviteUri = wsA.syncCoordinator.hostSharedRoot(rootId)
+                val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
+                wsB.syncCoordinator.joinSharedRoot(parsedInvite)
+                wsB.treeStore.createDocRef(
+                    rootId = rootId,
+                    docId = docId,
+                    name = "Compact Doc",
+                    docTypeId = DocTypeIds.Text,
+                )
+
+                val leaseB = wsB.documentStore.acquireLease(docId)
+                until(10.seconds) {
+                    val bText = (leaseB.document.currentView as TextRope<*>).text()
+                    assertTrue(
+                        bText == baseText + "tombstone",
+                        "initial sync timeout: bLen=${bText.length}, expected=${baseText.length + 9}",
+                    )
+                    true
+                }
+
+                // Delete trailing "tombstone" and wait for peers to converge & compact
+                wsA.documentStore.deleteText(docId, baseText.length, "tombstone".length)
+                wsA.documentStore.flush(docId)
+                until(10.seconds) {
+                    val bText = (leaseB.document.currentView as TextRope<*>).text()
+                    assertTrue(
+                        bText == baseText,
+                        "delete sync timeout: bLen=${bText.length}, expected=${baseText.length}",
+                    )
+                    true
+                }
+
+                val fullStateBytes = wsA.documentStore.withDocument(docId) { l ->
+                    @Suppress("UNCHECKED_CAST")
+                    val handler = wsA.documentTypeRegistry.handlerFor(DocTypeIds.Text) as DocumentTypeHandler<Text>
+                    handler.createEntityBinding(l.document as Text).encodeFullState()
+                }
+                assertTrue(fullStateBytes.size > 50_000, "Expected full CBOR > 50KB, got ${fullStateBytes.size}")
+
+                // Trigger compaction via CutFrontier (same path as KeyedQuilter.handleDelivered)
+                loomA.resetCounts()
+                val provider = RootSyncEntityProvider(
+                    rootId = rootId,
+                    documentStore = wsA.documentStore,
+                    treeStore = wsA.treeStore,
+                    accessPolicyStore = wsA.accessPolicyStore,
+                    keyManagementService = wsA.keyManagementService,
+                    identityStore = wsA.identityStore,
+                )
+                provider.refreshSummaries()
+                val binding = requireNotNull(provider.openBinding(RootSyncKey.Doc(docId, DocTypeIds.Text)))
+                val cut = CutFrontier(
+                    stableCut = VersionVector(mapOf(ReplicaId("peer-cmp-a") to 100_000L)),
+                    frontierMax = VersionVector(mapOf(ReplicaId("peer-cmp-a") to 100_000L)),
+                )
+                val compactDelta = binding.use { it.compact(cut) }
+                assertNotNull(compactDelta)
+                assertTrue(
+                    compactDelta.size < fullStateBytes.size / 10,
+                    "Expected compact delta (${compactDelta.size}B) to be < 10% of full state (${fullStateBytes.size}B)",
+                )
+
+                // Routine small edit after compaction must also produce a small incremental slice
+                val preEditWm = (leaseA.document as Text).currentState.causalWatermark()
+                wsA.documentStore.insertText(docId, baseText.length, "!")
+                wsA.documentStore.flush(docId)
+                val postEditSlice =
+                    wsA.documentStore.withDocument(docId) { l ->
+                        @Suppress("UNCHECKED_CAST")
+                        val handler = wsA.documentTypeRegistry.handlerFor(DocTypeIds.Text) as DocumentTypeHandler<Text>
+                        handler.createEntityBinding(l.document as Text).encodeSliceSince(preEditWm)
+                    }
+                assertNotNull(postEditSlice)
+                assertTrue(
+                    postEditSlice.size < 1000,
+                    "Expected post-compaction edit slice < 1000B, got ${postEditSlice.size}B",
+                )
+
+                // Wait for peer B to receive the edit
+                until(10.seconds) {
+                    val bText = (leaseB.document.currentView as TextRope<*>).text()
+                    val aText = (leaseA.document.currentView as TextRope<*>).text()
+                    assertTrue(
+                        bText == baseText + "!",
+                        "post-compact edit sync timeout: aLen=${aText.length} bLen=${bText.length} " +
+                            "expected=${baseText.length + 1} txBcast=${loomA.broadcastByteCount()} " +
+                            "txSend=${loomA.sendByteCount()} compactDelta=${compactDelta.size} " +
+                            "postEditSlice=${postEditSlice.size} " +
+                            "bOps=${(leaseB.document as Text).currentState.baseSequence.operations().groupingBy { it::class.simpleName }.eachCount()}",
+                    )
+                    true
+                }
+
+                leaseA.release()
+                leaseB.release()
+            } finally {
+                wsA.close()
+                wsB.close()
+                InMemoryMeshLoom.reset()
+            }
+        }
+
+        test("merging an empty 32 B slice into a compacted MdLd document reports no change.") {
+            val store = InMemoryDurableStore()
+            val ws = createTestCoreGraph(store = store, peerId = "peer-empty-slice")
+            try {
+                val rootId = RootId("root-empty-slice")
+                ws.treeStore.createRoot("Shared", rootId = rootId)
+                val docId = DocId("doc-empty-slice")
+                ws.treeStore.createDocRef(
+                    rootId = rootId,
+                    docId = docId,
+                    name = "Empty Slice Doc",
+                    docTypeId = DocTypeIds.MarkdownLd,
+                )
+
+                val body = "Paragraph text. ".repeat(50)
+                val lease = ws.documentStore.acquireLease(docId, DocTypeIds.MarkdownLd)
+                ws.documentStore.insertText(docId, 0, body)
+                ws.documentStore.insertText(docId, body.length, "obsolete")
+                ws.documentStore.deleteText(docId, body.length, "obsolete".length)
+                ws.documentStore.flush(docId)
+
+                val provider = RootSyncEntityProvider(
+                    rootId = rootId,
+                    documentStore = ws.documentStore,
+                    treeStore = ws.treeStore,
+                    accessPolicyStore = ws.accessPolicyStore,
+                    keyManagementService = ws.keyManagementService,
+                    identityStore = ws.identityStore,
+                )
+                provider.refreshSummaries()
+                val binding = requireNotNull(provider.openBinding(RootSyncKey.Doc(docId, DocTypeIds.MarkdownLd)))
+                val cut = CutFrontier(
+                    stableCut = VersionVector(mapOf(ReplicaId("peer-empty-slice") to 100_000L)),
+                    frontierMax = VersionVector(mapOf(ReplicaId("peer-empty-slice") to 100_000L)),
+                )
+                val compactDelta = binding.compact(cut)
+                assertNotNull(compactDelta)
+
+                val summary = binding.summary()
+                val emptySliceBytes = binding.encodeSliceSince(summary.watermark)
+                assertNotNull(emptySliceBytes)
+                assertTrue(emptySliceBytes.size == 32, "Expected 32 B empty MdLd slice, got ${emptySliceBytes.size}B")
+
+                val mergeOutcome = binding.decodeAndMerge(emptySliceBytes)
+                assertTrue(!mergeOutcome.changed, "Expected merging empty 32 B slice into compacted MdLd doc to report changed == false")
+
+                binding.close()
+                lease.release()
+            } finally {
+                ws.close()
+            }
+        }
+    }
 }

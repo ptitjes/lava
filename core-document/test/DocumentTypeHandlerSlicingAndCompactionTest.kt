@@ -197,5 +197,25 @@ val DocumentTypeHandlerSlicingAndCompactionTest by testSuite {
             val sliceBytes = binding.encodeSliceSince(staleWatermark)
             assertNull(sliceBytes)
         }
+
+        test("compact delta is minimal relative to full state on large compacted Markdown-LD document.") {
+            val doc = handler.createDocument(replicaA)
+            val body = "Paragraph body content. ".repeat(100)
+            handler.insertText(doc, 0, body)
+            handler.insertText(doc, doc.currentView.length, "obsolete")
+            handler.replaceText(doc, body.length, 8, "")
+
+            val stable = VersionVector(mapOf(replicaA to 10_000L))
+            val binding = handler.createEntityBinding(doc)
+            val fullBefore = binding.encodeFullState()
+            val compactDelta = binding.compact(CutFrontier(stable, stable))
+            assertNotNull(compactDelta)
+            val fullAfter = binding.encodeFullState()
+
+            assertTrue(
+                compactDelta.size < fullAfter.size / 10,
+                "Expected compact delta (${compactDelta.size}B) < 10% of full state (${fullAfter.size}B, before=${fullBefore.size}B)",
+            )
+        }
     }
 }

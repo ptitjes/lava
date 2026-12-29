@@ -121,17 +121,18 @@ public abstract class Document<S : DocumentCrdt<S>, V : DocumentView, E>(
      * @return true if the local state changed as a result of the merge
      */
     public open fun piece(remoteState: S): Boolean {
-        val prior = currentState
-        val merged = prior.piece(remoteState)
-        if (merged != prior) {
+        while (true) {
+            val prior = _stateFlow.value
+            val merged = prior.piece(remoteState)
+            if (merged == prior) return false
             val newView = rebuildView(merged)
-            _stateFlow.value = merged
-            _viewFlow.value = newView
-            _mutations.tryEmit(merged)
-            lamportClock = maxOf(lamportClock, merged.maxLamport())
-            return true
+            if (_stateFlow.compareAndSet(prior, merged)) {
+                _viewFlow.value = newView
+                _mutations.tryEmit(merged)
+                lamportClock = maxOf(lamportClock, merged.maxLamport())
+                return true
+            }
         }
-        return false
     }
 
     /**
@@ -163,14 +164,18 @@ public abstract class Document<S : DocumentCrdt<S>, V : DocumentView, E>(
         frontierMax: VersionVector,
         delivered: VersionVector,
     ): Patch<S>? {
-        val [compacted, patch] = currentState.compact(stableCut, frontierMax, delivered)
-        if (patch == null) return null
-        val newView = rebuildView(compacted)
-        _stateFlow.value = compacted
-        _viewFlow.value = newView
-        _mutations.tryEmit(compacted)
-        lamportClock = maxOf(lamportClock, compacted.maxLamport())
-        return patch
+        while (true) {
+            val prior = _stateFlow.value
+            val [compacted, patch] = prior.compact(stableCut, frontierMax, delivered)
+            if (patch == null) return null
+            val newView = rebuildView(compacted)
+            if (_stateFlow.compareAndSet(prior, compacted)) {
+                _viewFlow.value = newView
+                _mutations.tryEmit(compacted)
+                lamportClock = maxOf(lamportClock, compacted.maxLamport())
+                return patch
+            }
+        }
     }
 
     /**
