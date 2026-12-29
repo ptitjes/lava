@@ -4,12 +4,12 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
-import io.github.ptitjes.lava.core.foundation.sync.DefaultKeyedQuiltCbor
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
@@ -541,13 +541,13 @@ public class LavaSettingsStore(
 
     override suspend fun encodeState(): ByteArray = mutex.withLock {
         ensureLoadedLocked()
-        DefaultKeyedQuiltCbor.encodeToByteArray(SettingsTree.serializer(), tree)
+        LavaCbor.encodeToByteArray(SettingsTree.serializer(), tree)
     }
 
     override suspend fun applyRemoteState(bytes: ByteArray) {
         mutex.withLock {
             ensureLoadedLocked()
-            val remote = DefaultKeyedQuiltCbor.decodeFromByteArray(SettingsTree.serializer(), bytes)
+            val remote = LavaCbor.decodeFromByteArray(SettingsTree.serializer(), bytes)
             tree = tree.piece(remote)
             saveTree()
             notifyListeners()

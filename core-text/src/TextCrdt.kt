@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core.text
 
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
 import io.github.ptitjes.lava.core.foundation.sync.SliceOutcome
 import io.github.ptitjes.lava.core.text.crdt.MutationResult
@@ -10,7 +11,6 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.crdt.Dot
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
@@ -293,25 +293,25 @@ private constructor(
 
         @OptIn(ExperimentalSerializationApi::class)
         public fun encode(state: TextCrdt): ByteArray =
-            Cbor.encodeToByteArray(TextCrdtSerializer, state)
+            LavaCbor.encodeToByteArray(TextCrdtSerializer, state)
 
         @OptIn(ExperimentalSerializationApi::class)
         public fun decode(bytes: ByteArray): TextCrdt {
             return try {
-                Cbor.decodeFromByteArray(TextCrdtSerializer, bytes)
+                LavaCbor.decodeFromByteArray(TextCrdtSerializer, bytes)
             } catch (_: Exception) {
                 val rawFugue =
-                    Cbor.decodeFromByteArray(Fugue.wireSerializer(Char.serializer()), bytes)
+                    LavaCbor.decodeFromByteArray(Fugue.wireSerializer(Char.serializer()), bytes)
                 TextCrdt(baseSequence = rawFugue)
             }
         }
 
         @OptIn(ExperimentalSerializationApi::class)
         public fun encodeOp(op: FugueOp<Char>): ByteArray =
-            Cbor.encodeToByteArray(opSerializer(), op)
+            LavaCbor.encodeToByteArray(opSerializer(), op)
 
         @OptIn(ExperimentalSerializationApi::class)
         public fun decodeOp(bytes: ByteArray): FugueOp<Char> =
-            Cbor.decodeFromByteArray(opSerializer(), bytes)
+            LavaCbor.decodeFromByteArray(opSerializer(), bytes)
     }
 }

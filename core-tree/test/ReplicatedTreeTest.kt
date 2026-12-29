@@ -3,9 +3,9 @@ package io.github.ptitjes.lava.core.tree
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
-import io.github.ptitjes.lava.core.foundation.storage.StoreCbor
 import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
@@ -303,12 +303,12 @@ val ReplicatedTreeTest by testSuite {
 
             val rawTree = store.read(DurableStoreKeys.rootTree(rootId))
             assertNotNull(rawTree)
-            val decodedTree = StoreCbor.decodeFromByteArray(MovableTree.serializer(TestNodeKind.serializer()), rawTree)
+            val decodedTree = LavaCbor.decodeFromByteArray(MovableTree.serializer(TestNodeKind.serializer()), rawTree)
             assertEquals(tree.tree, decodedTree)
 
             val rawMeta = store.read(DurableStoreKeys.rootNodeMeta(rootId))
             assertNotNull(rawMeta)
-            val decodedMeta = StoreCbor.decodeFromByteArray(LWWMap.serializer(String.serializer(), TestNodeMetadata.serializer()), rawMeta)
+            val decodedMeta = LavaCbor.decodeFromByteArray(LWWMap.serializer(String.serializer(), TestNodeMetadata.serializer()), rawMeta)
             assertEquals(tree.metadataMap, decodedMeta)
 
             val rawKinds = store.read(DurableStoreKeys.rootKinds(rootId))
@@ -321,12 +321,12 @@ val ReplicatedTreeTest by testSuite {
             val manifest = RootManifest(rootId = rootId, name = "Raw Test")
             val patch = catalog.set(ReplicaId("peer1"), 1L, rootId.value, manifest)
             val updatedCatalog = catalog.piece(patch.delta)
-            val catalogBytes = StoreCbor.encodeToByteArray(LWWMap.serializer(String.serializer(), RootManifest.serializer()), updatedCatalog)
+            val catalogBytes = LavaCbor.encodeToByteArray(LWWMap.serializer(String.serializer(), RootManifest.serializer()), updatedCatalog)
             store.write(DurableStoreKeys.personalRootCatalog(), catalogBytes)
 
             val rawCatalog = store.read(DurableStoreKeys.personalRootCatalog())
             assertNotNull(rawCatalog)
-            val decodedCatalog = StoreCbor.decodeFromByteArray(LWWMap.serializer(String.serializer(), RootManifest.serializer()), rawCatalog)
+            val decodedCatalog = LavaCbor.decodeFromByteArray(LWWMap.serializer(String.serializer(), RootManifest.serializer()), rawCatalog)
             assertEquals(updatedCatalog, decodedCatalog)
         }
     }

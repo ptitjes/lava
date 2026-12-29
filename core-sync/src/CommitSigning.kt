@@ -2,13 +2,13 @@ package io.github.ptitjes.lava.core.sync
 
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.SHA256
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.DeviceIdentity
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.identity.DidKey
 import us.tractat.kuilt.identity.PersonaId
 import us.tractat.kuilt.identity.signApp
@@ -32,7 +32,7 @@ internal object CommitSigning {
         payload: ByteArray,
     ): ByteArray {
         val digest = hasher.hash(payload)
-        return Cbor.encodeToByteArray(
+        return LavaCbor.encodeToByteArray(
             CommitSigningEnvelope.serializer(),
             CommitSigningEnvelope(
                 rootId = rootId.value,

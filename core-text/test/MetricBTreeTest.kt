@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.core.text
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.text.base.BlockId
 import io.github.ptitjes.lava.core.text.base.BlockRange
 import io.github.ptitjes.lava.core.text.base.CaretBias
@@ -14,7 +15,6 @@ import io.github.ptitjes.lava.core.text.rope.MetricLookup
 import io.github.ptitjes.lava.core.text.rope.Monoid
 import io.github.ptitjes.lava.core.text.base.CaretAnchor
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.random.Random
@@ -433,8 +433,8 @@ val MetricBTreeTest by testSuite {
 
             // CBOR round-trip
             val pos = Position(12, 34)
-            val encoded = Cbor.encodeToByteArray(Position.serializer(), pos)
-            val decoded = Cbor.decodeFromByteArray(Position.serializer(), encoded)
+            val encoded = LavaCbor.encodeToByteArray(Position.serializer(), pos)
+            val decoded = LavaCbor.decodeFromByteArray(Position.serializer(), encoded)
             assertEquals(pos, decoded)
         }
 
@@ -445,11 +445,11 @@ val MetricBTreeTest by testSuite {
             assertEquals(newlineId, blockId.id)
             assertTrue(BlockId.HEAD < blockId)
 
-            val encodedHead = Cbor.encodeToByteArray(BlockId.serializer(), BlockId.HEAD)
-            assertEquals(BlockId.HEAD, Cbor.decodeFromByteArray(BlockId.serializer(), encodedHead))
+            val encodedHead = LavaCbor.encodeToByteArray(BlockId.serializer(), BlockId.HEAD)
+            assertEquals(BlockId.HEAD, LavaCbor.decodeFromByteArray(BlockId.serializer(), encodedHead))
 
-            val encodedBlock = Cbor.encodeToByteArray(BlockId.serializer(), blockId)
-            assertEquals(blockId, Cbor.decodeFromByteArray(BlockId.serializer(), encodedBlock))
+            val encodedBlock = LavaCbor.encodeToByteArray(BlockId.serializer(), blockId)
+            assertEquals(blockId, LavaCbor.decodeFromByteArray(BlockId.serializer(), encodedBlock))
         }
 
         test("supports non-Quilted Block and Span types in Rope, RichTextRope, TextEditor, and RichTextEditor.") {

@@ -8,7 +8,7 @@
 
 package io.github.ptitjes.lava.core.tree
 
-import io.github.ptitjes.lava.core.foundation.storage.StoreCbor
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
@@ -244,11 +244,11 @@ public class ReplicatedTree<K, M>(
     public suspend fun save(store: DurableStore, keyPrefix: String) {
         store.write(
             StoreKey("$keyPrefix/tree.crdt"),
-            StoreCbor.encodeToByteArray(MovableTree.serializer(kindSerializer), state.tree),
+            LavaCbor.encodeToByteArray(MovableTree.serializer(kindSerializer), state.tree),
         )
         store.write(
             StoreKey("$keyPrefix/node-meta.crdt"),
-            StoreCbor.encodeToByteArray(
+            LavaCbor.encodeToByteArray(
                 LWWMap.serializer(String.serializer(), metadataSerializer),
                 state.metadata,
             ),
@@ -283,13 +283,13 @@ public class ReplicatedTree<K, M>(
         ): ReplicatedTree<K, M>? {
             val loadedTreeBytes = store.read(StoreKey("$keyPrefix/tree.crdt")) ?: return null
             val loadedTree =
-                StoreCbor.decodeFromByteArray(
+                LavaCbor.decodeFromByteArray(
                     MovableTree.serializer(kindSerializer),
                     loadedTreeBytes,
                 )
             val loadedMetaBytes = store.read(StoreKey("$keyPrefix/node-meta.crdt")) ?: return null
             val loadedMeta =
-                StoreCbor.decodeFromByteArray(
+                LavaCbor.decodeFromByteArray(
                     LWWMap.serializer(String.serializer(), metadataSerializer),
                     loadedMetaBytes,
                 )

@@ -7,7 +7,7 @@
 
 package io.github.ptitjes.lava.core.sync
 
-import io.github.ptitjes.lava.core.foundation.sync.DefaultKeyedQuiltCbor
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.foundation.sync.EntitySyncSummary
 import io.github.ptitjes.lava.core.foundation.sync.KeyedDelta
 import io.github.ptitjes.lava.core.foundation.sync.KeyedEntityProvider
@@ -65,7 +65,7 @@ internal class KeyedQuilter<K>(
     scope: CoroutineScope,
     public val config: KeyedQuilterConfig = KeyedQuilterConfig(),
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    private val cbor: Cbor = DefaultKeyedQuiltCbor,
+    private val cbor: Cbor = LavaCbor,
     private val canMergeInbound: suspend (sender: PeerId, key: K) -> Boolean = { _, _ -> true },
     private val signOutbound: (suspend (key: K, payload: ByteArray) -> CommitSignature?)? = null,
     private val verifyInbound:

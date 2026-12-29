@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.core.text
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.text.base.BlockId
 import io.github.ptitjes.lava.core.text.base.ExpandBehavior
 import io.github.ptitjes.lava.core.text.base.NoBlock
@@ -16,7 +17,6 @@ import io.github.ptitjes.lava.core.text.md.WrapperId
 import io.github.ptitjes.lava.core.text.md.WrapperProjection
 import io.github.ptitjes.lava.core.text.crdt.AttributeMap
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.ReplicaId
@@ -27,7 +27,7 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalSerializationApi::class)
 val BlockBreakAndSchemaTest by testSuite {
-    val cbor = Cbor { ignoreUnknownKeys = true }
+    val cbor = LavaCbor
 
     testSuite("RichTextItem.BlockBreak and CBOR serialization") {
         test("encodes and decodes RichTextItem variants including BlockBreak with CBOR.") {
@@ -46,6 +46,12 @@ val BlockBreakAndSchemaTest by testSuite {
                 val decoded = cbor.decodeFromByteArray(RichTextItem.serializer(), bytes)
                 assertEquals(item, decoded)
             }
+
+            // Verify compact discriminator size (short @SerialName vs full FQN which is > 55 bytes)
+            val textBytes = cbor.encodeToByteArray(RichTextItem.serializer(), RichTextItem.Text('A'))
+            assertTrue(textBytes.size < 15, "Serialized Text item should be < 15 bytes, got ${textBytes.size}")
+            val breakBytes = cbor.encodeToByteArray(RichTextItem.serializer(), RichTextItem.BlockBreak)
+            assertTrue(breakBytes.size < 15, "Serialized BlockBreak item should be < 15 bytes, got ${breakBytes.size}")
 
             // Verify discrete FugueOp encoding/decoding for BlockBreak
             var seq = Fugue.empty<RichTextItem>()

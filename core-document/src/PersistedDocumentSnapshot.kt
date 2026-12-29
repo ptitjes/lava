@@ -4,6 +4,7 @@ import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
@@ -19,7 +20,6 @@ import io.github.ptitjes.lava.core.text.md.MdSpan
 import io.github.ptitjes.lava.core.text.mdld.MdLdBlock
 import io.github.ptitjes.lava.core.text.mdld.MdLdSpan
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 import us.tractat.kuilt.store.DurableStore
@@ -41,7 +41,7 @@ public suspend fun Text.save(store: DurableStore, docId: DocId): PersistedDocume
     val contentBytes = TextCrdt.encode(currentState)
     val txt = currentView.text()
     val frontierBytes =
-        Cbor.encodeToByteArray(VersionVector.serializer(), currentState.causalFloor())
+        LavaCbor.encodeToByteArray(VersionVector.serializer(), currentState.causalFloor())
 
     store.write(contentKey, contentBytes)
     store.write(textKey, txt)

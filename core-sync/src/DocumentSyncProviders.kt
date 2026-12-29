@@ -16,9 +16,9 @@ import io.github.ptitjes.lava.core.document.DocumentTypeHandler
 import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
-import io.github.ptitjes.lava.core.foundation.sync.DefaultKeyedQuiltCbor
 import io.github.ptitjes.lava.core.foundation.sync.EntityBinding
 import io.github.ptitjes.lava.core.foundation.sync.EntitySyncSummary
 import io.github.ptitjes.lava.core.foundation.sync.KeyedEntityProvider
@@ -124,7 +124,7 @@ private class LwwMapEntityBinding<K, V>(
     private val mergeMap: suspend (LWWMap<String, V>) -> Unit,
     private val summaryCache: AtomicReference<Map<K, EntitySyncSummary>>,
     private val priority: Int = 0,
-    private val cbor: Cbor = DefaultKeyedQuiltCbor,
+    private val cbor: Cbor = LavaCbor,
 ) : EntityBinding {
     private val mapSerializer = LWWMap.serializer(String.serializer(), valueSerializer)
 

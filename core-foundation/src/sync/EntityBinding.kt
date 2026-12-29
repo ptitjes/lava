@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core.foundation.sync
 
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.cbor.Cbor
@@ -67,7 +68,7 @@ public class TypedEntityBinding<S : Quilted<S>>(
     private val computeSummary: (S) -> EntitySyncSummary,
     private val sliceState: (suspend (S, CausalWatermark) -> S?)? = null,
     private val compactState: (suspend (S, CutFrontier) -> S?)? = null,
-    private val cbor: Cbor = DefaultKeyedQuiltCbor,
+    private val cbor: Cbor = LavaCbor,
     private val onClose: () -> Unit = {},
 ) : EntityBinding {
 
@@ -98,6 +99,3 @@ public class TypedEntityBinding<S : Quilted<S>>(
         onClose()
     }
 }
-
-@OptIn(ExperimentalSerializationApi::class)
-public val DefaultKeyedQuiltCbor: Cbor = Cbor { ignoreUnknownKeys = true }

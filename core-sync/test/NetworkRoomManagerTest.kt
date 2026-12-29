@@ -1,11 +1,11 @@
 package io.github.ptitjes.lava.core.net
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.di.CoreConfig
 import io.github.ptitjes.lava.core.foundation.di.PlatformPriority
 import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
-import io.github.ptitjes.lava.core.foundation.sync.DefaultKeyedQuiltCbor
 import io.github.ptitjes.lava.core.foundation.sync.EntityBinding
 import io.github.ptitjes.lava.core.foundation.sync.EntitySyncSummary
 import io.github.ptitjes.lava.core.foundation.sync.KeyedEntityProvider
@@ -153,7 +153,7 @@ private class HandoffEntityStore : KeyedEntityProvider<String> {
             val prev = current[key] ?: HandoffSetState()
             current + (key to prev.piece(delta))
         }
-        return DefaultKeyedQuiltCbor.encodeToByteArray(HandoffSetState.serializer(), delta)
+        return LavaCbor.encodeToByteArray(HandoffSetState.serializer(), delta)
     }
 
     override fun listSummaries(): Map<String, EntitySyncSummary> =
