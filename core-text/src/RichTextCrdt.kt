@@ -10,11 +10,16 @@ import io.github.ptitjes.lava.core.text.base.RichTextItem
 import io.github.ptitjes.lava.core.text.base.SpanAnchorType
 import io.github.ptitjes.lava.core.text.base.SpanId
 import io.github.ptitjes.lava.core.text.crdt.AttributeMap
+import io.github.ptitjes.lava.core.text.crdt.LWWRegister
 import io.github.ptitjes.lava.core.text.crdt.MutationResult
 import io.github.ptitjes.lava.core.text.crdt.ReversibleDeletions
 import io.github.ptitjes.lava.core.text.crdt.StampedAttribute
 import io.github.ptitjes.lava.core.text.crdt.UndoableFugue
 import io.github.ptitjes.lava.core.text.crdt.insertAllAt
+import io.github.ptitjes.lava.core.text.md.MdBlock
+import io.github.ptitjes.lava.core.text.md.MdSpan
+import io.github.ptitjes.lava.core.text.mdld.MdLdBlock
+import io.github.ptitjes.lava.core.text.mdld.MdLdSpan
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.Dot
@@ -80,6 +85,24 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
         maxOf(fugue.maxLamport(), blockAttributes.maxLamport(), spanAttributes.maxLamport())
 
     private fun nextLamport(): Long = maxLamport() + 1L
+
+    private fun <V> LWWRegister<V>.isStampedBy(replicaId: ReplicaId): Boolean =
+        this.replicaId == replicaId && !isUnstamped() && !isSentinel()
+
+    private fun isFullyStampedBy(value: Any?, replicaId: ReplicaId): Boolean =
+        when (value) {
+            is MdBlock ->
+                value.kindRegister.isStampedBy(replicaId) &&
+                    value.wrappersRegister.isStampedBy(replicaId)
+            is MdLdBlock ->
+                isFullyStampedBy(value.markdown, replicaId) &&
+                    value.ldRegister.isStampedBy(replicaId) &&
+                    value.prefixRegister.isStampedBy(replicaId)
+            is MdSpan -> value.styleRegister.isStampedBy(replicaId)
+            is MdLdSpan.Formatting -> isFullyStampedBy(value.mdSpan, replicaId)
+            is MdLdSpan.Semantic -> value.payloadRegister.isStampedBy(replicaId)
+            else -> false
+        }
 
     @Suppress("UNCHECKED_CAST")
     private fun <T> stampIfApplicable(
@@ -265,17 +288,21 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
             )
         val blockId = BlockId(insertOp.id)
         val stampedBlockAttributes =
-            stampIfApplicable(
-                value = newBlockAttributes,
-                previous = newBlockAttributes,
-                replicaId = replicaId,
-                baseLamport =
-                    maxOf(
-                        newFugue.maxLamport(),
-                        blockAttributes.maxLamport(),
-                        spanAttributes.maxLamport(),
-                    ),
-            )
+            if (isFullyStampedBy(newBlockAttributes, replicaId)) {
+                newBlockAttributes
+            } else {
+                stampIfApplicable(
+                    value = newBlockAttributes,
+                    previous = null,
+                    replicaId = replicaId,
+                    baseLamport =
+                        maxOf(
+                            newFugue.maxLamport(),
+                            blockAttributes.maxLamport(),
+                            spanAttributes.maxLamport(),
+                        ),
+                )
+            }
         val (newBlockAttrs, deltaBlockAttrs) = blockAttributes.put(blockId, stampedBlockAttributes)
 
         val newState =
@@ -968,39 +995,32 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
      */
     public fun sliceSince(watermark: CausalWatermark): SliceOutcome<RichTextCrdt<Block, Span>> {
         val slicedFugue = fugue.sliceSince(watermark) ?: return SliceOutcome.FullState
-        val localAttrLamports = HashMap<ReplicaId, Long>()
-        blockAttributes.collectAuthorLamports(localAttrLamports)
-        spanAttributes.collectAuthorLamports(localAttrLamports)
-        val localDominatesOrEquals =
-            dominatesOrEquals(localAttrLamports, watermark.attributeLamports)
-        val slicedBlockAttrs =
-            blockAttributes
-                .sliceSince(watermark.attributeLamports, watermark.blockAttrsDigest)
-                .let {
-                    if (
-                        it.isEmpty() &&
-                            blockAttributes.isNotEmpty() &&
-                            blockAttributes.digest() != watermark.blockAttrsDigest &&
-                            localDominatesOrEquals
-                    ) {
-                        blockAttributes
-                    } else {
-                        it
+        var cachedLocalDominates: Boolean? = null
+        val localDominatesOrEquals = {
+            cachedLocalDominates
+                ?: run {
+                    val localAttrLamports = HashMap<ReplicaId, Long>()
+                    blockAttributes.collectAuthorLamports(localAttrLamports)
+                    spanAttributes.collectAuthorLamports(localAttrLamports)
+                    dominatesOrEquals(localAttrLamports, watermark.attributeLamports).also {
+                        cachedLocalDominates = it
                     }
                 }
+        }
+        val slicedBlockAttrs =
+            sliceAttributesSince(
+                attrs = blockAttributes,
+                watermarkLamports = watermark.attributeLamports,
+                watermarkDigest = watermark.blockAttrsDigest,
+                localDominatesOrEquals = localDominatesOrEquals,
+            )
         val slicedSpanAttrs =
-            spanAttributes.sliceSince(watermark.attributeLamports, watermark.spanAttrsDigest).let {
-                if (
-                    it.isEmpty() &&
-                        spanAttributes.isNotEmpty() &&
-                        spanAttributes.digest() != watermark.spanAttrsDigest &&
-                        localDominatesOrEquals
-                ) {
-                    spanAttributes
-                } else {
-                    it
-                }
-            }
+            sliceAttributesSince(
+                attrs = spanAttributes,
+                watermarkLamports = watermark.attributeLamports,
+                watermarkDigest = watermark.spanAttrsDigest,
+                localDominatesOrEquals = localDominatesOrEquals,
+            )
         return SliceOutcome.Delta(
             RichTextCrdt(
                 fugue = slicedFugue,
@@ -1085,6 +1105,32 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
             spanSerializer: KSerializer<Span>,
         ): KSerializer<RichTextCrdt<NoBlock, Span>> =
             RichTextCrdtSerializer(NoBlock.serializer(), spanSerializer)
+
+        private fun <K, V : Quilted<V>> sliceAttributesSince(
+            attrs: AttributeMap<K, V>,
+            watermarkLamports: Map<ReplicaId, Long>,
+            watermarkDigest: Long,
+            localDominatesOrEquals: () -> Boolean,
+        ): AttributeMap<K, V> {
+            if (attrs.isEmpty() || attrs.digest() == watermarkDigest) return AttributeMap.empty()
+            val sliced = LinkedHashMap<K, V>()
+            for ((k, v) in attrs.entries) {
+                if (v is StampedAttribute<*>) {
+                    @Suppress("UNCHECKED_CAST")
+                    val slicedAttr = (v as StampedAttribute<V>).sliceSince(watermarkLamports)
+                    if (slicedAttr != null) {
+                        sliced[k] = slicedAttr
+                    }
+                } else {
+                    sliced[k] = v
+                }
+            }
+            return when {
+                sliced.isNotEmpty() -> AttributeMap(sliced)
+                localDominatesOrEquals() -> attrs
+                else -> AttributeMap.empty()
+            }
+        }
 
         private fun dominatesOrEquals(
             local: Map<ReplicaId, Long>,
