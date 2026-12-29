@@ -642,7 +642,12 @@ internal class KeyedQuilter<K>(
     private suspend fun broadcastCollectionDigest() {
         val digest = stateMutex.withLock {
             refreshAllSummariesLockedSync()
-            val inline = localSummaries.filterValues { it.priority <= 1 }
+            val inline =
+                localSummaries
+                    .filterValues { it.priority <= 1 }
+                    .mapValues { (_, summary) ->
+                        KeyDigestSummary(priority = summary.priority, stateRoot = summary.stateRoot)
+                    }
             KeyedQuiltMessage.CollectionDigest(collectionRoot, inline)
         }
         broadcastMessage(digest)
@@ -743,9 +748,11 @@ internal class KeyedQuilter<K>(
         val summaries = stateMutex.withLock {
             refreshAllSummariesLockedSync()
             val filter = msg.keys?.toSet()
-            localSummaries.filter { (k, v) ->
-                v.priority >= 2 && (filter == null || k in filter)
-            }
+            localSummaries
+                .filter { (k, v) -> v.priority >= 2 && (filter == null || k in filter) }
+                .mapValues { (_, summary) ->
+                    KeyDigestSummary(priority = summary.priority, stateRoot = summary.stateRoot)
+                }
         }
         sendMessage(sender, KeyedQuiltMessage.KeyDigest(summaries))
     }
