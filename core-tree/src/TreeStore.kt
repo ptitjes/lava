@@ -152,6 +152,11 @@ public interface TreeStore : AutoCloseable {
 
     public suspend fun docIdsForRoot(rootId: RootId): Set<DocId>
 
+    public suspend fun docIdsIncludingTrash(rootId: RootId): Set<DocId>
+
+    public suspend fun docIdsIncludingTrashForRoot(rootId: RootId): Set<DocId> =
+        docIdsIncludingTrash(rootId)
+
     public suspend fun getEagerDocIds(rootId: RootId): Set<DocId>
 
     public suspend fun findDocTitle(docId: DocId): String?
@@ -1317,6 +1322,21 @@ public class LavaTreeStore(
         withContext(dispatcher) {
             val root = getOrOpenRoot(rootId) ?: return@withContext emptySet()
             root.docIds()
+        }
+
+    internal fun docIdsIncludingTrashForRootSync(rootId: RootId): Set<DocId> {
+        val root = getInternalRootForTesting(rootId) ?: return emptySet()
+        return root.docIdsIncludingTrash()
+    }
+
+    @JvmName("docIdsIncludingTrashForRootSyncByString")
+    internal fun docIdsIncludingTrashForRootSync(rootId: String): Set<String> =
+        docIdsIncludingTrashForRootSync(rootId.toRootId()).map { it.value }.toSet()
+
+    override suspend fun docIdsIncludingTrash(rootId: RootId): Set<DocId> =
+        withContext(dispatcher) {
+            val root = getOrOpenRoot(rootId) ?: return@withContext emptySet()
+            root.docIdsIncludingTrash()
         }
 
     internal fun getEagerDocIdsSync(rootId: RootId): Set<DocId> {
