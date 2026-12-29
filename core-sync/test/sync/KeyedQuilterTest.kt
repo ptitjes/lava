@@ -491,6 +491,9 @@ val KeyedQuilterTest by testSuite {
                                         KeyedQuiltMessage.serializer(String.serializer()),
                                         payload.copyOfRange(1, payload.size),
                                     )
+                                if (msg is KeyedQuiltMessage.CollectionDigest) {
+                                    return
+                                }
                                 if (msg is KeyedQuiltMessage.Delta && msg.key == "doc:ooo" && msg.seq == 1L) {
                                     return
                                 }
@@ -1049,7 +1052,7 @@ val KeyedQuilterTest by testSuite {
             assertTrue(compact20 < legacy20)
         }
 
-        test("KeyDigest mismatch still attaches requester's local CausalWatermark to SyncRequest.") {
+        test("KeyDigest mismatch still attaches requester local CausalWatermark to SyncRequest.") {
             val scope = CoroutineScope(SupervisorJob())
             val selfId = PeerId("peer-self")
             val remotePeer = PeerId("peer-remote")

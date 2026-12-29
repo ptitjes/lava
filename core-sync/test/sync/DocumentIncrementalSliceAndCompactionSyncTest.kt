@@ -25,6 +25,8 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import us.tractat.kuilt.core.CloseReason
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
@@ -33,6 +35,7 @@ import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.core.SeamState
 import us.tractat.kuilt.core.Swatch
 import us.tractat.kuilt.core.TransportCapability
+import us.tractat.kuilt.crdt.FugueOp
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 import us.tractat.kuilt.identity.InMemoryDeviceKeyStore
@@ -45,14 +48,19 @@ private class CountingLoom(
 ) : Loom, AutoCloseable {
     val broadcastBytes = AtomicLong(0L)
     val sendBytes = AtomicLong(0L)
+    private val frameMutex = Mutex()
+    private val broadcastSizes = mutableListOf<Int>()
 
     fun broadcastByteCount(): Long = broadcastBytes.load()
 
     fun sendByteCount(): Long = sendBytes.load()
 
-    fun resetCounts() {
+    suspend fun broadcastFrameSizes(): List<Int> = frameMutex.withLock { broadcastSizes.toList() }
+
+    suspend fun resetCounts() {
         broadcastBytes.store(0L)
         sendBytes.store(0L)
+        frameMutex.withLock { broadcastSizes.clear() }
     }
 
     override fun capability(): TransportCapability = delegate.capability()
@@ -72,6 +80,7 @@ private class CountingLoom(
 
             override suspend fun broadcast(payload: ByteArray) {
                 broadcastBytes.plusAssign(payload.size.toLong())
+                frameMutex.withLock { broadcastSizes.add(payload.size) }
                 inner.broadcast(payload)
             }
 
@@ -390,9 +399,10 @@ val DocumentIncrementalSliceAndCompactionSyncTest by testSuite {
                 }
 
                 val wireBytes = loomA.broadcastByteCount()
+                val frameSizes = loomA.broadcastFrameSizes()
                 assertTrue(
-                    wireBytes > 0L && wireBytes < 1000L,
-                    "Broadcast wire bytes for 1-char edit should be < 1000B, got $wireBytes",
+                    wireBytes > 0L && frameSizes.all { it < 1000 },
+                    "Expected all broadcast frames for 1-char edit < 1000B, got total=$wireBytes frames=$frameSizes",
                 )
 
                 leaseA.release()
@@ -474,30 +484,42 @@ val DocumentIncrementalSliceAndCompactionSyncTest by testSuite {
                 }
                 assertTrue(fullStateBytes.size > 50_000, "Expected full CBOR > 50KB, got ${fullStateBytes.size}")
 
-                // Trigger compaction via CutFrontier (same path as KeyedQuilter.handleDelivered)
+                // Trigger compaction genuinely through KeyedQuilter.handleDelivered via Delivered gossip
                 loomA.resetCounts()
-                val provider = RootSyncEntityProvider(
-                    rootId = rootId,
-                    documentStore = wsA.documentStore,
-                    treeStore = wsA.treeStore,
-                    accessPolicyStore = wsA.accessPolicyStore,
-                    keyManagementService = wsA.keyManagementService,
-                    identityStore = wsA.identityStore,
-                )
-                provider.refreshSummaries()
-                val binding = requireNotNull(provider.openBinding(RootSyncKey.Doc(docId, DocTypeIds.Text)))
-                val cut = CutFrontier(
-                    stableCut = VersionVector(mapOf(ReplicaId("peer-cmp-a") to 100_000L)),
-                    frontierMax = VersionVector(mapOf(ReplicaId("peer-cmp-a") to 100_000L)),
-                )
-                val compactDelta = binding.use { it.compact(cut) }
-                assertNotNull(compactDelta)
+                until(10.seconds) {
+                    val hasCompact =
+                        (leaseA.document as Text)
+                            .currentState
+                            .baseSequence
+                            .operations()
+                            .any { it is FugueOp.Compact }
+                    assertTrue(
+                        hasCompact,
+                        "Expected KeyedQuilter.handleDelivered to compact doc-cmp-1 on peer A; " +
+                            "txBcast=${loomA.broadcastByteCount()} txSend=${loomA.sendByteCount()}",
+                    )
+                    true
+                }
+
+                // Wait for peer B to receive the compaction op as well
+                until(10.seconds) {
+                    (leaseB.document as Text)
+                        .currentState
+                        .baseSequence
+                        .operations()
+                        .any { it is FugueOp.Compact }
+                }
+
+                val compactWireBytes = loomA.broadcastByteCount()
+                val compactFrames = loomA.broadcastFrameSizes()
                 assertTrue(
-                    compactDelta.size < fullStateBytes.size / 10,
-                    "Expected compact delta (${compactDelta.size}B) to be < 10% of full state (${fullStateBytes.size}B)",
+                    compactWireBytes > 0L && compactWireBytes < fullStateBytes.size / 10,
+                    "Expected KeyedQuilter compaction broadcast ($compactWireBytes B, frames=$compactFrames) " +
+                        "to be < 10% of full state (${fullStateBytes.size} B)",
                 )
 
-                // Routine small edit after compaction must also produce a small incremental slice
+                // Routine small edit after compaction must also broadcast minimal incremental wire bytes
+                loomA.resetCounts()
                 val preEditWm = (leaseA.document as Text).currentState.causalWatermark()
                 wsA.documentStore.insertText(docId, baseText.length, "!")
                 wsA.documentStore.flush(docId)
@@ -521,12 +543,21 @@ val DocumentIncrementalSliceAndCompactionSyncTest by testSuite {
                         bText == baseText + "!",
                         "post-compact edit sync timeout: aLen=${aText.length} bLen=${bText.length} " +
                             "expected=${baseText.length + 1} txBcast=${loomA.broadcastByteCount()} " +
-                            "txSend=${loomA.sendByteCount()} compactDelta=${compactDelta.size} " +
+                            "txSend=${loomA.sendByteCount()} compactBcast=$compactWireBytes " +
                             "postEditSlice=${postEditSlice.size} " +
                             "bOps=${(leaseB.document as Text).currentState.baseSequence.operations().groupingBy { it::class.simpleName }.eachCount()}",
                     )
                     true
                 }
+
+                val postEditWireBytes = loomA.broadcastByteCount()
+                val postEditFrames = loomA.broadcastFrameSizes()
+                assertTrue(
+                    postEditWireBytes > 0L && postEditWireBytes < fullStateBytes.size / 10 &&
+                        postEditFrames.all { it < 1000 },
+                    "Expected post-compaction edit broadcast ($postEditWireBytes B, frames=$postEditFrames) " +
+                        "to be incremental and < 10% of full state (${fullStateBytes.size} B)",
+                )
 
                 leaseA.release()
                 leaseB.release()

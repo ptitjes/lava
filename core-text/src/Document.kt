@@ -1,15 +1,40 @@
 package io.github.ptitjes.lava.core.text
 
+import kotlin.concurrent.atomics.AtomicLong
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
+
+private data class DocumentSnapshot<S, V>(val state: S, val view: V)
+
+@OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+private class ProjectedStateFlow<T, R>(
+    private val source: StateFlow<T>,
+    private val transform: (T) -> R,
+) : StateFlow<R> {
+    override val value: R
+        get() = transform(source.value)
+
+    override val replayCache: List<R>
+        get() = listOf(value)
+
+    override suspend fun collect(collector: FlowCollector<R>): Nothing {
+        source.map(transform).distinctUntilChanged().collect(collector)
+        awaitCancellation()
+    }
+}
 
 /**
  * Base reactive document abstraction managing an underlying [DocumentCrdt] state [S], an immutable
@@ -24,6 +49,7 @@ import us.tractat.kuilt.crdt.VersionVector
  * Exposes transactional editing via [edit] and single-peer undo/redo operations, while
  * encapsulating internal CRDT identifiers.
  */
+@OptIn(ExperimentalAtomicApi::class)
 public abstract class Document<S : DocumentCrdt<S>, V : DocumentView, E>(
     public val replicaId: ReplicaId,
     initialState: S,
@@ -32,17 +58,18 @@ public abstract class Document<S : DocumentCrdt<S>, V : DocumentView, E>(
     protected val clock: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
 ) : AutoCloseable {
 
-    private val _stateFlow: MutableStateFlow<S> = MutableStateFlow(initialState)
-    public open val state: StateFlow<S> = _stateFlow.asStateFlow()
+    private val _snapshotFlow: MutableStateFlow<DocumentSnapshot<S, V>> =
+        MutableStateFlow(DocumentSnapshot(initialState, initialView))
+
+    public open val state: StateFlow<S> = ProjectedStateFlow(_snapshotFlow) { it.state }
 
     public open val currentState: S
-        get() = _stateFlow.value
+        get() = _snapshotFlow.value.state
 
-    private val _viewFlow: MutableStateFlow<V> = MutableStateFlow(initialView)
-    public open val view: StateFlow<V> = _viewFlow.asStateFlow()
+    public open val view: StateFlow<V> = ProjectedStateFlow(_snapshotFlow) { it.view }
 
     public open val currentView: V
-        get() = _viewFlow.value
+        get() = _snapshotFlow.value.view
 
     private val _patches: MutableSharedFlow<Patch<S>> =
         MutableSharedFlow(
@@ -60,8 +87,21 @@ public abstract class Document<S : DocumentCrdt<S>, V : DocumentView, E>(
         )
     public open val mutations: SharedFlow<S> = _mutations.asSharedFlow()
 
-    public var lamportClock: Long = maxOf(initialLamportClock, initialState.maxLamport())
-        protected set
+    private val _lamportClock = AtomicLong(maxOf(initialLamportClock, initialState.maxLamport()))
+
+    public var lamportClock: Long
+        get() = _lamportClock.load()
+        protected set(value) {
+            _lamportClock.store(value)
+        }
+
+    private fun advanceLamportClock(candidate: Long) {
+        while (true) {
+            val current = _lamportClock.load()
+            if (candidate <= current) return
+            if (_lamportClock.compareAndSet(current, candidate)) return
+        }
+    }
 
     internal abstract val undoManager: UndoManager<*, *>
 
@@ -122,14 +162,13 @@ public abstract class Document<S : DocumentCrdt<S>, V : DocumentView, E>(
      */
     public open fun piece(remoteState: S): Boolean {
         while (true) {
-            val prior = _stateFlow.value
-            val merged = prior.piece(remoteState)
-            if (merged == prior) return false
+            val prior = _snapshotFlow.value
+            val merged = prior.state.piece(remoteState)
+            if (merged == prior.state) return false
             val newView = rebuildView(merged)
-            if (_stateFlow.compareAndSet(prior, merged)) {
-                _viewFlow.value = newView
+            if (_snapshotFlow.compareAndSet(prior, DocumentSnapshot(merged, newView))) {
+                advanceLamportClock(merged.maxLamport())
                 _mutations.tryEmit(merged)
-                lamportClock = maxOf(lamportClock, merged.maxLamport())
                 return true
             }
         }
@@ -165,14 +204,13 @@ public abstract class Document<S : DocumentCrdt<S>, V : DocumentView, E>(
         delivered: VersionVector,
     ): Patch<S>? {
         while (true) {
-            val prior = _stateFlow.value
-            val [compacted, patch] = prior.compact(stableCut, frontierMax, delivered)
+            val prior = _snapshotFlow.value
+            val (compacted, patch) = prior.state.compact(stableCut, frontierMax, delivered)
             if (patch == null) return null
             val newView = rebuildView(compacted)
-            if (_stateFlow.compareAndSet(prior, compacted)) {
-                _viewFlow.value = newView
+            if (_snapshotFlow.compareAndSet(prior, DocumentSnapshot(compacted, newView))) {
+                advanceLamportClock(compacted.maxLamport())
                 _mutations.tryEmit(compacted)
-                lamportClock = maxOf(lamportClock, compacted.maxLamport())
                 return patch
             }
         }
@@ -182,11 +220,36 @@ public abstract class Document<S : DocumentCrdt<S>, V : DocumentView, E>(
      * Helper to record a local mutation: updates state, view, and lamportClock, emits patch, and
      * emits to mutations.
      */
-    protected fun updateLocalState(newState: S, newView: V, patch: Patch<S>) {
-        lamportClock = maxOf(lamportClock, newState.maxLamport())
-        _stateFlow.value = newState
-        _viewFlow.value = newView
+    protected fun updateLocalState(
+        newState: S,
+        newView: V,
+        patch: Patch<S>,
+        expectedPrior: S? = null,
+    ) {
+        var finalState = newState
+        while (true) {
+            val prior = _snapshotFlow.value
+            val candidateState =
+                if (expectedPrior != null && prior.state === expectedPrior) {
+                    newState
+                } else {
+                    val merged = prior.state.piece(patch.delta)
+                    if (merged == newState) newState else merged
+                }
+            val candidateView =
+                if (candidateState === newState) newView else rebuildView(candidateState)
+            if (
+                _snapshotFlow.compareAndSet(
+                    prior,
+                    DocumentSnapshot(candidateState, candidateView),
+                )
+            ) {
+                finalState = candidateState
+                break
+            }
+        }
+        advanceLamportClock(finalState.maxLamport())
         _patches.tryEmit(patch)
-        _mutations.tryEmit(newState)
+        _mutations.tryEmit(finalState)
     }
 }

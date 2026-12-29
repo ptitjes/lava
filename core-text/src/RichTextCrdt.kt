@@ -844,7 +844,10 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
         val hasCompaction =
             other.fugue.baseSequence.operations().any { it is FugueOp.Compact } ||
                 (fugue.baseSequence.operations().any { it is FugueOp.Compact } &&
-                    other.fugue.baseSequence.size > 0)
+                    (other.fugue.baseSequence.size > 0 ||
+                        other.fugue.deletions.isNotEmpty() ||
+                        other.blockAttributes.isNotEmpty() ||
+                        other.spanAttributes.isNotEmpty()))
 
         val (finalBlockAttributes, finalSpanAttributes) =
             if (hasCompaction) {

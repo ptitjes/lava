@@ -78,7 +78,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
         )
 
     private inner class RichTextEditorTransaction(
-        initialState: RichTextCrdt<Block, Span>,
+        private val initialState: RichTextCrdt<Block, Span>,
         initialRope: BTreeRichTextRope<Block, Span>,
         forceAtomicGroup: Boolean,
     ) :
@@ -114,6 +114,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                             deletions = accumulatedDeltaDeletions,
                         ),
                     ),
+                expectedPrior = initialState,
             )
         }
 
@@ -852,7 +853,8 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
 
     @Suppress("UNCHECKED_CAST")
     override fun undo(): Boolean {
-        var workingState = currentState
+        val initialState = currentState
+        var workingState = initialState
         var workingRope = currentBTreeRope
         var accumulatedBlockAttrs = AttributeMap.empty<BlockId, Block>()
         var accumulatedSpanAttrs = AttributeMap.empty<SpanId, Span>()
@@ -1072,7 +1074,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         deletions = accumulatedDeletions,
                     ),
                 )
-            updateLocalState(workingState, workingRope, accumulatedPatch)
+            updateLocalState(workingState, workingRope, accumulatedPatch, initialState)
         }
 
         return success
@@ -1080,7 +1082,8 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
 
     @Suppress("UNCHECKED_CAST")
     override fun redo(): Boolean {
-        var workingState = currentState
+        val initialState = currentState
+        var workingState = initialState
         var workingRope = currentBTreeRope
         var accumulatedBlockAttrs = AttributeMap.empty<BlockId, Block>()
         var accumulatedSpanAttrs = AttributeMap.empty<SpanId, Span>()
@@ -1283,7 +1286,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         deletions = accumulatedDeletions,
                     ),
                 )
-            updateLocalState(workingState, workingRope, accumulatedPatch)
+            updateLocalState(workingState, workingRope, accumulatedPatch, initialState)
         }
 
         return success

@@ -60,7 +60,7 @@ public class Text(
         )
 
     private inner class TextEditorTransaction(
-        initialState: TextCrdt,
+        private val initialState: TextCrdt,
         initialRope: BTreeTextRope,
         forceAtomicGroup: Boolean,
     ) :
@@ -87,6 +87,7 @@ public class Text(
                             deletions = accumulatedDeltaDeletions,
                         ),
                     ),
+                expectedPrior = initialState,
             )
         }
 
@@ -205,7 +206,8 @@ public class Text(
      * @return true if an undo group was processed, false otherwise
      */
     override fun undo(): Boolean {
-        var workingState = currentState
+        val initialState = currentState
+        var workingState = initialState
         var workingRope = currentBTreeRope
         var accumulatedDeletions = ReversibleDeletions.empty<FugueId>()
         var modified = false
@@ -245,7 +247,7 @@ public class Text(
                         deletions = accumulatedDeletions,
                     ),
                 )
-            updateLocalState(workingState, workingRope, accumulatedPatch)
+            updateLocalState(workingState, workingRope, accumulatedPatch, initialState)
         }
 
         return success
@@ -260,7 +262,8 @@ public class Text(
      * @return true if a redo group was processed, false otherwise
      */
     override fun redo(): Boolean {
-        var workingState = currentState
+        val initialState = currentState
+        var workingState = initialState
         var workingRope = currentBTreeRope
         var accumulatedDeletions = ReversibleDeletions.empty<FugueId>()
         var modified = false
@@ -300,7 +303,7 @@ public class Text(
                         deletions = accumulatedDeletions,
                     ),
                 )
-            updateLocalState(workingState, workingRope, accumulatedPatch)
+            updateLocalState(workingState, workingRope, accumulatedPatch, initialState)
         }
 
         return success

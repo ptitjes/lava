@@ -250,5 +250,48 @@ val CompactionDeltaTest by testSuite {
             assertTrue(compacted.deletions.isEmpty())
             assertEquals(compacted, state.piece(patch.delta))
         }
+
+        test("piece commutes for compacted state and deletion-only or attribute-only deltas.") {
+            val bob = ReplicaId("bob")
+            val cut = VersionVector(mapOf(alice to 10_000L, bob to 10_000L))
+
+            // Deletion-only delta on TextCrdt
+            var text = TextCrdt.empty()
+            val inserted = text.insertText(alice, 0, "keep-dead")
+            text = inserted.state
+            val deadIds = inserted.value.takeLast(4)
+            val bobDeletePatch = text.deleteByIds(bob, deadIds).patch
+            assertEquals(0, bobDeletePatch.delta.baseSequence.size)
+            assertTrue(bobDeletePatch.delta.deletions.isNotEmpty())
+
+            val aliceDeleted = text.deleteByIds(alice, deadIds).state
+            val (compactedText, textCompactPatch) = aliceDeleted.compact(cut, cut, cut)
+            assertNotNull(textCompactPatch)
+            assertEquals(
+                compactedText.piece(bobDeletePatch.delta),
+                bobDeletePatch.delta.piece(compactedText),
+            )
+            assertTrue(compactedText.piece(bobDeletePatch.delta).deletions.isEmpty())
+
+            // Attribute-only delta on RichTextCrdt (span on compacted anchor pair)
+            var rich = RichTextCrdt.empty<MdBlock, MdSpan>()
+            rich = rich.insertText(alice, 0, "x").state
+            val spanId = SpanId("dead-span")
+            val anchorRes = rich.insertAnchorPair(alice, spanId, 0, 1, MdSpan(MdSpanStyle.Bold))
+            rich = anchorRes.state
+            val bobAttrPatch = rich.updateSpan(bob, spanId, MdSpan(MdSpanStyle.Italic)).patch
+            assertEquals(0, bobAttrPatch.delta.baseSequence.size)
+            assertTrue(bobAttrPatch.delta.spanAttributes.isNotEmpty())
+
+            val (startId, endId) = anchorRes.value
+            rich = rich.deleteByIds(alice, listOf(startId, endId)).state
+            val (compactedRich, richCompactPatch) = rich.compact(cut, cut, cut)
+            assertNotNull(richCompactPatch)
+            assertEquals(
+                compactedRich.piece(bobAttrPatch.delta),
+                bobAttrPatch.delta.piece(compactedRich),
+            )
+            assertTrue(compactedRich.piece(bobAttrPatch.delta).spanAttributes.isEmpty())
+        }
     }
 }
