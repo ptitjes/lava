@@ -1,7 +1,6 @@
 package io.github.ptitjes.lava.core.sync
 
 import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
-import io.github.ptitjes.lava.core.foundation.sync.EntitySyncSummary
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
@@ -12,6 +11,16 @@ internal data class KeySeqAck<K>(
     public val key: K,
     public val origin: ReplicaId,
     public val ackedSeq: Long,
+)
+
+/**
+ * Compact per-key digest summary carried in [KeyedQuiltMessage.CollectionDigest] and
+ * [KeyedQuiltMessage.KeyDigest].
+ */
+@Serializable
+internal data class KeyDigestSummary(
+    public val priority: Int,
+    public val stateRoot: Long,
 )
 
 /** Cryptographic signature metadata attached to outbound [Delta] and [SyncResponse] frames. */
@@ -87,7 +96,7 @@ internal sealed interface KeyedQuiltMessage<K> {
     @Serializable
     public data class CollectionDigest<K>(
         public val collectionRoot: Long,
-        public val inlineSummaries: Map<K, EntitySyncSummary>,
+        public val inlineSummaries: Map<K, KeyDigestSummary>,
     ) : KeyedQuiltMessage<K>
 
     @Serializable
@@ -97,7 +106,7 @@ internal sealed interface KeyedQuiltMessage<K> {
 
     @Serializable
     public data class KeyDigest<K>(
-        public val summaries: Map<K, EntitySyncSummary>,
+        public val summaries: Map<K, KeyDigestSummary>,
     ) : KeyedQuiltMessage<K>
 
     @Serializable

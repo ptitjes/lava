@@ -6,6 +6,7 @@ import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import io.kotest.assertions.nondeterministic.until
 import kotlin.time.Duration.Companion.hours
@@ -30,6 +31,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import us.tractat.kuilt.core.CloseReason
 import us.tractat.kuilt.core.MuxSeam
@@ -158,16 +160,16 @@ val KeyedQuilterTest by testSuite {
             val serializer = KeyedQuiltMessage.serializer(String.serializer())
             val replica = ReplicaId("r1")
             val vv = VersionVector(mapOf(replica to 3L))
-            val summary = EntitySyncSummary(priority = 1, watermark = CausalWatermark(delivered = vv), stateRoot = 42L)
+            val digestSummary = KeyDigestSummary(priority = 1, stateRoot = 42L)
 
             val messages: List<KeyedQuiltMessage<String>> =
                 listOf(
                     KeyedQuiltMessage.Delta("doc:1", replica, 1L, byteArrayOf(1, 2, 3)),
                     KeyedQuiltMessage.AckBatch(listOf(KeySeqAck("doc:1", replica, 1L))),
                     KeyedQuiltMessage.Resend("doc:1", replica, 1L),
-                    KeyedQuiltMessage.CollectionDigest(12345L, mapOf("tree" to summary)),
+                    KeyedQuiltMessage.CollectionDigest(12345L, mapOf("tree" to digestSummary)),
                     KeyedQuiltMessage.KeyDigestRequest(listOf("doc:1")),
-                    KeyedQuiltMessage.KeyDigest(mapOf("doc:1" to summary)),
+                    KeyedQuiltMessage.KeyDigest(mapOf("doc:1" to digestSummary)),
                     KeyedQuiltMessage.SyncRequest("doc:1", 2, CausalWatermark(delivered = vv)),
                     KeyedQuiltMessage.SyncResponse("doc:1", 2, byteArrayOf(4, 5), isFullState = true),
                     KeyedQuiltMessage.Delivered(mapOf("doc:1" to vv)),
@@ -178,6 +180,37 @@ val KeyedQuilterTest by testSuite {
                 val bytes = cbor.encodeToByteArray(serializer, msg)
                 val decoded = cbor.decodeFromByteArray(serializer, bytes)
                 assertEquals(msg, decoded)
+            }
+        }
+
+        test("omits CausalWatermark fields from encoded KeyDigest and CollectionDigest payloads.") {
+            val cbor = LavaCbor
+            val serializer = KeyedQuiltMessage.serializer(String.serializer())
+            val summary = KeyDigestSummary(priority = 2, stateRoot = 0x123456789ABCDEF0L)
+            val forbiddenFields =
+                listOf(
+                    "watermark",
+                    "delivered",
+                    "deletionLamports",
+                    "attributeLamports",
+                    "compactDigest",
+                    "deletionsDigest",
+                    "blockAttrsDigest",
+                    "spanAttrsDigest",
+                )
+
+            for (
+                msg in listOf<KeyedQuiltMessage<String>>(
+                    KeyedQuiltMessage.KeyDigest(mapOf("doc:1" to summary)),
+                    KeyedQuiltMessage.CollectionDigest(12345L, mapOf("tree" to summary)),
+                )
+            ) {
+                val encoded = cbor.encodeToByteArray(serializer, msg).decodeToString()
+                assertTrue("priority" in encoded)
+                assertTrue("stateRoot" in encoded)
+                for (field in forbiddenFields) {
+                    assertFalse(field in encoded, "Unexpected watermark field '$field' in digest payload")
+                }
             }
         }
     }
@@ -865,9 +898,8 @@ val KeyedQuilterTest by testSuite {
                 val inlineMismatchDigest = KeyedQuiltMessage.CollectionDigest(
                     collectionRoot = 999L,
                     inlineSummaries = mapOf(
-                        "doc:inline" to EntitySyncSummary(
+                        "doc:inline" to KeyDigestSummary(
                             priority = 1,
-                            watermark = CausalWatermark(),
                             stateRoot = 999L,
                         ),
                     ),
@@ -888,9 +920,8 @@ val KeyedQuilterTest by testSuite {
                 // Also send repeated KeyDigest messages for non-inline doc:key
                 val keyDigestMismatch = KeyedQuiltMessage.KeyDigest(
                     summaries = mapOf(
-                        "doc:key" to EntitySyncSummary(
+                        "doc:key" to KeyDigestSummary(
                             priority = 2,
-                            watermark = CausalWatermark(),
                             stateRoot = 888L,
                         ),
                     ),
@@ -924,9 +955,8 @@ val KeyedQuilterTest by testSuite {
                 val newMismatchDigest = KeyedQuiltMessage.CollectionDigest(
                     collectionRoot = 111L,
                     inlineSummaries = mapOf(
-                        "doc:inline" to EntitySyncSummary(
+                        "doc:inline" to KeyDigestSummary(
                             priority = 1,
-                            watermark = CausalWatermark(),
                             stateRoot = 111L,
                         ),
                     ),
@@ -939,6 +969,126 @@ val KeyedQuilterTest by testSuite {
                         msg is KeyedQuiltMessage.SyncRequest && msg.key == "doc:inline"
                     } == 2
                 }
+            } finally {
+                quilter.close()
+                scope.cancel()
+            }
+        }
+
+        test("KeyDigest wire payload size for 8 documents stays constant regardless of replica count in CausalWatermark.") {
+            val fixedRoot = 0x123456789ABCDEF0L
+            val fullSummariesSerializer = MapSerializer(String.serializer(), EntitySyncSummary.serializer())
+
+            suspend fun measureKeyDigestBytes(replicaCount: Int): Pair<Int, Int> {
+                val scope = CoroutineScope(SupervisorJob())
+                val selfId = PeerId("peer-self")
+                val remotePeer = PeerId("peer-remote")
+                val seam = RecordingSeam(selfId = selfId, initialPeers = setOf(selfId, remotePeer))
+                val mux = MuxSeam(seam, scope)
+                val entries =
+                    (1..8).associate { idx ->
+                        val lamports = (1..replicaCount).associate { r -> ReplicaId("replica-$r") to r.toLong() }
+                        val wm =
+                            CausalWatermark(
+                                delivered = VersionVector(lamports),
+                                deletionLamports = lamports,
+                                attributeLamports = lamports,
+                            )
+                        "doc:$idx" to EntitySyncSummary(priority = 2, watermark = wm, stateRoot = fixedRoot)
+                    }
+                val provider =
+                    object : KeyedEntityProvider<String> {
+                        override fun listSummaries(): Map<String, EntitySyncSummary> = entries
+
+                        override suspend fun openBinding(key: String): EntityBinding? = null
+                    }
+                val quilter =
+                    KeyedQuilter(
+                        selfReplicaId = ReplicaId("self"),
+                        muxSeam = mux,
+                        keySerializer = String.serializer(),
+                        provider = provider,
+                        scope = scope,
+                        config = KeyedQuilterConfig(antiEntropyInterval = 1.hours),
+                    )
+                try {
+                    seam.incomingChannel.send(
+                        Swatch(encodeMuxMessage(KeyedQuiltMessage.KeyDigestRequest(keys = null)), remotePeer),
+                    )
+                    until(2.seconds) {
+                        seam.sends.any { (peer, bytes) ->
+                            peer == remotePeer && decodeMuxMessage(bytes) is KeyedQuiltMessage.KeyDigest
+                        }
+                    }
+                    val frame =
+                        seam.sends.first { (peer, bytes) ->
+                            peer == remotePeer && decodeMuxMessage(bytes) is KeyedQuiltMessage.KeyDigest
+                        }.second
+                    val bodySize = frame.size - 1
+                    val decoded = decodeMuxMessage(frame) as KeyedQuiltMessage.KeyDigest<String>
+                    assertEquals(8, decoded.summaries.size)
+                    for ((key, summary) in decoded.summaries) {
+                        assertEquals(KeyDigestSummary(priority = 2, stateRoot = fixedRoot), summary, "Mismatch for $key")
+                    }
+                    val legacyBodySize = LavaCbor.encodeToByteArray(fullSummariesSerializer, entries).size
+                    return bodySize to legacyBodySize
+                } finally {
+                    quilter.close()
+                    scope.cancel()
+                }
+            }
+
+            val (compact1, legacy1) = measureKeyDigestBytes(1)
+            val (compact5, legacy5) = measureKeyDigestBytes(5)
+            val (compact20, legacy20) = measureKeyDigestBytes(20)
+
+            assertEquals(compact1, compact5)
+            assertEquals(compact5, compact20)
+            assertTrue(legacy1 < legacy5 && legacy5 < legacy20)
+            assertTrue(compact1 < legacy1)
+            assertTrue(compact20 < legacy20)
+        }
+
+        test("KeyDigest mismatch still attaches requester's local CausalWatermark to SyncRequest.") {
+            val scope = CoroutineScope(SupervisorJob())
+            val selfId = PeerId("peer-self")
+            val remotePeer = PeerId("peer-remote")
+            val seam = RecordingSeam(selfId = selfId, initialPeers = setOf(selfId, remotePeer))
+            val mux = MuxSeam(seam, scope)
+            val store = TestEntityStore(priorities = mapOf("doc:1" to 2))
+            store.putLocal("doc:1", "local-item", ReplicaId("self"), 3L)
+            val expectedLocalWatermark = store.get("doc:1").toWatermark()
+
+            val quilter =
+                KeyedQuilter(
+                    selfReplicaId = ReplicaId("self"),
+                    muxSeam = mux,
+                    keySerializer = String.serializer(),
+                    provider = store,
+                    scope = scope,
+                    config = KeyedQuilterConfig(antiEntropyInterval = 1.hours),
+                )
+            try {
+                until(2.seconds) { quilter.currentCollectionRoot() != 0L }
+                val remoteDigest =
+                    KeyedQuiltMessage.KeyDigest(
+                        summaries = mapOf("doc:1" to KeyDigestSummary(priority = 2, stateRoot = 99999L)),
+                    )
+                seam.incomingChannel.send(Swatch(encodeMuxMessage(remoteDigest), remotePeer))
+
+                until(2.seconds) {
+                    seam.sends.any { (peer, bytes) ->
+                        val msg = decodeMuxMessage(bytes)
+                        peer == remotePeer && msg is KeyedQuiltMessage.SyncRequest && msg.key == "doc:1"
+                    }
+                }
+                val syncReq =
+                    seam.sends
+                        .map { decodeMuxMessage(it.second) }
+                        .filterIsInstance<KeyedQuiltMessage.SyncRequest<String>>()
+                        .first { it.key == "doc:1" }
+                assertEquals(2, syncReq.priority)
+                assertEquals(expectedLocalWatermark, syncReq.watermark)
             } finally {
                 quilter.close()
                 scope.cancel()
@@ -1277,8 +1427,8 @@ val KeyedQuilterTest by testSuite {
                     TestSetState.serializer(),
                     TestSetState(),
                 )
-                val mismatchedCatalog = EntitySyncSummary(priority = 0, watermark = CausalWatermark(), stateRoot = 8888L)
-                val mismatchedDoc = EntitySyncSummary(priority = 2, watermark = CausalWatermark(), stateRoot = 7777L)
+                val mismatchedCatalog = KeyDigestSummary(priority = 0, stateRoot = 8888L)
+                val mismatchedDoc = KeyDigestSummary(priority = 2, stateRoot = 7777L)
                 val mismatchCollectionDigest = KeyedQuiltMessage.CollectionDigest(
                     collectionRoot = 9999L,
                     inlineSummaries = mapOf("catalog" to mismatchedCatalog),
@@ -1578,9 +1728,8 @@ val KeyedQuilterTest by testSuite {
                     config = KeyedQuilterConfig(antiEntropyInterval = 1.hours),
                 )
             try {
-                val remoteSummary = EntitySyncSummary(
+                val remoteSummary = KeyDigestSummary(
                     priority = 0,
-                    watermark = CausalWatermark(),
                     stateRoot = 42L,
                 )
                 val digest = KeyedQuiltMessage.CollectionDigest(
@@ -1642,9 +1791,8 @@ val KeyedQuilterTest by testSuite {
 
                 // CollectionDigest with inline mismatch enqueues SyncRequest on outbound queue
                 // and must NOT immediately trigger another CollectionDigest broadcast (ping-pong)
-                val remoteSummary = EntitySyncSummary(
+                val remoteSummary = KeyDigestSummary(
                     priority = 0,
-                    watermark = CausalWatermark(),
                     stateRoot = 777L,
                 )
                 val mismatchDigest = KeyedQuiltMessage.CollectionDigest(
