@@ -328,7 +328,7 @@ internal constructor(
         val hasCompaction =
             other.baseSequence.operations().any { it is FugueOp.Compact } ||
                 (baseSequence.operations().any { it is FugueOp.Compact } &&
-                    other.baseSequence.size > 0)
+                    (other.baseSequence.size > 0 || other.deletions.isNotEmpty()))
         val finalDeletions =
             if (hasCompaction && mergedDeletions.isNotEmpty()) {
                 val baseIds =
