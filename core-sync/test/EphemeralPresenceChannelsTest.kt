@@ -9,6 +9,7 @@ import io.github.ptitjes.lava.core.presence.LavaPresenceService
 import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.di.PlatformPriority
 import io.github.ptitjes.lava.core.sync.CursorPosition
@@ -22,7 +23,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.cbor.Cbor
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.EphemeralMap
@@ -308,8 +308,8 @@ val EphemeralPresenceChannelsTest by testSuite {
             )
 
             val serializer = EphemeralMap.serializer(PeerPresence.serializer())
-            val serialized = Cbor.encodeToByteArray(serializer, map)
-            val deserialized = Cbor.decodeFromByteArray(serializer, serialized)
+            val serialized = LavaCbor.encodeToByteArray(serializer, map)
+            val deserialized = LavaCbor.decodeFromByteArray(serializer, serialized)
 
             val entry = deserialized.entries[ReplicaId("peer-1")]
             assertNotNull(entry)

@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core.sync
 
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import kotlinx.coroutines.CoroutineDispatcher
@@ -14,7 +15,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.identity.PersonaStatement
@@ -67,7 +67,7 @@ internal class PersonaGraphReplicator(
             seam.incoming.collect { swatch ->
                 runSuspendCatching {
                     val message =
-                        Cbor.decodeFromByteArray(
+                        LavaCbor.decodeFromByteArray(
                             PersonaGraphMessage.serializer(),
                             swatch.toByteArray(),
                         )
@@ -154,7 +154,7 @@ internal class PersonaGraphReplicator(
         if (targetsWithPrevious.isEmpty()) return
 
         val bytes =
-            Cbor.encodeToByteArray(
+            LavaCbor.encodeToByteArray(
                 PersonaGraphMessage.serializer(),
                 PersonaGraphMessage(blobs),
             )

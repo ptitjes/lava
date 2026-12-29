@@ -5,6 +5,7 @@ import dev.whyoleg.cryptography.algorithms.SHA256
 import io.github.ptitjes.lava.core.access.AccessPolicyStore
 import io.github.ptitjes.lava.core.access.LavaDelegatedScopes
 import io.github.ptitjes.lava.core.access.isLongLivedDelegationLifetime
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.IdentityStore
@@ -22,7 +23,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.identity.Delegation
@@ -111,7 +111,7 @@ internal class PublishedRevocationsReplicator(
                 runSuspendCatching {
                     val sender = swatch.sender ?: return@collect
                     val msg =
-                        Cbor.decodeFromByteArray(
+                        LavaCbor.decodeFromByteArray(
                             PublishedRevocationsMessage.serializer(),
                             swatch.toByteArray(),
                         )
@@ -328,7 +328,7 @@ internal class PublishedRevocationsReplicator(
             val outgoing =
                 if (wantsPeer) baseMessage.copy(wantsPeerRevocations = true) else baseMessage
             val wireBytes =
-                Cbor.encodeToByteArray(PublishedRevocationsMessage.serializer(), outgoing)
+                LavaCbor.encodeToByteArray(PublishedRevocationsMessage.serializer(), outgoing)
             val result = runSuspendCatching { seam.sendTo(peer, wireBytes) }
             if (result.isFailure) {
                 mutex.withLock {
@@ -393,7 +393,8 @@ internal class PublishedRevocationsReplicator(
                 personStatements = statements,
                 wantsPeerRevocations = false,
             )
-        val wireBytes = Cbor.encodeToByteArray(PublishedRevocationsMessage.serializer(), message)
+        val wireBytes =
+            LavaCbor.encodeToByteArray(PublishedRevocationsMessage.serializer(), message)
         val payloadDigest = hasher.hash(wireBytes).toHexString()
         mutex.withLock {
             cachedStateKey = stateKey

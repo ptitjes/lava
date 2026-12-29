@@ -18,11 +18,11 @@ import io.github.ptitjes.lava.core.document.docMeta
 import io.github.ptitjes.lava.core.foundation.AccessRole
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.di.CoreLifecycle
 import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
-import io.github.ptitjes.lava.core.foundation.storage.StoreCbor
 import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
@@ -478,7 +478,7 @@ public class LavaTreeStore(
 
     private suspend fun persistPersonalRootCatalog() {
         val bytes =
-            StoreCbor.encodeToByteArray(
+            LavaCbor.encodeToByteArray(
                 LWWMap.serializer(String.serializer(), RootManifest.serializer()),
                 _rootCatalog.value,
             )

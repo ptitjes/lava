@@ -2,13 +2,8 @@ package io.github.ptitjes.lava.core.foundation.storage
 
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.RootId
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.store.StoreKey
-
-@OptIn(ExperimentalSerializationApi::class)
-public val StoreCbor: Cbor = Cbor { ignoreUnknownKeys = true }
 
 /** Standardized deterministic store key conventions across Lava. */
 @Suppress("TooManyFunctions")

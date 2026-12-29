@@ -4,9 +4,9 @@ import io.github.ptitjes.lava.core.document.DocTypeIds
 import io.github.ptitjes.lava.core.foundation.AccessRole
 import io.github.ptitjes.lava.core.foundation.DocId
 import io.github.ptitjes.lava.core.foundation.DocTypeId
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.foundation.RootId
 import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
-import io.github.ptitjes.lava.core.foundation.storage.StoreCbor
 import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
@@ -31,7 +31,7 @@ internal fun DurableStoreKeys.personalRootCatalog(): StoreKey = StoreKey("roots/
 internal suspend fun DurableStore.readPersonalRootCatalog(): LWWMap<String, RootManifest>? =
     runSuspendCatching {
         read(DurableStoreKeys.personalRootCatalog())?.let { bytes ->
-            StoreCbor.decodeFromByteArray(
+            LavaCbor.decodeFromByteArray(
                 LWWMap.serializer(String.serializer(), RootManifest.serializer()),
                 bytes,
             )

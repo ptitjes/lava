@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.core.sync
 
 import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.presence.LocalPresenceEvent
 import io.github.ptitjes.lava.core.presence.PresenceService
@@ -17,7 +18,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.crdt.EphemeralMap
@@ -97,7 +97,7 @@ internal class RoomPresenceReplicator(
             presenceSeam.incoming.collect { swatch ->
                 runSuspendCatching {
                     val frame =
-                        Cbor.decodeFromByteArray(
+                        LavaCbor.decodeFromByteArray(
                             RoomPresenceFrame.serializer(),
                             swatch.toByteArray(),
                         )
@@ -342,7 +342,7 @@ internal class RoomPresenceReplicator(
     }
 
     private suspend fun broadcastFrame(frame: RoomPresenceFrame) {
-        val bytes = Cbor.encodeToByteArray(RoomPresenceFrame.serializer(), frame)
+        val bytes = LavaCbor.encodeToByteArray(RoomPresenceFrame.serializer(), frame)
         runSuspendCatching { presenceSeam.broadcast(bytes) }
     }
 

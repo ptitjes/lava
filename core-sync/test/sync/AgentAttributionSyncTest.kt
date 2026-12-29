@@ -35,10 +35,10 @@ import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.identity.PersonaId
 import us.tractat.kuilt.session.Liveness
 import us.tractat.kuilt.session.Member
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import us.tractat.kuilt.session.MemberIdentity
 import us.tractat.kuilt.session.test.fakeRoomPair
 import us.tractat.kuilt.store.InMemoryDurableStore
-import io.github.ptitjes.lava.core.foundation.sync.DefaultKeyedQuiltCbor
 
 val AgentAttributionSyncTest by testSuite {
 
@@ -292,7 +292,7 @@ val AgentAttributionSyncTest by testSuite {
             senderPresence.updateRemotePresence(docId, spoofed)
             // Also publish directly on seamA as RoomPresenceFrame with spoofed fields
             val bytes =
-                DefaultKeyedQuiltCbor.encodeToByteArray(
+                LavaCbor.encodeToByteArray(
                     RoomPresenceFrame.serializer(),
                     RoomPresenceFrame(
                         docId = docId,
@@ -501,7 +501,7 @@ val AgentAttributionSyncTest by testSuite {
                 )
             val spoofWire =
                 byteArrayOf(0x00) +
-                    DefaultKeyedQuiltCbor.encodeToByteArray(
+                    LavaCbor.encodeToByteArray(
                         KeyedQuiltMessage.serializer(RootSyncKey.serializer()),
                         unsignedDelta,
                     )

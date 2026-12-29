@@ -10,6 +10,7 @@ import dev.mokkery.matcher.any
 import dev.mokkery.mock
 import dev.mokkery.verifySuspend
 import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.presence.LocalPresenceEvent
 import io.github.ptitjes.lava.core.presence.PresenceService
 import io.kotest.assertions.nondeterministic.until
@@ -32,7 +33,6 @@ import us.tractat.kuilt.session.Member
 import us.tractat.kuilt.session.MemberIdentity
 import us.tractat.kuilt.session.test.FakeRoom
 import us.tractat.kuilt.session.test.fakeRoomPair
-import io.github.ptitjes.lava.core.foundation.sync.DefaultKeyedQuiltCbor
 
 private fun wireFakeRoomsForPresence(
     roomA: FakeRoom,
@@ -362,7 +362,7 @@ val RoomPresenceReplicatorTest by testSuite {
                         actingForDisplayName = "Victim",
                     )
                 val framePersonal =
-                    DefaultKeyedQuiltCbor.encodeToByteArray(
+                    LavaCbor.encodeToByteArray(
                         RoomPresenceFrame.serializer(),
                         RoomPresenceFrame(
                             docId = docPersonal,
@@ -376,7 +376,7 @@ val RoomPresenceReplicatorTest by testSuite {
 
                 val docUnknown = DocId("doc-strip-unknown")
                 val frameUnknown =
-                    DefaultKeyedQuiltCbor.encodeToByteArray(
+                    LavaCbor.encodeToByteArray(
                         RoomPresenceFrame.serializer(),
                         RoomPresenceFrame(
                             docId = docUnknown,

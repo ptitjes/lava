@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.settings
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.foundation.sync.DefaultKeyedQuiltCbor
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.identity.LavaDeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
@@ -337,7 +337,7 @@ val SettingsStoreTest by testSuite {
             val rep = ReplicaId("peer-legacy")
             tree = tree.piece(tree.setLeaf(rep, listOf("user", "appearance", "legacyTheme"), SettingValue.Str("Dark"), 10L).delta)
             tree = tree.piece(tree.setLeaf(rep, listOf("user", "appearance", "colorTheme"), SettingValue.Str("Light"), 11L).delta)
-            store.applyRemoteState(DefaultKeyedQuiltCbor.encodeToByteArray(SettingsTree.serializer(), tree))
+            store.applyRemoteState(LavaCbor.encodeToByteArray(SettingsTree.serializer(), tree))
 
             val fallbackKey =
                 SettingsKey(
@@ -357,7 +357,7 @@ val SettingsStoreTest by testSuite {
             val rep = ReplicaId("peer-legacy")
             tree = tree.piece(tree.setLeaf(rep, listOf("user", "appearance", "legacyScale"), SettingValue.IntVal(2), 10L).delta)
             tree = tree.piece(tree.setLeaf(rep, listOf("user", "appearance", "fontSize"), SettingValue.IntVal(16), 10L).delta)
-            store.applyRemoteState(DefaultKeyedQuiltCbor.encodeToByteArray(SettingsTree.serializer(), tree))
+            store.applyRemoteState(LavaCbor.encodeToByteArray(SettingsTree.serializer(), tree))
 
             val migrateKey =
                 SettingsKey(
@@ -378,7 +378,7 @@ val SettingsStoreTest by testSuite {
             assertEquals(16, slice.state.first { it.fontSize == 16 }.fontSize)
 
             // Zero eager CRDT writes on read: legacyScale is still in tree, no patches emitted
-            val decoded = DefaultKeyedQuiltCbor.decodeFromByteArray(SettingsTree.serializer(), store.encodeState())
+            val decoded = LavaCbor.decodeFromByteArray(SettingsTree.serializer(), store.encodeState())
             assertNotNull(decoded.getLeaf(listOf("user", "appearance", "legacyScale")))
 
             store.close()

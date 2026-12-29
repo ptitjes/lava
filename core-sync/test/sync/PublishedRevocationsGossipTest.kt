@@ -27,9 +27,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.identity.Delegation
 import us.tractat.kuilt.identity.DelegationTrust
@@ -402,7 +402,7 @@ val PublishedRevocationsGossipTest by testSuite {
                 )
             val issuerStatements = wsIssuer.identityStore.exportLocalPersonaStatements()
             val msgBytes =
-                Cbor.encodeToByteArray(
+                LavaCbor.encodeToByteArray(
                     PublishedRevocationsMessage.serializer(),
                     PublishedRevocationsMessage(
                         revocationsWire = published.wire,
@@ -493,7 +493,7 @@ val PublishedRevocationsGossipTest by testSuite {
                 )
             val issuerStatements = wsIssuer.identityStore.exportLocalPersonaStatements()
             val msgBytes =
-                Cbor.encodeToByteArray(
+                LavaCbor.encodeToByteArray(
                     PublishedRevocationsMessage.serializer(),
                     PublishedRevocationsMessage(
                         revocationsWire = published.wire,

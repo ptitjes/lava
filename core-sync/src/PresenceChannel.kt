@@ -8,6 +8,7 @@
 package io.github.ptitjes.lava.core.sync
 
 import io.github.ptitjes.lava.core.foundation.DocId
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.foundation.coalescing.framePaced
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.text.TextRope
@@ -26,7 +27,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.crdt.EphemeralMap
 import us.tractat.kuilt.crdt.EphemeralMapTracker
@@ -170,7 +170,7 @@ public class PresenceChannel(
         channelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             channelSeam.incoming.collect { swatch ->
                 try {
-                    val update = Cbor.decodeFromByteArray(serializer, swatch.toByteArray())
+                    val update = LavaCbor.decodeFromByteArray(serializer, swatch.toByteArray())
                     val prevKeys = presenceState.value.keys
                     tracker.received(update)
                     updatePresenceState()
@@ -348,7 +348,7 @@ public class PresenceChannel(
 
     /** Broadcast a presence update to all connected peers. */
     private fun broadcastPresence(update: EphemeralMap<PeerPresence>) {
-        val payload = Cbor.encodeToByteArray(serializer, update)
+        val payload = LavaCbor.encodeToByteArray(serializer, update)
         channelScope.launch {
             runSuspendCatching {
                 channelSeam.broadcast(payload)

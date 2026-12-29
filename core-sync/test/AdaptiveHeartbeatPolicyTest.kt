@@ -41,11 +41,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
-import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.core.CloseReason
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.Seam
@@ -622,7 +622,7 @@ val AdaptiveHeartbeatPolicyTest by testSuite {
                             updatedAt = clock,
                         )
                     val update = EphemeralMap.empty<PeerPresence>().put(remoteReplica, presence, clock)
-                    val bytes = Cbor.encodeToByteArray(RoomPresenceFrame.serializer(), RoomPresenceFrame(docId, update))
+                    val bytes = LavaCbor.encodeToByteArray(RoomPresenceFrame.serializer(), RoomPresenceFrame(docId, update))
                     seamA.broadcast(bytes)
                 }
 

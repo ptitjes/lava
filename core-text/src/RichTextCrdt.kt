@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core.text
 
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
 import io.github.ptitjes.lava.core.foundation.sync.SliceOutcome
 import io.github.ptitjes.lava.core.text.base.BlockId
@@ -937,9 +938,6 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
             "spans=${spanAttributes.size}, deleted=${allDeletedIds().size})"
 
     public companion object {
-        @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
-        internal val cbor = kotlinx.serialization.cbor.Cbor { ignoreUnknownKeys = true }
-
         public fun <Block : Quilted<Block>, Span : Quilted<Span>> empty():
             RichTextCrdt<Block, Span> = RichTextCrdt()
 
@@ -949,7 +947,7 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
             blockSerializer: KSerializer<Block>,
             spanSerializer: KSerializer<Span>,
         ): ByteArray =
-            cbor.encodeToByteArray(
+            LavaCbor.encodeToByteArray(
                 RichTextCrdt.serializer(blockSerializer, spanSerializer),
                 crdt,
             )
@@ -966,7 +964,7 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
             blockSerializer: KSerializer<Block>,
             spanSerializer: KSerializer<Span>,
         ): RichTextCrdt<Block, Span> =
-            cbor.decodeFromByteArray(
+            LavaCbor.decodeFromByteArray(
                 RichTextCrdt.serializer(blockSerializer, spanSerializer),
                 bytes,
             )
@@ -979,14 +977,14 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
 
         @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
         public fun encodeOp(op: FugueOp<RichTextItem>): ByteArray =
-            cbor.encodeToByteArray(
+            LavaCbor.encodeToByteArray(
                 Fugue.opSerializer(RichTextItem.serializer()),
                 op,
             )
 
         @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
         public fun decodeOp(bytes: ByteArray): FugueOp<RichTextItem> =
-            cbor.decodeFromByteArray(
+            LavaCbor.decodeFromByteArray(
                 Fugue.opSerializer(RichTextItem.serializer()),
                 bytes,
             )

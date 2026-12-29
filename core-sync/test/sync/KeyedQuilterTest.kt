@@ -31,7 +31,6 @@ import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.core.CloseReason
 import us.tractat.kuilt.core.MuxSeam
 import us.tractat.kuilt.core.Pattern
@@ -44,7 +43,7 @@ import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 import us.tractat.kuilt.quilter.CutFrontier
-import io.github.ptitjes.lava.core.foundation.sync.DefaultKeyedQuiltCbor
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import io.github.ptitjes.lava.core.foundation.sync.EntityBinding
 import io.github.ptitjes.lava.core.foundation.sync.EntitySyncSummary
 import io.github.ptitjes.lava.core.foundation.sync.KeyedEntityProvider
@@ -95,7 +94,7 @@ private class TestEntityStore(
         val prev = get(key)
         val delta = TestSetState(setOf(item), mapOf(replica.value to seq))
         states[key] = prev.piece(delta)
-        return DefaultKeyedQuiltCbor.encodeToByteArray(TestSetState.serializer(), delta)
+        return LavaCbor.encodeToByteArray(TestSetState.serializer(), delta)
     }
 
     override fun listSummaries(): Map<String, EntitySyncSummary> {
@@ -132,7 +131,7 @@ private class TestEntityStore(
                 compactedCuts.add(key to cut)
                 val bytes = onCompact?.invoke(key, cut)
                 if (bytes != null) {
-                    DefaultKeyedQuiltCbor.decodeFromByteArray(TestSetState.serializer(), bytes)
+                    LavaCbor.decodeFromByteArray(TestSetState.serializer(), bytes)
                 } else {
                     null
                 }
@@ -151,7 +150,7 @@ private suspend fun awaitUntil(timeoutMs: Long = 10_000L, condition: () -> Boole
 val KeyedQuilterTest by testSuite {
     testSuite("KeyedQuiltMessage CBOR serialization") {
         test("roundtrips all message variants cleanly in CBOR.") {
-            val cbor = DefaultKeyedQuiltCbor
+            val cbor = LavaCbor
             val serializer = KeyedQuiltMessage.serializer(String.serializer())
             val replica = ReplicaId("r1")
             val vv = VersionVector(mapOf(replica to 3L))
@@ -238,7 +237,7 @@ val KeyedQuilterTest by testSuite {
                         override suspend fun broadcast(payload: ByteArray) {
                             if (!droppedFirstDoc1 && payload.isNotEmpty() && payload[0] == 0x00.toByte()) {
                                 val msg =
-                                    DefaultKeyedQuiltCbor.decodeFromByteArray(
+                                    LavaCbor.decodeFromByteArray(
                                         KeyedQuiltMessage.serializer(String.serializer()),
                                         payload.copyOfRange(1, payload.size),
                                     )
@@ -297,7 +296,7 @@ val KeyedQuilterTest by testSuite {
                         override suspend fun broadcast(payload: ByteArray) {
                             if (dropSeq1To3 && payload.isNotEmpty() && payload[0] == 0x00.toByte()) {
                                 val msg =
-                                    DefaultKeyedQuiltCbor.decodeFromByteArray(
+                                    LavaCbor.decodeFromByteArray(
                                         KeyedQuiltMessage.serializer(String.serializer()),
                                         payload.copyOfRange(1, payload.size),
                                     )
@@ -451,7 +450,7 @@ val KeyedQuilterTest by testSuite {
                         override suspend fun broadcast(payload: ByteArray) {
                             if (dropSeq1 && payload.isNotEmpty() && payload[0] == 0x00.toByte()) {
                                 val msg =
-                                    DefaultKeyedQuiltCbor.decodeFromByteArray(
+                                    LavaCbor.decodeFromByteArray(
                                         KeyedQuiltMessage.serializer(String.serializer()),
                                         payload.copyOfRange(1, payload.size),
                                     )
@@ -723,12 +722,12 @@ val KeyedQuilterTest by testSuite {
                 seam.sends.clear()
 
                 val d1 =
-                    DefaultKeyedQuiltCbor.encodeToByteArray(
+                    LavaCbor.encodeToByteArray(
                         TestSetState.serializer(),
                         TestSetState(setOf("one"), mapOf("b" to 1L)),
                     )
                 val d2 =
-                    DefaultKeyedQuiltCbor.encodeToByteArray(
+                    LavaCbor.encodeToByteArray(
                         TestSetState.serializer(),
                         TestSetState(setOf("two"), mapOf("b" to 2L)),
                     )
@@ -884,13 +883,13 @@ private class RecordingSeam(
 
 @OptIn(ExperimentalSerializationApi::class)
 private fun encodeMuxMessage(msg: KeyedQuiltMessage<String>): ByteArray {
-    val body = DefaultKeyedQuiltCbor.encodeToByteArray(KeyedQuiltMessage.serializer(String.serializer()), msg)
+    val body = LavaCbor.encodeToByteArray(KeyedQuiltMessage.serializer(String.serializer()), msg)
     return byteArrayOf(0x00.toByte()) + body
 }
 
 @OptIn(ExperimentalSerializationApi::class)
 private fun decodeMuxMessage(payload: ByteArray): KeyedQuiltMessage<String> =
-    DefaultKeyedQuiltCbor.decodeFromByteArray(
+    LavaCbor.decodeFromByteArray(
         KeyedQuiltMessage.serializer(String.serializer()),
         payload.copyOfRange(1, payload.size),
     )

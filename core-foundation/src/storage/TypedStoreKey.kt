@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core.foundation.storage
 
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import us.tractat.kuilt.store.DurableStore
@@ -38,11 +39,11 @@ public open class TypedStoreKey<T : Any>(
 
 @OptIn(ExperimentalSerializationApi::class)
 internal fun <T : Any> TypedStoreKey<T>.encode(value: T): ByteArray =
-    StoreCbor.encodeToByteArray(serializer, value)
+    LavaCbor.encodeToByteArray(serializer, value)
 
 @OptIn(ExperimentalSerializationApi::class)
 internal fun <T : Any> TypedStoreKey<T>.decode(bytes: ByteArray): T =
-    StoreCbor.decodeFromByteArray(serializer, bytes)
+    LavaCbor.decodeFromByteArray(serializer, bytes)
 
 /** Reads and CBOR-decodes the value stored at [key], or returns `null` if absent. */
 public suspend fun <T : Any> DurableStore.read(key: TypedStoreKey<T>): T? =

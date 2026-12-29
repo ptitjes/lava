@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.settings
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.foundation.sync.DefaultKeyedQuiltCbor
+import io.github.ptitjes.lava.core.foundation.LavaCbor
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import us.tractat.kuilt.crdt.ReplicaId
@@ -109,7 +109,7 @@ val SettingsTreeTest by testSuite {
     }
 
     testSuite("Serialization") {
-        test("round-trips all SettingsNode variants and SettingValue types via DefaultKeyedQuiltCbor.") {
+        test("round-trips all SettingsNode variants and SettingValue types via LavaCbor.") {
             var tree = SettingsTree()
             tree = tree.piece(tree.setLeaf(repA, listOf("bool"), SettingValue.Bool(true), 1L))
             tree = tree.piece(tree.setLeaf(repA, listOf("int"), SettingValue.IntVal(42), 2L))
@@ -124,8 +124,8 @@ val SettingsTreeTest by testSuite {
             tree = tree.piece(tree.addToSet(repA, listOf("set"), SettingValue.Str("item1")))
             tree = tree.piece(tree.setLeaf(repA, listOf("nested", "key"), SettingValue.Str("v"), 8L))
 
-            val bytes = DefaultKeyedQuiltCbor.encodeToByteArray(SettingsTree.serializer(), tree)
-            val decoded = DefaultKeyedQuiltCbor.decodeFromByteArray(SettingsTree.serializer(), bytes)
+            val bytes = LavaCbor.encodeToByteArray(SettingsTree.serializer(), tree)
+            val decoded = LavaCbor.decodeFromByteArray(SettingsTree.serializer(), bytes)
 
             assertEquals(tree, decoded)
             assertEquals(SettingValue.Bool(true), decoded.getLeaf(listOf("bool")))
