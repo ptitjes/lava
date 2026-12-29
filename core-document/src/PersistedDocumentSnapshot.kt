@@ -54,6 +54,7 @@ public suspend fun Text.save(store: DurableStore, docId: DocId): PersistedDocume
             stateRoot = watermark.stateRoot(),
             contentByteSize = contentBytes.size.toLong(),
             contentHash = fnv1a64(contentBytes),
+            digestVersion = DocSyncSummary.CURRENT_DIGEST_VERSION,
         )
     return PersistedDocumentSnapshot(
         plainText = txt,
@@ -108,6 +109,7 @@ internal suspend fun MdRichText.saveMd(
             stateRoot = watermark.stateRoot(),
             contentByteSize = bytes.size.toLong(),
             contentHash = fnv1a64(bytes),
+            digestVersion = DocSyncSummary.CURRENT_DIGEST_VERSION,
         )
     return PersistedDocumentSnapshot(
         plainText = plainText,
@@ -184,6 +186,7 @@ internal suspend fun MdLdRichText.saveMdLd(
             stateRoot = watermark.stateRoot(),
             contentByteSize = bytes.size.toLong(),
             contentHash = fnv1a64(bytes),
+            digestVersion = DocSyncSummary.CURRENT_DIGEST_VERSION,
         )
     return PersistedDocumentSnapshot(
         plainText = plainText,

@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.core.foundation.sync
 
 import io.github.ptitjes.lava.core.foundation.util.fnv1a64
+import io.github.ptitjes.lava.core.foundation.util.splitMix64
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
@@ -87,13 +88,6 @@ private fun hashReplicaMap(map: Map<ReplicaId, Long>, seed: Long): Long {
         acc = acc xor splitMix64(h1 xor (h2 * 0x9E3779B97F4A7C15UL.toLong()))
     }
     return acc
-}
-
-private fun splitMix64(z0: Long): Long {
-    var z = z0 + -7046029254386353131L // 0x9E3779B97F4A7C15L
-    z = (z xor (z ushr 30)) * -4658895280553007687L // 0xBF58476D1CE4E5B9L
-    z = (z xor (z ushr 27)) * -7723592293110705685L // 0x94D049BB133111EBL
-    return z xor (z ushr 31)
 }
 
 /** Outcome of slicing a CRDT state relative to a peer's [CausalWatermark]. */

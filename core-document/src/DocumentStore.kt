@@ -408,7 +408,11 @@ public class LavaDocumentStore(
             store.read(DurableStoreKeys.docSyncSummary(docId))
         }
             .getOrNull()
-        if (decoded != null && rawContentBytes != null) {
+        if (
+            decoded != null &&
+                rawContentBytes != null &&
+                decoded.digestVersion == DocSyncSummary.CURRENT_DIGEST_VERSION
+        ) {
             val actualSize = rawContentBytes.size.toLong()
             val actualHash = fnv1a64(rawContentBytes)
             if (decoded.contentByteSize == actualSize && decoded.contentHash == actualHash) {
@@ -429,6 +433,7 @@ public class LavaDocumentStore(
                 .copy(
                     contentByteSize = currentContentBytes?.size?.toLong() ?: 0L,
                     contentHash = currentContentBytes?.let { fnv1a64(it) } ?: 0L,
+                    digestVersion = DocSyncSummary.CURRENT_DIGEST_VERSION,
                 )
         store.write(DurableStoreKeys.docSyncSummary(docId), summary)
         coldSummaryCache.update { current ->

@@ -1,5 +1,7 @@
 package io.github.ptitjes.lava.core.text.mdld
 
+import io.github.ptitjes.lava.core.foundation.util.DeterministicHashable
+import io.github.ptitjes.lava.core.foundation.util.DeterministicHasher
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -27,7 +29,7 @@ public data class MdLdPayload(
     public val lang: String = "",
     public val label: String = "",
     public val comment: String = "",
-) : Quilted<MdLdPayload> {
+) : Quilted<MdLdPayload>, DeterministicHashable {
 
     /** Asserted ontology class IRIs (`polarity == StatementPolarity.Assert`). */
     public val classes: Set<String>
@@ -123,6 +125,17 @@ public data class MdLdPayload(
     override fun causalDots(): Set<Dot> = emptySet()
 
     override fun causalFloor(): VersionVector = VersionVector()
+
+    override fun hashInto(hasher: DeterministicHasher) {
+        hasher.updateString(iri)
+        hasher.updateValue(subjectKind)
+        hasher.updateValue(predicates.sorted())
+        hasher.updateValue(typeSpecs)
+        hasher.updateString(datatype)
+        hasher.updateString(lang)
+        hasher.updateString(label)
+        hasher.updateString(comment)
+    }
 }
 
 @Serializable

@@ -12,7 +12,9 @@ import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
 import io.github.ptitjes.lava.core.foundation.sync.EntitySyncSummary
 import io.github.ptitjes.lava.core.foundation.sync.KeyedDelta
 import io.github.ptitjes.lava.core.foundation.sync.KeyedEntityProvider
+import io.github.ptitjes.lava.core.foundation.util.fnv1a64
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
+import io.github.ptitjes.lava.core.foundation.util.splitMix64
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
@@ -63,7 +65,7 @@ import us.tractat.kuilt.quilter.CutFrontier
 internal class KeyedQuilter<K>(
     public val selfReplicaId: ReplicaId,
     muxSeam: MuxSeam,
-    keySerializer: KSerializer<K>,
+    private val keySerializer: KSerializer<K>,
     private val provider: KeyedEntityProvider<K>,
     localDeltas: Flow<KeyedDelta<K>> = emptyFlow(),
     scope: CoroutineScope,
@@ -1000,16 +1002,9 @@ internal class KeyedQuilter<K>(
     }
 
     private fun entryHash(key: K, summary: EntitySyncSummary): Long {
-        val h1 = splitMix64(key.hashCode().toLong())
+        val h1 = splitMix64(fnv1a64(cbor.encodeToByteArray(keySerializer, key)))
         val h2 = splitMix64(summary.stateRoot)
         return splitMix64(h1 xor h2)
-    }
-
-    private fun splitMix64(z0: Long): Long {
-        var z = z0 + -7046029254386353131L // 0x9E3779B97F4A7C15L
-        z = (z xor (z ushr 30)) * -4658895280553007687L // 0xBF58476D1CE4E5B9L
-        z = (z xor (z ushr 27)) * -7723592293110705685L // 0x94D049BB133111EBL
-        return z xor (z ushr 31)
     }
 
     private fun maxVersionVector(a: VersionVector, b: VersionVector): VersionVector {

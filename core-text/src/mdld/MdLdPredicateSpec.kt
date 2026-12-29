@@ -1,5 +1,7 @@
 package io.github.ptitjes.lava.core.text.mdld
 
+import io.github.ptitjes.lava.core.foundation.util.DeterministicHashable
+import io.github.ptitjes.lava.core.foundation.util.DeterministicHasher
 import kotlinx.serialization.Serializable
 
 /** Directional predicate specification in an MD-LD annotation. */
@@ -11,7 +13,7 @@ public data class MdLdPredicateSpec(
     public val datatype: String = "",
     public val lang: String = "",
     public val polarity: MdLdStatementPolarity = MdLdStatementPolarity.Assert,
-) : Comparable<MdLdPredicateSpec> {
+) : Comparable<MdLdPredicateSpec>, DeterministicHashable {
     public val `object`: String
         get() = explicitObject
 
@@ -26,4 +28,13 @@ public data class MdLdPredicateSpec(
             { it.lang },
             { it.polarity },
         )
+
+    override fun hashInto(hasher: DeterministicHasher) {
+        hasher.updateString(predicate)
+        hasher.updateEnum(direction)
+        hasher.updateString(explicitObject)
+        hasher.updateString(datatype)
+        hasher.updateString(lang)
+        hasher.updateEnum(polarity)
+    }
 }

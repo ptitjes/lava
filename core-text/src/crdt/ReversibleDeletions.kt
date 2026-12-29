@@ -1,5 +1,7 @@
 package io.github.ptitjes.lava.core.text.crdt
 
+import io.github.ptitjes.lava.core.foundation.util.deterministicHash64
+import io.github.ptitjes.lava.core.foundation.util.splitMix64
 import kotlin.collections.iterator
 import kotlinx.collections.immutable.PersistentMap
 import kotlinx.collections.immutable.PersistentSet
@@ -256,18 +258,19 @@ internal constructor(
         return result
     }
 
-    /** Order-independent 64-bit digest of all deletion records. */
+    /** Order-independent deterministic 64-bit digest of all deletion records. */
     public fun digest(): Long {
         if (records.isEmpty()) return 0L
         var acc = 0L
         for ((id, peerMap) in records) {
-            val idHash = id.hashCode().toLong()
+            val idHash = splitMix64(deterministicHash64(id))
             for ((replicaId, record) in peerMap) {
-                var h = idHash * 0x9E3779B97F4A7C15UL.toLong()
-                h = h xor (replicaId.hashCode().toLong() * 0xBF58476D1CE4E5B9UL.toLong())
-                h = h xor (record.lamport * 0x94D049BB133111EBUL.toLong())
-                if (record.deleted) h = h xor 0x517CC1B727220A95L
-                acc = acc xor h
+                acc += deterministicHash64 {
+                    updateLong(idHash)
+                    updateReplicaId(replicaId)
+                    updateLong(record.lamport)
+                    updateBoolean(record.deleted)
+                }
             }
         }
         return acc

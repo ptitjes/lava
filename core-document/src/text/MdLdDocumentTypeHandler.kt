@@ -66,6 +66,7 @@ public class MdLdDocumentTypeHandler : DocumentTypeHandler<MdLdRichText> {
             docTypeId = docTypeId,
             watermark = watermark,
             stateRoot = watermark.stateRoot(),
+            digestVersion = DocSyncSummary.CURRENT_DIGEST_VERSION,
         )
     }
 

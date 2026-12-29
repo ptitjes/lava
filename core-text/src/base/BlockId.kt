@@ -1,5 +1,7 @@
 package io.github.ptitjes.lava.core.text.base
 
+import io.github.ptitjes.lava.core.foundation.util.DeterministicHashable
+import io.github.ptitjes.lava.core.foundation.util.DeterministicHasher
 import kotlin.jvm.JvmInline
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.FugueId
@@ -12,7 +14,11 @@ import us.tractat.kuilt.crdt.FugueId
  */
 @Serializable
 @JvmInline
-public value class BlockId(public val id: FugueId) : Comparable<BlockId> {
+public value class BlockId(public val id: FugueId) : Comparable<BlockId>, DeterministicHashable {
+    override fun hashInto(hasher: DeterministicHasher) {
+        hasher.updateFugueId(id)
+    }
+
     override fun compareTo(other: BlockId): Int = id.compareTo(other.id)
 
     override fun toString(): String = id.toString()

@@ -1,5 +1,7 @@
 package io.github.ptitjes.lava.core.text.md
 
+import io.github.ptitjes.lava.core.foundation.util.DeterministicHashable
+import io.github.ptitjes.lava.core.foundation.util.DeterministicHasher
 import kotlin.jvm.JvmInline
 import kotlin.random.Random
 import kotlinx.serialization.Serializable
@@ -15,7 +17,12 @@ import us.tractat.kuilt.crdt.ReplicaId
  */
 @Serializable
 @JvmInline
-public value class WrapperId(public val value: String) : Comparable<WrapperId> {
+public value class WrapperId(public val value: String) :
+    Comparable<WrapperId>, DeterministicHashable {
+    override fun hashInto(hasher: DeterministicHasher) {
+        hasher.updateString(value)
+    }
+
     override fun compareTo(other: WrapperId): Int = value.compareTo(other.value)
 
     override fun toString(): String = value
