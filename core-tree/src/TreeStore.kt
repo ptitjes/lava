@@ -26,6 +26,7 @@ import io.github.ptitjes.lava.core.foundation.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
+import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
 import io.github.ptitjes.lava.core.foundation.toRootId
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import kotlin.concurrent.atomics.AtomicReference
@@ -162,6 +163,10 @@ public interface TreeStore : AutoCloseable {
     public suspend fun findDocTitle(docId: DocId): String?
 
     public suspend fun encodeTreeState(rootId: RootId): ByteArray?
+
+    public suspend fun causalWatermark(rootId: RootId): CausalWatermark? = null
+
+    public suspend fun causalFloor(rootId: RootId): VersionVector? = null
 
     public suspend fun mergeRemoteTreeState(rootId: RootId, remoteBytes: ByteArray): Boolean
 
@@ -1398,6 +1403,18 @@ public class LavaTreeStore(
             val treeStateSerializer =
                 TreeState.serializer(LavaNodeKind.serializer(), LavaNodeMetadata.serializer())
             json.encodeToString(treeStateSerializer, root.tree.state).encodeToByteArray()
+        }
+
+    override suspend fun causalWatermark(rootId: RootId): CausalWatermark? =
+        withContext(dispatcher) {
+            val root = getOrOpenRoot(rootId) ?: return@withContext null
+            root.tree.state.causalWatermark()
+        }
+
+    override suspend fun causalFloor(rootId: RootId): VersionVector? =
+        withContext(dispatcher) {
+            val root = getOrOpenRoot(rootId) ?: return@withContext null
+            root.tree.state.causalFloor()
         }
 
     override suspend fun mergeRemoteTreeState(rootId: RootId, remoteBytes: ByteArray): Boolean =

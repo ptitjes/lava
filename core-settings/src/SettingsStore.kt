@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core.settings
 
+import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -7,6 +8,7 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.modules.EmptySerializersModule
 import kotlinx.serialization.modules.SerializersModule
 import us.tractat.kuilt.crdt.Patch
+import us.tractat.kuilt.crdt.VersionVector
 
 /** Scope for a settings slice. */
 public sealed interface SettingsScope {
@@ -113,6 +115,10 @@ public interface SettingsStore : AutoCloseable {
     ): SettingsSlice<T>
 
     public suspend fun encodeState(): ByteArray
+
+    public suspend fun causalWatermark(): CausalWatermark = CausalWatermark()
+
+    public suspend fun causalFloor(): VersionVector = VersionVector.EMPTY
 
     public suspend fun applyRemoteState(bytes: ByteArray)
 

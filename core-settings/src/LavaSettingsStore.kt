@@ -10,6 +10,7 @@ import io.github.ptitjes.lava.core.foundation.di.CoreScope
 import io.github.ptitjes.lava.core.foundation.storage.TypedStoreKey
 import io.github.ptitjes.lava.core.foundation.storage.read
 import io.github.ptitjes.lava.core.foundation.storage.write
+import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
 import io.github.ptitjes.lava.core.foundation.util.runSuspendCatching
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
@@ -38,6 +39,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.crdt.VersionVector
 import us.tractat.kuilt.crdt.piece
 import us.tractat.kuilt.store.DurableStore
 
@@ -542,6 +544,19 @@ public class LavaSettingsStore(
     override suspend fun encodeState(): ByteArray = mutex.withLock {
         ensureLoadedLocked()
         LavaCbor.encodeToByteArray(SettingsTree.serializer(), tree)
+    }
+
+    override suspend fun causalWatermark(): CausalWatermark = mutex.withLock {
+        ensureLoadedLocked()
+        CausalWatermark(
+            delivered = VersionVector.contiguous(tree.causalDots(), tree.causalFloor()),
+            compactDigest = tree.hashCode().toLong(),
+        )
+    }
+
+    override suspend fun causalFloor(): VersionVector = mutex.withLock {
+        ensureLoadedLocked()
+        tree.causalFloor()
     }
 
     override suspend fun applyRemoteState(bytes: ByteArray) {
